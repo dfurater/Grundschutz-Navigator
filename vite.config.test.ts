@@ -57,7 +57,7 @@ afterAll(() => {
 const tempDirs: string[] = [];
 
 const INDEX_HTML =
-  '<!doctype html><html><head><title>Grundschutz++ Navigator</title><meta name="description" content="BSI-Anwenderkatalog durchsuchen, filtern und exportieren." /><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="https://gspp-navigator.furater.com/" /><meta property="og:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta name="twitter:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta property="og:image:alt" content="Grundschutz++ Navigator. BSI-Anwenderkatalog, OSCAL 1.1.3." /></head><body><script type="module" src="/assets/app.js"></script></body></html>';
+  '<!doctype html><html><head><title>Grundschutz++ Navigator</title><meta name="description" content="BSI-Anwenderkatalog durchsuchen, filtern und exportieren." /><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="https://gspp-navigator.furater.com/" /><meta property="og:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta name="twitter:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta property="og:image:alt" content="Grundschutz++ Navigator. BSI-Anwenderkatalog, OSCAL 1.1.3." /></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>';
 
 const CONTENT_ROUTES = [
   '/suche',
@@ -329,7 +329,9 @@ describe('writeStaticRouteEntries', () => {
     expect(existsSync(join(distDir, 'katalog/gspp/GC/index.html'))).toBe(true);
     expect(existsSync(join(distDir, 'katalog/gspp/kontrolle/80351189-6ffc-495e-a995-6219b9704724/index.html'))).toBe(true);
     expect(existsSync(join(distDir, 'katalog/index.html'))).toBe(false);
-    expect(existsSync(join(distDir, 'mehr/index.html'))).toBe(false);
+    for (const path of ['mehr', 'verbund', 'anwendungsbereich']) {
+      expect(existsSync(join(distDir, path, 'index.html'))).toBe(false);
+    }
   });
 
   it('keeps unknown targets on the 404 fallback and supports a normalized BUILD_BASE', () => {
@@ -341,6 +343,10 @@ describe('writeStaticRouteEntries', () => {
       const fallback = readFileSync(join(distDir, '404.html'), 'utf8');
       expect(fallback).toContain(`property="og:title" content="${HOME_OG_TITLE}"`);
       expect(fallback).toContain('property="og:url" content="https://gspp-navigator.furater.com/preview/"');
+      expect(fallback).toContain('<link rel="canonical" href="https://gspp-navigator.furater.com/preview/" />');
+      const search = readFileSync(join(distDir, 'suche/index.html'), 'utf8');
+      expect(search).toContain('<link rel="canonical" href="https://gspp-navigator.furater.com/preview/suche/" />');
+      expect(fallback).toContain('<a href="/preview/suche/">Suche</a>');
       expect(fallback).toContain('name="twitter:image" content="https://gspp-navigator.furater.com/preview/og-image.png"');
       expect(fallback).toBe(readFileSync(join(distDir, 'index.html'), 'utf8'));
       expect(readFileSync(join(distDir, 'suche/index.html'), 'utf8')).toContain('content="https://gspp-navigator.furater.com/preview/suche/"');
@@ -495,9 +501,9 @@ describe('spaFallbackPlugin closeBundle', () => {
     expect(hashed.filter((path) => path.startsWith('data/catalog-wlan'))).toEqual([]);
   });
 
-  it('setzt das Startseiten-Markup nur in index.html, nicht in Routen-Einstiege und 404.html', () => {
+  it('verbindet das Startseiten-Markup mit den Sitemap-Links und kopiert die Startseite als 404-Fallback', () => {
     const distDir = createTempDistDir();
-    writeFileSync(join(distDir, 'index.html'), INDEX_HTML.replace('<body>', '<body><div id="root"></div>'));
+    writeFileSync(join(distDir, 'index.html'), INDEX_HTML);
 
     const plugin = spaFallbackPlugin({
       outDir: distDir, catalogs: [], modulePreloads: MODULE_PRELOADS, startPageMarkup: '<main>Start</main>',
@@ -508,10 +514,13 @@ describe('spaFallbackPlugin closeBundle', () => {
     plugin.closeBundle();
 
     expect(readFileSync(join(distDir, 'SHA256SUMS'))).toEqual(first);
-    expect(readFileSync(join(distDir, 'index.html'), 'utf8')).toContain('<div id="root"><main>Start</main></div>');
-    for (const path of ['404.html', 'suche/index.html']) {
-      expect(readFileSync(join(distDir, path), 'utf8')).toContain('<div id="root"></div>');
-    }
+    const homeHtml = readFileSync(join(distDir, 'index.html'), 'utf8');
+    expect(homeHtml).toContain('<main>Start</main>');
+    expect(homeHtml).toContain('<a href="/suche/">Suche</a>');
+    expect(readFileSync(join(distDir, '404.html'), 'utf8')).toBe(homeHtml);
+    const searchHtml = readFileSync(join(distDir, 'suche/index.html'), 'utf8');
+    expect(searchHtml).toContain('<h1>Suche</h1>');
+    expect(searchHtml).not.toContain('<main>Start</main>');
   });
 
   it('runs only in the build, not when a dev or Vitest server closes', () => {

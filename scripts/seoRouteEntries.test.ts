@@ -9,7 +9,9 @@ import { parseCatalog } from '../src/adapters/oscalAdapter';
 import { HOME_OG_TITLE } from '../src/app/pageTitles';
 import type { CatalogKey } from '../src/domain/sourceRegistry';
 import { catalogDataFileName, catalogMetadataFileName, listSupportedCatalogs } from '../src/domain/sourceRegistry.mjs';
-import { STATIC_CONTENT_TITLES, listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries } from './seoRouteEntries';
+import {
+  STATIC_CONTENT_TITLES, listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries,
+} from './seoRouteEntries';
 
 /** Ein ausgelieferter Katalog neben dem Einstiegskatalog, aus dem realen Register. */
 const SECOND_SUPPORTED_CATALOG = listSupportedCatalogs().find(entry => entry.entryCatalog !== true)!;
@@ -19,7 +21,7 @@ const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
   JSDOM: new (html: string) => { window: { document: Document; DOMParser: typeof DOMParser; close(): void } };
 };
 const BASE_URL = 'https://gspp-navigator.furater.com/';
-const HTML = '<!doctype html><html><head><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="' + BASE_URL + '" /><meta property="og:description" content="Keep this" /><meta property="og:image" content="' + BASE_URL + 'og-image.png" /><meta name="twitter:image" content="' + BASE_URL + 'og-image.png" /><meta http-equiv="Content-Security-Policy" content="default-src &apos;self&apos;" /><title data-page-title-fallback>Grundschutz++ Navigator</title></head><body><script type="module" src="/assets/app.js"></script></body></html>';
+const HTML = '<!doctype html><html><head><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="' + BASE_URL + '" /><meta name="description" content="Template description" /><meta property="og:description" content="Keep this" /><meta property="og:image" content="' + BASE_URL + 'og-image.png" /><meta name="twitter:image" content="' + BASE_URL + 'og-image.png" /><meta http-equiv="Content-Security-Policy" content="default-src &apos;self&apos;" /><title data-page-title-fallback>Grundschutz++ Navigator</title></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>';
 const directories: string[] = [];
 afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
@@ -68,19 +70,40 @@ function metadata(html: string) {
 describe('listSeoRouteMetadata', () => {
   it('uses the shared fixed labels and resolved catalog, practice, topic and control titles', () => {
     const entries = listSeoRouteMetadata([catalog()]);
-    expect(entries).toContainEqual({ path: '/', title: HOME_OG_TITLE });
-    for (const [path, title] of Object.entries(STATIC_CONTENT_TITLES)) expect(entries).toContainEqual({ path, title });
-    expect(entries).toContainEqual({ path: '/katalog/gspp', title: 'Catalog' });
-    expect(entries).toContainEqual({ path: '/katalog/gspp/GC', title: 'Governance | Catalog' });
-    expect(entries).toContainEqual({ path: '/katalog/gspp/GC.1', title: 'Foundations | Catalog' });
-    expect(entries).toContainEqual({ path: '/katalog/gspp/kontrolle/control-uuid', title: 'GC.1.1: ISMS | Catalog' });
-    expect(entries).toContainEqual({ path: '/katalog/gspp/kontrolle/root-control', title: 'ROOT.1: Root control | Catalog' });
+    const entry = (path: string, title: string, description?: string) =>
+      expect.objectContaining(description === undefined ? { path, title } : { path, title, description });
+    expect(entries).toContainEqual(entry('/', HOME_OG_TITLE));
+    for (const [path, title] of Object.entries(STATIC_CONTENT_TITLES)) {
+      expect(entries).toContainEqual(entry(path, title));
+    }
+    expect(entries).toContainEqual(entry('/katalog/gspp', 'Catalog', 'Catalog: Anforderungen nach Praktiken und Themen durchsuchen, filtern und exportieren. Kein Angebot des BSI.'));
+    expect(entries).toContainEqual(entry('/katalog/gspp/GC', 'Governance | Catalog', 'Governance (Praktik in Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
+    expect(entries).toContainEqual(entry('/katalog/gspp/GC.1', 'Foundations | Catalog', 'Foundations (Thema in Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
+    expect(entries).toContainEqual(entry('/katalog/gspp/kontrolle/control-uuid', 'GC.1.1: ISMS | Catalog', 'GC.1.1: ISMS (Catalog)'));
+    expect(entries).toContainEqual(entry('/katalog/gspp/kontrolle/root-control', 'ROOT.1: Root control | Catalog'));
+    expect(entries[0].links).toEqual([
+      { path: '/katalog/gspp', label: 'Catalog' },
+      ...Object.entries(STATIC_CONTENT_TITLES).map(([path, label]) => ({ path, label })),
+    ]);
+  });
+
+  it('uses the control statement as a single-line description without em dash and cuts it at a word boundary', () => {
+    const raw = rawCatalog();
+    const statement = (text: string) => [{ id: 'GC.1.1_smt', name: 'statement', prose: text }];
+    Object.assign(raw.groups[0].groups[0].controls[0], { parts: statement('Die  Institution\nMUSS ein ISMS \u2014 betreiben.') });
+    Object.assign(raw.controls[0], { parts: statement('Wort '.repeat(60)) });
+    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: 'gspp' })]);
+    const description = (path: string) => entries.find(entry => entry.path === path)?.description;
+    expect(description('/katalog/gspp/kontrolle/control-uuid')).toBe('Die Institution MUSS ein ISMS \u2013 betreiben.');
+    const long = description('/katalog/gspp/kontrolle/root-control')!;
+    expect(long.length).toBeLessThanOrEqual(160);
+    expect(long).toMatch(/^(Wort )+Wort…$/);
   });
 
   it('keeps identical control IDs and alternate identifiers scoped to each catalog', () => {
     const entries = listSeoRouteMetadata([catalog('gspp', 'One'), catalog(SECOND_CATALOG_KEY, 'Two')]);
-    expect(entries).toContainEqual({ path: '/katalog/gspp/kontrolle/control-uuid', title: 'GC.1.1: ISMS | One' });
-    expect(entries).toContainEqual({ path: `/katalog/${SECOND_CATALOG_KEY}/kontrolle/control-uuid`, title: 'GC.1.1: ISMS | Two' });
+    expect(entries).toContainEqual(expect.objectContaining({ path: '/katalog/gspp/kontrolle/control-uuid', title: 'GC.1.1: ISMS | One' }));
+    expect(entries).toContainEqual(expect.objectContaining({ path: `/katalog/${SECOND_CATALOG_KEY}/kontrolle/control-uuid`, title: 'GC.1.1: ISMS | Two' }));
   });
 
   it('skips unaddressable groups while preserving their addressable topics and controls', () => {
@@ -139,17 +162,38 @@ describe('loadPublicSeoCatalogs', () => {
 });
 
 describe('writeSeoRouteEntries', () => {
-  it.each([BASE_URL, BASE_URL + 'preview/'])('changes only the two OG tags and writes all route types under %s', base => {
+  it.each([BASE_URL, BASE_URL + 'preview/'])('changes only the route-specific head tags and root content for all route types under %s', base => {
     const directory = tempDir();
     const entries = listSeoRouteMetadata([catalog()]);
     writeSeoRouteEntries(directory, entries, base);
+    const withoutRouteParts = (value: string) => value
+      .replace(/<meta property="og:(title|url)"[^>]*>/g, '')
+      .replace(/<meta name="description"[^>]*>/, '')
+      .replace(/<title\b[^>]*>[^<]*<\/title>/, '')
+      .replace(/\s*<link rel="canonical"[^>]*>\n {2}/, '')
+      .replace(/<div id="root">.*?<\/div>/s, '');
     for (const entry of entries) {
       const file = routeHtmlFile(entry.path);
       const html = readFileSync(join(directory, file), 'utf8');
-      expect(metadata(html)).toEqual({ title: entry.title, url: base + (entry.path === '/' ? '' : entry.path.slice(1) + '/') });
-      const withoutOg = (value: string) => value.replace(/<meta property="og:(title|url)"[^>]*>/g, '');
-      expect(withoutOg(html)).toBe(withoutOg(HTML.replaceAll(BASE_URL + 'og-image.png', base + 'og-image.png')));
+      const url = base + (entry.path === '/' ? '' : entry.path.slice(1) + '/');
+      expect(metadata(html)).toEqual({ title: entry.title, url });
+      expect(withoutRouteParts(html)).toBe(withoutRouteParts(HTML.replaceAll(BASE_URL + 'og-image.png', base + 'og-image.png')));
+      const { window } = new JSDOM(html);
+      try {
+        const head = window.document.head;
+        expect([...head.querySelectorAll('link[rel="canonical"]')].map(link => link.getAttribute('href'))).toEqual([url]);
+        expect(head.querySelector('title')?.textContent).toBe(entry.path === '/' ? 'Grundschutz++ Navigator' : entry.title + ' | Grundschutz++ Navigator');
+        expect(head.querySelector('title')?.hasAttribute('data-page-title-fallback')).toBe(true);
+        expect(head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe((entry.path === '/' ? 'Template description' : entry.description));
+        expect(window.document.querySelector('#root h1')?.textContent).toBe(entry.path === '/' ? 'Grundschutz++ Navigator' : entry.title);
+      } finally {
+        window.close();
+      }
     }
+    const home = new JSDOM(readFileSync(join(directory, 'index.html'), 'utf8')).window;
+    expect([...home.document.querySelectorAll('#root a')].map(link => link.getAttribute('href')))
+      .toContain(new URL(base).pathname + 'katalog/gspp/');
+    home.close();
     expect(existsSync(join(directory, 'katalog/gspp/unknown/index.html'))).toBe(false);
     expect(existsSync(join(directory, 'katalog/unknown/index.html'))).toBe(false);
     expect(metadata(readFileSync(join(directory, 'index.html'), 'utf8'))).toEqual({ title: HOME_OG_TITLE, url: base });
@@ -214,6 +258,7 @@ describe('writeSeoRouteEntries', () => {
     writeSeoRouteEntries(directory, [{ path: '/katalog/gspp/%C3%9Cber%20uns', title: 'Übersicht' }], BASE_URL);
     const html = readFileSync(join(directory, 'katalog/gspp/Über uns/index.html'), 'utf8');
     expect(metadata(html).url).toBe(BASE_URL + 'katalog/gspp/%C3%9Cber%20uns/');
+    expect(html).toContain('<link rel="canonical" href="' + BASE_URL + 'katalog/gspp/%C3%9Cber%20uns/" />');
   });
 
   it('preserves route metadata for query URLs and uses a configured deployment base', () => {

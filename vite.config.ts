@@ -14,7 +14,7 @@ import { LAZY_ROUTE_MODULES } from './src/app/lazyRouteModules.mjs';
 import { catalogFreshnessPlugin } from './scripts/check-catalog-freshness.mjs';
 import { checkBuiltSeoTitles } from './scripts/check-seo-titles.mjs';
 import { writeChecksumsManifestFile } from './scripts/deployChecksums.mjs';
-import { renderStartPageMarkup, writeStartPageMarkup } from './scripts/startPagePrerender.ts';
+import { renderStartPageMarkup } from './scripts/startPagePrerender.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -64,13 +64,14 @@ export function writeSpaFallbackFile(outDir: string) {
 }
 
 /**
- * Statische HTTP-200-Einstiege mit aufgelösten OG-Titeln für feste Seiten,
+ * Statische HTTP-200-Einstiege mit Metadaten und Startinhalt für feste Seiten,
  * öffentliche Kataloge und deren adressierbare Gruppen und Kontrollen (GSPP-449).
  */
 export function writeStaticRouteEntries(
   outDir: string,
   catalogs?: readonly Catalog[],
   modulePreloads?: ReadonlyMap<string, string>,
+  startPageMarkup?: string,
 ): void {
   const indexHtmlPath = resolve(outDir, 'index.html');
   if (!existsSync(indexHtmlPath)) {
@@ -81,6 +82,7 @@ export function writeStaticRouteEntries(
     outDir,
     listSeoRouteMetadata(publicCatalogs, modulePreloads),
     `${CANONICAL_ORIGIN}${resolveDeploymentBase()}`,
+    startPageMarkup,
   );
 }
 
@@ -125,10 +127,8 @@ export function pruneUndeliveredCatalogFiles(
  * Chunk seiner Seite (GSPP-506), sodass ein Direktaufruf ihn parallel zum
  * Hauptchunk lädt. Pfade tragen die aufgelöste Deployment-Basis.
  *
- * `dist/index.html` erhält zuletzt im leeren `#root` das serverseitig
- * gerenderte Markup der Startseite. Routen-Einstiege und `404.html` entstehen
- * vorher aus derselben Vorlage und bleiben ohne dieses Markup, damit kein
- * anderer Pfad kurz die Startseite zeigt.
+ * Die Startseite erhält das serverseitig gerenderte Markup und Links auf die übrigen
+ * Sitemap-Einstiege. Der SPA-Fallback ist eine Kopie der fertigen Startseite.
  */
 export function spaFallbackPlugin(
   options: {
@@ -187,15 +187,13 @@ export function spaFallbackPlugin(
       const markup = options.startPageMarkup ?? renderedStartPage;
       const indexHtmlPath = resolve(outDir, 'index.html');
       if (markup !== undefined) {
-        // Jeder Aufruf schreibt Einstiege und Fallback aus der Vorlage ohne Startseiten-Markup.
+        // Wiederholte Aufrufe verwenden die Vorlage mit leerem App-Root.
         if (startPageTemplate === undefined) startPageTemplate = readFileSync(indexHtmlPath, 'utf8');
         else writeFileSync(indexHtmlPath, startPageTemplate, 'utf8');
       }
       pruneUndeliveredCatalogFiles(outDir);
-      writeStaticRouteEntries(outDir, options.catalogs, modulePreloads);
+      writeStaticRouteEntries(outDir, options.catalogs, modulePreloads, markup);
       writeSpaFallbackFile(outDir);
-      // Erst nach Routen-Einstiegen und Fallback: Nur `/` trägt das Markup der Startseite.
-      if (markup !== undefined) writeStartPageMarkup(outDir, markup);
       writeSitemapFile(outDir);
       writeFileSync(resolve(outDir, 'robots.txt'), [
         'User-agent: *',
