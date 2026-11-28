@@ -8,6 +8,7 @@ import type { Catalog } from './src/domain/models.ts';
 import {
   STATIC_CONTENT_TITLES, listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries,
 } from './scripts/seoRouteEntries.ts';
+import { compareStringsByCodeUnit } from './src/domain/codeUnitOrder.mjs';
 import { listCatalogArtifactFileNames, listSupportedCatalogs } from './src/domain/sourceRegistry.mjs';
 import { LAZY_ROUTE_MODULES } from './src/app/lazyRouteModules.mjs';
 import { catalogFreshnessPlugin } from './scripts/check-catalog-freshness.mjs';
@@ -100,7 +101,8 @@ export function pruneUndeliveredCatalogFiles(
   const delivered = new Set(deliveredFileNames);
   const removed = readdirSync(dataDir)
     .filter((name) => CATALOG_ARTIFACT_FILE_PATTERN.test(name) && !delivered.has(name))
-    .sort();
+    // Der Code-Unit-Komparator bewahrt die bisherige implizite Sortiersemantik für Strings.
+    .sort(compareStringsByCodeUnit);
   for (const name of removed) rmSync(resolve(dataDir, name));
   return removed;
 }
