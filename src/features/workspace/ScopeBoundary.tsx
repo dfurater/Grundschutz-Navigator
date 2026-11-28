@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/Button';
 import {
   SCOPE_BOUNDARY_DETAILS, scopeBoundaryInput, scopeBoundarySourceText, scopeBoundaryState,
-  boundaryDraftBase, startBoundaryDraft, type ScopeBoundaryDraft, type ScopeBoundaryInput, type ScopeBoundaryItem,
+  boundaryDraftBase, boundaryItem, startBoundaryDraft, type ScopeBoundaryDraft, type ScopeBoundaryInput,
 } from '@/domain/scopeBoundary';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -37,7 +37,7 @@ function boundaryAction(writable: boolean, present: boolean): string {
 
 /** Karte „Abgrenzung“ der Anwendungsbereichsübersicht; der Quellenstand stammt nur aus `source`, nie aus `savedAt`. */
 export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope: WorkspaceScope; writable: boolean; onEdit: (trigger: HTMLButtonElement) => void }>) {
-  const item: ScopeBoundaryItem | undefined = scope.items[0];
+  const item = boundaryItem(scope.items);
   const state = scopeBoundaryState(item);
   const source = scopeBoundarySourceText(item?.source);
   const responsibility = [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
@@ -124,7 +124,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
 
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
-      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{boundaryAction(writable, scope?.items[0] !== undefined)}</h1>
+      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{boundaryAction(writable, scope !== undefined && boundaryItem(scope.items) !== undefined)}</h1>
       <WorkspaceNotices />
       <form className="max-w-3xl space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={!writable || busy || !draft} className="space-y-4">

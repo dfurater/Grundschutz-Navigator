@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildScopeBoundary, scopeBoundaryInput } from '@/domain/scopeBoundary';
+import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { LocalId, ScopeId, VerbundId, WorkspaceBackup, WorkspaceScope } from '@/domain/workspaceModel';
 import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixtures';
 import {
@@ -28,10 +29,10 @@ const stand = {
 function bundle(): WorkspaceBackup {
   return {
     format: 'gspp-workspace', methodikScopes: [],
-    storageSchemaVersion: 6,
+    storageSchemaVersion: 7,
     verbuende: [{ verbundId, name: 'Test', createdAt: timestamp, savedAt: timestamp }],
     documents: [{
-      localId, verbundId, storageSchemaVersion: 6, rootType: 'catalog', oscalVersion: '1.1.3',
+      localId, verbundId, storageSchemaVersion: 7, rootType: 'catalog', oscalVersion: '1.1.3',
       trustClass: 'class-2-local-user', documentState: 'export-ready', createdAt: timestamp, savedAt: timestamp, source,
     }],
     drafts: [],
@@ -46,7 +47,7 @@ function bundle(): WorkspaceBackup {
       { localId, sequence: 4, kind: 'decision', createdAt: timestamp, decision: 'withdrawn', stand, withdraws: { sequence: 3, actionUuid } },
     ],
     reviewBaseline: [{ localId, sequence: 1, stand, source }],
-    workspaceMeta: [{ id: 'workspace', databaseId: '66666666-6666-4666-8666-666666666666', storageSchemaVersion: 6, createdAt: timestamp, savedAt: timestamp }],
+    workspaceMeta: [{ id: 'workspace', databaseId: '66666666-6666-4666-8666-666666666666', storageSchemaVersion: 7, createdAt: timestamp, savedAt: timestamp }],
   };
 }
 
@@ -76,7 +77,7 @@ const rejected: readonly (readonly [string, Mutation])[] = [
   ['baseline-fehlt', (b) => ({ ...b, reviewBaseline: undefined })],
 ];
 
-describe('workspace backup structure v6', () => {
+describe('workspace backup structure v7', () => {
   it('akzeptiert Trail, Entscheidungen und Vergleichsbasis in Dokumentreihenfolge', () => {
     expect(validWorkspaceBackupStructure(bundle())).toBe(true);
   });
@@ -90,7 +91,7 @@ describe('workspace backup structure v6', () => {
     expect(adoptAnyBackup(single)).toBe(single);
     // Eine Verbundsicherung mit Metadaten ist weder die eine noch die andere Art.
     expect(adoptAnyBackup({ ...whole, format: 'gspp-workspace-verbund' })).toBeNull();
-    for (const value of [{ ...whole, format: 'gspp-other' }, { ...whole, storageSchemaVersion: 7 }, null, []]) expect(adoptAnyBackup(value)).toBeNull();
+    for (const value of [{ ...whole, format: 'gspp-other' }, { ...whole, storageSchemaVersion: 8 }, null, []]) expect(adoptAnyBackup(value)).toBeNull();
   });
 
   it.each(rejected)('weist %s ab', (_name, mutate) => {
@@ -109,7 +110,7 @@ describe('workspace backup structure v6', () => {
   });
 
   it('validiert inkrementell in Abhängigkeitsreihenfolge', () => {
-    const validator = createWorkspaceStructureValidator(6);
+    const validator = createWorkspaceStructureValidator(7);
     const backup = bundle();
     for (const row of backup.verbuende) expect(validator.verbuende(row)).toBe(true);
     for (const row of backup.documents) expect(validator.documents(row)).toBe(true);
@@ -181,7 +182,7 @@ describe('requirementPackage im Verbund (v5)', () => {
   });
 });
 
-describe('Abgrenzung im Anwendungsbereich (v6)', () => {
+describe('Abgrenzung im Anwendungsbereich', () => {
   const scopeId = '77777777-7777-4777-8777-777777777777' as ScopeId;
   const item = buildScopeBoundary('88888888-8888-4888-8888-888888888888', { ...scopeBoundaryInput(undefined), organization: 'Verwaltung', sourceLabel: 'Abgrenzung v2', sourceIssuedAt: '2026-10-22', role: 'ISB', party: 'SiOrg' });
   const scope = { scopeId, name: 'Bereich', createdAt: timestamp, savedAt: timestamp, items: [item], evidence: [] } as unknown as WorkspaceScope;
@@ -215,5 +216,73 @@ describe('Abgrenzung im Anwendungsbereich (v6)', () => {
     expect(createWorkspaceStructureValidator(5).methodikScopes({ ...scope, items: [] })).toBe(true);
     const v5 = { ...withScope({ ...scope, items: [] }), storageSchemaVersion: 5 };
     expect(adoptAnyBackup({ ...v5, documents: v5.documents.map((row) => ({ ...row, storageSchemaVersion: 5 })), workspaceMeta: v5.workspaceMeta.map((row) => ({ ...row, storageSchemaVersion: 5 })) })).not.toBeNull();
+  });
+});
+
+describe('Kontexteinträge im Anwendungsbereich (v7)', () => {
+  const scopeId = '77777777-7777-4777-8777-777777777777' as ScopeId;
+  const ID = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  const entry = (category: ScopeContextItem['category'], id: number, overrides: Record<string, unknown> = {}) => ({
+    itemId: ID(id), category, details: {}, evidenceIds: [], conflictsWith: [], supersedes: [], ...overrides,
+  }) as ScopeContextItem;
+  const boundary = buildScopeBoundary(ID(50), scopeBoundaryInput(undefined));
+  const items = [boundary, entry('policy', 1, { content: 'Leitlinie 2026' }), entry('policy', 2, { supersedes: [ID(1)] }), entry('roles', 3, { conflictsWith: [ID(2)], reviewDueAt: '2027-01-31' }), entry('leadership-input', 4, { details: { purpose: 'other' } })];
+  const scope = (rowItems: readonly unknown[], extra: Record<string, unknown> = {}) => ({ scopeId, name: 'Bereich', createdAt: timestamp, savedAt: timestamp, items: rowItems, evidence: [], ...extra });
+  const whole = (row: unknown): Record<string, unknown> => {
+    const backup = bundle();
+    return { ...backup, methodikScopes: [row], verbuende: [{ ...backup.verbuende[0], scopeId }] };
+  };
+  const partition = (row: unknown): Record<string, unknown> => {
+    const verbund: Record<string, unknown> = { ...whole(row), format: 'gspp-workspace-verbund' };
+    delete verbund.workspaceMeta;
+    return verbund;
+  };
+  const atVersion = (backup: Record<string, unknown>, version: number) => ({
+    ...backup, storageSchemaVersion: version,
+    documents: (backup.documents as object[]).map((row) => ({ ...row, storageSchemaVersion: version })),
+    ...(backup.workspaceMeta ? { workspaceMeta: (backup.workspaceMeta as object[]).map((row) => ({ ...row, storageSchemaVersion: version })) } : {}),
+  });
+
+  it('nimmt Abgrenzung und Kontexteinträge mit Ersetzung im Gesamt- und Verbundbündel an', () => {
+    expect(validWorkspaceBackupStructure(whole(scope(items)))).toBe(true);
+    expect(validVerbundBackupStructure(partition(scope(items)))).toBe(true);
+    expect(adoptAnyBackup(whole(scope(items)))).not.toBeNull();
+  });
+
+  it('lehnt beide Bündel bei Kategorie-, Feld-, Kennungs-, Singleton-, Zyklus-, Beleg- und Größenverstoß vollständig ab', () => {
+    const invalid = [
+      scope([...items, entry('context', 5, { category: 'risk' })]),
+      scope([...items, entry('context', 5, { details: { extra: '' } })]),
+      scope([...items, entry('context', 5, { extra: true })]),
+      scope([...items, entry('context', 1)]),
+      scope([...items, entry('policy', 5)]),
+      scope([...items, entry('communication', 5), entry('communication', 6)]),
+      scope([...items, entry('roles', 5, { supersedes: [ID(6)] }), entry('roles', 6, { supersedes: [ID(5)] })]),
+      scope([...items, entry('roles', 5, { supersedes: [ID(1)] })]),
+      scope([...items, entry('roles', 5, { conflictsWith: [ID(5)] })]),
+      scope([...items, entry('roles', 5, { evidenceIds: [ID(9)] })]),
+      scope(items, { evidence: [{ evidenceId: ID(9) }] }),
+      scope([...items, entry('context', 5, { content: 'x'.repeat(10 * 1024 * 1024) })]),
+    ];
+    for (const row of invalid) {
+      expect(validWorkspaceBackupStructure(whole(row))).toBe(false);
+      expect(validVerbundBackupStructure(partition(row))).toBe(false);
+      expect(adoptAnyBackup(whole(row))).toBeNull();
+      expect(adoptAnyBackup(partition(row))).toBeNull();
+    }
+  });
+
+  it('übernimmt Bündel der Versionen 4 bis 6 nur mit den damals zulässigen Einträgen', () => {
+    for (const version of [4, 5]) {
+      expect(adoptAnyBackup(atVersion(whole(scope([])), version))).not.toBeNull();
+      expect(adoptAnyBackup(atVersion(partition(scope([])), version))).not.toBeNull();
+      expect(adoptAnyBackup(atVersion(whole(scope([boundary])), version))).toBeNull();
+    }
+    expect(adoptAnyBackup(atVersion(whole(scope([boundary])), 6))).not.toBeNull();
+    expect(adoptAnyBackup(atVersion(partition(scope([boundary])), 6))).not.toBeNull();
+    expect(adoptAnyBackup(atVersion(whole(scope(items)), 6))).toBeNull();
+    expect(adoptAnyBackup(atVersion(partition(scope([entry('roles', 3)])), 6))).toBeNull();
+    expect(createWorkspaceStructureValidator(6).methodikScopes(scope([entry('roles', 3)]))).toBe(false);
+    expect(createWorkspaceStructureValidator(7).methodikScopes(scope(items))).toBe(true);
   });
 });

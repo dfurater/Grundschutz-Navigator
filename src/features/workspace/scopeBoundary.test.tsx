@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildScopeUrl, buildWorkspaceIndexUrl } from '@/app/routes';
-import { buildScopeBoundary, scopeBoundaryInput } from '@/domain/scopeBoundary';
+import { boundaryItem, buildScopeBoundary, scopeBoundaryInput } from '@/domain/scopeBoundary';
 import type { WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
 import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark as main, renderWorkspaceArea as renderArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
@@ -103,7 +103,7 @@ describe('Abgrenzung des Anwendungsbereichs', () => {
     expect(load).toBeEnabled();
     fireEvent.click(within(main()).getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(within(main()).getByRole('button', { name: 'Speichern' })).toBeEnabled());
-    expect((await readStore((store) => store.listScopes()))[0].items[0]?.details.interfaces).toBe('Neu');
+    expect(boundaryItem((await readStore((store) => store.listScopes()))[0].items)?.details.interfaces).toBe('Neu');
     fireEvent.click(load);
     expect(within(main()).getByLabelText('Schnittstellen')).toHaveValue('Neu');
     type('Ausschlüsse', 'Messstellenbetrieb');
@@ -130,7 +130,7 @@ describe('Abgrenzung des Anwendungsbereichs', () => {
     await waitFor(() => expect(within(main()).getByText('Mitglied')).toBeInTheDocument());
     fireEvent.click(within(main()).getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(within(main()).queryByRole('heading', { level: 1, name: 'Abgrenzung erfassen' })).toBeNull());
-    expect((await readStore((store) => store.listScopes()))[0].items[0]?.details.interfaces).toBe('Portal');
+    expect(boundaryItem((await readStore((store) => store.listScopes()))[0].items)?.details.interfaces).toBe('Portal');
   });
 
   it('behält eine ungespeicherte Eingabe über einen Routenwechsel', async () => {

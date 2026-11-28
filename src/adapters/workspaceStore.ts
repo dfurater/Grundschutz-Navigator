@@ -22,7 +22,8 @@ import { exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVe
 import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspaceStorageFailure';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
-import { buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
+import { boundaryItem, buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
+import { normalizeScopeItem, validScopeItem, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
 import { validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
 import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
@@ -49,7 +50,7 @@ export const WORKSPACE_SCHEMA_V3 = Object.freeze({
   workspaceMeta: 'id',
 });
 
-/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry in `methodikScopes.items`. */
+/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry and v7 only the context entries in `methodikScopes.items`. */
 export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
 
 export const WORKSPACE_SCHEMA_V1 = Object.freeze({
@@ -206,7 +207,7 @@ export class WorkspaceStore {
   /** Declared steps share one atomic versionchange transaction. */
   private static declareVersions(db: Dexie): void {
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
-    for (const version of [2, 3, 4, 5, STORAGE_SCHEMA_VERSION]) {
+    for (const version of [2, 3, 4, 5, 6, STORAGE_SCHEMA_VERSION]) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {
         try { await migrateWorkspaceStorage(transaction, version - 1, version); }
         catch { reject('WORKSPACE_MIGRATION_FAILED'); }
@@ -309,13 +310,33 @@ export class WorkspaceStore {
   saveScopeBoundary(scopeId: ScopeId, expectedSavedAt: string, input: ScopeBoundaryInput): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
-      const item = buildScopeBoundary(scope.items[0]?.itemId ?? crypto.randomUUID(), input);
+      const current = boundaryItem(scope.items);
+      const item = buildScopeBoundary(current?.itemId ?? crypto.randomUUID(), input);
       if (!item) reject('WORKSPACE_SCOPE_INVALID');
-      const updated: WorkspaceScope = { ...writtenRow(scope), items: [item], savedAt: stamp };
-      if (!validWorkspaceScope(updated)) reject('WORKSPACE_SCOPE_INVALID');
-      await this.scopes.put(updated);
-      return updated;
+      return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [item, ...scope.items], stamp);
     });
+  }
+
+  /**
+   * Legt einen Kontexteintrag an oder überarbeitet ihn unter derselben `itemId` und Kategorie, unter CAS auf `savedAt`
+   * des Anwendungsbereichs. Einzelne Einträge werden nie entfernt; Korrekturen ersetzen über `supersedes`.
+   */
+  saveScopeItem(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem): Promise<WorkspaceResult<WorkspaceScope>> {
+    return this.write(async stamp => {
+      const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
+      const item = normalizeScopeItem(input);
+      if (!validScopeItem(item)) reject('WORKSPACE_SCOPE_INVALID');
+      const current = scope.items.find(row => row.itemId === item.itemId);
+      if (current && current.category !== item.category) reject('WORKSPACE_SCOPE_INVALID');
+      return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
+    });
+  }
+
+  private async putScopeItems(scope: WorkspaceScope, items: readonly ScopeItem[], stamp: string): Promise<WorkspaceScope> {
+    const updated: WorkspaceScope = { ...writtenRow(scope), items, savedAt: stamp };
+    if (!validWorkspaceScope(updated)) reject('WORKSPACE_SCOPE_INVALID');
+    await this.scopes.put(updated);
+    return updated;
   }
 
   private async expectedScope(expected: ScopeSnapshot): Promise<WorkspaceScope> {
