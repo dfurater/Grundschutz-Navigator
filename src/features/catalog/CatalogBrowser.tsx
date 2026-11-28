@@ -23,6 +23,7 @@ import { CatalogTargetNotFound } from './CatalogTargetNotFound';
 import { CatalogDetailPage, CatalogDetailPanel } from './CatalogDetailPanel';
 import { CatalogMobileList, type CatalogMobileListHandle } from './CatalogMobileList';
 import { CatalogToolbar } from './CatalogToolbar';
+import { catalogLabelOf } from './catalogShortTitle';
 import { ControlTable } from './ControlTable';
 import type { FilterPanelProps } from './FilterPanel';
 
@@ -181,7 +182,7 @@ export function CatalogBrowser() {
     return (
       <>
         <PageTitle title={PAGE_TITLES.catalog} />
-        <div className="flex-1 flex items-center justify-center min-h-[50vh] md:min-h-0">
+        <div key="catalog-loading" className="flex-1 flex items-center justify-center min-h-[calc(100dvh-3.5rem)] md:min-h-0">
           <div className="text-center">
             <div className="inline-block w-6 h-6 border-2 border-[var(--color-border-strong)] border-t-[var(--color-primary-main)] rounded-full animate-spin" />
             <p className="text-sm text-[var(--color-text-secondary)] mt-3">
@@ -260,6 +261,7 @@ export function CatalogBrowser() {
         <div hidden={showDetailAsPage} className="flex-1 min-w-0 flex flex-col md:overflow-hidden">
           <CatalogToolbar
             title={scopeTitle.heading}
+            catalogLabel={catalogLabelOf(catalog)}
             filteredCount={filtered.length}
             totalCount={totalCount}
             hasActiveFilters={hasActiveFilters}
