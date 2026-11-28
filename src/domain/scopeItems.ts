@@ -38,8 +38,8 @@ interface ScopeItemOf<C extends ScopeItemCategory> {
   readonly category: C;
   readonly content?: string;
   readonly details: ScopeItemDetails<C>;
-  readonly source?: ScopeBoundaryItem['source'];
-  readonly responsibility?: ScopeBoundaryItem['responsibility'];
+  readonly source?: NonNullable<ScopeBoundaryItem['source']>;
+  readonly responsibility?: NonNullable<ScopeBoundaryItem['responsibility']>;
   readonly evidenceIds: readonly [];
   readonly conflictsWith: readonly string[];
   /** Ersetzte Einträge derselben Kategorie; ein ersetzter Eintrag ist nicht mehr aktiv. */

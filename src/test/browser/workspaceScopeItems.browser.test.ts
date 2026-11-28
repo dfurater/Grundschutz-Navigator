@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { importClass2OscalDocument } from '@/adapters/oscalImportGate';
 import { document, open, value } from '@/test/browser/workspaceStoreFixtures';
+import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 
 const SECRET = 'SECRET_ENTRY_TEXT';
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -142,4 +144,29 @@ it('transportiert die Einträge im Gesamt- und Verbundbackup und behält beim Ve
 
   value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(whole)))));
   expect(value(await store.listScopes())[0].items).toEqual(saved.items);
+});
+
+it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im eigenen Anwendungsbereich', async () => {
+  const { store, scope, verbund } = await seeded();
+  const imported = await importClass2OscalDocument(new TextEncoder().encode(JSON.stringify(makeProcessCiaSsp('1.2.2'))), { trustClass: 'class-2-local-user' });
+  if (!imported.ok) throw new Error(imported.diagnostic.code);
+  const ssp = value(await store.addDocument(verbund.verbundId, imported.document));
+  const catalog = value(await store.listDocuments(verbund.verbundId)).find(row => row.rootType === 'catalog')!;
+  const other = value(await store.createScope('Fremd'));
+  const foreign = value(await store.createVerbund('Fremdverbund', other));
+  const foreignSsp = value(await store.addDocument(foreign.verbundId, imported.document));
+  const processUuid = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const input = (process: Record<string, string>) => entry('leadership-input', { details: { purpose: 'process-protection', process } });
+  let current = value(await store.listScopes()).find(row => row.scopeId === scope.scopeId)!;
+  const before = value(await store.exportBackup());
+  for (const process of [
+    { verbundId: foreign.verbundId, sspLocalId: foreignSsp.localId, processUuid },
+    { verbundId: verbund.verbundId, sspLocalId: foreignSsp.localId, processUuid },
+    { verbundId: verbund.verbundId, sspLocalId: catalog.localId, processUuid },
+    { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: crypto.randomUUID() },
+    { verbundId: crypto.randomUUID(), sspLocalId: ssp.localId, processUuid },
+  ]) expect(await store.saveScopeItem(scope.scopeId, current.savedAt, input(process))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  expect(value(await store.exportBackup())).toBe(before);
+  current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, input({ verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: processUuid.toUpperCase() })));
+  expect(current.items).toHaveLength(1);
 });

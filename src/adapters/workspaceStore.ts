@@ -23,7 +23,9 @@ import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspace
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
-import { normalizeScopeItem, validScopeItem, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
+import { normalizeScopeItem, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
+import { readSspValue } from '@/domain/sspAuthoring';
 import { validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
 import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
@@ -328,8 +330,20 @@ export class WorkspaceStore {
       if (!validScopeItem(item)) reject('WORKSPACE_SCOPE_INVALID');
       const current = scope.items.find(row => row.itemId === item.itemId);
       if (current && current.category !== item.category) reject('WORKSPACE_SCOPE_INVALID');
+      if (item.category === 'leadership-input' && item.details.process && !await this.processInScope(scopeId, item.details.process)) reject('WORKSPACE_SCOPE_INVALID');
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
     });
+  }
+
+  /** Prozessbezug einer Leitungsvorgabe: Verbund des Bereichs, SSP dieses Verbunds und `business-process`-Komponente dieser SSP. */
+  private async processInScope(scopeId: ScopeId, process: ScopeItemProcess): Promise<boolean> {
+    const verbund = await this.verbuende.get(process.verbundId as VerbundId);
+    const ssp = await this.documents.get(process.sspLocalId as LocalId);
+    if (verbund?.scopeId !== scopeId || ssp?.verbundId !== verbund.verbundId || ssp.rootType !== 'system-security-plan') return false;
+    const components = readSspValue(ssp.source, ['system-implementation', 'components']);
+    const key = process.processUuid.toLowerCase();
+    return Array.isArray(components) && components.some(component => isJsonObject(component)
+      && component.type === BUSINESS_PROCESS_COMPONENT_TYPE && typeof component.uuid === 'string' && component.uuid.toLowerCase() === key);
   }
 
   private async putScopeItems(scope: WorkspaceScope, items: readonly ScopeItem[], stamp: string): Promise<WorkspaceScope> {
