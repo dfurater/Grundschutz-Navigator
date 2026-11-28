@@ -340,6 +340,23 @@ describe('writeSeoRouteEntries', () => {
     }
   });
 
+  const canonicalLink = '<link rel="canonical" href="https://example.com/" />';
+  const root = '<div id="root"></div>';
+  it.each([
+    [HTML.replace('</head>', canonicalLink.repeat(2) + '</head>'), /at most one canonical/],
+    [HTML.replace(/<title[^>]*>[^<]*<\/title>/, ''), /exactly one <title>/],
+    [HTML.replace('</head>', '<title>Duplicate</title></head>'), /exactly one <title>/],
+    [HTML.replace(root, ''), /exactly one <div id="root">/],
+    [HTML.replace(root, root.repeat(2)), /exactly one <div id="root">/],
+  ])('rejects an invalid canonical, title or app root without changing any output (%#)', (template, error) => {
+    const directory = tempDir(template);
+
+    expect(() => writeSeoRouteEntries(directory, listSeoRouteMetadata([]), BASE_URL)).toThrow(error);
+
+    expect(readdirSync(directory)).toEqual(['index.html']);
+    expect(readFileSync(join(directory, 'index.html'), 'utf8')).toBe(template);
+  });
+
   it('fails safely on a missing index and writes identical bytes on repeated calls', () => {
     expect(() => writeSeoRouteEntries(tempDir(null), listSeoRouteMetadata([]), BASE_URL)).toThrow(/without build output/);
     const directory = tempDir();
