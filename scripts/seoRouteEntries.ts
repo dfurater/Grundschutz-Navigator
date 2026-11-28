@@ -9,6 +9,7 @@ import {
 import {
   HOME_OG_TITLE, PAGE_TITLES, PRODUCT_TITLE, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR,
 } from '../src/app/pageTitles.ts';
+import { extractSeoTitleFields } from './check-seo-titles.mjs';
 import { injectStartPageMarkup } from './startPagePrerender.ts';
 
 // Die Vite-Konfiguration wird vor dem Vite-Aliashook gebündelt. Die bestehende
@@ -34,9 +35,6 @@ export const STATIC_CONTENT_TITLES = {
   '/impressum': PAGE_TITLES.imprint,
   '/lizenzen': PAGE_TITLES.licenses,
 } as const;
-
-/** Meta-Description der Startseite; gleichlautend in `index.html` für den Dev-Server. */
-const HOME_DESCRIPTION = 'Grundschutz++ Navigator: BSI-Anwenderkatalog durchsuchen, filtern und exportieren.';
 
 /** Meta-Description und statischer Einleitungstext je fester Inhaltsroute. */
 const STATIC_CONTENT_DESCRIPTIONS: Record<keyof typeof STATIC_CONTENT_TITLES, string> = {
@@ -122,7 +120,7 @@ export function listSeoRouteMetadata(
   ];
   const supportedKeys = new Set(listSupportedCatalogs().map(entry => entry.catalogKey));
   return [
-    { path: '/', title: HOME_OG_TITLE, description: HOME_DESCRIPTION, links: homeLinks },
+    { path: '/', title: HOME_OG_TITLE, links: homeLinks },
     ...staticEntries,
     ...catalogs.flatMap(catalog => {
       if (!supportedKeys.has(catalog.catalogKey)) {
@@ -143,11 +141,11 @@ function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
   for (const practice of catalog.practices) {
     for (const group of [practice, ...practice.topics]) {
       if (group.id) {
-        const kind = group === practice ? 'Praktik' : 'Thema';
+        const context = group === practice ? 'Praktik in ' : 'Thema in der Praktik ' + practice.title + ' · ';
         entries.push({
           path: buildGroupUrl(catalog.catalogKey, group.id),
           title: group.title + TITLE_PARENT_SEPARATOR + catalogTitle,
-          description: group.title + ' (' + kind + ' in ' + catalogTitle + '): Anforderungen durchsuchen, filtern und exportieren.',
+          description: group.title + ' (' + context + catalogTitle + '): Anforderungen durchsuchen, filtern und exportieren.',
         });
       }
     }
@@ -205,7 +203,6 @@ function replaceTitle(html: string, title: string): string {
 function renderStaticContent(
   html: string,
   entry: SeoRouteMetadata,
-  heading: string,
   base: URL,
   startPageMarkup?: string,
 ): string {
@@ -214,13 +211,13 @@ function renderStaticContent(
   const linkList = links.length === 0 ? '' : '<ul data-sitemap-links>' + links.join('') + '</ul>';
   if (startPageMarkup !== undefined) return injectStartPageMarkup(html, startPageMarkup, linkList);
 
-  // Das generierte <main> enthält kein <div>; wiederholte Aufrufe ersetzen den gesamten Root-Inhalt.
-  const roots = html.match(/<div id="root">(?:<main>.*?<\/main>)?<\/div>/gs) ?? [];
-  if (roots.length !== 1) throw new Error('Expected exactly one <div id="root">');
+  const isHome = entry.path === '/';
+  const heading = isHome ? PRODUCT_TITLE : entry.title;
+  const description = isHome ? extractSeoTitleFields(html).description : entry.description;
   const content = '<main><h1>' + escapeAttribute(heading) + '</h1>'
-    + (entry.description === undefined ? '' : '<p>' + escapeAttribute(entry.description) + '</p>')
+    + (description === undefined ? '' : '<p>' + escapeAttribute(description) + '</p>')
     + linkList + '</main>';
-  return html.replace(roots[0], () => '<div id="root">' + content + '</div>');
+  return injectStartPageMarkup(html, content);
 }
 
 function outputPath(outDir: string, route: string): string {
@@ -282,17 +279,8 @@ function routeUrl(path: string, base: URL): string {
   return new URL(path === '/' ? '' : path.slice(1) + '/', base).href;
 }
 
-/**
- * Ein Einstieg: `<title>` im Format von `PageTitle`, Meta-Description, Canonical,
- * OG-Titel, -URL und -Bild, statischer Inhalt im App-Root und bei Lazy-Routen das
- * `modulepreload`.
- */
-function renderRouteEntry(
-  template: string,
-  entry: SeoRouteMetadata,
-  base: URL,
-  startPageMarkup?: string,
-): string {
+/** Gemeinsamer HTML-Kopf für Routeneinstieg und Startseiten-Fallback. */
+function renderRouteHead(template: string, entry: SeoRouteMetadata, base: URL): string {
   if (!entry.title.trim()) throw new Error('SEO title must not be empty');
   const url = routeUrl(entry.path, base);
   const image = new URL(OG_IMAGE_FILE, base).href;
@@ -306,11 +294,23 @@ function renderRouteEntry(
   html = replaceTitle(html, isHome ? PRODUCT_TITLE : entry.title + TITLE_PARENT_SEPARATOR + PRODUCT_TITLE);
   if (!isHome && entry.description !== undefined) html = replaceMetaTag(html, 'description', entry.description);
   html = setCanonical(html, url);
-  html = renderStaticContent(html, entry, isHome ? PRODUCT_TITLE : entry.title, base, isHome ? startPageMarkup : undefined);
   if (entry.modulePreload === undefined) return html;
   if (!MODULE_PRELOAD_PATH.test(entry.modulePreload)) throw new Error('Unsafe module preload path');
   // Die Deployment-Basis steckt im kanonischen Basispfad (`resolveDeploymentBase()`).
   return addHeadLink(html, 'modulepreload', base.pathname + entry.modulePreload);
+}
+
+function readSeoTemplate(root: string): string {
+  const indexPath = resolve(root, 'index.html');
+  if (!existsSync(indexPath)) {
+    throw new Error('Cannot create static route entries without build output at ' + indexPath);
+  }
+  assertExistingPath(root, indexPath);
+  const indexHtml = readFileSync(indexPath, 'utf8');
+  // Das generierte statische <main> enthält kein <div>; bei Wiederholung wird es vollständig entfernt.
+  const roots = indexHtml.match(/<div id="root">(?:<main>.*?<\/main>)?<\/div>/gs) ?? [];
+  if (roots.length !== 1) throw new Error('Expected exactly one <div id="root">');
+  return indexHtml.replace(roots[0], '<div id="root"></div>');
 }
 
 /** Alle HTML-Köpfe und Pfade vorbereiten und prüfen, bevor die erste Datei entsteht. */
@@ -321,19 +321,20 @@ export function writeSeoRouteEntries(
   startPageMarkup?: string,
 ): void {
   const root = resolve(outDir);
-  const indexPath = resolve(root, 'index.html');
-  if (!existsSync(indexPath)) {
-    throw new Error('Cannot create static route entries without build output at ' + indexPath);
-  }
-  assertExistingPath(root, indexPath);
-  const template = readFileSync(indexPath, 'utf8');
+  const template = readSeoTemplate(root);
   const files = new Map<string, { path: string; html: string }>();
   const base = canonicalBaseUrl(baseUrl);
   for (const entry of entries) {
     const path = outputPath(root, entry.path);
     const key = pathKey(path);
     if (files.has(key)) throw new Error('SEO output path collision');
-    files.set(key, { path, html: renderRouteEntry(template, entry, base, startPageMarkup) });
+    const html = renderRouteHead(template, entry, base);
+    const isHome = entry.path === '/';
+    if (isHome) {
+      const fallbackPath = resolve(root, '404.html');
+      files.set(pathKey(fallbackPath), { path: fallbackPath, html });
+    }
+    files.set(key, { path, html: renderStaticContent(html, entry, base, isHome ? startPageMarkup : undefined) });
   }
   for (const { path } of files.values()) {
     assertExistingPath(root, path);

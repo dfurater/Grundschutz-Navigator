@@ -18,7 +18,6 @@ import {
   resolveDeploymentBase,
   spaFallbackPlugin,
   trailingSlashRedirect,
-  writeSpaFallbackFile,
   writeSitemapFile,
   writeStaticRouteEntries,
 } from './vite.config';
@@ -26,6 +25,7 @@ import { createRequire } from 'node:module';
 import { assertChecksumsManifest, parseChecksumsManifest, sha256Hex } from './scripts/deployChecksums.mjs';
 import { LAZY_ROUTE_MODULES } from './src/app/lazyRouteModules.mjs';
 import { HOME_OG_TITLE } from './src/app/pageTitles';
+import { buildVerbundUrl, buildWorkspaceIndexUrl } from './src/app/routes';
 
 // jsdom ist als Dev-Dependency vorhanden (Vitest-jsdom-Umgebung), bringt aber
 // keine Typen mit. Der Laufzeit-Import über createRequire hält die
@@ -112,7 +112,7 @@ function entryFileForRoute(route: string): string {
 
 function expectedEntryFiles(): string[] {
   const catalogs = loadPublicSeoCatalogs(resolve(import.meta.dirname, 'public/data'));
-  return listSeoRouteMetadata(catalogs).map(entry => entryFileForRoute(entry.path)).sort();
+  return ['404.html', ...listSeoRouteMetadata(catalogs).map(entry => entryFileForRoute(entry.path))].sort();
 }
 
 describe('entryFileForRoute', () => {
@@ -291,24 +291,6 @@ describe('listCanonicalEntryRoutes', () => {
   });
 });
 
-describe('writeSpaFallbackFile', () => {
-  it('copies the built index.html to 404.html for GitHub Pages deep links', () => {
-    const distDir = createTempDistWithIndex();
-
-    writeSpaFallbackFile(distDir);
-
-    expect(readFileSync(join(distDir, '404.html'), 'utf8')).toBe(INDEX_HTML);
-  });
-
-  it('fails safely when the build output is missing', () => {
-    const distDir = createTempDistDir();
-
-    expect(() => writeSpaFallbackFile(distDir)).toThrow(
-      `Cannot create SPA fallback without build output at ${join(distDir, 'index.html')}`,
-    );
-  });
-});
-
 describe('writeStaticRouteEntries', () => {
   it('delivers route-specific OG metadata for every canonical entry', () => {
     const distDir = createTempDistWithIndex();
@@ -329,8 +311,8 @@ describe('writeStaticRouteEntries', () => {
     expect(existsSync(join(distDir, 'katalog/gspp/GC/index.html'))).toBe(true);
     expect(existsSync(join(distDir, 'katalog/gspp/kontrolle/80351189-6ffc-495e-a995-6219b9704724/index.html'))).toBe(true);
     expect(existsSync(join(distDir, 'katalog/index.html'))).toBe(false);
-    for (const path of ['mehr', 'verbund', 'anwendungsbereich']) {
-      expect(existsSync(join(distDir, path, 'index.html'))).toBe(false);
+    for (const route of ['/mehr', buildWorkspaceIndexUrl(), buildVerbundUrl('0e1d2c3b-4a59-4687-8796-a5b4c3d2e1f0')]) {
+      expect(existsSync(join(distDir, entryFileForRoute(route)))).toBe(false);
     }
   });
 
@@ -339,16 +321,18 @@ describe('writeStaticRouteEntries', () => {
     process.env.BUILD_BASE = '/preview';
     try {
       writeStaticRouteEntries(distDir, []);
-      writeSpaFallbackFile(distDir);
       const fallback = readFileSync(join(distDir, '404.html'), 'utf8');
       expect(fallback).toContain(`property="og:title" content="${HOME_OG_TITLE}"`);
       expect(fallback).toContain('property="og:url" content="https://gspp-navigator.furater.com/preview/"');
       expect(fallback).toContain('<link rel="canonical" href="https://gspp-navigator.furater.com/preview/" />');
       const search = readFileSync(join(distDir, 'suche/index.html'), 'utf8');
       expect(search).toContain('<link rel="canonical" href="https://gspp-navigator.furater.com/preview/suche/" />');
-      expect(fallback).toContain('<a href="/preview/suche/">Suche</a>');
+      const home = readFileSync(join(distDir, 'index.html'), 'utf8');
+      expect(home).toContain('<a href="/preview/suche/">Suche</a>');
+      expect(fallback).toContain('<div id="root"></div>');
+      expect(fallback).not.toContain('data-sitemap-links');
       expect(fallback).toContain('name="twitter:image" content="https://gspp-navigator.furater.com/preview/og-image.png"');
-      expect(fallback).toBe(readFileSync(join(distDir, 'index.html'), 'utf8'));
+      expect(fallback.split('</head>')[0]).toBe(home.split('</head>')[0]);
       expect(readFileSync(join(distDir, 'suche/index.html'), 'utf8')).toContain('content="https://gspp-navigator.furater.com/preview/suche/"');
       expect(existsSync(join(distDir, 'katalog/unknown/index.html'))).toBe(false);
     } finally {
@@ -501,7 +485,7 @@ describe('spaFallbackPlugin closeBundle', () => {
     expect(hashed.filter((path) => path.startsWith('data/catalog-wlan'))).toEqual([]);
   });
 
-  it('verbindet das Startseiten-Markup mit den Sitemap-Links und kopiert die Startseite als 404-Fallback', () => {
+  it('setzt das Startseiten-Markup und die Sitemap-Links nur in index.html ein', () => {
     const distDir = createTempDistDir();
     writeFileSync(join(distDir, 'index.html'), INDEX_HTML);
 
@@ -517,7 +501,11 @@ describe('spaFallbackPlugin closeBundle', () => {
     const homeHtml = readFileSync(join(distDir, 'index.html'), 'utf8');
     expect(homeHtml).toContain('<main>Start</main>');
     expect(homeHtml).toContain('<a href="/suche/">Suche</a>');
-    expect(readFileSync(join(distDir, '404.html'), 'utf8')).toBe(homeHtml);
+    const fallback = readFileSync(join(distDir, '404.html'), 'utf8');
+    expect(fallback.split('</head>')[0]).toBe(homeHtml.split('</head>')[0]);
+    expect(fallback).toContain('<div id="root"></div>');
+    expect(fallback).not.toContain('<main>Start</main>');
+    expect(fallback).not.toContain('data-sitemap-links');
     const searchHtml = readFileSync(join(distDir, 'suche/index.html'), 'utf8');
     expect(searchHtml).toContain('<h1>Suche</h1>');
     expect(searchHtml).not.toContain('<main>Start</main>');

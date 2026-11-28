@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, sep } from 'node:path';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { Catalog } from './src/domain/models.ts';
 import {
   STATIC_CONTENT_TITLES, listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries,
@@ -50,17 +50,6 @@ function listSupportedCatalogKeys(): string[] {
   return listSupportedCatalogs().flatMap((entry) =>
     entry.catalogKey !== undefined ? [entry.catalogKey] : [],
   );
-}
-
-export function writeSpaFallbackFile(outDir: string) {
-  const indexHtmlPath = resolve(outDir, 'index.html');
-  const fallbackHtmlPath = resolve(outDir, '404.html');
-
-  if (!existsSync(indexHtmlPath)) {
-    throw new Error(`Cannot create SPA fallback without build output at ${indexHtmlPath}`);
-  }
-
-  copyFileSync(indexHtmlPath, fallbackHtmlPath);
 }
 
 /**
@@ -128,7 +117,8 @@ export function pruneUndeliveredCatalogFiles(
  * Hauptchunk lädt. Pfade tragen die aufgelöste Deployment-Basis.
  *
  * Die Startseite erhält das serverseitig gerenderte Markup und Links auf die übrigen
- * Sitemap-Einstiege. Der SPA-Fallback ist eine Kopie der fertigen Startseite.
+ * Sitemap-Einstiege. Der SPA-Fallback übernimmt ihren HTML-Kopf und behält
+ * den leeren App-Root der Vorlage.
  */
 export function spaFallbackPlugin(
   options: {
@@ -193,7 +183,6 @@ export function spaFallbackPlugin(
       }
       pruneUndeliveredCatalogFiles(outDir);
       writeStaticRouteEntries(outDir, options.catalogs, modulePreloads, markup);
-      writeSpaFallbackFile(outDir);
       writeSitemapFile(outDir);
       writeFileSync(resolve(outDir, 'robots.txt'), [
         'User-agent: *',

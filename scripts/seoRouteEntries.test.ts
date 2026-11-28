@@ -21,7 +21,7 @@ const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
   JSDOM: new (html: string) => { window: { document: Document; DOMParser: typeof DOMParser; close(): void } };
 };
 const BASE_URL = 'https://gspp-navigator.furater.com/';
-const HTML = '<!doctype html><html><head><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="' + BASE_URL + '" /><meta name="description" content="Template description" /><meta property="og:description" content="Keep this" /><meta property="og:image" content="' + BASE_URL + 'og-image.png" /><meta name="twitter:image" content="' + BASE_URL + 'og-image.png" /><meta http-equiv="Content-Security-Policy" content="default-src &apos;self&apos;" /><title data-page-title-fallback>Grundschutz++ Navigator</title></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>';
+const HTML = '<!doctype html><html><head><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="' + BASE_URL + '" /><meta name="description" content="Template description" /><meta property="og:description" content="Keep this" /><meta property="og:image:alt" content="Preview" /><meta property="og:image" content="' + BASE_URL + 'og-image.png" /><meta name="twitter:image" content="' + BASE_URL + 'og-image.png" /><meta http-equiv="Content-Security-Policy" content="default-src &apos;self&apos;" /><title data-page-title-fallback>Grundschutz++ Navigator</title></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>';
 const directories: string[] = [];
 afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
@@ -78,13 +78,30 @@ describe('listSeoRouteMetadata', () => {
     }
     expect(entries).toContainEqual(entry('/katalog/gspp', 'Catalog', 'Catalog: Anforderungen nach Praktiken und Themen durchsuchen, filtern und exportieren. Kein Angebot des BSI.'));
     expect(entries).toContainEqual(entry('/katalog/gspp/GC', 'Governance | Catalog', 'Governance (Praktik in Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
-    expect(entries).toContainEqual(entry('/katalog/gspp/GC.1', 'Foundations | Catalog', 'Foundations (Thema in Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
+    expect(entries).toContainEqual(entry('/katalog/gspp/GC.1', 'Foundations | Catalog', 'Foundations (Thema in der Praktik Governance · Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
     expect(entries).toContainEqual(entry('/katalog/gspp/kontrolle/control-uuid', 'GC.1.1: ISMS | Catalog', 'GC.1.1: ISMS (Catalog)'));
     expect(entries).toContainEqual(entry('/katalog/gspp/kontrolle/root-control', 'ROOT.1: Root control | Catalog'));
     expect(entries[0].links).toEqual([
       { path: '/katalog/gspp', label: 'Catalog' },
       ...Object.entries(STATIC_CONTENT_TITLES).map(([path, label]) => ({ path, label })),
     ]);
+  });
+
+  it('uses the practice title to distinguish descriptions of topics with the same title', () => {
+    const raw = rawCatalog();
+    const secondPractice = structuredClone(raw.groups[0]);
+    secondPractice.id = 'BC';
+    secondPractice.title = 'Business Continuity';
+    secondPractice.groups[0].id = 'BC.1';
+    secondPractice.groups[0].controls = [];
+    raw.groups.push(secondPractice);
+    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: 'gspp' })]);
+    const first = entries.find(entry => entry.path === '/katalog/gspp/GC.1')?.description;
+    const second = entries.find(entry => entry.path === '/katalog/gspp/BC.1')?.description;
+
+    expect(first).toContain('Governance');
+    expect(second).toContain('Business Continuity');
+    expect(first).not.toBe(second);
   });
 
   it('uses the control statement as a single-line description without em dash and cuts it at a word boundary', () => {
@@ -197,6 +214,18 @@ describe('writeSeoRouteEntries', () => {
     expect(existsSync(join(directory, 'katalog/gspp/unknown/index.html'))).toBe(false);
     expect(existsSync(join(directory, 'katalog/unknown/index.html'))).toBe(false);
     expect(metadata(readFileSync(join(directory, 'index.html'), 'utf8'))).toEqual({ title: HOME_OG_TITLE, url: base });
+  });
+
+  it('uses the template description as home text without server-rendered markup', () => {
+    const directory = tempDir(HTML.replace('Template description', 'Text mit &amp; und &lt;Tags&gt;'));
+    writeSeoRouteEntries(directory, listSeoRouteMetadata([]), BASE_URL);
+
+    const { window } = new JSDOM(readFileSync(join(directory, 'index.html'), 'utf8'));
+    try {
+      expect(window.document.querySelector('#root p')?.textContent).toBe('Text mit & und <Tags>');
+    } finally {
+      window.close();
+    }
   });
 
   it('writes every public OG title without an em dash', () => {
@@ -312,6 +341,17 @@ describe('writeSeoRouteEntries', () => {
     symlinkSync(outside, join(directory, 'suche'));
     expect(() => writeSeoRouteEntries(directory, listSeoRouteMetadata([]), BASE_URL)).toThrow(/symlink/i);
     expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it('rejects a symlink at the 404 fallback before changing the template', async () => {
+    const { symlinkSync } = await import('node:fs');
+    const directory = tempDir();
+
+    symlinkSync(join(directory, 'missing-target'), join(directory, '404.html'));
+
+    expect(() => writeSeoRouteEntries(directory, listSeoRouteMetadata([]), BASE_URL)).toThrow(/symlink/i);
+    expect(readFileSync(join(directory, 'index.html'), 'utf8')).toBe(HTML);
+    expect(existsSync(join(directory, 'suche'))).toBe(false);
   });
 
   it('rejects a dangling output symlink during preflight', async () => {
