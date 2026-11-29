@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { ScopeContextItem } from '@/domain/scopeItems';
-import type { WorkspaceScope } from '@/domain/workspaceModel';
+import type { LocalId, WorkspaceScope } from '@/domain/workspaceModel';
 import { importClass2OscalDocument } from '@/adapters/oscalImportGate';
 import { document, open, value } from '@/test/browser/workspaceStoreFixtures';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
@@ -246,5 +246,16 @@ it('lehnt einen Prozessbezug ab, dessen SSP-Schlüssel ohne Schreibweise mehrdeu
     details: { purpose: 'process-protection', process: { verbundId: verbund.verbundId, sspLocalId, processUuid: 'aaaaaaaa-0000-4000-8000-000000000002' } },
   }));
   expect(await save('Abcdef01-0000-4000-8000-0000000000c2')).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
-  expect((await save(sspId)).ok).toBe(true);
+  const saved = value(await save(sspId));
+  const [item] = saved.items as ScopeContextItem[];
+  const withSsp = (sspLocalId: string, content: string) => ({ ...item, content, details: { ...item.details, process: { verbundId: verbund.verbundId, sspLocalId, processUuid: 'aaaaaaaa-0000-4000-8000-000000000002' } } }) as ScopeContextItem;
+  // Der exakte Schlüssel der zweiten SSP ist ein Wechsel des Ziels, kein unveränderter Bezug.
+  const switched = value(await store.saveScopeItem(scope.scopeId, saved.savedAt, withSsp(sspId.toUpperCase(), 'Zweite SSP')));
+  expect((switched.items[0].details as { process: { sspLocalId: string } }).process.sspLocalId).toBe(sspId.toUpperCase());
+  // Fehlt das Ziel danach, bleibt der unveränderte Bezug erhalten; der exakte Schlüssel der vorhandenen ersten SSP wechselt zurück.
+  value(await store.deleteDocument(sspId.toUpperCase() as LocalId));
+  const kept = value(await store.saveScopeItem(scope.scopeId, switched.savedAt, withSsp(sspId.toUpperCase(), 'Ohne Ziel')));
+  expect((kept.items[0].details as { process: { sspLocalId: string } }).process.sspLocalId).toBe(sspId.toUpperCase());
+  const back = value(await store.saveScopeItem(scope.scopeId, kept.savedAt, withSsp(sspId, 'Zurück')));
+  expect((back.items[0].details as { process: { sspLocalId: string } }).process.sspLocalId).toBe(sspId);
 });

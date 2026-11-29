@@ -342,11 +342,16 @@ export class WorkspaceStore {
   /**
    * Prozessbezug einer Leitungsvorgabe in Store-Schreibweise. Ein unveränderter Bezug bleibt in seiner gespeicherten Form erhalten,
    * auch wenn sein Ziel fehlt (offene Referenz, Scope-Vertrag §7 Nr. 5); ein neuer oder geänderter muss im Bestand auflösen.
+   * Ein anders geschriebener Schlüssel, unter dem exakt eine andere Verbund- oder Dokumentzeile steht, ist ein geänderter Bezug.
    */
   private async resolvedProcess(scopeId: ScopeId, current: ScopeItem | undefined, item: ScopeContextItem): Promise<ScopeContextItem> {
     if (item.category !== 'leadership-input' || !item.details.process) return item;
+    const requested = item.details.process;
     const stored = current?.category === 'leadership-input' ? current.details.process : undefined;
-    const process = stored && sameProcess(stored, item.details.process) ? stored : await this.processInScope(scopeId, item.details.process);
+    const unchanged = stored && sameProcess(stored, requested)
+      && (requested.verbundId === stored.verbundId || !await this.verbuende.get(requested.verbundId as VerbundId))
+      && (requested.sspLocalId === stored.sspLocalId || !await this.documents.get(requested.sspLocalId as LocalId));
+    const process = unchanged ? stored : await this.processInScope(scopeId, requested);
     if (!process) reject('WORKSPACE_SCOPE_INVALID');
     return { ...item, details: { ...item.details, process } };
   }
