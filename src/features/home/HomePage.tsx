@@ -73,7 +73,7 @@ export function HomePage() {
         >
           Was ist Grundschutz++?
         </h2>
-        <p className="catalog-prose-text mt-3 text-sm leading-relaxed text-[var(--color-text-primary)]">
+        <p className="home-introduction catalog-prose-text mt-3 text-sm leading-relaxed text-[var(--color-text-primary)]">
           Grundschutz++ ist ein fortentwickelter Anwenderkatalog des BSI im
           Kontext des IT-Grundschutzes. Er liegt maschinenlesbar im
           OSCAL-Format vor und verbindet methodische mit konkreten

@@ -123,10 +123,14 @@ const readingSurfaces = [
 ] as const;
 
 function assertReadingMeasure(paragraph: HTMLElement) {
-  const style = getComputedStyle(paragraph);
-  const context = document.createElement('canvas').getContext('2d')!;
-  context.font = style.font;
-  const measure = context.measureText('0').width * 60;
+  // Der Maßstab erbt Schrift und Schriftgrößenanpassung vom Absatz.
+  const ruler = document.createElement('span');
+  ruler.style.position = 'absolute';
+  ruler.style.visibility = 'hidden';
+  ruler.style.width = '60ch';
+  paragraph.append(ruler);
+  const measure = ruler.getBoundingClientRect().width;
+  ruler.remove();
   expect(paragraph.getBoundingClientRect().width, paragraph.textContent).toBeLessThanOrEqual(measure + 1);
 }
 

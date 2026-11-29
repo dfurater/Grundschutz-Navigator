@@ -541,6 +541,11 @@
     max-width: 60ch;
   }
 
+  /* Versalhöhe von Inter Regular (1490 von 2048 Einheiten), auch für die Ersatzschrift. */
+  .home-introduction {
+    font-size-adjust: cap-height 0.7275390625;
+  }
+
   .header-reference-theme {
     --header-bg: var(--color-slate-900);
     --header-surface: var(--color-slate-800);
