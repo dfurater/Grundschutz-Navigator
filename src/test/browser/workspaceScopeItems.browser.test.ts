@@ -202,3 +202,28 @@ it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im ei
   current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, recased));
   expect(current.items).toEqual([{ ...kept, content: 'Dritter Text' }]);
 });
+
+it('löst Prozessbezüge ohne Schreibweise nur eindeutig auf und prüft die Zugehörigkeit exakt', async () => {
+  const { store, scope, verbund } = await seeded();
+  const imported = await importClass2OscalDocument(new TextEncoder().encode(JSON.stringify(makeProcessCiaSsp('1.2.2'))), { trustClass: 'class-2-local-user' });
+  if (!imported.ok) throw new Error(imported.diagnostic.code);
+  const ssp = value(await store.addDocument(verbund.verbundId, imported.document));
+  // Zweite Verbundzeile, deren `verbundId` sich nur in der Schreibweise unterscheidet und der die SSP gehört.
+  const backup = JSON.parse(value(await store.exportBackup()));
+  const own = backup.verbuende.find((row: { verbundId: string }) => row.verbundId === verbund.verbundId);
+  const foreignId = verbund.verbundId.toUpperCase();
+  backup.verbuende.push({ ...own, verbundId: foreignId, name: 'Fremd', scopeId: undefined });
+  for (const row of backup.documents) if (row.localId === ssp.localId) row.verbundId = foreignId;
+  value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(JSON.stringify(backup))))));
+  const [current] = value(await store.listScopes());
+  const processUuid = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const save = (verbundId: string) => store.saveScopeItem(scope.scopeId, current.savedAt, entry('leadership-input', {
+    details: { purpose: 'process-protection', process: { verbundId, sspLocalId: ssp.localId, processUuid } },
+  }));
+  // Eigener Verbund exakt, SSP im anders geschriebenen Fremdverbund: abgelehnt.
+  expect(await save(verbund.verbundId)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  // Dritte Schreibweise trifft beide Verbundzeilen: abgelehnt.
+  const mixed = verbund.verbundId.replace(/[a-f]/, letter => letter.toUpperCase());
+  expect(mixed === verbund.verbundId || mixed === foreignId).toBe(false);
+  expect(await save(mixed)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+});

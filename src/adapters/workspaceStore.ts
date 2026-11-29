@@ -110,6 +110,9 @@ export interface ReviewDecisionRequest {
   readonly reason?: string;
 }
 
+/** Einziger Treffer einer Suche; mehrdeutige Treffer gelten als nicht aufgelöst. */
+function onlyMatch<T>(rows: readonly T[]): T | undefined { return rows.length === 1 ? rows[0] : undefined; }
+
 function approvalMatches(action: JsonObject, approval: ReviewApprovalRequest): boolean {
   if (action.type !== REVIEW_ACTION_TYPE_APPROVED || action.system !== REVIEW_ACTIONS_SYSTEM) return false;
   const responsible = readArray(action['responsible-parties']).filter(isJsonObject);
@@ -349,16 +352,16 @@ export class WorkspaceStore {
   }
 
   /**
-   * Löst einen Prozessbezug ohne Rücksicht auf die UUID-Schreibweise auf: Verbund des Bereichs, SSP dieses Verbunds und
-   * `business-process`-Komponente dieser SSP. Liefert den Bezug mit den gespeicherten Schlüsseln und der Komponenten-UUID.
+   * Löst einen Prozessbezug auf: Verbund und SSP über den exakten Schlüssel, sonst über den einzigen Treffer ohne Rücksicht
+   * auf die Schreibweise; danach gehört der Verbund exakt zum Bereich, die SSP exakt zu diesem Verbund, und sie enthält eine
+   * `business-process`-Komponente mit der Prozess-UUID. Liefert den Bezug mit den gespeicherten Schlüsseln und der Komponenten-UUID.
    */
   private async processInScope(scopeId: ScopeId, process: ScopeItemProcess): Promise<ScopeItemProcess | undefined> {
     const verbund = await this.verbuende.get(process.verbundId as VerbundId)
-      ?? await this.verbuende.filter(row => uuidKey(row.verbundId) === uuidKey(process.verbundId)).first();
+      ?? onlyMatch(await this.verbuende.filter(row => uuidKey(row.verbundId) === uuidKey(process.verbundId)).toArray());
     const ssp = await this.documents.get(process.sspLocalId as LocalId)
-      ?? await this.documents.filter(row => uuidKey(row.localId) === uuidKey(process.sspLocalId)).first();
-    if (!verbund?.scopeId || uuidKey(verbund.scopeId) !== uuidKey(scopeId) || !ssp?.verbundId || uuidKey(ssp.verbundId) !== uuidKey(verbund.verbundId)
-      || ssp.rootType !== 'system-security-plan') return undefined;
+      ?? onlyMatch(await this.documents.filter(row => uuidKey(row.localId) === uuidKey(process.sspLocalId)).toArray());
+    if (verbund?.scopeId !== scopeId || ssp?.verbundId !== verbund.verbundId || ssp.rootType !== 'system-security-plan') return undefined;
     const components = readSspValue(ssp.source, ['system-implementation', 'components']);
     const component = Array.isArray(components) ? components.find(entry => isJsonObject(entry) && entry.type === BUSINESS_PROCESS_COMPONENT_TYPE
       && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(process.processUuid)) : undefined;
