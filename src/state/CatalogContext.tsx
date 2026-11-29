@@ -65,6 +65,7 @@ export const CatalogContext = createContext<CatalogState>(
 
 export interface CatalogProviderProps {
   readonly children: ReactNode;
+  readonly prerender?: boolean;
   /** Override entry catalog URL (for testing) */
   readonly catalogUrl?: string;
   /** Override entry catalog metadata URL (for testing) */
@@ -83,6 +84,7 @@ export interface CatalogProviderProps {
 
 export function CatalogProvider({
   children,
+  prerender = false,
   catalogUrl,
   metadataUrl,
   vocabulariesUrl = `${import.meta.env.BASE_URL}data/vocabularies.json`,
@@ -122,7 +124,7 @@ export function CatalogProvider({
   const [state, dispatch] = useReducer(
     catalogReducer,
     entryDescriptor.catalogKey,
-    createInitialState,
+    (entryKey) => createInitialState(entryKey, !prerender),
   );
 
   const entryRetryRequestedRef = useRef(false);
