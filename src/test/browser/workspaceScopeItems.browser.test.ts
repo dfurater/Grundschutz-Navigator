@@ -208,10 +208,12 @@ it('löst Prozessbezüge ohne Schreibweise nur eindeutig auf und prüft die Zuge
   const imported = await importClass2OscalDocument(new TextEncoder().encode(JSON.stringify(makeProcessCiaSsp('1.2.2'))), { trustClass: 'class-2-local-user' });
   if (!imported.ok) throw new Error(imported.diagnostic.code);
   const ssp = value(await store.addDocument(verbund.verbundId, imported.document));
-  // Zweite Verbundzeile, deren `verbundId` sich nur in der Schreibweise unterscheidet und der die SSP gehört.
-  const backup = JSON.parse(value(await store.exportBackup()));
-  const own = backup.verbuende.find((row: { verbundId: string }) => row.verbundId === verbund.verbundId);
-  const foreignId = verbund.verbundId.toUpperCase();
+  // Feste `verbundId` mit mehreren Buchstaben, damit drei Schreibweisen existieren; dazu eine zweite Verbundzeile,
+  // deren `verbundId` sich nur in der Schreibweise unterscheidet und der die SSP gehört.
+  const ownId = 'abcdef01-0000-4000-8000-0000000000c1';
+  const backup = JSON.parse(value(await store.exportBackup()).replaceAll(verbund.verbundId, ownId));
+  const own = backup.verbuende.find((row: { verbundId: string }) => row.verbundId === ownId);
+  const foreignId = ownId.toUpperCase();
   backup.verbuende.push({ ...own, verbundId: foreignId, name: 'Fremd', scopeId: undefined });
   for (const row of backup.documents) if (row.localId === ssp.localId) row.verbundId = foreignId;
   value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(JSON.stringify(backup))))));
@@ -221,10 +223,9 @@ it('löst Prozessbezüge ohne Schreibweise nur eindeutig auf und prüft die Zuge
     details: { purpose: 'process-protection', process: { verbundId, sspLocalId: ssp.localId, processUuid } },
   }));
   // Eigener Verbund exakt, SSP im anders geschriebenen Fremdverbund: abgelehnt.
-  expect(await save(verbund.verbundId)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  expect(await save(ownId)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
   // Dritte Schreibweise trifft beide Verbundzeilen: abgelehnt.
-  const mixed = verbund.verbundId.replace(/[a-f]/, letter => letter.toUpperCase());
-  expect(mixed === verbund.verbundId || mixed === foreignId).toBe(false);
+  const mixed = 'Abcdef01-0000-4000-8000-0000000000c1';
   expect(await save(mixed)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
 });
 
@@ -233,17 +234,17 @@ it('lehnt einen Prozessbezug ab, dessen SSP-Schlüssel ohne Schreibweise mehrdeu
   const imported = await importClass2OscalDocument(new TextEncoder().encode(JSON.stringify(makeProcessCiaSsp('1.2.2'))), { trustClass: 'class-2-local-user' });
   if (!imported.ok) throw new Error(imported.diagnostic.code);
   const ssp = value(await store.addDocument(verbund.verbundId, imported.document));
-  // Zweite SSP desselben Verbunds mit demselben Prozess, deren `localId` sich nur in der Schreibweise unterscheidet.
-  const backup = JSON.parse(value(await store.exportBackup()));
-  const original = backup.documents.find((row: { localId: string }) => row.localId === ssp.localId);
-  backup.documents.push({ ...original, localId: ssp.localId.toUpperCase() });
+  // Feste `localId` mit mehreren Buchstaben und eine zweite SSP desselben Verbunds mit demselben Prozess, deren `localId`
+  // sich nur in der Schreibweise unterscheidet.
+  const sspId = 'abcdef01-0000-4000-8000-0000000000c2';
+  const backup = JSON.parse(value(await store.exportBackup()).replaceAll(ssp.localId, sspId));
+  const original = backup.documents.find((row: { localId: string }) => row.localId === sspId);
+  backup.documents.push({ ...original, localId: sspId.toUpperCase() });
   value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(JSON.stringify(backup))))));
   const [current] = value(await store.listScopes());
   const save = (sspLocalId: string) => store.saveScopeItem(scope.scopeId, current.savedAt, entry('leadership-input', {
     details: { purpose: 'process-protection', process: { verbundId: verbund.verbundId, sspLocalId, processUuid: 'aaaaaaaa-0000-4000-8000-000000000002' } },
   }));
-  const mixed = ssp.localId.replace(/[a-f]/, letter => letter.toUpperCase());
-  expect(mixed === ssp.localId || mixed === ssp.localId.toUpperCase()).toBe(false);
-  expect(await save(mixed)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
-  expect((await save(ssp.localId)).ok).toBe(true);
+  expect(await save('Abcdef01-0000-4000-8000-0000000000c2')).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  expect((await save(sspId)).ok).toBe(true);
 });
