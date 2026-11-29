@@ -153,6 +153,16 @@ describe('Abgrenzung des Anwendungsbereichs', () => {
     const first = renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer' as const), listScopes: () => ok([SCOPE]) }), buildScopeUrl(SCOPE.scopeId));
     expect(await (await findCard()).findByRole('button', { name: /Abgrenzung erfassen/ })).toBeDisabled();
     first.unmount();
+    // Ein neuerer Bestand mit nur einem Kontexteintrag hat keine Abgrenzung.
+    const context = {
+      itemId: '77777777-7777-4777-8777-777777777777', category: 'context', content: `Marktumfeld ${SENTINEL}`, details: { side: 'external', influence: 'hoch' },
+      source: { label: 'Register', version: 'v3' }, responsibility: { role: 'ISB', party: 'SiOrg' }, evidenceIds: [], conflictsWith: [], supersedes: [],
+    };
+    const contextOnly = renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer' as const), listScopes: () => ok([{ ...SCOPE, items: [context] } as unknown as WorkspaceScope]) }), buildScopeUrl(SCOPE.scopeId));
+    expect(await (await findCard()).findByRole('button', { name: /Abgrenzung erfassen/ })).toBeDisabled();
+    expect(card().getAllByText('Fehlt')).toHaveLength(2);
+    expect(within(main()).queryByText(`Marktumfeld ${SENTINEL}`)).toBeNull();
+    contextOnly.unmount();
     const item = buildScopeBoundary('88888888-8888-4888-8888-888888888888', { ...scopeBoundaryInput(undefined), interfaces: 'Portal' });
     const stored = { ...SCOPE, items: [item] } as unknown as WorkspaceScope;
     renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer' as const), listScopes: () => ok([stored]) }), buildScopeUrl(SCOPE.scopeId));

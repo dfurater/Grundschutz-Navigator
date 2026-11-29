@@ -121,7 +121,7 @@ export function boundaryDraftBase(draft: ScopeBoundaryDraft, scope: { readonly s
 /** „Fehlt“ ohne Eintrag, „Erfasst“ bei vollständigen Angaben, sonst „Offen“ mit den fehlenden Feldern in Formularreihenfolge. */
 export function scopeBoundaryState(item: ScopeBoundaryItem | undefined): ScopeBoundaryState {
   if (!item) return { kind: 'missing' };
-  const missing: string[] = SCOPE_BOUNDARY_DETAILS.filter(([key]) => item.details[key] === '').map(([, label]) => label);
+  const missing: string[] = SCOPE_BOUNDARY_DETAILS.filter(([key]) => !item.details[key]).map(([, label]) => label);
   if (!item.source?.label) missing.push('Quelle');
   if (!item.source?.version && !item.source?.issuedAt) missing.push('Version oder Datum');
   if (!item.responsibility?.role) missing.push('Rolle');

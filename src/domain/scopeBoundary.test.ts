@@ -23,6 +23,10 @@ describe('scopeBoundary', () => {
     expect(scopeBoundaryState(buildScopeBoundary(ID, { ...COMPLETE, sourceIssuedAt: '', sourceVersion: 'v2' }) ?? undefined)).toEqual({ kind: 'complete' });
     expect(scopeBoundaryState(buildScopeBoundary(ID, { ...COMPLETE, interfaces: ' ', sourceIssuedAt: '', party: '' }) ?? undefined))
       .toEqual({ kind: 'open', missing: ['Schnittstellen', 'Version oder Datum', 'Zuständige Stelle'] });
+    // Ein Eintrag aus einem neueren Bestand ohne ein Detailfeld gilt als offen, nicht als erfasst.
+    const complete = buildScopeBoundary(ID, COMPLETE);
+    const details = Object.fromEntries(Object.entries(complete?.details ?? {}).filter(([key]) => key !== 'interfaces'));
+    expect(scopeBoundaryState({ ...complete, details } as unknown as Parameters<typeof scopeBoundaryState>[0])).toEqual({ kind: 'open', missing: ['Schnittstellen'] });
   });
 
   it('nimmt nur existierende Kalendertage als Datum an', () => {
