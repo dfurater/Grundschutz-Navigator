@@ -111,9 +111,8 @@ export function validScopeItem(value: unknown): value is ScopeContextItem {
 }
 
 /** Gleicher Prozessbezug: alle drei UUIDs stimmen ohne Rücksicht auf Groß-/Kleinschreibung überein. */
-export function sameProcess(a: ScopeItemProcess | undefined, b: ScopeItemProcess | undefined): boolean {
-  return a !== undefined && b !== undefined
-    && (['verbundId', 'sspLocalId', 'processUuid'] as const).every(key => uuidKey(a[key]) === uuidKey(b[key]));
+export function sameProcess(a: ScopeItemProcess, b: ScopeItemProcess): boolean {
+  return (['verbundId', 'sspLocalId', 'processUuid'] as const).every(key => uuidKey(a[key]) === uuidKey(b[key]));
 }
 
 /** Anzahl ersetzender Einträge je ersetzter `itemId`; `null` bei Selbstbezug, fremder ID oder fremder Kategorie. */

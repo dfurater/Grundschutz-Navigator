@@ -184,8 +184,11 @@ it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im ei
     { verbundId: crypto.randomUUID(), sspLocalId: ssp.localId, processUuid },
   ]) expect(await store.saveScopeItem(scope.scopeId, current.savedAt, input(process))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
   expect(value(await store.exportBackup())).toBe(before);
-  current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, input({ verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: processUuid.toUpperCase() })));
+  // Ein neuer Bezug löst ohne Rücksicht auf die Schreibweise auf und wird mit den gespeicherten Schlüsseln geschrieben.
+  const upper = { verbundId: verbund.verbundId.toUpperCase(), sspLocalId: ssp.localId.toUpperCase(), processUuid: processUuid.toUpperCase() };
+  current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, input(upper)));
   expect(current.items).toHaveLength(1);
+  expect((current.items[0].details as { process: unknown }).process).toEqual({ verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid });
 
   // Fehlt das Ziel später, bleibt der unveränderte Bezug beim Überarbeiten erhalten; ein geänderter Bezug wird weiter geprüft.
   value(await store.deleteDocument(ssp.localId));
@@ -194,4 +197,8 @@ it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im ei
   expect(current.items).toEqual([{ ...kept, content: 'Neuer Text' }]);
   const changed = { ...kept, details: { ...kept.details, process: { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: crypto.randomUUID() } } } as ScopeContextItem;
   expect(await store.saveScopeItem(scope.scopeId, current.savedAt, changed)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  // Derselbe Bezug in anderer Schreibweise bleibt in der gespeicherten Form erhalten.
+  const recased = { ...kept, content: 'Dritter Text', details: { ...kept.details, process: upper } } as ScopeContextItem;
+  current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, recased));
+  expect(current.items).toEqual([{ ...kept, content: 'Dritter Text' }]);
 });

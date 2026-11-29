@@ -331,24 +331,38 @@ export class WorkspaceStore {
       const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
       if (current && current.category !== normalized.category) reject('WORKSPACE_SCOPE_INVALID');
       // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags.
-      const item = current ? { ...normalized, itemId: current.itemId } : normalized;
-      // Ein unveränderter Prozessbezug bleibt erhalten, auch wenn sein Ziel fehlt (offene Referenz, Scope-Vertrag §7 Nr. 5).
-      const process = item.category === 'leadership-input' ? item.details.process : undefined;
-      const kept = current?.category === 'leadership-input' && sameProcess(current.details.process, process);
-      if (process && !kept && !await this.processInScope(scopeId, process)) reject('WORKSPACE_SCOPE_INVALID');
+      const item = await this.resolvedProcess(scopeId, current, current ? { ...normalized, itemId: current.itemId } : normalized);
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
     });
   }
 
-  /** Prozessbezug einer Leitungsvorgabe: Verbund des Bereichs, SSP dieses Verbunds und `business-process`-Komponente dieser SSP. */
-  private async processInScope(scopeId: ScopeId, process: ScopeItemProcess): Promise<boolean> {
-    const verbund = await this.verbuende.get(process.verbundId as VerbundId);
-    const ssp = await this.documents.get(process.sspLocalId as LocalId);
-    if (verbund?.scopeId !== scopeId || ssp?.verbundId !== verbund.verbundId || ssp.rootType !== 'system-security-plan') return false;
+  /**
+   * Prozessbezug einer Leitungsvorgabe in Store-Schreibweise. Ein unveränderter Bezug bleibt in seiner gespeicherten Form erhalten,
+   * auch wenn sein Ziel fehlt (offene Referenz, Scope-Vertrag §7 Nr. 5); ein neuer oder geänderter muss im Bestand auflösen.
+   */
+  private async resolvedProcess(scopeId: ScopeId, current: ScopeItem | undefined, item: ScopeContextItem): Promise<ScopeContextItem> {
+    if (item.category !== 'leadership-input' || !item.details.process) return item;
+    const stored = current?.category === 'leadership-input' ? current.details.process : undefined;
+    const process = stored && sameProcess(stored, item.details.process) ? stored : await this.processInScope(scopeId, item.details.process);
+    if (!process) reject('WORKSPACE_SCOPE_INVALID');
+    return { ...item, details: { ...item.details, process } };
+  }
+
+  /**
+   * Löst einen Prozessbezug ohne Rücksicht auf die UUID-Schreibweise auf: Verbund des Bereichs, SSP dieses Verbunds und
+   * `business-process`-Komponente dieser SSP. Liefert den Bezug mit den gespeicherten Schlüsseln und der Komponenten-UUID.
+   */
+  private async processInScope(scopeId: ScopeId, process: ScopeItemProcess): Promise<ScopeItemProcess | undefined> {
+    const verbund = await this.verbuende.get(process.verbundId as VerbundId)
+      ?? await this.verbuende.filter(row => uuidKey(row.verbundId) === uuidKey(process.verbundId)).first();
+    const ssp = await this.documents.get(process.sspLocalId as LocalId)
+      ?? await this.documents.filter(row => uuidKey(row.localId) === uuidKey(process.sspLocalId)).first();
+    if (!verbund?.scopeId || uuidKey(verbund.scopeId) !== uuidKey(scopeId) || !ssp?.verbundId || uuidKey(ssp.verbundId) !== uuidKey(verbund.verbundId)
+      || ssp.rootType !== 'system-security-plan') return undefined;
     const components = readSspValue(ssp.source, ['system-implementation', 'components']);
-    const key = process.processUuid.toLowerCase();
-    return Array.isArray(components) && components.some(component => isJsonObject(component)
-      && component.type === BUSINESS_PROCESS_COMPONENT_TYPE && typeof component.uuid === 'string' && component.uuid.toLowerCase() === key);
+    const component = Array.isArray(components) ? components.find(entry => isJsonObject(entry) && entry.type === BUSINESS_PROCESS_COMPONENT_TYPE
+      && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(process.processUuid)) : undefined;
+    return isJsonObject(component) ? { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: component.uuid as string } : undefined;
   }
 
   private async putScopeItems(scope: WorkspaceScope, items: readonly ScopeItem[], stamp: string): Promise<WorkspaceScope> {
