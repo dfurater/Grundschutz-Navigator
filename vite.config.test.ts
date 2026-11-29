@@ -25,7 +25,6 @@ import { createRequire } from 'node:module';
 import { assertChecksumsManifest, parseChecksumsManifest, sha256Hex } from './scripts/deployChecksums.mjs';
 import { LAZY_ROUTE_MODULES } from './src/app/lazyRouteModules.mjs';
 import { HOME_OG_TITLE } from './src/app/pageTitles';
-import { buildVerbundUrl, buildWorkspaceIndexUrl } from './src/app/routes';
 
 // jsdom ist als Dev-Dependency vorhanden (Vitest-jsdom-Umgebung), bringt aber
 // keine Typen mit. Der Laufzeit-Import über createRequire hält die
@@ -311,7 +310,11 @@ describe('writeStaticRouteEntries', () => {
     expect(existsSync(join(distDir, 'katalog/gspp/GC/index.html'))).toBe(true);
     expect(existsSync(join(distDir, 'katalog/gspp/kontrolle/80351189-6ffc-495e-a995-6219b9704724/index.html'))).toBe(true);
     expect(existsSync(join(distDir, 'katalog/index.html'))).toBe(false);
-    for (const route of ['/mehr', buildWorkspaceIndexUrl(), buildVerbundUrl('0e1d2c3b-4a59-4687-8796-a5b4c3d2e1f0')]) {
+    for (const route of [
+      '/mehr',
+      '/informationsverbuende',
+      '/informationsverbuende/0e1d2c3b-4a59-4687-8796-a5b4c3d2e1f0',
+    ]) {
       expect(existsSync(join(distDir, entryFileForRoute(route)))).toBe(false);
     }
   });
