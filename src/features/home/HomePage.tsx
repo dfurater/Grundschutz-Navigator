@@ -99,7 +99,7 @@ export function HomePage() {
       )}
 
       {/* Practice register */}
-      {loading && (
+      {(loading || !isClientRender) && (
         <div className="min-h-dvh py-8 text-center md:min-h-0">
           {isClientRender ? (
             <output

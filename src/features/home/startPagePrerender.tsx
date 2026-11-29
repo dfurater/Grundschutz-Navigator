@@ -15,7 +15,7 @@ const PRERENDER_ORIGIN = 'https://prerender.invalid';
  * die Startseite trägt ihren Titel bereits im Kopf, deshalb entfällt es hier.
  */
 export async function renderStartPage(basename: string): Promise<string> {
-  const routes = createAppRoutes(<CatalogProvider><AppShell /></CatalogProvider>);
+  const routes = createAppRoutes(<CatalogProvider prerender><AppShell /></CatalogProvider>);
   const handler = createStaticHandler(routes, { basename });
   const context = await handler.query(new Request(`${PRERENDER_ORIGIN}${basename}`));
   if (context instanceof Response) throw new Error('Startseite antwortet beim Vorrendern mit einer Weiterleitung');

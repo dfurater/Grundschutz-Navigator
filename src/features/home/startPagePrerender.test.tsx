@@ -11,7 +11,9 @@ describe('renderStartPage', () => {
     expect(root.querySelector('main h2')?.textContent).toBe('Was ist Grundschutz++?');
     expect(root.querySelector('main a[href="/about"]')).not.toBeNull();
     expect(root.querySelector('title, script')).toBeNull();
-    expect(root.querySelector('output[aria-label="Katalog wird geladen"]')).toBeNull();
+    expect(root.querySelector('[class~="animate-spin"]')).toBeNull();
+    expect(root.textContent).not.toContain('Katalog wird geladen');
+    expect(root.querySelector('[aria-label="Katalog wird geladen"]')).toBeNull();
     expect(root.querySelector('main [class~="min-h-dvh"][class~="md:min-h-0"]')).not.toBeNull();
   });
 });
