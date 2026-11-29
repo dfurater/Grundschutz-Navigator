@@ -42,9 +42,13 @@ export function pendingCatalog(catalogKey: CatalogKey): LoadedCatalogState {
   };
 }
 
-export function createInitialState(entryCatalogKey: CatalogKey): InternalCatalogState {
+export function createInitialState(
+  entryCatalogKey: CatalogKey,
+  entryLoading = true,
+): InternalCatalogState {
+  const entry = { ...pendingCatalog(entryCatalogKey), loading: entryLoading };
   return {
-    catalogs: new Map([[entryCatalogKey, pendingCatalog(entryCatalogKey)]]),
+    catalogs: new Map([[entryCatalogKey, entry]]),
     entryCatalogKey,
     activeCatalogKey: entryCatalogKey,
     vocabularyRegistry: null,
