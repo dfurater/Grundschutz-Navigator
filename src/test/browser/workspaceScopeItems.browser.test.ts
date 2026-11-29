@@ -126,6 +126,13 @@ it('ersetzt Singleton-Einträge über supersedes und lehnt fehlerhafte Verweise 
   ]) expect(await save(invalid)).toBe('WORKSPACE_SCOPE_INVALID');
   expect(await save({ ...roleA, conflictsWith: [policyId] })).toBe('ok');
   expect(current.items).toHaveLength(8);
+
+  // Dieselbe UUID in anderer Schreibweise überarbeitet den gespeicherten Eintrag und behält dessen Schreibweise.
+  const context = entry('context', { itemId: 'abcdef01-0000-4000-8000-00000000000a' });
+  expect(await save(context)).toBe('ok');
+  expect(await save({ ...context, itemId: context.itemId.toUpperCase(), details: { influence: 'Markt' } } as ScopeContextItem)).toBe('ok');
+  expect(current.items.filter(item => item.category === 'context')).toEqual([{ ...context, details: { influence: 'Markt' } }]);
+  expect(await save(entry('context', { conflictsWith: [context.itemId, context.itemId.toUpperCase()] }))).toBe('WORKSPACE_SCOPE_INVALID');
 });
 
 it('transportiert die Einträge im Gesamt- und Verbundbackup und behält beim Verbund-Restore die Zieleinträge', async () => {
@@ -144,6 +151,16 @@ it('transportiert die Einträge im Gesamt- und Verbundbackup und behält beim Ve
 
   value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(whole)))));
   expect(value(await store.listScopes())[0].items).toEqual(saved.items);
+
+  // Eine zweite Zeile mit derselben UUID in anderer Schreibweise macht beide Bündel ungültig.
+  const duplicate = (backup: string) => {
+    const parsed = JSON.parse(backup);
+    const [first] = parsed.methodikScopes[0].items;
+    parsed.methodikScopes[0].items.push({ ...first, itemId: first.itemId.toUpperCase() });
+    return bytes(JSON.stringify(parsed));
+  };
+  expect((await store.previewRestoreBackup(duplicate(whole))).ok).toBe(false);
+  expect((await store.previewRestoreVerbundBackup(duplicate(partition))).ok).toBe(false);
 });
 
 it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im eigenen Anwendungsbereich', async () => {
@@ -169,4 +186,12 @@ it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im ei
   expect(value(await store.exportBackup())).toBe(before);
   current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, input({ verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: processUuid.toUpperCase() })));
   expect(current.items).toHaveLength(1);
+
+  // Fehlt das Ziel später, bleibt der unveränderte Bezug beim Überarbeiten erhalten; ein geänderter Bezug wird weiter geprüft.
+  value(await store.deleteDocument(ssp.localId));
+  const [kept] = current.items as ScopeContextItem[];
+  current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, { ...kept, content: 'Neuer Text' }));
+  expect(current.items).toEqual([{ ...kept, content: 'Neuer Text' }]);
+  const changed = { ...kept, details: { ...kept.details, process: { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: crypto.randomUUID() } } } as ScopeContextItem;
+  expect(await store.saveScopeItem(scope.scopeId, current.savedAt, changed)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
 });

@@ -110,6 +110,16 @@ describe('scopeItemsConsistent', () => {
     expect(scopeItemsConsistent([boundary, item('roles', { conflictsWith: [ID(50), ID(2)] }, ID(1)), item('context', {}, ID(2))])).toBe(true);
   });
 
+  it('vergleicht IDs ohne Rücksicht auf Groß-/Kleinschreibung', () => {
+    const lower = 'abcdef01-0000-4000-8000-00000000000a';
+    const upper = lower.toUpperCase();
+    expect(scopeItemsConsistent([item('roles', {}, lower), item('roles', {}, upper)])).toBe(false);
+    expect(scopeItemsConsistent([item('policy', {}, lower), item('policy', { supersedes: [upper] }, ID(2))])).toBe(true);
+    expect(scopeItemsConsistent([item('policy', {}, lower), item('policy', { conflictsWith: [upper] }, ID(2))])).toBe(false);
+    expect(scopeItemsConsistent([item('roles', { supersedes: [upper] }, lower)])).toBe(false);
+    expect(validScopeItem(item('roles', { conflictsWith: [lower, upper] }))).toBe(false);
+  });
+
   it('prüft eine lange Ersetzungskette ohne Rekursion', () => {
     const chain = Array.from({ length: 20_000 }, (_, index) => item('roles', { supersedes: index === 0 ? [] : [ID(index)] }, ID(index + 1)));
     expect(scopeItemsConsistent(chain)).toBe(true);

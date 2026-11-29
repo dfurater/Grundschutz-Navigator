@@ -23,7 +23,7 @@ import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspace
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
-import { normalizeScopeItem, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import { readSspValue } from '@/domain/sspAuthoring';
 import { validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
@@ -326,11 +326,16 @@ export class WorkspaceStore {
   saveScopeItem(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
-      const item = normalizeScopeItem(input);
-      if (!validScopeItem(item)) reject('WORKSPACE_SCOPE_INVALID');
-      const current = scope.items.find(row => row.itemId === item.itemId);
-      if (current && current.category !== item.category) reject('WORKSPACE_SCOPE_INVALID');
-      if (item.category === 'leadership-input' && item.details.process && !await this.processInScope(scopeId, item.details.process)) reject('WORKSPACE_SCOPE_INVALID');
+      const normalized = normalizeScopeItem(input);
+      if (!validScopeItem(normalized)) reject('WORKSPACE_SCOPE_INVALID');
+      const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
+      if (current && current.category !== normalized.category) reject('WORKSPACE_SCOPE_INVALID');
+      // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags.
+      const item = current ? { ...normalized, itemId: current.itemId } : normalized;
+      // Ein unveränderter Prozessbezug bleibt erhalten, auch wenn sein Ziel fehlt (offene Referenz, Scope-Vertrag §7 Nr. 5).
+      const process = item.category === 'leadership-input' ? item.details.process : undefined;
+      const kept = current?.category === 'leadership-input' && sameProcess(current.details.process, process);
+      if (process && !kept && !await this.processInScope(scopeId, process)) reject('WORKSPACE_SCOPE_INVALID');
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
     });
   }

@@ -59,12 +59,14 @@ function closed(value: unknown, required: readonly string[], optional: readonly 
     && required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 }
 function isUuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
+/** Identität einer UUID unabhängig von der Schreibweise (RFC 9562 §4: Vergleich ohne Groß-/Kleinschreibung). */
+export function uuidKey(id: string): string { return id.toLowerCase(); }
 /** Gespeicherter Text ist getrimmt und NFC-normalisiert; leer nur, wo das Feld leer sein darf. */
 export function isNormalizedText(value: unknown, allowEmpty = true): value is string {
   return typeof value === 'string' && value === normalizeText(value) && (allowEmpty || value !== '');
 }
 function uuidSet(value: unknown): boolean {
-  return Array.isArray(value) && value.every(isUuid) && new Set(value).size === value.length;
+  return Array.isArray(value) && value.every(isUuid) && new Set(value.map(uuidKey)).size === value.length;
 }
 
 /** Quelle und Stand: Bezeichnung, optional nichtleere Version und Kalenderdatum. */
@@ -108,13 +110,20 @@ export function validScopeItem(value: unknown): value is ScopeContextItem {
     && (value.reviewDueAt === undefined || isIssuedAt(value.reviewDueAt));
 }
 
+/** Gleicher Prozessbezug: alle drei UUIDs stimmen ohne Rücksicht auf Groß-/Kleinschreibung überein. */
+export function sameProcess(a: ScopeItemProcess | undefined, b: ScopeItemProcess | undefined): boolean {
+  return a !== undefined && b !== undefined
+    && (['verbundId', 'sspLocalId', 'processUuid'] as const).every(key => uuidKey(a[key]) === uuidKey(b[key]));
+}
+
 /** Anzahl ersetzender Einträge je ersetzter `itemId`; `null` bei Selbstbezug, fremder ID oder fremder Kategorie. */
 function replacementCounts(items: readonly ScopeItem[], byId: ReadonlyMap<string, ScopeItem>): Map<string, number> | null {
   const counts = new Map<string, number>();
   for (const item of items) {
-    if (item.conflictsWith.some(id => id === item.itemId || !byId.has(id))) return null;
-    for (const id of item.supersedes) {
-      if (id === item.itemId || byId.get(id)?.category !== item.category) return null;
+    const self = uuidKey(item.itemId);
+    if (item.conflictsWith.some(id => uuidKey(id) === self || !byId.has(uuidKey(id)))) return null;
+    for (const id of item.supersedes.map(uuidKey)) {
+      if (id === self || byId.get(id)?.category !== item.category) return null;
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
   }
@@ -124,9 +133,9 @@ function replacementCounts(items: readonly ScopeItem[], byId: ReadonlyMap<string
 /** Kahn: Ein Zyklus lässt Einträge übrig, deren ersetzende Einträge nie alle abgearbeitet sind. */
 function acyclic(items: readonly ScopeItem[], byId: ReadonlyMap<string, ScopeItem>, counts: ReadonlyMap<string, number>): boolean {
   const pending = new Map(counts);
-  const queue = items.filter(item => !pending.has(item.itemId));
+  const queue = items.filter(item => !pending.has(uuidKey(item.itemId)));
   for (const item of queue) {
-    for (const id of item.supersedes) {
+    for (const id of item.supersedes.map(uuidKey)) {
       const left = (pending.get(id) ?? 0) - 1;
       if (left === 0) { pending.delete(id); queue.push(byId.get(id) as ScopeItem); } else pending.set(id, left);
     }
@@ -135,16 +144,16 @@ function acyclic(items: readonly ScopeItem[], byId: ReadonlyMap<string, ScopeIte
 }
 
 /**
- * Querregeln der Einträge eines Anwendungsbereichs: eindeutige `itemId`; `conflictsWith` und `supersedes` zeigen nur auf
+ * Querregeln der Einträge eines Anwendungsbereichs, IDs ohne Rücksicht auf Groß-/Kleinschreibung: eindeutige `itemId`; `conflictsWith` und `supersedes` zeigen nur auf
  * andere Einträge desselben Bereichs, `supersedes` nur auf dieselbe Kategorie und ohne Zyklus; je Singleton-Kategorie
  * höchstens ein aktiver, also von keinem Eintrag ersetzter Eintrag.
  */
 export function scopeItemsConsistent(items: readonly ScopeItem[]): boolean {
-  const byId = new Map(items.map(item => [item.itemId, item]));
+  const byId = new Map(items.map(item => [uuidKey(item.itemId), item]));
   if (byId.size !== items.length) return false;
   const counts = replacementCounts(items, byId);
   if (!counts || !acyclic(items, byId, counts)) return false;
-  const active = items.filter(item => SINGLETON_CATEGORIES.has(item.category) && !counts.has(item.itemId)).map(item => item.category);
+  const active = items.filter(item => SINGLETON_CATEGORIES.has(item.category) && !counts.has(uuidKey(item.itemId))).map(item => item.category);
   return new Set(active).size === active.length;
 }
 
