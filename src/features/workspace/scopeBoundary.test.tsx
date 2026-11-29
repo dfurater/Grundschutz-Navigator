@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildScopeUrl, buildWorkspaceIndexUrl } from '@/app/routes';
-import { buildScopeBoundary, scopeBoundaryInput } from '@/domain/scopeBoundary';
+import { boundaryItem, buildScopeBoundary, scopeBoundaryInput } from '@/domain/scopeBoundary';
 import type { WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
 import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark as main, renderWorkspaceArea as renderArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
@@ -103,7 +103,7 @@ describe('Abgrenzung des Anwendungsbereichs', () => {
     expect(load).toBeEnabled();
     fireEvent.click(within(main()).getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(within(main()).getByRole('button', { name: 'Speichern' })).toBeEnabled());
-    expect((await readStore((store) => store.listScopes()))[0].items[0]?.details.interfaces).toBe('Neu');
+    expect(boundaryItem((await readStore((store) => store.listScopes()))[0].items)?.details.interfaces).toBe('Neu');
     fireEvent.click(load);
     expect(within(main()).getByLabelText('Schnittstellen')).toHaveValue('Neu');
     type('Ausschlüsse', 'Messstellenbetrieb');
@@ -130,7 +130,7 @@ describe('Abgrenzung des Anwendungsbereichs', () => {
     await waitFor(() => expect(within(main()).getByText('Mitglied')).toBeInTheDocument());
     fireEvent.click(within(main()).getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(within(main()).queryByRole('heading', { level: 1, name: 'Abgrenzung erfassen' })).toBeNull());
-    expect((await readStore((store) => store.listScopes()))[0].items[0]?.details.interfaces).toBe('Portal');
+    expect(boundaryItem((await readStore((store) => store.listScopes()))[0].items)?.details.interfaces).toBe('Portal');
   });
 
   it('behält eine ungespeicherte Eingabe über einen Routenwechsel', async () => {
@@ -153,6 +153,16 @@ describe('Abgrenzung des Anwendungsbereichs', () => {
     const first = renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer' as const), listScopes: () => ok([SCOPE]) }), buildScopeUrl(SCOPE.scopeId));
     expect(await (await findCard()).findByRole('button', { name: /Abgrenzung erfassen/ })).toBeDisabled();
     first.unmount();
+    // Ein neuerer Bestand mit nur einem Kontexteintrag hat keine Abgrenzung.
+    const context = {
+      itemId: '77777777-7777-4777-8777-777777777777', category: 'context', content: `Marktumfeld ${SENTINEL}`, details: { side: 'external', influence: 'hoch' },
+      source: { label: 'Register', version: 'v3' }, responsibility: { role: 'ISB', party: 'SiOrg' }, evidenceIds: [], conflictsWith: [], supersedes: [],
+    };
+    const contextOnly = renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer' as const), listScopes: () => ok([{ ...SCOPE, items: [context] } as unknown as WorkspaceScope]) }), buildScopeUrl(SCOPE.scopeId));
+    expect(await (await findCard()).findByRole('button', { name: /Abgrenzung erfassen/ })).toBeDisabled();
+    expect(card().getAllByText('Fehlt')).toHaveLength(2);
+    expect(within(main()).queryByText(`Marktumfeld ${SENTINEL}`)).toBeNull();
+    contextOnly.unmount();
     const item = buildScopeBoundary('88888888-8888-4888-8888-888888888888', { ...scopeBoundaryInput(undefined), interfaces: 'Portal' });
     const stored = { ...SCOPE, items: [item] } as unknown as WorkspaceScope;
     renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer' as const), listScopes: () => ok([stored]) }), buildScopeUrl(SCOPE.scopeId));

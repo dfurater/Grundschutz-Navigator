@@ -22,7 +22,10 @@ import { exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVe
 import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspaceStorageFailure';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
-import { buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
+import { boundaryItem, buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
+import { normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
+import { readSspValue } from '@/domain/sspAuthoring';
 import { validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
 import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
@@ -49,7 +52,7 @@ export const WORKSPACE_SCHEMA_V3 = Object.freeze({
   workspaceMeta: 'id',
 });
 
-/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry in `methodikScopes.items`. */
+/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry and v7 only the context entries in `methodikScopes.items`. */
 export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
 
 export const WORKSPACE_SCHEMA_V1 = Object.freeze({
@@ -106,6 +109,9 @@ export interface ReviewDecisionRequest {
   readonly partyUuids?: readonly string[];
   readonly reason?: string;
 }
+
+/** Einziger Treffer einer Suche; mehrdeutige Treffer gelten als nicht aufgelöst. */
+function onlyMatch<T>(rows: readonly T[]): T | undefined { return rows.length === 1 ? rows[0] : undefined; }
 
 function approvalMatches(action: JsonObject, approval: ReviewApprovalRequest): boolean {
   if (action.type !== REVIEW_ACTION_TYPE_APPROVED || action.system !== REVIEW_ACTIONS_SYSTEM) return false;
@@ -206,7 +212,7 @@ export class WorkspaceStore {
   /** Declared steps share one atomic versionchange transaction. */
   private static declareVersions(db: Dexie): void {
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
-    for (const version of [2, 3, 4, 5, STORAGE_SCHEMA_VERSION]) {
+    for (const version of [2, 3, 4, 5, 6, STORAGE_SCHEMA_VERSION]) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {
         try { await migrateWorkspaceStorage(transaction, version - 1, version); }
         catch { reject('WORKSPACE_MIGRATION_FAILED'); }
@@ -309,13 +315,69 @@ export class WorkspaceStore {
   saveScopeBoundary(scopeId: ScopeId, expectedSavedAt: string, input: ScopeBoundaryInput): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
-      const item = buildScopeBoundary(scope.items[0]?.itemId ?? crypto.randomUUID(), input);
+      const current = boundaryItem(scope.items);
+      const item = buildScopeBoundary(current?.itemId ?? crypto.randomUUID(), input);
       if (!item) reject('WORKSPACE_SCOPE_INVALID');
-      const updated: WorkspaceScope = { ...writtenRow(scope), items: [item], savedAt: stamp };
-      if (!validWorkspaceScope(updated)) reject('WORKSPACE_SCOPE_INVALID');
-      await this.scopes.put(updated);
-      return updated;
+      return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [item, ...scope.items], stamp);
     });
+  }
+
+  /**
+   * Legt einen Kontexteintrag an oder überarbeitet ihn unter derselben `itemId` und Kategorie, unter CAS auf `savedAt`
+   * des Anwendungsbereichs. Einzelne Einträge werden nie entfernt; Korrekturen ersetzen über `supersedes`.
+   */
+  saveScopeItem(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem): Promise<WorkspaceResult<WorkspaceScope>> {
+    return this.write(async stamp => {
+      const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
+      const normalized = normalizeScopeItem(input);
+      if (!validScopeItem(normalized)) reject('WORKSPACE_SCOPE_INVALID');
+      const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
+      if (current && current.category !== normalized.category) reject('WORKSPACE_SCOPE_INVALID');
+      // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags.
+      const item = await this.resolvedProcess(scopeId, current, current ? { ...normalized, itemId: current.itemId } : normalized);
+      return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
+    });
+  }
+
+  /**
+   * Prozessbezug einer Leitungsvorgabe in Store-Schreibweise. Ein unveränderter Bezug bleibt in seiner gespeicherten Form erhalten,
+   * auch wenn sein Ziel fehlt (offene Referenz, Scope-Vertrag §7 Nr. 5); ein neuer oder geänderter muss im Bestand auflösen.
+   * Ein anders geschriebener Schlüssel, unter dem exakt eine andere Verbund- oder Dokumentzeile steht, ist ein geänderter Bezug.
+   */
+  private async resolvedProcess(scopeId: ScopeId, current: ScopeItem | undefined, item: ScopeContextItem): Promise<ScopeContextItem> {
+    if (item.category !== 'leadership-input' || !item.details.process) return item;
+    const requested = item.details.process;
+    const stored = current?.category === 'leadership-input' ? current.details.process : undefined;
+    const unchanged = stored && sameProcess(stored, requested)
+      && (requested.verbundId === stored.verbundId || !await this.verbuende.get(requested.verbundId as VerbundId))
+      && (requested.sspLocalId === stored.sspLocalId || !await this.documents.get(requested.sspLocalId as LocalId));
+    const process = unchanged ? stored : await this.processInScope(scopeId, requested);
+    if (!process) reject('WORKSPACE_SCOPE_INVALID');
+    return { ...item, details: { ...item.details, process } };
+  }
+
+  /**
+   * Löst einen Prozessbezug auf: Verbund und SSP über den exakten Schlüssel, sonst über den einzigen Treffer ohne Rücksicht
+   * auf die Schreibweise; danach gehört der Verbund exakt zum Bereich, die SSP exakt zu diesem Verbund, und sie enthält eine
+   * `business-process`-Komponente mit der Prozess-UUID. Liefert den Bezug mit den gespeicherten Schlüsseln und der Komponenten-UUID.
+   */
+  private async processInScope(scopeId: ScopeId, process: ScopeItemProcess): Promise<ScopeItemProcess | undefined> {
+    const verbund = await this.verbuende.get(process.verbundId as VerbundId)
+      ?? onlyMatch(await this.verbuende.filter(row => uuidKey(row.verbundId) === uuidKey(process.verbundId)).toArray());
+    const ssp = await this.documents.get(process.sspLocalId as LocalId)
+      ?? onlyMatch(await this.documents.filter(row => uuidKey(row.localId) === uuidKey(process.sspLocalId)).toArray());
+    if (verbund?.scopeId !== scopeId || ssp?.verbundId !== verbund.verbundId || ssp.rootType !== 'system-security-plan') return undefined;
+    const components = readSspValue(ssp.source, ['system-implementation', 'components']);
+    const component = Array.isArray(components) ? components.find(entry => isJsonObject(entry) && entry.type === BUSINESS_PROCESS_COMPONENT_TYPE
+      && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(process.processUuid)) : undefined;
+    return isJsonObject(component) ? { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: component.uuid as string } : undefined;
+  }
+
+  private async putScopeItems(scope: WorkspaceScope, items: readonly ScopeItem[], stamp: string): Promise<WorkspaceScope> {
+    const updated: WorkspaceScope = { ...writtenRow(scope), items, savedAt: stamp };
+    if (!validWorkspaceScope(updated)) reject('WORKSPACE_SCOPE_INVALID');
+    await this.scopes.put(updated);
+    return updated;
   }
 
   private async expectedScope(expected: ScopeSnapshot): Promise<WorkspaceScope> {

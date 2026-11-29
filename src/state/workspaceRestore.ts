@@ -3,7 +3,7 @@ import type {
   LocalId, ScopeId, VerbundId, WorkspaceDocumentSummary, WorkspaceRestorePreview, WorkspaceScope, WorkspaceVerbund,
   WorkspaceVerbundRestorePreview,
 } from '@/domain/workspaceModel';
-import { boundaryDraftBase, sameBoundaryInput, scopeBoundaryInput, type ScopeBoundaryDraft } from '@/domain/scopeBoundary';
+import { boundaryDraftBase, boundaryItem, sameBoundaryInput, scopeBoundaryInput, type ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import type { WorkspaceContextValue } from '@/state/WorkspaceContext';
 import { discardDecisionDrafts, retainDecisionDrafts } from '@/state/processDecisionDrafts';
 
@@ -119,7 +119,7 @@ function boundaryInputs(drafts: ReadonlyMap<string, ScopeBoundaryDraft>, scopes:
   for (const [scopeId, draft] of drafts) {
     const stored = scopes.find((candidate) => candidate.scopeId === scopeId);
     if (!stored) continue;
-    if (sameBoundaryInput(draft.input, scopeBoundaryInput(stored.items[0]))) continue;
+    if (sameBoundaryInput(draft.input, scopeBoundaryInput(boundaryItem(stored.items)))) continue;
     const base = boundaryDraftBase(draft, stored) ?? draft.base;
     inputs.push({ kind: 'boundary', scope: { scopeId: stored.scopeId, name: stored.name, savedAt: stored.savedAt }, draft, base });
   }

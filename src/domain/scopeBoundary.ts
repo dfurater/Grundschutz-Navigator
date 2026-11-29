@@ -2,6 +2,7 @@
  * Abgrenzung eines Anwendungsbereichs nach BSI-Standard 300-1 § 2.3 (Scope-Vertrag §4, Kategorie `scope`).
  * „Erfasst“ heißt vollständig dokumentiert, nicht von der Institutionsleitung festgelegt.
  */
+import type { ScopeItem } from '@/domain/scopeItems';
 
 export const SCOPE_BOUNDARY_DETAILS = [
   ['organization', 'Organisatorische Abgrenzung'],
@@ -26,6 +27,11 @@ export interface ScopeBoundaryItem {
   readonly evidenceIds: readonly [];
   readonly conflictsWith: readonly [];
   readonly supersedes: readonly [];
+}
+
+/** Der Abgrenzungseintrag unter den Einträgen eines Anwendungsbereichs. */
+export function boundaryItem(items: readonly ScopeItem[]): ScopeBoundaryItem | undefined {
+  return items.find((item): item is ScopeBoundaryItem => item.category === 'scope');
 }
 
 /** Formularwerte des Editors; jedes Feld ist roh eingegebener Text. */
@@ -96,25 +102,26 @@ export interface ScopeBoundaryDraft {
 }
 
 /** Neuer Entwurf aus dem gespeicherten Stand eines Anwendungsbereichs. */
-export function startBoundaryDraft(scope: { readonly savedAt: string; readonly items: readonly ScopeBoundaryItem[] }): ScopeBoundaryDraft {
-  const input = scopeBoundaryInput(scope.items[0]);
-  return { input, base: scope.savedAt, baseInput: input, baseItemId: scope.items[0]?.itemId ?? null };
+export function startBoundaryDraft(scope: { readonly savedAt: string; readonly items: readonly ScopeItem[] }): ScopeBoundaryDraft {
+  const item = boundaryItem(scope.items);
+  const input = scopeBoundaryInput(item);
+  return { input, base: scope.savedAt, baseInput: input, baseItemId: item?.itemId ?? null };
 }
 
 /**
  * Vergleichsstand, mit dem ein Entwurf speichern darf: Ist die gespeicherte Abgrenzung noch derselbe Eintrag mit
  * demselben Inhalt, auf dem er beruht, gilt der neuere Stempel (etwa nach einer Zuordnungsänderung); sonst `null`, weil neuerer Inhalt vorliegt.
  */
-export function boundaryDraftBase(draft: ScopeBoundaryDraft, scope: { readonly savedAt: string; readonly items: readonly ScopeBoundaryItem[] }): string | null {
+export function boundaryDraftBase(draft: ScopeBoundaryDraft, scope: { readonly savedAt: string; readonly items: readonly ScopeItem[] }): string | null {
   if (scope.savedAt === draft.base) return draft.base;
-  const item = scope.items[0];
+  const item = boundaryItem(scope.items);
   return (item?.itemId ?? null) === draft.baseItemId && sameBoundaryInput(scopeBoundaryInput(item), draft.baseInput) ? scope.savedAt : null;
 }
 
 /** „Fehlt“ ohne Eintrag, „Erfasst“ bei vollständigen Angaben, sonst „Offen“ mit den fehlenden Feldern in Formularreihenfolge. */
 export function scopeBoundaryState(item: ScopeBoundaryItem | undefined): ScopeBoundaryState {
   if (!item) return { kind: 'missing' };
-  const missing: string[] = SCOPE_BOUNDARY_DETAILS.filter(([key]) => item.details[key] === '').map(([, label]) => label);
+  const missing: string[] = SCOPE_BOUNDARY_DETAILS.filter(([key]) => !item.details[key]).map(([, label]) => label);
   if (!item.source?.label) missing.push('Quelle');
   if (!item.source?.version && !item.source?.issuedAt) missing.push('Version oder Datum');
   if (!item.responsibility?.role) missing.push('Rolle');

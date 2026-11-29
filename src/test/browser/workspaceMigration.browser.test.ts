@@ -6,10 +6,12 @@ import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixture
 import type { LocalId, VerbundId, WorkspaceBackup } from '@/domain/workspaceModel';
 import { documentSnapshot } from '@/domain/reviewTrail';
 import { createWorkspaceStructureValidator } from '@/adapters/workspaceBackupStructure';
+import { buildScopeBoundary, scopeBoundaryInput } from '@/domain/scopeBoundary';
 
 const databases: Dexie[] = [];
 const names: string[] = [];
 const now = '2026-10-16T10:00:00.000Z';
+const BOUNDARY = buildScopeBoundary('88888888-8888-4888-8888-888888888888', { ...scopeBoundaryInput(undefined), organization: 'Verwaltung' });
 type V1Backup = Omit<WorkspaceBackup, 'storageSchemaVersion' | 'methodikScopes' | 'reviewTrail' | 'reviewBaseline' | 'workspaceMeta'> & { storageSchemaVersion: 1; workspaceMeta: Omit<WorkspaceBackup['workspaceMeta'][number], 'databaseId'>[] };
 function fixture(): V1Backup {
   const verbundId = crypto.randomUUID() as VerbundId;
@@ -245,14 +247,14 @@ test('verweigert Migration in einer gewöhnlichen Schreibtransaktion', async () 
   expect(await rows(db)).toEqual(before);
 });
 
-test.each([1, 2, 3, 4, 5] as const)('öffnet v%i atomar als v6 mit Datenbank-ID und unveränderten Quellen', async version => {
+test.each([1, 2, 3, 4, 5, 6] as const)('öffnet v%i atomar als v7 mit Datenbank-ID und unveränderten Quellen', async version => {
   const legacy = fixture();
   const data = version === 1 ? legacy : {
     ...legacy, storageSchemaVersion: version,
     documents: legacy.documents.map(row => ({ ...row, storageSchemaVersion: version })),
     workspaceMeta: legacy.workspaceMeta.map(row => ({ ...row, storageSchemaVersion: version, ...(version >= 3 && { databaseId: crypto.randomUUID() }) })),
     reviewTrail: [] as WorkspaceBackup['reviewTrail'], reviewBaseline: [] as WorkspaceBackup['reviewBaseline'],
-    ...(version >= 4 && { methodikScopes: [{ scopeId: crypto.randomUUID(), name: 'Bereich', createdAt: now, savedAt: now, items: [], evidence: [] }] }),
+    ...(version >= 4 && { methodikScopes: [{ scopeId: crypto.randomUUID(), name: 'Bereich', createdAt: now, savedAt: now, items: version === 6 ? [BOUNDARY] : [], evidence: [] }] }),
   };
   if ('reviewTrail' in data) {
     const doc = data.documents[0];
@@ -273,12 +275,12 @@ test.each([1, 2, 3, 4, 5] as const)('öffnet v%i atomar als v6 mit Datenbank-ID 
     const exported = await opened.value.exportBackup();
     if (!exported.ok) throw new Error(exported.diagnostic.code);
     const result = JSON.parse(exported.value);
-    expect(result.storageSchemaVersion).toBe(6);
+    expect(result.storageSchemaVersion).toBe(7);
     expect(result.methodikScopes).toEqual('methodikScopes' in data ? data.methodikScopes : []);
     expect(result.verbuende).toEqual(legacy.verbuende);
     expect(result.bindings).toEqual(legacy.bindings);
-    expect(result.workspaceMeta[0]).toEqual({ ...legacy.workspaceMeta[0], storageSchemaVersion: 6, databaseId: version >= 3 && 'databaseId' in data.workspaceMeta[0] ? data.workspaceMeta[0].databaseId : expect.stringMatching(/^[0-9a-f-]{36}$/) });
-    expect(result.documents).toEqual([...legacy.documents].sort((a, b) => a.localId.localeCompare(b.localId)).map(row => ({ ...row, storageSchemaVersion: 6 })));
+    expect(result.workspaceMeta[0]).toEqual({ ...legacy.workspaceMeta[0], storageSchemaVersion: 7, databaseId: version >= 3 && 'databaseId' in data.workspaceMeta[0] ? data.workspaceMeta[0].databaseId : expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(result.documents).toEqual([...legacy.documents].sort((a, b) => a.localId.localeCompare(b.localId)).map(row => ({ ...row, storageSchemaVersion: 7 })));
     expect(result.drafts).toEqual(legacy.drafts);
     expect(result.reviewTrail).toEqual('reviewTrail' in data ? data.reviewTrail : []);
     expect(result.reviewBaseline).toEqual('reviewBaseline' in data ? data.reviewBaseline : []);
@@ -350,5 +352,33 @@ test('ein defekter Datensatz lässt v3 samt Rettungsexport bestehen', async () =
   databases.push(raw);
   await raw.open();
   expect(raw.verno).toBe(3);
+  expect(await rows(raw)).toEqual(before);
+});
+
+test('ein defekter v6-Anwendungsbereich bricht v6→v7 ab und lässt den Rettungsexport offen', async () => {
+  const data = fixture();
+  names.push(WORKSPACE_DATABASE_NAME);
+  const db = new Dexie(WORKSPACE_DATABASE_NAME);
+  db.version(6).stores(WORKSPACE_SCHEMA);
+  await db.open();
+  for (const table of db.tables) {
+    const legacy = (data[table.name as keyof V1Backup] ?? []) as object[];
+    await table.bulkAdd(table.name === 'workspaceMeta' || table.name === 'documents'
+      ? legacy.map(row => ({ ...row, storageSchemaVersion: 6, ...(table.name === 'workspaceMeta' && { databaseId: crypto.randomUUID() }) }))
+      : legacy);
+  }
+  // Ein Kontexteintrag ist in v6 nicht zulässig.
+  await db.table('methodikScopes').add({ scopeId: crypto.randomUUID(), name: 'Bereich', createdAt: now, savedAt: now, items: [{ ...BOUNDARY, category: 'policy' }], evidence: [] });
+  const before = await rows(db);
+  db.close();
+
+  expect(await WorkspaceStore.open()).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_MIGRATION_FAILED' } });
+  const rescue = await WorkspaceStore.exportRecoveryBackup();
+  if (!rescue.ok) throw new Error(rescue.diagnostic.code);
+  expect(JSON.parse(rescue.value)).toMatchObject({ storageSchemaVersion: 6, methodikScopes: [{ items: [{ category: 'policy' }] }] });
+  const raw = new Dexie(WORKSPACE_DATABASE_NAME);
+  databases.push(raw);
+  await raw.open();
+  expect(raw.verno).toBe(6);
   expect(await rows(raw)).toEqual(before);
 });

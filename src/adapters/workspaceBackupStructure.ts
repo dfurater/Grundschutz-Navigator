@@ -4,13 +4,14 @@ import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { OSCAL_ROOT_KEYS } from '@/domain/oscalVersionMatrix';
 import { CONTENT_HASH_ALGORITHM, CONTENT_HASH_VERSION } from '@/domain/reviewTrail';
 import { bindsEnvelopeSource, withinSourceLimits } from '@/adapters/workspaceDraftSource';
-import { SCOPE_BOUNDARY_DETAILS, isIssuedAt, normalizeText } from '@/domain/scopeBoundary';
+import { SCOPE_BOUNDARY_DETAILS } from '@/domain/scopeBoundary';
+import { isNormalizedText as normalized, scopeItemsConsistent, validItemResponsibility, validItemSource, validScopeItem, type ScopeItem } from '@/domain/scopeItems';
 import {
   REQUIREMENT_PACKAGE_ROOTS, STORAGE_SCHEMA_VERSION, isVerbundName,
   type DocumentSnapshot, type WorkspaceBackup, type WorkspaceBackupFile, type WorkspaceScope, type WorkspaceVerbund, type WorkspaceVerbundBackup,
 } from '@/domain/workspaceModel';
 
-type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6;
+type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -73,10 +74,6 @@ function newContext(version: StorageVersion): BundleContext {
   };
 }
 
-/** Gespeicherter Text ist getrimmt und NFC-normalisiert; leer nur, wo das Feld leer sein darf. */
-function normalized(value: unknown, allowEmpty = true): value is string {
-  return typeof value === 'string' && value === normalizeText(value) && (allowEmpty || value !== '');
-}
 function emptyList(value: unknown): boolean { return Array.isArray(value) && value.length === 0; }
 
 /** Abgrenzungseintrag (`category: 'scope'`) in geschlossener Form; jede andere Kategorie und jedes Fremdfeld ist ungültig. */
@@ -86,17 +83,21 @@ function validScopeBoundary(value: unknown): boolean {
   return uuid(value.itemId) && value.category === 'scope'
     && (value.content === undefined || normalized(value.content, false))
     && fields(details, SCOPE_BOUNDARY_DETAILS.map(([key]) => key)) && SCOPE_BOUNDARY_DETAILS.every(([key]) => normalized(details[key]))
-    && (source === undefined || (fields(source, ['label'], ['version', 'issuedAt']) && normalized(source.label)
-      && (source.version === undefined || normalized(source.version, false)) && (source.issuedAt === undefined || isIssuedAt(source.issuedAt))))
-    && (responsibility === undefined || (fields(responsibility, ['role', 'party']) && normalized(responsibility.role) && normalized(responsibility.party)))
+    && validItemSource(source) && validItemResponsibility(responsibility)
     && emptyList(value.evidenceIds) && emptyList(value.conflictsWith) && emptyList(value.supersedes);
 }
 
-/** Bis Schemaversion 5 ist `items` leer; ab 6 trägt es höchstens die eine aktive Abgrenzung. */
+/** Bis Schemaversion 5 ist `items` leer, in 6 höchstens die Abgrenzung; ab 7 kommen die Kontexteinträge samt Querregeln hinzu. */
+function validScopeItems(items: unknown, version: StorageVersion): boolean {
+  if (!Array.isArray(items)) return false;
+  if (version < 7) return items.length <= (version === 6 ? 1 : 0) && items.every(validScopeBoundary);
+  return items.every(item => validScopeBoundary(item) || validScopeItem(item)) && scopeItemsConsistent(items as ScopeItem[]);
+}
+
 export function validWorkspaceScope(row: unknown, version: StorageVersion = STORAGE_SCHEMA_VERSION): row is WorkspaceScope {
   return fields(row, ['scopeId', 'name', 'createdAt', 'savedAt', 'items', 'evidence'], ['backupSavedAt'])
     && uuid(row.scopeId) && isVerbundName(row.name) && times(row) && validBackupSavedAt(row.backupSavedAt)
-    && Array.isArray(row.items) && row.items.length <= (version >= 6 ? 1 : 0) && row.items.every(validScopeBoundary)
+    && validScopeItems(row.items, version)
     && Array.isArray(row.evidence) && row.evidence.length === 0
     && row.name.length <= CLASS_2_IMPORT_LIMITS.maxBytes
     && new TextEncoder().encode(serializeWorkspaceJson(row)).byteLength <= CLASS_2_IMPORT_LIMITS.maxBytes;
@@ -385,13 +386,13 @@ export function validVerbundBackupStructure(value: unknown): value is WorkspaceV
 export function adoptWorkspaceBackup(value: unknown): WorkspaceBackupFile | null {
   if (validWorkspaceBackupStructure(value)) return value;
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return (version === 2 || version === 3 || version === 4 || version === 5) && validBackupStructure(value, 'gspp-workspace', version)
+  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6) && validBackupStructure(value, 'gspp-workspace', version)
     ? value as WorkspaceBackupFile : null;
 }
 
 export function adoptVerbundBackup(value: unknown): WorkspaceVerbundBackup | null {
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5) && validBackupStructure(value, 'gspp-workspace-verbund', version))
+  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6) && validBackupStructure(value, 'gspp-workspace-verbund', version))
     ? value as WorkspaceVerbundBackup : null;
 }
 
