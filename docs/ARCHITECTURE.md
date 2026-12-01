@@ -398,6 +398,8 @@ src/                              # Anwendungsquellcode
 
 public/data/                      # Generierte Katalog-Daten (nicht im Repo)
 
+public/start-page.js               # Startet React nach Anwendung des App-Stylesheets
+
 scripts/                          # Build-, CI- und Wartungsskripte
 ├── backmerge-main-to-develop.mjs     # Übernahme-Lane main → develop
 ├── bootstrap.mjs                     # npm run setup für frische Checkouts und Worktrees
@@ -435,6 +437,8 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── seoRouteEntries.ts               # Öffentliche Routentitel und sichere statische OG-HTML-Einstiege
 ├── sonar-token-guard.mjs             # Entscheidet, ob die Sonar-Analyse laufen kann
 ├── startPagePrerender.ts            # Vorrendern der Startseite in dist/index.html
+├── startPageStyles.d.mts            # Typ des Build-Einstiegs für das Startseiten-CSS
+├── startPageStyles.mjs              # Inline-CSS und Asset-Verweise für dist/index.html
 ├── sync-oscal-content-oracle.mjs     # Wartungssync des NIST-Orakelkorpus
 ├── sync-oscal-schemas.mjs            # Wartungslauf der gepinnten OSCAL-Schemas
 ├── sync-upstream-manifest.mjs        # Manifest-Sync für update-catalog.yml
@@ -904,6 +908,8 @@ Die Policy begrenzt Skripte, Datenabrufe, Bilder und Schriften auf die ausgelief
 `frame-ancestors` kann nach CSP-Spezifikation nicht wirksam per Meta-Tag gesetzt werden. Ein Framing-Verbot als HTTP-CSP-Header stellt GitHub Pages nicht bereit.
 
 `connect-src 'self'` bildet zusammen mit den Egress-Nachweisen der Browser-Testlane (`src/test/browser/browserEgressGuard.ts`, `src/test/browser/egressOracle.negative.browser.test.ts`) die technische Grundlage dafür, dass Dokumentinhalte das Gerät nicht verlassen. Telemetrie, Fehlerreporting, Synchronisation oder Dokumentinhalte in URL-Parametern ändern die datenschutzrechtliche Rolle des Betreibers gegenüber diesen Daten.
+
+Das Build-Skript `scripts/startPageStyles.mjs` versieht ausschließlich `dist/index.html` mit Inline-CSS für die Klassen des vorgerenderten HTML und stößt den Abruf des vollständigen App-Stylesheets per Preload an. `public/start-page.js` bindet das vollständige Stylesheet ein und startet nach dessen `load`-Ereignis das von Vite unter der Deployment-Basis erzeugte App-Modul. Bei fehlendem JavaScript oder einem fehlgeschlagenen CSS-Abruf bleibt die vorgerenderte Startseite mit ihrem Inline-CSS sichtbar. Bei einem CSS-Ladefehler bietet `public/start-page.js` unter der Einleitung den Link „Erneut laden“ an, der das aktuelle Dokument neu lädt. Routen-Einstiege und `404.html` laden das vollständige Stylesheet als reguläres Stylesheet im HTML-Kopf. Der Einleitungsabsatz verwendet die Versalhöhe von Inter Regular auch für die Ersatzschrift. Beim Vorrendern initialisiert `CatalogProvider` den Katalogzustand ohne laufenden Datenabruf. Ein leerer Platzhalter reserviert die Ladefläche in `HomePage`. Im Browser zeigen Startseite und Seitenleiste ihren jeweiligen Ladestatus während des Katalogabrufs.
 
 ## Import-Alias
 

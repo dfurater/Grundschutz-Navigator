@@ -1,3 +1,4 @@
+import { writeStartPageStyles } from './scripts/startPageStyles.mjs';
 import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -203,6 +204,7 @@ export function spaFallbackPlugin(
       ].join('\n'), 'utf8');
       mkdirSync(resolve(outDir, '.well-known'), { recursive: true });
       writeFileSync(resolve(outDir, '.well-known', 'security.txt'), buildSecurityTxt(buildTime), 'utf8');
+      if (renderedStartPage !== undefined) writeStartPageStyles(outDir, resolveDeploymentBase());
       checkBuiltSeoTitles(outDir);
       writeChecksumsManifestFile(outDir);
     },

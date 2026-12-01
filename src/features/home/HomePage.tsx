@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import { useCatalog } from '@/hooks/useCatalog';
 import { buildGroupUrl } from '@/app/routes';
@@ -32,7 +33,11 @@ export function buildPracticeListKey(practice: Practice): string {
   return practice.id ?? getFallbackKey(practice);
 }
 
+// Der Rendermodus ändert sich während der Lebensdauer einer Instanz nicht.
+const subscribeToRenderMode = () => () => {};
+
 export function HomePage() {
+  const isClientRender = useSyncExternalStore(subscribeToRenderMode, () => true, () => false);
   const { catalog, loading } = useCatalog();
   const catalogStats = catalog
     ? {
@@ -73,7 +78,7 @@ export function HomePage() {
         >
           Was ist Grundschutz++?
         </h2>
-        <p className="catalog-prose-text mt-3 text-sm leading-relaxed text-[var(--color-text-primary)]">
+        <p className="home-introduction catalog-prose-text mt-3 text-sm leading-relaxed text-[var(--color-text-primary)]">
           Grundschutz++ ist ein fortentwickelter Anwenderkatalog des BSI im
           Kontext des IT-Grundschutzes. Er liegt maschinenlesbar im
           OSCAL-Format vor und verbindet methodische mit konkreten
@@ -94,14 +99,16 @@ export function HomePage() {
       )}
 
       {/* Practice register */}
-      {loading && (
+      {(loading || !isClientRender) && (
         <div className="min-h-dvh py-8 text-center md:min-h-0">
-          {/* S6819: <output> trägt die implizite Rolle "status" — das div
-              mit role="status" ist dadurch ersetzt. */}
-          <output
-            className="inline-block w-5 h-5 animate-spin rounded-full border-2 border-[var(--color-border-default)] border-t-[var(--color-accent-default)]"
-            aria-label="Katalog wird geladen"
-          />
+          {isClientRender ? (
+            <output
+              className="inline-block w-5 h-5 animate-spin rounded-full border-2 border-[var(--color-border-default)] border-t-[var(--color-accent-default)]"
+              aria-label="Katalog wird geladen"
+            />
+          ) : (
+            <span className="inline-block w-5 h-5" />
+          )}
         </div>
       )}
 
