@@ -9,6 +9,7 @@ import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import type { FoundationDrafts } from '@/domain/scopeFoundations';
+import { uuidKey } from '@/domain/scopeItems';
 import type { ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import {
   NEW_SCOPE_DRAFT, collectRestoreInputs, discardReplacedInputs, scopeDraftKey, scopedVerbundDraftKey,
@@ -599,8 +600,21 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     },
     saveScopeItem: async (scopeId, expected, input) => {
       const result = keepScope(await write((store) => store.saveScopeItem(scopeId, expected, input)));
-      if (result.ok) setNotices(current => withoutNotice(current, 'conflict'));
-      else if (result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
+      if (result.ok) {
+        const drafts = foundationDrafts.get(scopeId);
+        if (drafts) {
+          const changed = new Set([input.itemId, ...input.supersedes].map(id => uuidKey(id.trim())));
+          // Nur bestätigte eigene Schreibvorgänge am selben Vergleichsstand lassen andere Einträge unverändert.
+          for (const [key, draft] of drafts) {
+            if (draft.base === expected && !changed.has(uuidKey(draft.input.itemId))) {
+              drafts.set(key, { ...draft, base: result.value.savedAt });
+            }
+          }
+        }
+        setNotices(current => withoutNotice(current, 'conflict'));
+      } else if (result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') {
+        setRevision(current => current + 1);
+      }
       return result;
     },
     deleteScope: async (scopeId, expected, confirmation) => {

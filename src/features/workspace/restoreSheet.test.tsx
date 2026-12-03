@@ -1,10 +1,11 @@
 // Gemeinsamer Sicherungs- und Restoreablauf der Übersicht (GSPP-677).
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { FoundationDraft } from '@/domain/scopeFoundations';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { describe, expect, it, vi } from 'vitest';
 import { AppShell } from '@/app/AppShell';
 import { buildWorkspaceIndexUrl } from '@/app/routes';
-import type { LocalId, ScopeId, VerbundId, WorkspaceRestorePreview, WorkspaceVerbund, WorkspaceVerbundRestorePreview } from '@/domain/workspaceModel';
+import type { LocalId, ScopeId, VerbundId, WorkspaceRestorePreview, WorkspaceScope, WorkspaceVerbund, WorkspaceVerbundRestorePreview } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { CatalogContext } from '@/state/CatalogContext';
 import { WorkspaceProvider, type WorkspaceContextValue } from '@/state/WorkspaceContext';
@@ -347,6 +348,48 @@ describe('Sicherung wiederherstellen', () => {
     fireEvent.click(within(await waitFor(() => (sheet.getByText(/„Portal“ · nicht gespeichert/).closest('li')!))).getByRole('button', { name: 'Verwerfen' }));
     expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeInTheDocument();
     expect(workspace.boundaryDrafts.size).toBe(0);
+  });
+
+  it.each([false, true])('schreibt bei zwei Grundlagenentwürfen nur den eigenen Vergleichsstand fort (fremde Änderung: %s)', async (externalWrite) => {
+    const afterFirst = '2026-11-14T00:01:00.000Z';
+    const external = '2026-11-14T00:02:00.000Z';
+    const context = {
+      itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Kontextentwurf',
+      details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+    } as const;
+    const compliance = { ...context, itemId: '01234567-aaaa-4000-8000-0123456789ac', category: 'compliance', content: 'Verpflichtungsentwurf' } as const;
+    const existing = { ...compliance, content: 'Bestehende Verpflichtung' };
+    const foreign = { ...existing, content: 'Änderung aus einem anderen Tab' };
+    const initial: WorkspaceScope = { ...SCOPE, savedAt: '2026-11-14T00:00:00.000Z', items: [existing] };
+    let stored = initial;
+    const saveScopeItem = vi.fn<WorkspacePort['saveScopeItem']>(async (_scopeId, expected, input) => {
+      if (expected !== stored.savedAt) return fail('WORKSPACE_SAVE_CONFLICT');
+      const first = input.itemId === context.itemId;
+      const saved = { ...stored, items: [...stored.items.filter(item => item.itemId !== input.itemId), input], savedAt: first ? afterFirst : external };
+      stored = first && externalWrite ? { ...saved, items: [foreign, context], savedAt: external } : saved;
+      return { ok: true, value: saved };
+    });
+    renderWith(fakePort({ previewRestore: () => ok(workspacePreview), listScopes: () => ok([stored]), saveScopeItem }));
+    await screen.findByRole('link', { name: initial.name });
+    workspace.foundationDrafts.set(initial.scopeId, new Map<string, FoundationDraft>([
+      ['context', { base: initial.savedAt, input: context }],
+      ['compliance', { base: initial.savedAt, input: compliance }],
+    ]));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf 1 · Kontext/ }));
+    await waitFor(() => expect(sheet.queryByText('Kontextentwurf')).toBeNull());
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf .* Compliance/ }));
+    await waitFor(() => expect(saveScopeItem).toHaveBeenNthCalledWith(2, initial.scopeId, afterFirst, compliance));
+
+    if (externalWrite) {
+      expect(await sheet.findByText('Verpflichtungsentwurf', { exact: false })).toBeVisible();
+      expect(stored.items).toEqual([foreign, context]);
+      expect(workspace.foundationDrafts.get(initial.scopeId)?.get('compliance')?.base).toBe(afterFirst);
+    } else {
+      expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeInTheDocument();
+      expect(stored.items).toEqual([context, compliance]);
+      expect(workspace.foundationDrafts.size).toBe(0);
+    }
   });
 
   it('verwirft Abgrenzungsentwürfe nur nach erfolgreichem Gesamt-Restore', async () => {
