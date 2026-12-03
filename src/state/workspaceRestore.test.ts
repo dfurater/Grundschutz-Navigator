@@ -90,7 +90,7 @@ it('speichert einen Abgrenzungsentwurf aus der Klärung mit dessen Vergleichssta
   const saveScopeBoundary = vi.fn(() => Promise.resolve({ ok: true as const, value: {} as WorkspaceScope }));
   const entry = { kind: 'boundary' as const, scope: { scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2' }, draft: { input, base: 's1', baseInput: input, baseItemId: null }, base: 's2' };
   const unused = vi.fn();
-  expect(await saveNamedInput(entry, { renameVerbund: unused, renameScope: unused, createScope: unused, createVerbund: unused, saveScopeBoundary })).toBe(true);
+  expect(await saveNamedInput(entry, { renameVerbund: unused, renameScope: unused, createScope: unused, createVerbund: unused, saveScopeBoundary, saveScopeItem: unused })).toBe(true);
   expect(saveScopeBoundary).toHaveBeenCalledExactlyOnceWith(entry.scope.scopeId, 's2', input);
 });
 
@@ -105,4 +105,28 @@ it('behält Freigabedialog-Entwürfe zurückgebrachter Dokumente und verwirft di
   discardReplacedInputs({ kind: 'workspace', backup: { documents: [{ localId: kept }] } } as unknown as RestorePreview, new Map(), new Map());
   expect([kept, removed, foreign].map(localId => decisionDrafts(localId).size)).toEqual([1, 0, 0]);
   discardDecisionDrafts();
+});
+
+it('klärt Grundlagenentwürfe beim Gesamt-Restore mit dem Vergleichsstand des Editors', async () => {
+  const scope: WorkspaceScope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', items: [], evidence: [],
+  };
+  const draft = { base: 's1', input: {
+    itemId: '77777777-7777-4777-8777-777777777777', category: 'context', content: 'Entwurf',
+    details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+  } } as const;
+  const options = {
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope],
+    foundationDrafts: new Map([[scope.scopeId, new Map([['context', draft]])]]),
+  };
+  const [entry] = collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } });
+  expect(entry).toMatchObject({ kind: 'foundation', scope: { scopeId: scope.scopeId }, draft });
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'verbund', verbundId: target.verbundId, documents: [] } })).toEqual([]);
+  if (entry?.kind !== 'foundation') throw new Error('Grundlagenentwurf fehlt');
+  const saveScopeItem = vi.fn(() => Promise.resolve({ ok: true as const, value: scope }));
+  const unused = vi.fn();
+  expect(await saveNamedInput(entry, {
+    renameVerbund: unused, renameScope: unused, createScope: unused, createVerbund: unused, saveScopeBoundary: unused, saveScopeItem,
+  })).toBe(true);
+  expect(saveScopeItem).toHaveBeenCalledExactlyOnceWith(scope.scopeId, 's1', draft.input);
 });

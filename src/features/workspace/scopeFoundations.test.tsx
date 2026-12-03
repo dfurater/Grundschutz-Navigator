@@ -151,3 +151,25 @@ it('nennt die fehlenden Angaben für jede Verpflichtung und interessierte Partei
   expect(await main().findByText('1 von 8 erfasst')).toBeVisible();
   expect(main().getByText('Rechtsabteilung')).toBeVisible();
 });
+
+it('behält Entwurf und Vergleichsstand über die Rückkehr zur Grundlagenliste', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const { router } = renderWorkspaceArea(buildScopeUrl(scope.scopeId));
+  fireEvent.click(await main().findByRole('link', { name: 'Grundlagen öffnen' }));
+  const addContext = await main().findByRole('button', { name: 'Kontext: Eintrag hinzufügen' });
+  await waitFor(() => expect(addContext).toBeEnabled());
+  fireEvent.click(addContext);
+  change('Zusammenfassung', SENTINEL);
+  await act(() => router.navigate(-1));
+  await main().findByRole('region', { name: 'Gemeinsame Grundlagen' });
+  await readStore(store => store.renameScope(scope.scopeId, 'Netzbetrieb Ost', scope.savedAt));
+  fireEvent.click(open());
+  fireEvent.click(await main().findByRole('button', { name: 'Kontext: Eintrag hinzufügen' }));
+  expect(main().getByLabelText('Zusammenfassung')).toHaveValue(SENTINEL);
+  fireEvent.click(save());
+  expect(await main().findByText(/zwischenzeitlich geändert/)).toHaveAttribute('role', 'alert');
+
+  fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
+  fireEvent.click(add());
+  expect(main().getByLabelText('Zusammenfassung')).toHaveValue('');
+});

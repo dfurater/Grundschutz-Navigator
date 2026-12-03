@@ -8,6 +8,7 @@ import { catalogDelivery, verifiedCatalogArtifacts } from '@/state/workspaceCata
 import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
+import type { FoundationDrafts } from '@/domain/scopeFoundations';
 import type { ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import {
   NEW_SCOPE_DRAFT, collectRestoreInputs, discardReplacedInputs, scopeDraftKey, scopedVerbundDraftKey,
@@ -37,10 +38,10 @@ const loadView = (port: WorkspacePort, verbundId: VerbundId, class1: readonly Wo
 
 const byName = (a: { readonly name: string }, b: { readonly name: string }) => a.name.localeCompare(b.name, 'de');
 
-/** Verwirft Namens- und Abgrenzungsentwürfe zu Bereichen, die der gelesene Bestand nicht mehr kennt. */
-function pruneScopeDrafts(scopes: readonly WorkspaceScope[], scopeDrafts: Map<string, string>, boundaryDrafts: Map<string, unknown>): void {
+/** Verwirft Namens- und Eintragsentwürfe zu Bereichen, die der gelesene Bestand nicht mehr kennt. */
+function pruneScopeDrafts(scopes: readonly WorkspaceScope[], ...scopeDrafts: readonly Map<string, unknown>[]): void {
   const keys = new Set([NEW_SCOPE_DRAFT, ...scopes.flatMap(({ scopeId }) => [scopeId, scopedVerbundDraftKey(scopeId)])]);
-  for (const drafts of [scopeDrafts, boundaryDrafts]) {
+  for (const drafts of scopeDrafts) {
     for (const key of drafts.keys()) if (!keys.has(key)) drafts.delete(key);
   }
 }
@@ -135,6 +136,7 @@ export interface WorkspaceContextValue {
   readonly scopeDrafts: Map<string, string>;
   /** Offene Abgrenzungsentwürfe je `scopeId` mit dem Vergleichsstand, auf dem sie beruhen; Löschen des Bereichs verwirft sie. */
   readonly boundaryDrafts: Map<string, ScopeBoundaryDraft>;
+  readonly foundationDrafts: FoundationDrafts;
   /**
    * Laufender Schreibvorgang zu einem Schlüssel aus `scopeDrafts`; er überdauert die Formularinstanz,
    * damit ein nach Routenwechsel neu aufgebautes Formular bis zu seinem Ergebnis gesperrt bleibt.
@@ -189,6 +191,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   renameDrafts: new Map(),
   scopeDrafts: new Map(),
   boundaryDrafts: new Map(),
+  foundationDrafts: new Map(),
   pendingScopeWrite: () => undefined,
   pendingVerbundWrite: () => undefined,
   registerAutosave: () => () => undefined,
@@ -252,6 +255,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const [renameDrafts] = useState(() => new Map<string, string>());
   const [scopeDrafts] = useState(() => new Map<string, string>());
   const [boundaryDrafts] = useState(() => new Map<string, ScopeBoundaryDraft>());
+  const [foundationDrafts] = useState<FoundationDrafts>(() => new Map());
   const [scopesFailed, setScopesFailed] = useState(false);
   // Laufende Namensschreibvorgänge bis zu ihrem Ergebnis: je `NEW_SCOPE_DRAFT` oder `scopeId`, je `verbundId`.
   const pendingScopes = useRef(new Map<string, PendingWrite<WorkspaceScope>>());
@@ -297,6 +301,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       }
       if (!opened.value) {
         opening.current = null;
+        foundationDrafts.clear();
         setVerbuende([]);
         setScopes([]);
         setStatus('deleted');
@@ -308,7 +313,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       return opened.value;
     })();
     return opening.current;
-  }, [session, report, checkSchema, freeze]);
+  }, [session, report, checkSchema, freeze, foundationDrafts]);
   const activate = useCallback(() => { void openStore(); }, [openStore]);
 
   useEffect(() => () => port?.close(), [port]);
@@ -345,7 +350,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (!current) return;
       setScopesFailed(!listed.ok);
       if (listed.ok) {
-        pruneScopeDrafts(listed.value, scopeDrafts, boundaryDrafts);
+        pruneScopeDrafts(listed.value, scopeDrafts, boundaryDrafts, foundationDrafts);
       } else {
         report(listed.diagnostic);
       }
@@ -366,7 +371,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         : withoutNotice(notices, 'quota-warning'));
     });
     return () => { current = false; };
-  }, [port, revision, report, renameDrafts, scopeDrafts, boundaryDrafts]);
+  }, [port, revision, report, renameDrafts, scopeDrafts, boundaryDrafts, foundationDrafts]);
 
   // Nur der asynchrone Rückruf schreibt; Auswahl, Ladezustand und ungültige
   // Identitäten leitet `verbund` unten ab.
@@ -477,6 +482,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
           renameDrafts.clear();
           scopeDrafts.clear();
           boundaryDrafts.clear();
+          foundationDrafts.clear();
           setScopesFailed(false);
           setLoaded(null);
           setVerbuende([]);
@@ -502,7 +508,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         else settle(first);
       });
     });
-  }, [port, importTargets, renameDrafts, scopeDrafts, boundaryDrafts, invalidateAnalysis, freeze]);
+  }, [port, importTargets, renameDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, invalidateAnalysis, freeze]);
 
   const quiet = useCallback(async <T,>(operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>): Promise<WorkspaceResult<T>> => {
     if (!port) return storageFailed();
@@ -602,6 +608,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         scopeDrafts.delete(scopeId);
         scopeDrafts.delete(scopedVerbundDraftKey(scopeId));
         boundaryDrafts.delete(scopeId);
+        foundationDrafts.delete(scopeId);
       }
       else if (result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
       return result;
@@ -687,6 +694,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (preview.kind === 'workspace') {
         scopeDrafts.clear();
         boundaryDrafts.clear();
+        foundationDrafts.clear();
       }
       setLoaded((current) => preview.kind === 'workspace' || current?.verbundId === preview.verbundId ? null : current);
       invalidateAnalysis();
@@ -707,10 +715,18 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (!listed.ok) return listed;
       if (!storedScopes.ok) return storedScopes;
       return { ok: true, value: collectRestoreInputs({
-        scope, renameDrafts, rowDrafts, scopeDrafts, boundaryDrafts, scopes: storedScopes.value, importTargets, verbuende: stored.value, documents: listed.value,
+        scope, renameDrafts, rowDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, scopes: storedScopes.value, importTargets, verbuende: stored.value, documents: listed.value,
       }) };
     },
     discardRestoreInput: (input, rowDrafts) => {
+      if (input.kind === 'foundation') {
+        const drafts = foundationDrafts.get(input.scope.scopeId);
+        if (drafts?.get(input.key) === input.draft) {
+          drafts.delete(input.key);
+          if (!drafts.size) foundationDrafts.delete(input.scope.scopeId);
+        }
+        return;
+      }
       if (input.kind === 'boundary') {
         // Ein während der Klärung weiterbearbeiteter Entwurf bleibt offen.
         if (boundaryDrafts.get(input.scope.scopeId) === input.draft) boundaryDrafts.delete(input.scope.scopeId);
@@ -736,9 +752,10 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     renameDrafts,
     scopeDrafts,
     boundaryDrafts,
+    foundationDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [status, verbuende, scopes, scopesFailed, packages, scopeDrafts, boundaryDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts]);
+  }), [status, verbuende, scopes, scopesFailed, packages, scopeDrafts, boundaryDrafts, foundationDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

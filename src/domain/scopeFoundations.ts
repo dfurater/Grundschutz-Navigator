@@ -1,6 +1,13 @@
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 
+export interface FoundationDraft {
+  readonly base: string;
+  readonly input: ScopeContextItem;
+}
+
+export type FoundationDrafts = Map<string, Map<string, FoundationDraft>>;
+
 type FoundationStatus = 'missing' | 'open' | 'complete';
 type Side = 'internal' | 'external';
 
