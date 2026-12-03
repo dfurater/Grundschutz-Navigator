@@ -28,6 +28,7 @@ export const PAGE_TITLES = {
   notFound: 'Seite nicht gefunden',
   workspace: 'Arbeitsbereich',
   scope: 'Anwendungsbereich',
+  scopeFoundations: 'Gemeinsame Grundlagen',
   scopeNotFound: 'Anwendungsbereich nicht gefunden',
   verbund: 'Informationsverbund',
   verbundNotFound: 'Informationsverbund nicht gefunden',

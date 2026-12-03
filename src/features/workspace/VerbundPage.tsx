@@ -11,6 +11,7 @@ import { FOCUS_RING, OriginLabel, ValidityBadge } from '@/features/workspace/Doc
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { StationCards, latestSavedAt, relativeTime } from '@/features/workspace/StationCards';
 import { NameForm, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
+import { ScopeFoundationsLink } from '@/features/workspace/ScopeFoundationsSummary';
 import { ScopeMembershipArea } from '@/features/workspace/ScopeMembershipViews';
 import { PackageHeadLine } from '@/features/workspace/RequirementPackageState';
 import { PackagePickPage } from '@/features/workspace/PackagePickPage';
@@ -210,6 +211,7 @@ function VerbundHeader({ view, now, onMembership, onPick }: Readonly<{
               <span className="break-words">{scope.name}</span>
             </Link>
           ) : <span>{member.scopeId ? 'Anwendungsbereich nicht lesbar' : 'keiner'}</span>}
+          {scope && <ScopeFoundationsLink scopeId={scope.scopeId} verbundId={member.verbundId} />}
           {!member.scopeId && (
             <Button variant="ghost" className={ROW_BUTTON} disabled={!writable || scopesFailed || !verbuende || !scopes}
               onClick={(event) => onMembership(event.currentTarget)}>Zuordnen…</Button>

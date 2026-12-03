@@ -91,6 +91,7 @@ export interface WorkspaceContextValue {
   readonly createScope: WorkspacePort['createScope'];
   readonly renameScope: WorkspacePort['renameScope'];
   readonly saveScopeBoundary: WorkspacePort['saveScopeBoundary'];
+  readonly saveScopeItem: WorkspacePort['saveScopeItem'];
   readonly deleteScope: WorkspacePort['deleteScope'];
   readonly assignVerbuende: WorkspacePort['assignVerbuende'];
   readonly changeVerbundScope: WorkspacePort['changeVerbundScope'];
@@ -165,6 +166,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   createScope: unavailable,
   renameScope: unavailable,
   saveScopeBoundary: unavailable,
+  saveScopeItem: unavailable,
   deleteScope: unavailable,
   assignVerbuende: unavailable,
   changeVerbundScope: unavailable,
@@ -586,6 +588,11 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     saveScopeBoundary: async (scopeId, expected, input) => {
       const result = keepScope(await write((store) => store.saveScopeBoundary(scopeId, expected, input)));
       // Nach einem Konflikt liest der Bestand den neueren Stand, den der Editor ausdrücklich übernehmen kann.
+      if (!result.ok && result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
+      return result;
+    },
+    saveScopeItem: async (scopeId, expected, input) => {
+      const result = keepScope(await write((store) => store.saveScopeItem(scopeId, expected, input)));
       if (!result.ok && result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
       return result;
     },
