@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
+import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationState } from '@/domain/scopeFoundations';
-import type { ScopeItemCategory } from '@/domain/scopeItems';
+import type { ScopeContextItem, ScopeItemCategory } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { ScopeStatusChip } from '@/features/workspace/ScopeBoundary';
@@ -43,6 +44,36 @@ const COMMON_LABELS: Record<string, string> = {
 
 export function foundationFieldLabel(path: string): string {
   return COMMON_LABELS[path] ?? DETAIL_LABELS[path.replace(/^details\./, '')] ?? path;
+}
+
+const OPTIONS: Readonly<Record<string, string>> = {
+  internal: 'Intern', external: 'Extern', legal: 'Gesetzlich', regulatory: 'Regulatorisch', contractual: 'Vertraglich',
+};
+
+export function foundationOptionLabel(key: string, value: string): string {
+  if (key !== 'side' && key !== 'kind') return value;
+  if (key === 'kind' && value === 'internal') return 'Internes Regelwerk';
+  return Object.hasOwn(OPTIONS, value) ? OPTIONS[value] : value;
+}
+
+export function FoundationEntry({ item, missing }: Readonly<{ item: ScopeContextItem; missing: readonly string[] }>) {
+  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
+    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
+  const source = scopeBoundarySourceText(item.source);
+  const responsibility = [item.responsibility?.role, item.responsibility?.party].filter(Boolean).join(' · ');
+  if (source) fields.push(['Quelle und Stand', source]);
+  if (responsibility) fields.push(['Zuständigkeit', responsibility]);
+  return <div className="min-w-0 space-y-1">
+    <ScopeStatusChip kind={missing.length > 0 ? 'open' : 'complete'} />
+    {item.content && <p className="whitespace-pre-line font-medium wrap-anywhere">{item.content}</p>}
+    {fields.length > 0 && <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+      {fields.map(([label, value]) => <div key={label} className="contents">
+        <dt className="text-[var(--color-text-secondary)]">{label}</dt>
+        <dd className="whitespace-pre-line wrap-anywhere">{value}</dd>
+      </div>)}
+    </dl>}
+    {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
+  </div>;
 }
 
 export const FOUNDATION_PANEL = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-4';

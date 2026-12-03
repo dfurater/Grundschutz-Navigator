@@ -173,3 +173,29 @@ it('behält Entwurf und Vergleichsstand über die Rückkehr zur Grundlagenliste'
   fireEvent.click(add());
   expect(main().getByLabelText('Zusammenfassung')).toHaveValue('');
 });
+
+it('zeigt den konkurrierenden Stand und übernimmt ihn erst nach ausdrücklicher Bestätigung', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const withItem = await readStore(store => store.saveScopeItem(scope.scopeId, scope.savedAt, existing));
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const edit = await main().findByRole('button', { name: 'Kontext: Eintrag 1 bearbeiten' });
+  await waitFor(() => expect(edit).toBeEnabled());
+  fireEvent.click(edit);
+  change('Zusammenfassung', 'Mein Entwurf');
+  const concurrent = await readStore(store => store.saveScopeItem(scope.scopeId, withItem.savedAt, {
+    ...existing, content: 'Konkurrierender Stand',
+  }));
+  fireEvent.click(save());
+  const current = within(await main().findByRole('region', { name: 'Aktueller Speicherstand' }));
+  expect(await current.findByText('Konkurrierender Stand')).toBeVisible();
+  expect(save()).toBeDisabled();
+  expect(main().getByLabelText('Zusammenfassung')).toHaveValue('Mein Entwurf');
+  expect((await readStore(store => store.listScopes()))[0].savedAt).toBe(concurrent.savedAt);
+
+  fireEvent.click(current.getByRole('button', { name: 'Als Vergleichsstand übernehmen' }));
+  expect(main().getByLabelText('Zusammenfassung')).toHaveValue('Mein Entwurf');
+  fireEvent.click(save());
+  expect(await main().findByText('Mein Entwurf')).toBeVisible();
+  expect(main().queryByText('In einem anderen Tab geändert')).toBeNull();
+  expect((await readStore(store => store.listScopes()))[0].items).toEqual([{ ...existing, content: 'Mein Entwurf' }]);
+});

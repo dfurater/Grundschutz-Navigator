@@ -599,7 +599,8 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     },
     saveScopeItem: async (scopeId, expected, input) => {
       const result = keepScope(await write((store) => store.saveScopeItem(scopeId, expected, input)));
-      if (!result.ok && result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
+      if (result.ok) setNotices(current => withoutNotice(current, 'conflict'));
+      else if (result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
       return result;
     },
     deleteScope: async (scopeId, expected, confirmation) => {

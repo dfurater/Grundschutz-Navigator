@@ -1,3 +1,4 @@
+import { FOUNDATION_LABELS } from '@/features/workspace/ScopeFoundationsSummary';
 import { useId, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { ROOT_TYPE_LABELS } from '@/domain/workspaceStations';
@@ -210,26 +211,38 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
 }>) {
   const [saving, setSaving] = useState(false);
   const named = entry.kind === 'rename' || entry.kind === 'scope' || entry.kind === 'boundary' || entry.kind === 'foundation' ? entry : null;
+  const foundationName = entry.kind === 'foundation'
+    ? `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`
+    : undefined;
   let label: ReactNode;
   if (entry.kind === 'rename') label = <><span className="font-semibold">Umbenennung</span> · „{entry.name}“ → „{entry.draft}“</>;
   else if (entry.kind === 'import') label = <><span className="font-semibold">Importzuordnung</span> · {ROOT_TYPE_LABELS[entry.rootType]} in „{verbundName}“ · {plural(entry.count, 'Verweis', 'Verweise')}</>;
   else if (entry.kind === 'orphan') label = <><span className="font-semibold">Importzuordnung</span> · Dokument nicht mehr vorhanden · {plural(entry.count, 'Verweis', 'Verweise')}</>;
   else if (entry.kind === 'boundary') label = <><span className="font-semibold">Abgrenzung</span> · „{entry.scope.name}“ · nicht gespeichert</>;
-  else if (entry.kind === 'foundation') label = <><span className="font-semibold">Gemeinsame Grundlagen</span> · „{entry.scope.name}“ · nicht gespeichert</>;
+  else if (entry.kind === 'foundation') {
+    const { input } = entry.draft;
+    const details: Readonly<Record<string, unknown>> = input.details;
+    const topic = [details.influence, details.obligation, details.party].find((value): value is string => typeof value === 'string' && value !== '');
+    const summary = input.content ?? topic ?? input.source?.label;
+    label = <>
+      <span className="font-semibold wrap-anywhere">{foundationName}</span>
+      {summary && <span className="wrap-anywhere"> · {summary}</span>}
+    </>;
+  }
   else if (entry.newVerbund) label = <><span className="font-semibold">Neuer Informationsverbund</span> · „{entry.draft}“ in „{entry.scope.name}“</>;
   else if (entry.scope) label = <><span className="font-semibold">Umbenennung Anwendungsbereich</span> · „{entry.scope.name}“ → „{entry.draft}“</>;
   else label = <><span className="font-semibold">Neuer Anwendungsbereich</span> · „{entry.draft}“</>;
   return (
     <ClarifyItem label={label} failed={failed}>
       {named && (
-        <Button variant="secondary" size="sm" className={BUTTON} disabled={!writable || saving || ((named.kind === 'rename' || named.kind === 'scope') && !isVerbundName(named.draft))} onClick={() => { setSaving(true); void onSave(named).finally(() => setSaving(false)); }}>
+        <Button variant="secondary" size="sm" className={BUTTON} aria-label={foundationName && `Speichern: ${foundationName}`} disabled={!writable || saving || ((named.kind === 'rename' || named.kind === 'scope') && !isVerbundName(named.draft))} onClick={() => { setSaving(true); void onSave(named).finally(() => setSaving(false)); }}>
           {named.kind === 'scope' && (!named.scope || named.newVerbund) ? 'Anlegen' : 'Speichern'}
         </Button>
       )}
       {entry.kind === 'import' && (
         <Button variant="secondary" size="sm" className={BUTTON} onClick={() => onOpen(entry)}>Zum Dokument</Button>
       )}
-      <Button variant="ghost" size="sm" className={BUTTON} disabled={saving} onClick={onDiscard}>Verwerfen</Button>
+      <Button variant="ghost" size="sm" className={BUTTON} aria-label={foundationName && `Verwerfen: ${foundationName}`} disabled={saving} onClick={onDiscard}>Verwerfen</Button>
     </ClarifyItem>
   );
 }

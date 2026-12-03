@@ -38,7 +38,7 @@ export type RestoreInput =
   | { readonly kind: 'scope'; readonly scope: ScopeName; readonly draft: string; readonly newVerbund: true }
   /** Offener Abgrenzungsentwurf eines Anwendungsbereichs; `base` ist der Vergleichsstand, mit dem die Klärung ihn speichert. */
   | { readonly kind: 'boundary'; readonly scope: ScopeName; readonly draft: ScopeBoundaryDraft; readonly base: string }
-  | { readonly kind: 'foundation'; readonly scope: ScopeName; readonly key: string; readonly draft: FoundationDraft };
+  | { readonly kind: 'foundation'; readonly scope: ScopeName; readonly key: string; readonly position: number; readonly draft: FoundationDraft };
 
 /** Schlüssel eines Scope-Eintrags unter den Namensentwürfen. */
 export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): string {
@@ -130,10 +130,11 @@ function boundaryInputs(drafts: ReadonlyMap<string, ScopeBoundaryDraft>, scopes:
 }
 
 function foundationInputs(drafts: Readonly<FoundationDrafts>, scopes: readonly WorkspaceScope[]): RestoreInput[] {
-  return scopes.flatMap(({ scopeId, name, savedAt }) => [...(drafts.get(scopeId) ?? [])].map(([key, draft]) => ({
+  return scopes.flatMap(({ scopeId, name, savedAt }) => [...(drafts.get(scopeId) ?? [])].map(([key, draft], index) => ({
     kind: 'foundation',
     scope: { scopeId, name, savedAt },
     key,
+    position: index + 1,
     draft,
   })));
 }

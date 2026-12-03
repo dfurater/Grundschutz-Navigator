@@ -4,17 +4,15 @@ import { PageTitle } from '@/app/PageTitle';
 import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
-import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
-  EDITABLE_FOUNDATIONS, ScopeFoundationEditor, foundationOptionLabel, type EditableCategory, type EditableFoundation,
+  EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
 } from '@/features/workspace/ScopeFoundationEditor';
 import {
-  FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationSectionHead, FoundationSummary, foundationFieldLabel,
+  FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
-import { ScopeStatusChip } from '@/features/workspace/ScopeBoundary';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { WorkspaceStatePage } from '@/features/workspace/WorkspaceStatePage';
@@ -33,26 +31,6 @@ function isEditable(category: string): category is EditableCategory {
 
 function isEditableItem(item: ScopeContextItem): item is EditableFoundation {
   return isEditable(item.category);
-}
-
-function FoundationEntry({ item, missing }: Readonly<{ item: EditableFoundation; missing: readonly string[] }>) {
-  const fields = Object.entries(item.details).filter(([, value]) => value)
-    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
-  const source = scopeBoundarySourceText(item.source);
-  const responsibility = [item.responsibility?.role, item.responsibility?.party].filter(Boolean).join(' · ');
-  if (source) fields.push(['Quelle und Stand', source]);
-  if (responsibility) fields.push(['Zuständigkeit', responsibility]);
-  return <div className="min-w-0 space-y-1">
-    <ScopeStatusChip kind={missing.length > 0 ? 'open' : 'complete'} />
-    {item.content && <p className="whitespace-pre-line font-medium wrap-anywhere">{item.content}</p>}
-    {fields.length > 0 && <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
-      {fields.map(([label, value]) => <div key={label} className="contents">
-        <dt className="text-[var(--color-text-secondary)]">{label}</dt>
-        <dd className="whitespace-pre-line wrap-anywhere">{value}</dd>
-      </div>)}
-    </dl>}
-    {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
-  </div>;
 }
 
 function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {

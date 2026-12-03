@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
 import { normalizeText } from '@/domain/scopeBoundary';
-import type { FoundationDraft } from '@/domain/scopeFoundations';
-import { SCOPE_ITEM_DETAILS, type ScopeContextItem } from '@/domain/scopeItems';
+import { deriveScopeFoundations, type FoundationDraft } from '@/domain/scopeFoundations';
+import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
-  FOUNDATION_LABELS, FOUNDATION_PANEL, foundationFieldLabel,
+  FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
@@ -14,16 +14,6 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 export const EDITABLE_FOUNDATIONS = ['context', 'compliance', 'stakeholder'] as const;
 export type EditableCategory = typeof EDITABLE_FOUNDATIONS[number];
 export type EditableFoundation = Extract<ScopeContextItem, { category: EditableCategory }>;
-
-const OPTIONS: Readonly<Record<string, string>> = {
-  internal: 'Intern', external: 'Extern', legal: 'Gesetzlich', regulatory: 'Regulatorisch', contractual: 'Vertraglich',
-};
-
-export function foundationOptionLabel(key: string, value: string): string {
-  if (key !== 'side' && key !== 'kind') return value;
-  if (key === 'kind' && value === 'internal') return 'Internes Regelwerk';
-  return Object.hasOwn(OPTIONS, value) ? OPTIONS[value] : value;
-}
 
 function Field({ name, label, value = '', type = 'text', options }: Readonly<{
   name: string; label: string; value?: string; type?: 'text' | 'date' | 'multiline'; options?: readonly string[];
@@ -83,10 +73,11 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     const input = draft?.input ?? item;
     return { base: draft?.base ?? scope.savedAt, input, itemId: input?.itemId ?? crypto.randomUUID() };
   });
-  const remember = (form: HTMLFormElement): FoundationDraft => {
+  const [comparison, setComparison] = useState({ base: opened.base, input: opened.input });
+  const remember = (form: HTMLFormElement, compared = comparison): FoundationDraft => {
     const draft = {
-      base: opened.base,
-      input: draftItem(category, opened.input, opened.itemId, new FormData(form)),
+      base: compared.base,
+      input: draftItem(category, compared.input, opened.itemId, new FormData(form)),
     };
     const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
     drafts.set(key, draft);
@@ -101,6 +92,12 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
   };
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed' }>();
+  const conflict = failure?.kind === 'conflict';
+  const latest = conflict && scope.savedAt !== comparison.base
+    ? deriveScopeFoundations(scope.items).find(state => state.category === category)?.entries
+      .find(entry => uuidKey(entry.item.itemId) === uuidKey(opened.itemId))
+    : undefined;
+  const canCompare = conflict && scope.savedAt !== comparison.base && (!item || latest !== undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const error = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
@@ -108,7 +105,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
 
   async function save(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!writable || busy) return;
+    if (!writable || busy || conflict) return;
     const draft = remember(event.currentTarget);
     setBusy(true);
     const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
@@ -119,6 +116,15 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     } else setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed' });
   }
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const acceptComparison = () => {
+    if (!writable || !canCompare || !formRef.current) return;
+    const updated = { base: scope.savedAt, input: latest?.item };
+    remember(formRef.current, updated);
+    setComparison(updated);
+    setFailure(undefined);
+    heading.current?.focus();
+  };
   const initial = opened.input;
   const details: Readonly<Record<string, unknown>> = initial?.details ?? {};
   return <>
@@ -126,7 +132,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
       {FOUNDATION_LABELS[category]} {item ? 'bearbeiten' : 'erfassen'}
     </h1>
     <WorkspaceNotices />
-    <form className="max-w-3xl space-y-4" onSubmit={event => void save(event)}
+    <form ref={formRef} className="max-w-3xl space-y-4" onSubmit={event => void save(event)}
       onChange={event => { if (writable && !busy) remember(event.currentTarget); }}>
       <fieldset disabled={!writable || busy} className="space-y-4">
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="foundation-content">
@@ -152,11 +158,20 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
       </fieldset>
       {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
         {failure.kind === 'conflict'
-          ? 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Öffnen Sie den Eintrag erneut, um den gespeicherten Stand zu bearbeiten.'
+          ? 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'
           : 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
       </p>}
+      {conflict && <section aria-labelledby="foundation-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
+        <h2 id="foundation-current" className="text-base font-semibold">Aktueller Speicherstand</h2>
+        {latest && <FoundationEntry item={latest.item} missing={latest.missing} />}
+        {!latest && canCompare && <p>Der neue Eintrag ist noch offen.</p>}
+        {!canCompare && <p>Ein neuerer aktiver Stand ist für diesen Eintrag noch nicht verfügbar.</p>}
+        {canCompare && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={acceptComparison}>
+          Als Vergleichsstand übernehmen
+        </Button>}
+      </section>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || failure?.kind === 'conflict'}>Speichern</Button>
+        <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || conflict}>Speichern</Button>
         <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
       </div>
     </form>
