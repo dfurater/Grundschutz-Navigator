@@ -549,13 +549,22 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   }, [verbuende, scopes, report]);
 
   // Ein bestätigt geschriebener Anwendungsbereich steht sofort im Bestand, damit die folgende Ansicht ihn ohne Zwischenzustand findet.
-  const keepScope = useCallback((result: WorkspaceResult<WorkspaceScope>) => {
+  const keepScope = useCallback((result: WorkspaceResult<WorkspaceScope>, expected?: string, changed?: ReadonlySet<string>) => {
     if (result.ok) {
       const written = result.value;
       setScopes((current) => [...(current ?? []).filter((entry) => entry.scopeId !== written.scopeId), written].sort(byName));
+      const drafts = foundationDrafts.get(written.scopeId);
+      if (drafts && expected !== undefined && expected !== written.savedAt) {
+        // Der Schreibvorgang hat genau diesen Stand geprüft und die übrigen Grundlagen erhalten.
+        for (const [key, draft] of drafts) {
+          if (draft.base === expected && !changed?.has(uuidKey(draft.input.itemId))) {
+            drafts.set(key, { ...draft, base: written.savedAt });
+          }
+        }
+      }
     }
     return result;
-  }, []);
+  }, [foundationDrafts]);
 
   const value = useMemo<WorkspaceContextValue>(() => ({
     status,
@@ -591,26 +600,17 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       return track(pendingScopes.current, NEW_SCOPE_DRAFT, name, (async () => keepScope(await writeTo(status === 'deleted' ? await openStore() : port, (store) => store.createScope(name))))());
     },
     renameScope: (scopeId, name, expected) =>
-      track(pendingScopes.current, scopeId, name, (async () => keepScope(await write((store) => store.renameScope(scopeId, name, expected))))()),
+      track(pendingScopes.current, scopeId, name, (async () => keepScope(await write((store) => store.renameScope(scopeId, name, expected)), expected))()),
     saveScopeBoundary: async (scopeId, expected, input) => {
-      const result = keepScope(await write((store) => store.saveScopeBoundary(scopeId, expected, input)));
+      const result = keepScope(await write((store) => store.saveScopeBoundary(scopeId, expected, input)), expected);
       // Nach einem Konflikt liest der Bestand den neueren Stand, den der Editor ausdrücklich übernehmen kann.
       if (!result.ok && result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
       return result;
     },
     saveScopeItem: async (scopeId, expected, input) => {
-      const result = keepScope(await write((store) => store.saveScopeItem(scopeId, expected, input)));
+      const changed = new Set([input.itemId, ...input.supersedes].map(id => uuidKey(id.trim())));
+      const result = keepScope(await write((store) => store.saveScopeItem(scopeId, expected, input)), expected, changed);
       if (result.ok) {
-        const drafts = foundationDrafts.get(scopeId);
-        if (drafts) {
-          const changed = new Set([input.itemId, ...input.supersedes].map(id => uuidKey(id.trim())));
-          // Nur bestätigte eigene Schreibvorgänge am selben Vergleichsstand lassen andere Einträge unverändert.
-          for (const [key, draft] of drafts) {
-            if (draft.base === expected && !changed.has(uuidKey(draft.input.itemId))) {
-              drafts.set(key, { ...draft, base: result.value.savedAt });
-            }
-          }
-        }
         setNotices(current => withoutNotice(current, 'conflict'));
       } else if (result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') {
         setRevision(current => current + 1);

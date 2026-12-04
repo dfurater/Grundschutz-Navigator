@@ -392,6 +392,55 @@ describe('Sicherung wiederherstellen', () => {
     }
   });
 
+  it('speichert Name, Abgrenzung und Grundlagen eines Bereichs nacheinander', async () => {
+    const initial: WorkspaceScope = { ...SCOPE, savedAt: '2026-11-14T00:00:00.000Z' };
+    const afterRename = '2026-11-14T00:01:00.000Z';
+    const afterBoundary = '2026-11-14T00:02:00.000Z';
+    const afterFoundation = '2026-11-14T00:03:00.000Z';
+    const context = {
+      itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Kontextentwurf',
+      details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+    } as const;
+    const empty = scopeBoundaryInput(undefined);
+    const boundary = { ...empty, interfaces: 'Portal' };
+    let stored = initial;
+    let finishRename = () => {};
+    const renameScope = vi.fn<WorkspacePort['renameScope']>((_scopeId, name) => new Promise(resolve => {
+      finishRename = () => {
+        stored = { ...stored, name, savedAt: afterRename };
+        resolve({ ok: true, value: stored });
+      };
+    }));
+    const saveScopeBoundary = vi.fn<WorkspacePort['saveScopeBoundary']>(async (_scopeId, expected) => {
+      if (expected !== stored.savedAt) return fail('WORKSPACE_SAVE_CONFLICT');
+      stored = { ...stored, savedAt: afterBoundary };
+      return { ok: true, value: stored };
+    });
+    const saveScopeItem = vi.fn<WorkspacePort['saveScopeItem']>(async (_scopeId, expected, input) => {
+      if (expected !== stored.savedAt) return fail('WORKSPACE_SAVE_CONFLICT');
+      stored = { ...stored, items: [input], savedAt: afterFoundation };
+      return { ok: true, value: stored };
+    });
+    renderWith(fakePort({ previewRestore: () => ok(workspacePreview), listScopes: () => ok([stored]), renameScope, saveScopeBoundary, saveScopeItem }));
+    await screen.findByRole('link', { name: initial.name });
+    workspace.scopeDrafts.set(initial.scopeId, 'Netz Nord');
+    workspace.boundaryDrafts.set(initial.scopeId, { base: initial.savedAt, baseInput: empty, baseItemId: null, input: boundary });
+    workspace.foundationDrafts.set(initial.scopeId, new Map([['context', { base: initial.savedAt, input: context }]]));
+    const sheet = await choose();
+    const rename = (await sheet.findByText(/Umbenennung Anwendungsbereich/)).closest('li')!;
+    fireEvent.click(within(rename).getByRole('button', { name: 'Speichern' }));
+    expect(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf/ })).toBeDisabled();
+    await act(async () => finishRename());
+    const boundaryRow = (await sheet.findByText('Abgrenzung')).closest('li')!;
+    await waitFor(() => expect(within(boundaryRow).getByRole('button', { name: 'Speichern' })).toBeEnabled());
+    fireEvent.click(within(boundaryRow).getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(sheet.queryByText('Abgrenzung')).toBeNull());
+    expect(saveScopeBoundary).toHaveBeenCalledExactlyOnceWith(initial.scopeId, afterRename, boundary);
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf/ }));
+    expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeVisible();
+    expect(saveScopeItem).toHaveBeenCalledExactlyOnceWith(initial.scopeId, afterBoundary, context);
+  });
+
   it('verwirft Abgrenzungsentwürfe nur nach erfolgreichem Gesamt-Restore', async () => {
     const restoreBackup = vi.fn().mockReturnValueOnce(fail('WORKSPACE_QUOTA_EXCEEDED')).mockReturnValueOnce(ok(undefined));
     renderWith(fakePort({ restoreBackup, restoreVerbundBackup: () => ok(undefined) }));
