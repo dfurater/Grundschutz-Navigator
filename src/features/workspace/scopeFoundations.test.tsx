@@ -60,9 +60,27 @@ it('erfasst zwei Kontextseiten, zeigt nur den gespeicherten Quellenstand und erh
   fireEvent.click(main().getByRole('link', { name: /Zurück zum Anwendungsbereich/ }));
   await waitFor(() => expect(open()).toHaveFocus());
   expect(card().getByText('1 von 8 erfasst')).toBeVisible();
+  expect(card().getByText('Kontextanalyse v2 · 20.10.2026 · ISB')).toBeVisible();
+  expect(card().getByText(`${sourceUrl} · 20.10.2026 · ISB`).closest('a')).toBeNull();
   first.unmount();
   renderWorkspaceArea(buildScopeUrl(scope.scopeId));
   expect(await main().findByText('1 von 8 erfasst')).toBeVisible();
+});
+
+it('fasst gleiche Quellenstände aktiver Einträge auch bei offenem Kontext zusammen', async () => {
+  const replaced = { ...existing, source: { label: 'Alter Stand' } };
+  const first = { ...existing, itemId: '01234567-bbbb-4000-8000-0123456789ab', supersedes: [replaced.itemId] };
+  const second = { ...existing, itemId: '01234567-cccc-4000-8000-0123456789ab', responsibility: { role: 'Datenschutz', party: 'Stelle' } };
+  const third = { ...existing, itemId: '01234567-dddd-4000-8000-0123456789ab' };
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [replaced, first, second, third] }]),
+  }), buildScopeUrl(SCOPE.scopeId));
+
+  await main().findByRole('region', { name: 'Gemeinsame Grundlagen' });
+  expect(card().getByText('Offen')).toBeVisible();
+  expect(card().getByText('innere Faktoren fehlen')).toBeVisible();
+  expect(card().getByText(`${sourceUrl} · 20.10.2026 · ISB, Datenschutz`)).toBeVisible();
+  expect(card().queryByText(/Alter Stand/)).toBeNull();
 });
 
 it('öffnet dieselbe Grundlage aus beiden zugeordneten Verbünden und sperrt die Bearbeitung bei Schreibsperre', async () => {

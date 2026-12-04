@@ -94,11 +94,32 @@ export function FoundationSectionHead({ id, title, states }: Readonly<{
   </div>;
 }
 
-export function FoundationSummary({ state, showFields = true }: Readonly<{ state: FoundationState; showFields?: boolean }>) {
+function foundationSourceSummaries(entries: FoundationState['entries']) {
+  const rolesBySource = new Map<string, Set<string>>();
+  for (const { item } of entries) {
+    const source = scopeBoundarySourceText(item.source);
+    const role = item.responsibility?.role?.trim();
+    if (!source && !role) continue;
+
+    const roles = rolesBySource.get(source) ?? new Set<string>();
+    if (role) roles.add(role);
+    rolesBySource.set(source, roles);
+  }
+  return Array.from(rolesBySource, ([source, roles]) => ({
+    source,
+    text: [source, [...roles].join(', ')].filter(Boolean).join(' · '),
+  }));
+}
+
+export function FoundationSummary({ state, showFields = true, showSources = false }: Readonly<{
+  state: FoundationState; showFields?: boolean; showSources?: boolean;
+}>) {
   const missing: string[] = [...new Set<string>(state.entries.flatMap(entry => entry.missing.map(path => foundationFieldLabel(path))))];
   const sides = state.missingSides.map(side => side === 'internal' ? 'innere Faktoren fehlen' : 'äußere Faktoren fehlen');
   return <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
     <ScopeStatusChip kind={state.status} />
+    {showSources && foundationSourceSummaries(state.entries).map(({ source, text }) =>
+      <span key={source} className="min-w-0 wrap-anywhere text-xs text-[var(--color-text-secondary)]">{text}</span>)}
     {state.status === 'missing' && <span className="text-[var(--color-text-secondary)]">Nicht erfasst</span>}
     {sides.length > 0 && <span className="text-[var(--color-text-secondary)]">{sides.join(' · ')}</span>}
     {showFields && missing.length > 0 && <span className="wrap-anywhere text-[var(--color-text-secondary)]">Fehlt: {missing.join(', ')}</span>}
@@ -125,7 +146,7 @@ export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope
       {states.map(state => (
         <div key={state.category} className="contents">
           <dt className="text-[var(--color-text-secondary)]">{FOUNDATION_LABELS[state.category]}</dt>
-          <dd className="mb-2 min-w-0 sm:mb-0"><FoundationSummary state={state} /></dd>
+          <dd className="mb-2 min-w-0 sm:mb-0"><FoundationSummary state={state} showSources /></dd>
         </div>
       ))}
     </dl>
