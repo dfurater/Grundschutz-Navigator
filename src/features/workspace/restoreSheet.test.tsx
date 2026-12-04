@@ -173,7 +173,7 @@ describe('Sicherung wiederherstellen', () => {
     renderWith(fakePort({ previewRestore: () => ok(verbundPreview()), restoreVerbundBackup }));
     const sheet = await choose();
     fireEvent.click(await sheet.findByRole('button', { name: `„${VERBUND.name}“ ersetzen` }));
-    expect((await sheet.findByText('Speicher voll')).closest('[role="alert"]')).toHaveTextContent('Der bisherige Bestand ist unverändert.');
+    expect((await sheet.findByText('Speicher voll')).closest('[role="alert"]')).toHaveTextContent('Die Wiederherstellung wurde nicht gespeichert.');
     fireEvent.click(sheet.getByRole('button', { name: `Erneut versuchen: „${VERBUND.name}“ ersetzen` }));
     await waitFor(() => expect(restoreVerbundBackup).toHaveBeenCalledTimes(2));
   });
@@ -390,6 +390,68 @@ describe('Sicherung wiederherstellen', () => {
       expect(stored.items).toEqual([context, compliance]);
       expect(workspace.foundationDrafts.size).toBe(0);
     }
+  });
+
+  it.each(['gespeichert', 'fehlgeschlagen', 'mit neuerer Eingabe gespeichert'])(
+    'wartet mit der Vorschau und Klärung, bis ein Grundlagenentwurf %s ist',
+    async (outcome) => {
+      const current: WorkspaceScope = { ...SCOPE, savedAt: '2026-11-14T00:00:00.000Z' };
+      const entry = {
+        itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Erster Entwurf',
+        details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+      } as const;
+      const draft = { base: current.savedAt, input: entry };
+      const next = { ...draft, input: { ...entry, content: 'Neuere Eingabe' } };
+      type Result = Awaited<ReturnType<WorkspacePort['saveScopeItem']>>;
+      let finish: (result: Result) => void = () => undefined;
+      const saveScopeItem = () => new Promise<Result>(resolve => { finish = resolve; });
+      const previewRestore = vi.fn(() => ok(workspacePreview));
+      renderWith(fakePort({ previewRestore, listScopes: () => ok([current]), saveScopeItem }));
+      await screen.findByRole('link', { name: current.name });
+      const drafts = new Map<string, FoundationDraft>([['context', draft]]);
+      workspace.foundationDrafts.set(current.scopeId, drafts);
+      const saving = workspace.saveScopeItem(current.scopeId, draft.base, draft.input);
+      const collected = vi.fn();
+      const checking = workspace.pendingRestoreInputs({ kind: 'workspace', documents: [] }).then(collected);
+      const previewing = workspace.previewRestore(new Uint8Array());
+      await act(async () => {});
+      expect(previewRestore).not.toHaveBeenCalled();
+      expect(collected).not.toHaveBeenCalled();
+
+      if (outcome === 'mit neuerer Eingabe gespeichert') drafts.set('context', next);
+      const result = await (outcome === 'fehlgeschlagen'
+        ? fail('WORKSPACE_STORAGE_FAILED')
+        : ok({ ...current, items: [entry], savedAt: '2026-11-14T00:01:00.000Z' }));
+      await act(async () => { finish(result); await Promise.all([saving, checking, previewing]); });
+      expect(previewRestore).toHaveBeenCalledOnce();
+      const remaining = outcome === 'gespeichert' ? [] : [
+        expect.objectContaining({ kind: 'foundation', draft: outcome === 'fehlgeschlagen' ? draft : next }),
+      ];
+      expect(collected).toHaveBeenCalledExactlyOnceWith({ ok: true, value: remaining });
+    },
+  );
+
+  it('meldet einen Lesefehler nach dem Speichern einer Grundlage ohne falsche Aussage über den Bestand', async () => {
+    const entry = {
+      itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Kontextentwurf',
+      details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+    } as const;
+    const saveScopeItem = vi.fn(() => ok({ ...SCOPE, items: [entry] }));
+    const previewRestore = vi.fn<WorkspacePort['previewRestore']>()
+      .mockImplementationOnce(() => ok(workspacePreview))
+      .mockImplementationOnce(() => fail('WORKSPACE_STORAGE_FAILED'));
+    const restoreBackup = vi.fn(() => ok(undefined));
+    renderWith(fakePort({ previewRestore, listScopes: () => ok([SCOPE]), saveScopeItem, restoreBackup }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    workspace.foundationDrafts.set(SCOPE.scopeId, new Map([['context', { base: SCOPE.savedAt, input: entry }]]));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf/ }));
+    const alert = (await sheet.findByText('Speicher nicht verfügbar')).closest('[role="alert"]');
+    expect(alert).toHaveTextContent('Bereits gespeicherte Eingaben bleiben erhalten.');
+    expect(alert).not.toHaveTextContent('Der bisherige Bestand ist unverändert.');
+    expect(workspace.foundationDrafts.has(SCOPE.scopeId)).toBe(false);
+    expect(saveScopeItem).toHaveBeenCalledOnce();
+    expect(restoreBackup).not.toHaveBeenCalled();
   });
 
   it('speichert Name, Abgrenzung und Grundlagen eines Bereichs nacheinander', async () => {

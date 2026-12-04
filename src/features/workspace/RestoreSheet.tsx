@@ -9,7 +9,7 @@ import { WORKSPACE_BACKUP_MAX_BYTES } from '@/domain/class2ImportLimits.mjs';
 import { useBackupExport } from '@/features/workspace/WorkspaceNotices';
 import { useVerbundExport } from '@/features/workspace/VerbundExportDialog';
 import {
-  Actions, BUTTON, ClarifyRow, Facts, Mark, Message, PreviewBody, REJECTION_TEXT, Section, doneText, fileInfo, fileSize, formatDate, plural,
+  Actions, BUTTON, ClarifyRow, Facts, Mark, Message, PreviewBody, REJECTION_TEXT, SAVED_INPUTS_NOTICE, Section, doneText, fileInfo, fileSize, formatDate, plural,
   inputKey, scopeConflict, scopeOf, type BackupState, type FileInfo,
 } from '@/features/workspace/RestoreSheetParts';
 
@@ -285,7 +285,7 @@ export function RestoreSheet({ file: initialFile, rowDrafts, onCancel, onDone }:
             )}
             {phase.step === 'read-failed' && (
               <>
-                <Message tone="alert" title="Speicher nicht verfügbar">Die Vorschau konnte nicht gelesen werden. Der bisherige Bestand ist unverändert.</Message>
+                <Message tone="alert" title="Speicher nicht verfügbar">Die Vorschau konnte nicht gelesen werden. {SAVED_INPUTS_NOTICE}</Message>
                 <Actions>{cancel}<Button className={BUTTON} onClick={() => check(file)}>Erneut prüfen</Button></Actions>
               </>
             )}

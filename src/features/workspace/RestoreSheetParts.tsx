@@ -25,6 +25,7 @@ const DATE_TIME = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeSt
 export const formatDate = (value: string) => DATE_TIME.format(new Date(value));
 export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 export const BUTTON = 'min-h-touch desktop:min-h-0';
+export const SAVED_INPUTS_NOTICE = 'Bereits gespeicherte Eingaben bleiben erhalten.';
 
 /** Feste Meldung je allowlistetem Ablehnungscode der Dateiprüfung. */
 export const REJECTION_TEXT: Readonly<Record<string, string>> = {
@@ -325,11 +326,11 @@ export function PreviewBody({ preview, verbundCount, phase, quota, writable, bac
       <p className="wrap-anywhere text-sm font-semibold text-[var(--color-text-primary)]">{replacementText(preview)}</p>
       {running && <Message tone="status" title="Wiederherstellung läuft…">Alle Aktionen sind bis zum Abschluss gesperrt.</Message>}
       {phase === 'write-failed' && (
-        <Message tone="alert" title={quota ? 'Speicher voll' : 'Speicher nicht verfügbar'}>Die Wiederherstellung wurde nicht gespeichert. Der bisherige Bestand ist unverändert.</Message>
+        <Message tone="alert" title={quota ? 'Speicher voll' : 'Speicher nicht verfügbar'}>Die Wiederherstellung wurde nicht gespeichert. {SAVED_INPUTS_NOTICE}</Message>
       )}
       {/* S6819: <output> trägt die implizite Rolle "status". */}
       {backup === 'started' && <output className="block text-right text-xs text-[var(--color-text-secondary)]">Download gestartet</output>}
-      {backup === 'failed' && <Message tone="alert" title="Sicherung nicht erstellt">Es wurde keine Datei heruntergeladen. Der Bestand ist unverändert.</Message>}
+      {backup === 'failed' && <Message tone="alert" title="Sicherung nicht erstellt">Es wurde keine Datei heruntergeladen. {SAVED_INPUTS_NOTICE}</Message>}
       <Actions>
         {cancel}
         {replaces && (

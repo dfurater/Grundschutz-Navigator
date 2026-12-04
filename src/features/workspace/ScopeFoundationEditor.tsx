@@ -84,11 +84,10 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     foundationDrafts.set(scope.scopeId, drafts);
     return draft;
   };
-  const discard = (saved?: FoundationDraft) => {
+  const discard = () => {
     const drafts = foundationDrafts.get(scope.scopeId);
-    if (!drafts || (saved && drafts.get(key) !== saved)) return;
-    drafts.delete(key);
-    if (!drafts.size) foundationDrafts.delete(scope.scopeId);
+    drafts?.delete(key);
+    if (drafts?.size === 0) foundationDrafts.delete(scope.scopeId);
   };
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed' }>();
@@ -110,10 +109,8 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     setBusy(true);
     const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
     setBusy(false);
-    if (result.ok) {
-      discard(draft);
-      onClose();
-    } else setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed' });
+    if (result.ok) onClose();
+    else setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed' });
   }
 
   const formRef = useRef<HTMLFormElement>(null);

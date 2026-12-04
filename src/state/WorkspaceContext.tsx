@@ -261,6 +261,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   // Laufende Namensschreibvorgänge bis zu ihrem Ergebnis: je `NEW_SCOPE_DRAFT` oder `scopeId`, je `verbundId`.
   const pendingScopes = useRef(new Map<string, PendingWrite<WorkspaceScope>>());
   const pendingVerbuende = useRef(new Map<string, PendingWrite<WorkspaceVerbund>>());
+  const pendingFoundationWrites = useRef(new Set<Promise<WorkspaceResult<WorkspaceScope>>>());
   const { catalogs, requestCatalog } = useContext(CatalogContext);
   const class1 = useMemo(() => verifiedCatalogArtifacts(catalogs), [catalogs]);
   const delivery = useMemo(() => catalogDelivery(catalogs), [catalogs]);
@@ -607,15 +608,26 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (!result.ok && result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
       return result;
     },
-    saveScopeItem: async (scopeId, expected, input) => {
+    saveScopeItem: (scopeId, expected, input) => {
       const changed = new Set([input.itemId, ...input.supersedes].map(id => uuidKey(id.trim())));
-      const result = keepScope(await write((store) => store.saveScopeItem(scopeId, expected, input)), expected, changed);
-      if (result.ok) {
-        setNotices(current => withoutNotice(current, 'conflict'));
-      } else if (result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') {
-        setRevision(current => current + 1);
-      }
-      return result;
+      const run = write((store) => store.saveScopeItem(scopeId, expected, input)).catch(storageFailed).then(written => {
+        const result = keepScope(written, expected, changed);
+        if (result.ok) {
+          const drafts = foundationDrafts.get(scopeId);
+          if (drafts) {
+            for (const [key, draft] of drafts) if (draft.input === input) drafts.delete(key);
+            if (!drafts.size) foundationDrafts.delete(scopeId);
+          }
+          setNotices(current => withoutNotice(current, 'conflict'));
+        } else if (result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') {
+          setRevision(current => current + 1);
+        }
+        return result;
+      });
+      const pending = pendingFoundationWrites.current;
+      pending.add(run);
+      void run.finally(() => { pending.delete(run); });
+      return run;
     },
     deleteScope: async (scopeId, expected, confirmation) => {
       const result = await write(store => store.deleteScope(scopeId, expected, confirmation).catch(storageFailed));
@@ -692,6 +704,8 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       // Nach einer Gesamtlöschung ist die gewählte Sicherungsdatei ein ausdrücklicher Einstieg: Er legt den Speicher neu an.
       const store = status === 'deleted' ? await openStore() : port;
       if (!store) return storageFailed();
+      // Die Vorschau muss auch gerade bestätigte Grundlagenänderungen im Zielstand erfassen.
+      await Promise.all(pendingFoundationWrites.current);
       const result = await store.previewRestore(bytes).catch(storageFailed);
       // Die Ansicht zeigt jeden Fehler selbst; nur die Schreibsperre ist ein Zustand des Bereichs.
       if (!result.ok && result.diagnostic.code === 'WORKSPACE_SCHEMA_NEWER') report(result.diagnostic);
@@ -720,8 +734,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       // Die Gesamtlöschung hat alle Sitzungseingaben verworfen; ein danach geöffneter Speicher ist leer.
       if (status === 'deleted') return { ok: true, value: [] };
       if (!port) return storageFailed();
-      // Ein laufender Namensschreibvorgang entscheidet erst mit seinem Ergebnis, ob seine Eingabe offen bleibt.
-      await Promise.all([...pendingScopes.current.values(), ...pendingVerbuende.current.values()].map((entry) => entry.run));
+      // Laufende Schreibvorgänge entscheiden erst mit ihrem Ergebnis, ob ihre Eingabe offen bleibt.
+      const names = [...pendingScopes.current.values(), ...pendingVerbuende.current.values()].map(entry => entry.run);
+      await Promise.all([...names, ...pendingFoundationWrites.current]);
       // Gespeicherte Namen frisch lesen: Eine während des Wartens abgeschlossene Umbenennung fehlt im gerenderten Stand.
       const [stored, listed, storedScopes] = await Promise.all([
         port.listVerbuende().catch(storageFailed), port.listDocuments().catch(storageFailed), port.listScopes().catch(storageFailed),
