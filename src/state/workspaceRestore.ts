@@ -4,6 +4,7 @@ import type {
   WorkspaceVerbundRestorePreview,
 } from '@/domain/workspaceModel';
 import { boundaryDraftBase, boundaryItem, sameBoundaryInput, scopeBoundaryInput, type ScopeBoundaryDraft } from '@/domain/scopeBoundary';
+import type { FoundationDraft, FoundationDrafts } from '@/domain/scopeFoundations';
 import type { WorkspaceContextValue } from '@/state/WorkspaceContext';
 import { discardDecisionDrafts, retainDecisionDrafts } from '@/state/processDecisionDrafts';
 
@@ -36,7 +37,8 @@ export type RestoreInput =
   | { readonly kind: 'scope'; readonly scope: ScopeName | null; readonly draft: string; readonly newVerbund?: never }
   | { readonly kind: 'scope'; readonly scope: ScopeName; readonly draft: string; readonly newVerbund: true }
   /** Offener Abgrenzungsentwurf eines Anwendungsbereichs; `base` ist der Vergleichsstand, mit dem die Klärung ihn speichert. */
-  | { readonly kind: 'boundary'; readonly scope: ScopeName; readonly draft: ScopeBoundaryDraft; readonly base: string };
+  | { readonly kind: 'boundary'; readonly scope: ScopeName; readonly draft: ScopeBoundaryDraft; readonly base: string }
+  | { readonly kind: 'foundation'; readonly scope: ScopeName; readonly key: string; readonly position: number; readonly draft: FoundationDraft };
 
 /** Schlüssel eines Scope-Eintrags unter den Namensentwürfen. */
 export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): string {
@@ -49,13 +51,14 @@ export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): 
  * ändert nichts; Eingaben unbeteiligter Verbünde gehören beim Verbund-Restore nicht dazu. Der Gesamt-Restore
  * ersetzt alle Importziele, auch solche, deren Dokument weder der Speicher noch die Sicherung kennt.
  */
-export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(), scopeDrafts = new Map(), boundaryDrafts = new Map(), scopes = [], importTargets, verbuende, documents }: Readonly<{
+export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(), scopeDrafts = new Map(), boundaryDrafts = new Map(), foundationDrafts = new Map(), scopes = [], importTargets, verbuende, documents }: Readonly<{
   scope: RestoreScope;
   renameDrafts: ReadonlyMap<string, string>;
   /** Offene Namen zu Anwendungsbereichen; nur der Gesamt-Restore ersetzt Anwendungsbereiche. */
   scopeDrafts?: ReadonlyMap<string, string>;
   /** Offene Abgrenzungsentwürfe je `scopeId`; ebenfalls nur vom Gesamt-Restore ersetzt. */
   boundaryDrafts?: ReadonlyMap<string, ScopeBoundaryDraft>;
+  foundationDrafts?: Readonly<FoundationDrafts>;
   scopes?: readonly WorkspaceScope[];
   /** Offene Umbenennungen in den Zeilen der Übersicht, getrennt von `renameDrafts` geführt. */
   rowDrafts?: ReadonlyMap<string, string>;
@@ -74,7 +77,7 @@ export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(
   };
   renames(renameDrafts, false);
   renames(rowDrafts, true);
-  if (scope.kind === 'workspace') inputs.push(...scopeInputs(scopeDrafts, scopes), ...boundaryInputs(boundaryDrafts, scopes));
+  if (scope.kind === 'workspace') inputs.push(...scopeInputs(scopeDrafts, scopes), ...boundaryInputs(boundaryDrafts, scopes), ...foundationInputs(foundationDrafts, scopes));
   // Gespeicherte Dokumente gehen vor; aus der Sicherung kommen nur die, die der Speicher nicht mehr kennt.
   const candidates = new Map<LocalId, ScopeDocument>(scope.documents.map((document) => [document.localId, document]));
   for (const document of documents) candidates.set(document.localId, document);
@@ -126,6 +129,16 @@ function boundaryInputs(drafts: ReadonlyMap<string, ScopeBoundaryDraft>, scopes:
   return inputs;
 }
 
+function foundationInputs(drafts: Readonly<FoundationDrafts>, scopes: readonly WorkspaceScope[]): RestoreInput[] {
+  return scopes.flatMap(({ scopeId, name, savedAt }) => [...(drafts.get(scopeId) ?? [])].map(([key, draft], index) => ({
+    kind: 'foundation',
+    scope: { scopeId, name, savedAt },
+    key,
+    position: index + 1,
+    draft,
+  })));
+}
+
 /**
  * Verwirft nach erfolgreichem Restore alle Sitzungseingaben des ersetzten Bereichs; unbeteiligte bleiben. Entwürfe der
  * Freigabedialoge bleiben für Dokumente, die der Restore zurückbringt, und gehen nur mit entfernten Dokumenten.
@@ -144,10 +157,11 @@ export function discardReplacedInputs(preview: RestorePreview, importTargets: Ma
 }
 
 /** Offene Eingabe, die die Klärung speichern kann. */
-export type NamedInput = Extract<RestoreInput, { kind: 'rename' | 'scope' | 'boundary' }>;
+export type NamedInput = Extract<RestoreInput, { kind: 'rename' | 'scope' | 'boundary' | 'foundation' }>;
 
 /** Speichert eine offene Eingabe aus der Klärung; `true` erst nach bestätigtem Schreiben. */
-export async function saveNamedInput(entry: NamedInput, writers: Pick<WorkspaceContextValue, 'renameVerbund' | 'renameScope' | 'createScope' | 'createVerbund' | 'saveScopeBoundary'>): Promise<boolean> {
+export async function saveNamedInput(entry: NamedInput, writers: Pick<WorkspaceContextValue, 'renameVerbund' | 'renameScope' | 'createScope' | 'createVerbund' | 'saveScopeBoundary' | 'saveScopeItem'>): Promise<boolean> {
+  if (entry.kind === 'foundation') return (await writers.saveScopeItem(entry.scope.scopeId, entry.draft.base, entry.draft.input)).ok;
   if (entry.kind === 'boundary') return (await writers.saveScopeBoundary(entry.scope.scopeId, entry.base, entry.draft.input)).ok;
   const name = entry.draft.trim();
   if (entry.kind === 'rename') return (await writers.renameVerbund(entry.verbundId, name)).ok;

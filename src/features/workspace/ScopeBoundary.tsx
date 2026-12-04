@@ -15,7 +15,7 @@ const MARK = 'inline-flex items-center whitespace-nowrap rounded border px-2 py-
 const LABEL = 'text-xs font-medium text-[var(--color-text-secondary)]';
 
 /** Statusvokabular nach Zielbild Ansicht 3: „Fehlt“ hervorgehoben, „Offen“ umrandet, „Erfasst“ zurückgenommen. */
-function BoundaryChip({ kind }: Readonly<{ kind: 'missing' | 'open' | 'complete' }>) {
+export function ScopeStatusChip({ kind }: Readonly<{ kind: 'missing' | 'open' | 'complete' }>) {
   if (kind === 'complete') return <span className={`${MARK} border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]`}>Erfasst</span>;
   const tone = kind === 'missing' ? 'font-semibold' : 'font-medium';
   return <span className={`${MARK} border-[var(--color-border-strong)] bg-[var(--color-surface-base)] text-[var(--color-text-primary)] ${tone}`}>{kind === 'missing' ? 'Fehlt' : 'Offen'}</span>;
@@ -46,9 +46,9 @@ export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope:
       <h2 id="scope-abgrenzung" className="text-base font-semibold leading-snug text-[var(--color-text-primary)]">Abgrenzung</h2>
       {item?.content && <p className="whitespace-pre-line break-words text-sm text-[var(--color-text-primary)]">{item.content}</p>}
       <dl className="grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2">
-        <Row term="Abgrenzung"><BoundaryChip kind={state.kind} />{source && <span>{source}</span>}</Row>
+        <Row term="Abgrenzung"><ScopeStatusChip kind={state.kind} />{source && <span>{source}</span>}</Row>
         {state.kind === 'open' && <Row term="Noch offen">{state.missing.join(', ')}</Row>}
-        <Row term="Zuständigkeit">{responsibility ? <span>{responsibility}</span> : <BoundaryChip kind="missing" />}</Row>
+        <Row term="Zuständigkeit">{responsibility ? <span>{responsibility}</span> : <ScopeStatusChip kind="missing" />}</Row>
       </dl>
       {/* Bei Schreibsperre bleibt eine vorhandene Abgrenzung im schreibgeschützten Editor lesbar. */}
       <button type="button" disabled={!writable && !item} onClick={(event) => onEdit(event.currentTarget)}

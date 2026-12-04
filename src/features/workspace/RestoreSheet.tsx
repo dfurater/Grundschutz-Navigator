@@ -9,7 +9,7 @@ import { WORKSPACE_BACKUP_MAX_BYTES } from '@/domain/class2ImportLimits.mjs';
 import { useBackupExport } from '@/features/workspace/WorkspaceNotices';
 import { useVerbundExport } from '@/features/workspace/VerbundExportDialog';
 import {
-  Actions, BUTTON, ClarifyRow, Facts, Mark, Message, PreviewBody, REJECTION_TEXT, Section, doneText, fileInfo, fileSize, formatDate, plural,
+  Actions, BUTTON, ClarifyRow, Facts, Mark, Message, PreviewBody, REJECTION_TEXT, SAVED_INPUTS_NOTICE, Section, doneText, fileInfo, fileSize, formatDate, plural,
   inputKey, scopeConflict, scopeOf, type BackupState, type FileInfo,
 } from '@/features/workspace/RestoreSheetParts';
 
@@ -38,7 +38,7 @@ export function RestoreSheet({ file: initialFile, rowDrafts, onCancel, onDone }:
   onDone: (done: RestoreDone) => void;
 }>) {
   const {
-    verbuende, writable, flushAutosaves, previewRestore, restoreBackup, pendingRestoreInputs, discardRestoreInput, renameVerbund, renameScope, createScope, createVerbund, saveScopeBoundary,
+    verbuende, writable, flushAutosaves, previewRestore, restoreBackup, pendingRestoreInputs, discardRestoreInput, renameVerbund, renameScope, createScope, createVerbund, saveScopeBoundary, saveScopeItem,
   } = useWorkspace();
   const backupExport = useBackupExport();
   const { exportVerbund, exportDialog, dismissExport } = useVerbundExport(backupExport);
@@ -54,6 +54,7 @@ export function RestoreSheet({ file: initialFile, rowDrafts, onCancel, onDone }:
   const [info, setInfo] = useState<FileInfo>();
   const [phase, setPhase] = useState<Phase>({ step: 'checking' });
   const [backup, setBackup] = useState<BackupState>('idle');
+  const [savingInput, setSavingInput] = useState(false);
   useEffect(() => { heading.current?.focus(); }, []);
 
   /** Liest die Vorschau zu den aktuellen Bytes; offene Eingaben im Zielbereich halten sie zurück, außer ein Zuordnungskonflikt blockiert jeden Restore. */
@@ -128,10 +129,18 @@ export function RestoreSheet({ file: initialFile, rowDrafts, onCancel, onDone }:
     await readPreview(run, false);
   };
 
-  const saveRename = async (entry: NamedInput) => {
-    const saved = await saveNamedInput(entry, { renameVerbund, renameScope, createScope, createVerbund, saveScopeBoundary });
-    if (saved) discardRestoreInput(entry, rowDrafts);
-    await afterClarify(saved ? undefined : entry);
+  const saveInput = async (entry: NamedInput) => {
+    if (running.current) return;
+    running.current = true;
+    setSavingInput(true);
+    try {
+      const saved = await saveNamedInput(entry, { renameVerbund, renameScope, createScope, createVerbund, saveScopeBoundary, saveScopeItem });
+      if (saved) discardRestoreInput(entry, rowDrafts);
+      await afterClarify(saved ? undefined : entry);
+    } finally {
+      running.current = false;
+      setSavingInput(false);
+    }
   };
 
   const confirm = async (preview: RestorePreview) => {
@@ -176,8 +185,8 @@ export function RestoreSheet({ file: initialFile, rowDrafts, onCancel, onDone }:
   };
 
   const rejected = phase.step === 'rejected';
-  const otherFile = <Button variant="secondary" className={BUTTON} disabled={phase.step === 'running'} onClick={() => input.current?.click()}>Andere Datei…</Button>;
-  const cancel = <Button variant="secondary" className={BUTTON} disabled={phase.step === 'running'} onClick={onCancel}>Abbrechen</Button>;
+  const otherFile = <Button variant="secondary" className={BUTTON} disabled={phase.step === 'running' || savingInput} onClick={() => input.current?.click()}>Andere Datei…</Button>;
+  const cancel = <Button variant="secondary" className={BUTTON} disabled={phase.step === 'running' || savingInput} onClick={onCancel}>Abbrechen</Button>;
   const shown = phase.step === 'preview' || phase.step === 'running' || phase.step === 'write-failed' ? phase : null;
   const clarifying = phase.step === 'clarify';
   const previewNumber = clarifying ? 3 : 2;
@@ -238,20 +247,22 @@ export function RestoreSheet({ file: initialFile, rowDrafts, onCancel, onDone }:
 
         {clarifying && (
           <Section number={2} title={`Offene Eingaben · ${phase.inputs.length}`}>
-            <ul className="divide-y divide-[var(--color-border-subtle)] border-t border-[var(--color-border-subtle)]">
-              {phase.inputs.map((entry) => (
-                <ClarifyRow
-                  key={inputKey(entry)}
-                  entry={entry}
-                  verbundName={inputVerbundName(entry, verbuende)}
-                  failed={phase.failed !== undefined && inputKey(phase.failed) === inputKey(entry)}
-                  writable={writable}
-                  onSave={saveRename}
-                  onDiscard={() => { discardRestoreInput(entry, rowDrafts); void afterClarify(); }}
-                  onOpen={(imported) => void navigate(buildWorkspaceDocumentUrl(imported.verbundId, imported.localId))}
-                />
-              ))}
-            </ul>
+            <fieldset disabled={savingInput}>
+              <ul className="divide-y divide-[var(--color-border-subtle)] border-t border-[var(--color-border-subtle)]">
+                {phase.inputs.map((entry) => (
+                  <ClarifyRow
+                    key={inputKey(entry)}
+                    entry={entry}
+                    verbundName={inputVerbundName(entry, verbuende)}
+                    failed={phase.failed !== undefined && inputKey(phase.failed) === inputKey(entry)}
+                    writable={writable}
+                    onSave={saveInput}
+                    onDiscard={() => { discardRestoreInput(entry, rowDrafts); void afterClarify(); }}
+                    onOpen={(imported) => void navigate(buildWorkspaceDocumentUrl(imported.verbundId, imported.localId))}
+                  />
+                ))}
+              </ul>
+            </fieldset>
             <Actions>{cancel}</Actions>
           </Section>
         )}
@@ -274,7 +285,7 @@ export function RestoreSheet({ file: initialFile, rowDrafts, onCancel, onDone }:
             )}
             {phase.step === 'read-failed' && (
               <>
-                <Message tone="alert" title="Speicher nicht verfügbar">Die Vorschau konnte nicht gelesen werden. Der bisherige Bestand ist unverändert.</Message>
+                <Message tone="alert" title="Speicher nicht verfügbar">Die Vorschau konnte nicht gelesen werden. {SAVED_INPUTS_NOTICE}</Message>
                 <Actions>{cancel}<Button className={BUTTON} onClick={() => check(file)}>Erneut prüfen</Button></Actions>
               </>
             )}

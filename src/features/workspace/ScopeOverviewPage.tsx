@@ -16,6 +16,7 @@ import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { WorkspaceStatePage } from '@/features/workspace/WorkspaceStatePage';
 import { PackageLabel } from '@/features/workspace/RequirementPackageState';
 import { NEW_SCOPE_DRAFT } from '@/state/workspaceRestore';
+import { ScopeFoundationsCard } from '@/features/workspace/ScopeFoundationsSummary';
 import { ScopeBoundaryArea, ScopeBoundaryCard } from '@/features/workspace/ScopeBoundary';
 
 /** Ansicht „Anwendungsbereich anlegen“ (GSPP-669, Ansicht 7): erst nach bestätigtem Speichern öffnet sich die Übersicht. */
@@ -98,7 +99,10 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
   const renameButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   // Ansichtswechsel setzt den Fokus auf die Seitenüberschrift.
-  useEffect(() => { heading.current?.focus(); }, [scope.scopeId]);
+  const { state: locationState } = useLocation();
+  useEffect(() => {
+    if (locationState?.focusFoundations !== true) heading.current?.focus();
+  }, [scope.scopeId, locationState]);
   useEffect(() => {
     if (renaming || !restoreFocus.current) return;
     restoreFocus.current = false;
@@ -244,6 +248,7 @@ function ScopeOverviewContent({ scope, members, now, writable, open }: Readonly<
             {!editing && <WorkspaceNotices />}
             <div className="grid gap-4 desktop:grid-cols-2">
               <ScopeBoundaryCard scope={scope} writable={writable} onEdit={edit} />
+              <ScopeFoundationsCard scope={scope} />
             </div>
             <section aria-labelledby="scope-verbuende">
               <SectionHead id="scope-verbuende" title="Informationsverbünde" count={members.length} />

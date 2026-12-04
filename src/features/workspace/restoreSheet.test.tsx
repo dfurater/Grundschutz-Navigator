@@ -1,10 +1,11 @@
 // Gemeinsamer Sicherungs- und Restoreablauf der Übersicht (GSPP-677).
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { FoundationDraft } from '@/domain/scopeFoundations';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { describe, expect, it, vi } from 'vitest';
 import { AppShell } from '@/app/AppShell';
 import { buildWorkspaceIndexUrl } from '@/app/routes';
-import type { LocalId, ScopeId, VerbundId, WorkspaceRestorePreview, WorkspaceVerbund, WorkspaceVerbundRestorePreview } from '@/domain/workspaceModel';
+import type { LocalId, ScopeId, VerbundId, WorkspaceRestorePreview, WorkspaceScope, WorkspaceVerbund, WorkspaceVerbundRestorePreview } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { CatalogContext } from '@/state/CatalogContext';
 import { WorkspaceProvider, type WorkspaceContextValue } from '@/state/WorkspaceContext';
@@ -172,7 +173,7 @@ describe('Sicherung wiederherstellen', () => {
     renderWith(fakePort({ previewRestore: () => ok(verbundPreview()), restoreVerbundBackup }));
     const sheet = await choose();
     fireEvent.click(await sheet.findByRole('button', { name: `„${VERBUND.name}“ ersetzen` }));
-    expect((await sheet.findByText('Speicher voll')).closest('[role="alert"]')).toHaveTextContent('Der bisherige Bestand ist unverändert.');
+    expect((await sheet.findByText('Speicher voll')).closest('[role="alert"]')).toHaveTextContent('Die Wiederherstellung wurde nicht gespeichert.');
     fireEvent.click(sheet.getByRole('button', { name: `Erneut versuchen: „${VERBUND.name}“ ersetzen` }));
     await waitFor(() => expect(restoreVerbundBackup).toHaveBeenCalledTimes(2));
   });
@@ -347,6 +348,159 @@ describe('Sicherung wiederherstellen', () => {
     fireEvent.click(within(await waitFor(() => (sheet.getByText(/„Portal“ · nicht gespeichert/).closest('li')!))).getByRole('button', { name: 'Verwerfen' }));
     expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeInTheDocument();
     expect(workspace.boundaryDrafts.size).toBe(0);
+  });
+
+  it.each([false, true])('schreibt bei zwei Grundlagenentwürfen nur den eigenen Vergleichsstand fort (fremde Änderung: %s)', async (externalWrite) => {
+    const afterFirst = '2026-11-14T00:01:00.000Z';
+    const external = '2026-11-14T00:02:00.000Z';
+    const context = {
+      itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Kontextentwurf',
+      details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+    } as const;
+    const compliance = { ...context, itemId: '01234567-aaaa-4000-8000-0123456789ac', category: 'compliance', content: 'Verpflichtungsentwurf' } as const;
+    const existing = { ...compliance, content: 'Bestehende Verpflichtung' };
+    const foreign = { ...existing, content: 'Änderung aus einem anderen Tab' };
+    const initial: WorkspaceScope = { ...SCOPE, savedAt: '2026-11-14T00:00:00.000Z', items: [existing] };
+    let stored = initial;
+    const saveScopeItem = vi.fn<WorkspacePort['saveScopeItem']>(async (_scopeId, expected, input) => {
+      if (expected !== stored.savedAt) return fail('WORKSPACE_SAVE_CONFLICT');
+      const first = input.itemId === context.itemId;
+      const saved = { ...stored, items: [...stored.items.filter(item => item.itemId !== input.itemId), input], savedAt: first ? afterFirst : external };
+      stored = first && externalWrite ? { ...saved, items: [foreign, context], savedAt: external } : saved;
+      return { ok: true, value: saved };
+    });
+    renderWith(fakePort({ previewRestore: () => ok(workspacePreview), listScopes: () => ok([stored]), saveScopeItem }));
+    await screen.findByRole('link', { name: initial.name });
+    workspace.foundationDrafts.set(initial.scopeId, new Map<string, FoundationDraft>([
+      ['context', { base: initial.savedAt, input: context }],
+      ['compliance', { base: initial.savedAt, input: compliance }],
+    ]));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf 1 · Kontext/ }));
+    await waitFor(() => expect(sheet.queryByText('Kontextentwurf')).toBeNull());
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf .* Compliance/ }));
+    await waitFor(() => expect(saveScopeItem).toHaveBeenNthCalledWith(2, initial.scopeId, afterFirst, compliance));
+
+    if (externalWrite) {
+      expect(await sheet.findByText('Verpflichtungsentwurf', { exact: false })).toBeVisible();
+      expect(stored.items).toEqual([foreign, context]);
+      expect(workspace.foundationDrafts.get(initial.scopeId)?.get('compliance')?.base).toBe(afterFirst);
+    } else {
+      expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeInTheDocument();
+      expect(stored.items).toEqual([context, compliance]);
+      expect(workspace.foundationDrafts.size).toBe(0);
+    }
+  });
+
+  it.each(['gespeichert', 'fehlgeschlagen', 'mit neuerer Eingabe gespeichert'])(
+    'wartet mit der Vorschau und Klärung, bis ein Grundlagenentwurf %s ist',
+    async (outcome) => {
+      const current: WorkspaceScope = { ...SCOPE, savedAt: '2026-11-14T00:00:00.000Z' };
+      const entry = {
+        itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Erster Entwurf',
+        details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+      } as const;
+      const draft = { base: current.savedAt, input: entry };
+      const next = { ...draft, input: { ...entry, content: 'Neuere Eingabe' } };
+      type Result = Awaited<ReturnType<WorkspacePort['saveScopeItem']>>;
+      let finish: (result: Result) => void = () => undefined;
+      const saveScopeItem = () => new Promise<Result>(resolve => { finish = resolve; });
+      const previewRestore = vi.fn(() => ok(workspacePreview));
+      renderWith(fakePort({ previewRestore, listScopes: () => ok([current]), saveScopeItem }));
+      await screen.findByRole('link', { name: current.name });
+      const drafts = new Map<string, FoundationDraft>([['context', draft]]);
+      workspace.foundationDrafts.set(current.scopeId, drafts);
+      const saving = workspace.saveScopeItem(current.scopeId, draft.base, draft.input);
+      const collected = vi.fn();
+      const checking = workspace.pendingRestoreInputs({ kind: 'workspace', documents: [] }).then(collected);
+      const previewing = workspace.previewRestore(new Uint8Array());
+      await act(async () => {});
+      expect(previewRestore).not.toHaveBeenCalled();
+      expect(collected).not.toHaveBeenCalled();
+
+      if (outcome === 'mit neuerer Eingabe gespeichert') drafts.set('context', next);
+      const result = await (outcome === 'fehlgeschlagen'
+        ? fail('WORKSPACE_STORAGE_FAILED')
+        : ok({ ...current, items: [entry], savedAt: '2026-11-14T00:01:00.000Z' }));
+      await act(async () => { finish(result); await Promise.all([saving, checking, previewing]); });
+      expect(previewRestore).toHaveBeenCalledOnce();
+      const remaining = outcome === 'gespeichert' ? [] : [
+        expect.objectContaining({ kind: 'foundation', draft: outcome === 'fehlgeschlagen' ? draft : next }),
+      ];
+      expect(collected).toHaveBeenCalledExactlyOnceWith({ ok: true, value: remaining });
+    },
+  );
+
+  it('meldet einen Lesefehler nach dem Speichern einer Grundlage ohne falsche Aussage über den Bestand', async () => {
+    const entry = {
+      itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Kontextentwurf',
+      details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+    } as const;
+    const saveScopeItem = vi.fn(() => ok({ ...SCOPE, items: [entry] }));
+    const previewRestore = vi.fn<WorkspacePort['previewRestore']>()
+      .mockImplementationOnce(() => ok(workspacePreview))
+      .mockImplementationOnce(() => fail('WORKSPACE_STORAGE_FAILED'));
+    const restoreBackup = vi.fn(() => ok(undefined));
+    renderWith(fakePort({ previewRestore, listScopes: () => ok([SCOPE]), saveScopeItem, restoreBackup }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    workspace.foundationDrafts.set(SCOPE.scopeId, new Map([['context', { base: SCOPE.savedAt, input: entry }]]));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf/ }));
+    const alert = (await sheet.findByText('Speicher nicht verfügbar')).closest('[role="alert"]');
+    expect(alert).toHaveTextContent('Bereits gespeicherte Eingaben bleiben erhalten.');
+    expect(alert).not.toHaveTextContent('Der bisherige Bestand ist unverändert.');
+    expect(workspace.foundationDrafts.has(SCOPE.scopeId)).toBe(false);
+    expect(saveScopeItem).toHaveBeenCalledOnce();
+    expect(restoreBackup).not.toHaveBeenCalled();
+  });
+
+  it('speichert Name, Abgrenzung und Grundlagen eines Bereichs nacheinander', async () => {
+    const initial: WorkspaceScope = { ...SCOPE, savedAt: '2026-11-14T00:00:00.000Z' };
+    const afterRename = '2026-11-14T00:01:00.000Z';
+    const afterBoundary = '2026-11-14T00:02:00.000Z';
+    const afterFoundation = '2026-11-14T00:03:00.000Z';
+    const context = {
+      itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'context', content: 'Kontextentwurf',
+      details: {}, evidenceIds: [], conflictsWith: [], supersedes: [],
+    } as const;
+    const empty = scopeBoundaryInput(undefined);
+    const boundary = { ...empty, interfaces: 'Portal' };
+    let stored = initial;
+    let finishRename = () => {};
+    const renameScope = vi.fn<WorkspacePort['renameScope']>((_scopeId, name) => new Promise(resolve => {
+      finishRename = () => {
+        stored = { ...stored, name, savedAt: afterRename };
+        resolve({ ok: true, value: stored });
+      };
+    }));
+    const saveScopeBoundary = vi.fn<WorkspacePort['saveScopeBoundary']>(async (_scopeId, expected) => {
+      if (expected !== stored.savedAt) return fail('WORKSPACE_SAVE_CONFLICT');
+      stored = { ...stored, savedAt: afterBoundary };
+      return { ok: true, value: stored };
+    });
+    const saveScopeItem = vi.fn<WorkspacePort['saveScopeItem']>(async (_scopeId, expected, input) => {
+      if (expected !== stored.savedAt) return fail('WORKSPACE_SAVE_CONFLICT');
+      stored = { ...stored, items: [input], savedAt: afterFoundation };
+      return { ok: true, value: stored };
+    });
+    renderWith(fakePort({ previewRestore: () => ok(workspacePreview), listScopes: () => ok([stored]), renameScope, saveScopeBoundary, saveScopeItem }));
+    await screen.findByRole('link', { name: initial.name });
+    workspace.scopeDrafts.set(initial.scopeId, 'Netz Nord');
+    workspace.boundaryDrafts.set(initial.scopeId, { base: initial.savedAt, baseInput: empty, baseItemId: null, input: boundary });
+    workspace.foundationDrafts.set(initial.scopeId, new Map([['context', { base: initial.savedAt, input: context }]]));
+    const sheet = await choose();
+    const rename = (await sheet.findByText(/Umbenennung Anwendungsbereich/)).closest('li')!;
+    fireEvent.click(within(rename).getByRole('button', { name: 'Speichern' }));
+    expect(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf/ })).toBeDisabled();
+    await act(async () => finishRename());
+    const boundaryRow = (await sheet.findByText('Abgrenzung')).closest('li')!;
+    await waitFor(() => expect(within(boundaryRow).getByRole('button', { name: 'Speichern' })).toBeEnabled());
+    fireEvent.click(within(boundaryRow).getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(sheet.queryByText('Abgrenzung')).toBeNull());
+    expect(saveScopeBoundary).toHaveBeenCalledExactlyOnceWith(initial.scopeId, afterRename, boundary);
+    fireEvent.click(await sheet.findByRole('button', { name: /Speichern: Grundlagenentwurf/ }));
+    expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeVisible();
+    expect(saveScopeItem).toHaveBeenCalledExactlyOnceWith(initial.scopeId, afterBoundary, context);
   });
 
   it('verwirft Abgrenzungsentwürfe nur nach erfolgreichem Gesamt-Restore', async () => {

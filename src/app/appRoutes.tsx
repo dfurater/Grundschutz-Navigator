@@ -7,6 +7,7 @@ import {
   CONTROL_ROUTE_PATTERN,
   GROUP_ROUTE_PATTERN,
   SCOPE_ROUTE_PATTERN,
+  SCOPE_FOUNDATIONS_ROUTE_PATTERN,
   STATION_ROUTE_PATTERN,
   VERBUND_ROUTE_PATTERN,
   VOCABULARY_DETAIL_ROUTE_PATTERN,
@@ -40,6 +41,8 @@ const VerbundOverviewPage = lazyPage(() =>
   import('@/features/workspace/VerbundOverviewPage').then((m) => ({ default: m.VerbundOverviewPage })));
 const ScopeOverviewPage = lazyPage(() =>
   import('@/features/workspace/ScopeOverviewPage').then((m) => ({ default: m.ScopeOverviewPage })));
+const ScopeFoundationsPage = lazyPage(() =>
+  import('@/features/workspace/ScopeFoundationsPage').then((m) => ({ default: m.ScopeFoundationsPage })));
 const VerbundPage = lazyPage(() =>
   import('@/features/workspace/VerbundPage').then((m) => ({ default: m.VerbundPage })));
 const DocumentReferenceDetailPage = lazyPage(() =>
@@ -49,6 +52,7 @@ const DocumentReferenceDetailPage = lazyPage(() =>
 export function pendingTitle(pathname: string): string | undefined {
   if (matchPath(VOCABULARY_DETAIL_ROUTE_PATTERN, pathname)) return PAGE_TITLES.vocabularies;
   if (matchPath(WORKSPACE_INDEX_PATH, pathname)) return PAGE_TITLES.workspace;
+  if (matchPath(SCOPE_FOUNDATIONS_ROUTE_PATTERN, pathname)) return PAGE_TITLES.scopeFoundations;
   if (matchPath(SCOPE_ROUTE_PATTERN, pathname)) return PAGE_TITLES.scope;
   if (matchPath(WORKSPACE_DOCUMENT_ROUTE_PATTERN, pathname)) return PAGE_TITLES.workspaceDocument;
   if (matchPath(VERBUND_ROUTE_PATTERN, pathname) || matchPath(STATION_ROUTE_PATTERN, pathname)) return PAGE_TITLES.verbund;
@@ -114,6 +118,7 @@ export const PAGE_ROUTES: RouteObject[] = [
   // Arbeitsrouten setzen ihren festen Titel selbst, auch im Nicht-gefunden-Zustand.
   lazyRoute(WORKSPACE_INDEX_PATH, VerbundOverviewPage, { withTitle: false }, PAGE_TITLES.workspace),
   lazyRoute(SCOPE_ROUTE_PATTERN, ScopeOverviewPage, { withTitle: false }, PAGE_TITLES.scope),
+  lazyRoute(SCOPE_FOUNDATIONS_ROUTE_PATTERN, ScopeFoundationsPage, { withTitle: false }, PAGE_TITLES.scopeFoundations),
   lazyRoute(VERBUND_ROUTE_PATTERN, VerbundPage, { withTitle: false }, PAGE_TITLES.verbund),
   lazyRoute(STATION_ROUTE_PATTERN, VerbundPage, { withTitle: false }, PAGE_TITLES.verbund),
   lazyRoute(WORKSPACE_DOCUMENT_ROUTE_PATTERN, DocumentReferenceDetailPage, { withTitle: false }, PAGE_TITLES.workspaceDocument),
