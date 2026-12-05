@@ -138,6 +138,7 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
       parties(source)[0].links = [{ href: '#aaaaaaaa-0000-4000-8000-0000000000c0', rel: 'reference' }];
       (source as { 'system-security-plan': JsonObject })['system-security-plan']['back-matter'] = { resources: [{ uuid: 'aaaaaaaa-0000-4000-8000-0000000000c0', title: 'Organigramm' }] };
     }],
+    ['zwei Components derselben UUID in der Quelle', 'SSP_PROCESS_ADOPT_AMBIGUOUS', source => { components(source).push({ ...structuredClone(components(source)[0]), title: 'Andere Beschreibung' }); }],
     ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
   ];
 
@@ -186,6 +187,16 @@ describe('scopeweite Prozessidentität', () => {
     const b = adopted(a, targetSsp());
     (components(b).find(item => item.uuid === U1)!.props as JsonObject[])[0].value = 'P-30';
     expect(deriveProcessIdentities(scope(a, b)).get(U1)).toMatchObject({ state: 'identity-conflict', conflict: 'process-id' });
+  });
+
+  it('wählt bei doppelter UUID in einem SSP keinen Eintrag aus, sondern meldet einen Identitätskonflikt', () => {
+    const a = sourceSsp();
+    const copy = structuredClone(components(a)[0]);
+    (copy.props as JsonObject[]).find(prop => prop.name === 'process-protection-integrity')!.value = 'normal';
+    components(a).push(copy);
+    const identity = deriveProcessIdentities(scope(a, targetSsp())).get(U1);
+    expect(identity).toMatchObject({ state: 'identity-conflict', conflict: 'duplicate-uuid' });
+    expect(identity?.descriptions.map(description => description.objectives.integrity)).toEqual(['hoch', 'normal']);
   });
 
   it('belässt den Prozess im Scope, wenn eine von zwei Beschreibungen gelöscht wird', () => {

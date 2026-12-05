@@ -17,6 +17,7 @@ const COMPARED_CATEGORY_NAMES = new Set(['process-category-definition', 'process
 export type ProcessAdoptFailureCode =
   | 'SSP_PROCESS_ADOPT_NOT_FOUND'
   | 'SSP_PROCESS_ADOPT_EXISTS'
+  | 'SSP_PROCESS_ADOPT_AMBIGUOUS'
   | 'SSP_PROCESS_ADOPT_PROCESS_ID_TAKEN'
   | 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED'
   | 'SSP_PROCESS_ADOPT_ROLE_DIFFERS'
@@ -167,8 +168,10 @@ function takenProcessId(process: JsonObject, target: unknown): string | undefine
  */
 export function adoptProcess(source: unknown, processUuid: string, target: unknown): ProcessAdoptResult {
   const fail = failure(processUuid);
-  const process = components(source).find(item => key(item.uuid) === key(processUuid) && item.type === BUSINESS_PROCESS_COMPONENT_TYPE);
-  if (!process) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');
+  const matches = components(source).filter(item => key(item.uuid) === key(processUuid));
+  if (matches.length > 1) return fail('SSP_PROCESS_ADOPT_AMBIGUOUS');
+  const [process] = matches;
+  if (process?.type !== BUSINESS_PROCESS_COMPONENT_TYPE) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');
   if (components(target).some(item => key(item.uuid) === key(process.uuid))) return fail('SSP_PROCESS_ADOPT_EXISTS');
   const takenId = takenProcessId(process, target);
   if (takenId !== undefined) return fail('SSP_PROCESS_ADOPT_PROCESS_ID_TAKEN', takenId);
@@ -235,18 +238,16 @@ export interface ProcessIdentity {
   readonly descriptions: readonly ProcessDescription[];
   /** Andere UUID mit gleicher Prozess-ID oder gleichem Titel; Hinweis ohne Zustandswirkung. */
   readonly possibleDuplicate: boolean;
-  readonly conflict?: 'process-id' | 'objectives';
+  readonly conflict?: 'duplicate-uuid' | 'process-id' | 'objectives';
 }
 
-/** Je SSP eine Beschreibung pro Prozess-UUID. */
+/** Eine Beschreibung je Geschäftsprozess-Component; der Schutzbedarf gehört zur Component an derselben Position. */
 export function describeProcesses(ssp: ScopeSsp): ProcessDescription[] {
-  const protection = new Map(deriveSspProcessProtection(ssp.source).processes.flatMap(process => process.uuid ? [[process.uuid.toLowerCase(), process] as const] : []));
-  const seen = new Set<string>();
-  return components(ssp.source).flatMap(item => {
-    const uuid = key(item.uuid);
-    const effective = uuid === undefined ? undefined : protection.get(uuid);
-    if (item.type !== BUSINESS_PROCESS_COMPONENT_TYPE || uuid === undefined || !effective || seen.has(uuid)) return [];
-    seen.add(uuid);
+  const protection = new Map(deriveSspProcessProtection(ssp.source).processes.map(process => [Number(process.path.split('/').at(-1)), process]));
+  return readArray(readSspValue(ssp.source, SSP_COMPONENT_PATH)).flatMap((item, index) => {
+    const uuid = isJsonObject(item) ? key(item.uuid) : undefined;
+    const effective = protection.get(index);
+    if (!isJsonObject(item) || item.type !== BUSINESS_PROCESS_COMPONENT_TYPE || uuid === undefined || !effective) return [];
     const objectives = Object.fromEntries(PROCESS_GOAL_KEYS.map(goal => [goal, effective.objectives[goal].value])) as ProcessDescription['objectives'];
     return [{ verbundId: ssp.verbundId, verbundName: ssp.verbundName, localId: ssp.localId, uuid,
       processId: readString(targetProps(item, 'process-id')[0]?.value) ?? '', title: readString(item.title) ?? '',
@@ -276,7 +277,9 @@ export function deriveProcessIdentities(ssps: readonly ScopeSsp[]): ReadonlyMap<
   for (const [uuid, descriptions] of byUuid) {
     const [first] = descriptions;
     let conflict: ProcessIdentity['conflict'];
-    if (descriptions.some(description => textKey(description.processId) !== textKey(first.processId))) conflict = 'process-id';
+    // Zwei Components derselben UUID in einem SSP sind mehrdeutig; keine von beiden wird ausgewählt.
+    if (new Set(descriptions.map(description => description.localId)).size < descriptions.length) conflict = 'duplicate-uuid';
+    else if (descriptions.some(description => textKey(description.processId) !== textKey(first.processId))) conflict = 'process-id';
     else if (descriptions.some(description => PROCESS_GOAL_KEYS.some(goal => description.objectives[goal] !== first.objectives[goal]))) conflict = 'objectives';
     const others = (index: Map<string, Set<string>>, pick: (description: ProcessDescription) => string) =>
       descriptions.some(description => [...index.get(pick(description)) ?? []].some(other => other !== uuid));

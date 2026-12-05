@@ -97,7 +97,8 @@ export function openProcessStructure(source: unknown, { processes }: SspProcessP
     const identity = identityOf(identities, process);
     if (identity?.state !== 'identity-conflict') return [];
     const ids = [...new Set<string>(identity.descriptions.map(description => description.processId || description.title))].join(' / ');
-    return [{ key: `${process.path}:identity`, text: identity.conflict === 'process-id' ? `Identitätskonflikt ${ids}` : `Identitätskonflikt ${ids}: Schutzziele weichen ab` }];
+    const reason = { 'duplicate-uuid': ': UUID mehrfach vergeben', 'process-id': '', objectives: ': Schutzziele weichen ab' }[identity.conflict ?? 'objectives'];
+    return [{ key: `${process.path}:identity`, text: `Identitätskonflikt ${ids}${reason}` }];
   });
   return [...conflicts, ...processes.flatMap(process => {
     const remaining = PROCESS_GOAL_KEYS.length - protectionCount(process);
@@ -313,6 +314,9 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
     item => item.type === 'person' || item.type === 'organization');
   const applications = referenceOptions(readSspValue(editor.working, SSP_COMPONENT_PATH), 'title',
     item => item.type !== BUSINESS_PROCESS_COMPONENT_TYPE);
+  // Eine doppelt vergebene UUID taugt nicht als Zeilenschlüssel; diese Zeilen folgen ihrer Position.
+  const rowUuids = protection.processes.map(process => process.uuid?.toLowerCase());
+  const rowKey = (process: ProcessProtection) => process.uuid && rowUuids.indexOf(process.uuid.toLowerCase()) === rowUuids.lastIndexOf(process.uuid.toLowerCase()) ? process.uuid : process.path;
   const adopt = (source: unknown, uuids: readonly string[]) => {
     const applied = editor.apply(current => {
       const result = adoptProcesses(source, uuids, current);
@@ -342,7 +346,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
       ? <p className="rounded-md border border-dashed border-[var(--color-border-default)] p-4 text-sm">Noch kein Geschäftsprozess erfasst</p>
       : <div className="rounded-md border border-[var(--color-border-default)]">
         {protection.processes.map(process => (
-          <ProcessRow key={process.uuid ?? process.path} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
+          <ProcessRow key={rowKey(process)} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
             protection={process} autoOpen={process.uuid !== undefined && process.uuid === added} parties={parties} applications={applications}
             decision={{ ...gate, approval: process.uuid ? approvals?.get(process.uuid.toLowerCase()) : undefined, parties: decisionParties }} />
         ))}

@@ -33,6 +33,8 @@ export function processName(description: Pick<ProcessDescription, 'processId' | 
 export function adoptFailureText({ code, subject }: Failure, label: string): { readonly title: string; readonly text: string } {
   const name = subject ? `„${subject}“` : 'aus der Quelle';
   switch (code) {
+    case 'SSP_PROCESS_ADOPT_AMBIGUOUS':
+      return { title: 'UUID in der Quelle mehrdeutig', text: `Im Quell-SSP tragen mehrere Components die UUID von ${label}.` };
     case 'SSP_PROCESS_ADOPT_EXISTS':
       return { title: 'Prozess im Ziel vorhanden', text: `Im Ziel besteht bereits ein Prozess mit der UUID von ${label}.` };
     case 'SSP_PROCESS_ADOPT_PROCESS_ID_TAKEN':
@@ -89,6 +91,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   const source = others.find(ssp => ssp.localId === sourceId);
   const processes = source ? describeProcesses(source) : [];
   const present = targetUuids(working);
+  const ambiguous = new Set(processes.map(process => process.uuid).filter((uuid, index, all) => all.indexOf(uuid) !== index));
   const choose = (id: string) => { setSourceId(id); setSelected([]); setFailure(undefined); };
   const toggle = (uuid: string, checked: boolean) => {
     setFailure(undefined);
@@ -120,17 +123,18 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
         <legend className="sr-only">Prozesse im Quellverbund</legend>
         <p aria-hidden="true" className="border-b border-[var(--color-border-subtle)] px-3 py-2 text-sm font-semibold">Prozesse im Quellverbund <span className="ml-1 font-normal tabular-nums text-[var(--color-text-secondary)]">{processes.length}</span></p>
         {processes.length === 0 && <p className="px-3 py-2 text-sm text-[var(--color-text-secondary)]">Das gespeicherte SSP enthält keinen Geschäftsprozess.</p>}
-        {processes.map(process => {
+        {processes.map((process, index) => {
           const exists = present.has(process.uuid);
-          return <label key={process.uuid} className={`${CHOICE} border-b border-[var(--color-border-subtle)] last:border-0`}>
-            <input type="checkbox" className={CHOICE_INPUT} disabled={exists} checked={selected.includes(process.uuid)}
+          const blocked = exists || ambiguous.has(process.uuid);
+          return <label key={`${process.uuid}:${index}`} className={`${CHOICE} border-b border-[var(--color-border-subtle)] last:border-0`}>
+            <input type="checkbox" className={CHOICE_INPUT} disabled={blocked} checked={selected.includes(process.uuid)}
               onChange={event => toggle(process.uuid, event.currentTarget.checked)} />
             {process.processId && <span className="break-all font-mono text-xs">{process.processId}</span>}
             <span className="min-w-40 flex-1 break-words font-medium">{process.title || 'Geschäftsprozess ohne Namen'}</span>
             <span className="font-mono text-xs text-[var(--color-text-secondary)] max-sm:hidden" title={process.uuid}>{shortUuid(process.uuid)}</span>
             <span className="flex flex-wrap gap-1.5">
-              {exists
-                ? <StatusChip text="bereits im Ziel · nicht wählbar" tone="open" />
+              {blocked
+                ? <StatusChip text={exists ? 'bereits im Ziel · nicht wählbar' : 'UUID mehrfach vergeben · nicht wählbar'} tone="open" />
                 : <>
                   <StatusChip text={process.priority ? `Priorität ${process.priority}` : 'ohne Priorität'} tone="neutral" />
                   <span className="max-sm:hidden"><StatusChip text={objectivesLabel(process)} tone="neutral" /></span>

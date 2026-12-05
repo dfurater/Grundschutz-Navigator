@@ -12,7 +12,7 @@ export function identityOf(identities: Identities, process: ProcessProtection): 
 export function IdentityChips({ identity }: Readonly<{ identity?: ProcessIdentity }>) {
   if (!identity) return null;
   const verbunde = new Set(identity.descriptions.map(description => description.verbundId)).size;
-  const count = identity.descriptions.length;
+  const count = new Set(identity.descriptions.map(description => description.localId)).size;
   const multi = verbunde === count ? `In ${count} Verbünden beschrieben` : `In ${count} SSPs beschrieben`;
   const main = {
     'identity-conflict': { text: 'Identitätskonflikt', tone: 'error' },
@@ -25,7 +25,17 @@ export function IdentityChips({ identity }: Readonly<{ identity?: ProcessIdentit
   </>;
 }
 
+const CONFLICT_CHIPS = {
+  'duplicate-uuid': 'UUID in einem SSP mehrfach vergeben',
+  'process-id': 'gleiche UUID, abweichende Prozess-ID',
+  objectives: 'gleiche UUID, abweichende Schutzziele',
+} as const;
+
 function conflictText(identity: ProcessIdentity): string {
+  if (identity.conflict === 'duplicate-uuid') {
+    const names = [...new Set<string>(identity.descriptions.map(description => description.verbundName))];
+    return `${names.join(', ')}: Mehrere Geschäftsprozesse tragen dieselbe UUID. Bitte in diesem SSP eine eindeutige UUID vergeben; die Anwendung wählt keinen der Einträge aus.`;
+  }
   if (identity.conflict === 'process-id') {
     const rows = identity.descriptions.map(description => `${description.verbundName} führt ${description.processId || 'keine Prozess-ID'}`);
     return `${rows.join(', ')}. Bitte die Kennung in einem der Verbünde angleichen; die Anwendung verschmilzt nichts.`;
@@ -40,10 +50,10 @@ export function IdentityBlock({ identity }: Readonly<{ identity?: ProcessIdentit
     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">Identität im Anwendungsbereich</p>
     {identity.state === 'identity-conflict' && <div className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-sm text-[var(--color-danger-text)]">
       <p className="flex flex-wrap items-center gap-2 font-semibold">Identitätskonflikt
-        <StatusChip text={identity.conflict === 'process-id' ? 'gleiche UUID, abweichende Prozess-ID' : 'gleiche UUID, abweichende Schutzziele'} tone="error" /></p>
+        <StatusChip text={CONFLICT_CHIPS[identity.conflict ?? 'objectives']} tone="error" /></p>
       <p>{conflictText(identity)}</p>
     </div>}
-    {identity.state === 'multi' && <p className="text-sm">Beschrieben in {[...new Map(identity.descriptions.map(description => [description.verbundId, description.verbundName])).values()].join(', ')}</p>}
+    {identity.state === 'multi' && <p className="text-sm">Beschrieben in {[...new Map<string, string>(identity.descriptions.map(description => [description.verbundId, description.verbundName])).values()].join(', ')}</p>}
     {identity.possibleDuplicate && <p className="text-sm">Mögliche Dublette: Ein anderer Prozess im Anwendungsbereich trägt dieselbe Prozess-ID oder denselben Namen.</p>}
   </div>;
 }
