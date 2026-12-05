@@ -314,6 +314,11 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
   const [adopting, setAdopting] = useState(false);
   // `reload()` sperrt den Auslöser bis zum Ende des Lesens; er verliert dabei den Fokus, bevor der Dialog sein Rückkehrziel erfasst.
   const adoptTrigger = useRef<HTMLButtonElement>(null);
+  // Ohne Bereich oder nach einem Lesefehler endet die Übernahme: Der Dialog ist dann schon entfernt, der Auslöser gesperrt, und der Fokus geht auf den Hinweis.
+  const adoptNotice = useRef<HTMLParagraphElement>(null);
+  const [focusNotice, setFocusNotice] = useState(false);
+  if (adopting && (scope.status === 'no-scope' || scope.status === 'failed')) { setAdopting(false); setFocusNotice(true); }
+  useEffect(() => { if (focusNotice) adoptNotice.current?.focus(); }, [focusNotice]);
   // Eine gespeicherte, noch nicht übernommene Entscheidung bestimmt die Anzeige, damit kein veralteter Freigabestand erscheint.
   const saved = editor.unadoptedDecision?.source ?? editor.envelope?.source;
   const approvals = useProcessApprovals(saved, protection.processes.flatMap(process => process.uuid ? [process.uuid] : []));
@@ -342,7 +347,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
   };
   return <FormSection title="Geschäftsprozesse" count={protection.processes.length} action={
       <span className="flex flex-wrap gap-2">
-        <Button ref={adoptTrigger} variant="secondary" className="min-h-touch" disabled={scope.status !== 'ready'} onClick={() => { scope.reload(); setAdopting(true); }}>Prozess übernehmen…</Button>
+        <Button ref={adoptTrigger} variant="secondary" className="min-h-touch" disabled={scope.status !== 'ready'} onClick={() => { scope.reload(); setFocusNotice(false); setAdopting(true); }}>Prozess übernehmen…</Button>
         <Button variant="secondary" className="min-h-touch" onClick={() => {
           const uuid = crypto.randomUUID();
           if (editor.apply(source => addSspItem(source, SSP_COMPONENT_PATH, {
@@ -351,11 +356,11 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
         }}>Geschäftsprozess hinzufügen</Button>
       </span>
     }>
-    {scope.status === 'no-scope' && editor.envelope && <p className="text-sm text-[var(--color-text-secondary)]">
+    {scope.status === 'no-scope' && editor.envelope && <p ref={adoptNotice} tabIndex={-1} className="text-sm text-[var(--color-text-secondary)]">
       „Prozess übernehmen“ ist nicht verfügbar: Dieser Verbund ist keinem Anwendungsbereich zugeordnet.{' '}
       <Link to={buildVerbundUrl(editor.envelope.verbundId)} className={`inline-flex min-h-touch items-center rounded font-medium catalog-link-color desktop:min-h-0 ${FOCUS_RING}`}>Zuordnen…</Link>
     </p>}
-    {scope.status === 'failed' && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Die SSPs des Anwendungsbereichs konnten nicht gelesen werden; Übernahme und Identitätsansicht sind nicht verfügbar.</p>}
+    {scope.status === 'failed' && <p ref={adoptNotice} tabIndex={-1} role="alert" className="text-sm text-[var(--color-danger-text)]">Die SSPs des Anwendungsbereichs konnten nicht gelesen werden; Übernahme und Identitätsansicht sind nicht verfügbar.</p>}
     {scope.status === 'ready' && scope.stale && !adopting && <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-danger-text)]">
       Die SSPs des Anwendungsbereichs ließen sich nicht erneut lesen; die Identitätsangaben sind nicht aktuell geprüft.
       <Button variant="ghost" size="sm" className="min-h-touch desktop:min-h-0" onClick={scope.retry}>Erneut lesen</Button>

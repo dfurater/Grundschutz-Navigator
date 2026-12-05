@@ -255,6 +255,23 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeDisabled();
   });
 
+  it('schließt den Dialog, wenn der Zielverbund in einem anderen Tab aus dem Anwendungsbereich gelöst wird, und öffnet ihn nach erneuter Zuordnung nicht wieder', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await chooseFromSecondVerbund(section);
+    await unassign(seeded.verbundId);
+    fireEvent.focus(globalThis as unknown as Window);
+    const notice = await section.findByText(/Dieser Verbund ist keinem Anwendungsbereich zugeordnet/, undefined, WAIT);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await vi.waitFor(() => expect(notice.closest('p')).toHaveFocus(), WAIT);
+    const [scope] = await readStore(store => store.listScopes());
+    const verbund = (await readStore(store => store.listVerbuende())).find(row => row.verbundId === seeded.verbundId)!;
+    await readStore(store => store.changeVerbundScope(seeded.verbundId, null, { scopeId: scope.scopeId, savedAt: scope.savedAt }, verbund.savedAt));
+    announceFromOtherTab();
+    await vi.waitFor(() => expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeEnabled(), WAIT);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('sperrt die Bestätigung bei einem gescheiterten Hintergrundlesen und gibt sie nach erneutem Lesen frei', async () => {
     await assignScope();
     const section = await open(targetSsp());
