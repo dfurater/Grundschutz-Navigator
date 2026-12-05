@@ -1,5 +1,5 @@
 import { StrictMode, startTransition } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot as createReactRoot, type Root } from 'react-dom/client';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { CatalogProvider } from '@/state/CatalogContext';
@@ -25,14 +25,20 @@ void preloadInitialPage(globalThis.location.pathname, routerBasename).then(() =>
     createAppRoutes(<CatalogProvider><WorkspaceProvider><AppShell /></WorkspaceProvider></CatalogProvider>),
     { basename: routerBasename },
   );
-  const root = createRoot(document.getElementById('root')!);
-  // Als Transition rendert React in Zeitscheiben statt in einer langen Aufgabe;
-  // das vorgerenderte Markup bleibt bis zum Commit stehen (TBT, GSPP-744).
-  startTransition(() => {
-    root.render(
-      <StrictMode>
-        <RouterProvider router={router} />
-      </StrictMode>,
-    );
-  });
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  );
 });
+
+function createRoot(container: HTMLElement): Pick<Root, 'render'> {
+  const root = createReactRoot(container);
+  return {
+    render(children) {
+      startTransition(() => {
+        root.render(children);
+      });
+    },
+  };
+}
