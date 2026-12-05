@@ -10,6 +10,7 @@ import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 const U1 = 'aaaaaaaa-0000-4000-8000-000000000002';
 const PF = 'aaaaaaaa-0000-4000-8000-000000000004';
 const PO = 'aaaaaaaa-0000-4000-8000-0000000000a0';
+const LOC = 'aaaaaaaa-0000-4000-8000-0000000000b0';
 const ns = 'https://github.com/dfurater/Grundschutz-Navigator/ns/oscal/props';
 
 function metadata(source: unknown) { return readSspValue(source, ['metadata']) as JsonObject; }
@@ -81,6 +82,13 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     expect((metadata(adopted(sourceSsp(), target)).roles as JsonObject[]).map(role => role.id)).toEqual(expect.arrayContaining(['PROCESS-OWNER', 'process-owner']));
   });
 
+  it('übernimmt den Standort einer übernommenen Partei', () => {
+    const source = sourceSsp();
+    parties(source)[0]['location-uuids'] = [LOC];
+    metadata(source).locations = [{ uuid: LOC, title: 'Standort Nord', address: { city: 'Kiel' } }];
+    expect(metadata(adopted(source, targetSsp())).locations).toEqual([{ uuid: LOC, title: 'Standort Nord', address: { city: 'Kiel' } }]);
+  });
+
   it('legt eine im Ziel inhaltsgleiche Partei nicht doppelt an (F8-B 2)', () => {
     const target = targetSsp();
     parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3' });
@@ -116,6 +124,12 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
       (process.props as JsonObject[]).push({ ...use, group: use.group === 'confidentiality' ? 'integrity' : 'confidentiality', value: 'cat-zwei' });
     }],
     ['Projektregelverletzung im übernommenen Knoten', 'SSP_PROCESS_ADOPT_RESULT_INVALID', source => { (components(source)[0].props as JsonObject[]).push({ ns, name: 'process-priority', value: '2' }); }],
+    ['Standort der Partei fehlt in der Quelle', 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', source => { parties(source)[0]['location-uuids'] = [LOC]; }],
+    ['Standort gleicher UUID mit anderem Inhalt', 'SSP_PROCESS_ADOPT_LOCATION_DIFFERS', (source, target) => {
+      parties(source)[0]['location-uuids'] = [LOC];
+      metadata(source).locations = [{ uuid: LOC, title: 'Standort Nord', address: { city: 'Kiel' } }];
+      metadata(target).locations = [{ uuid: LOC, title: 'Standort Nord', address: { city: 'Lübeck' } }];
+    }],
     ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
   ];
 

@@ -40,11 +40,13 @@ export function adoptFailureText({ code, subject }: Failure, label: string): { r
     case 'SSP_PROCESS_ADOPT_RESULT_INVALID':
       return { title: 'Projektregeln verletzt', text: `Nach der Übernahme von ${label} wären die Projektregeln des Ziels verletzt (${subject ?? 'unbekannter Befund'}).` };
     case 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED':
-      return { title: 'Verantwortung nicht berechenbar', text: `Die Parteien der Rolle process-owner von ${label} lassen sich im Quell-SSP nicht vollständig auflösen (fehlende, doppelte oder zyklisch verknüpfte Partei).` };
+      return { title: 'Verantwortung nicht berechenbar', text: `Die Parteien der Rolle process-owner von ${label} lassen sich im Quell-SSP nicht vollständig auflösen (fehlende, doppelte oder zyklisch verknüpfte Partei oder fehlender Standort).` };
     case 'SSP_PROCESS_ADOPT_ROLE_DIFFERS':
       return { title: 'Rolle oder Partei weicht ab', text: `Im Ziel besteht die Rolle ${name} mit anderem Inhalt als in der Quelle.` };
     case 'SSP_PROCESS_ADOPT_PARTY_DIFFERS':
       return { title: 'Rolle oder Partei weicht ab', text: `Im Ziel besteht die Partei ${name} mit anderem Inhalt als in der Quelle.` };
+    case 'SSP_PROCESS_ADOPT_LOCATION_DIFFERS':
+      return { title: 'Standort weicht ab', text: `Im Ziel besteht der Standort ${name} mit anderem Inhalt als in der Quelle.` };
     case 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS':
       return { title: 'Kategoriedefinition weicht ab', text: `Die Kategorie ${name} ist im Ziel anders definiert oder zugeordnet als in der Quelle.` };
     case 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN':

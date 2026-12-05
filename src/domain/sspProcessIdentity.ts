@@ -21,6 +21,7 @@ export type ProcessAdoptFailureCode =
   | 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED'
   | 'SSP_PROCESS_ADOPT_ROLE_DIFFERS'
   | 'SSP_PROCESS_ADOPT_PARTY_DIFFERS'
+  | 'SSP_PROCESS_ADOPT_LOCATION_DIFFERS'
   | 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS'
   | 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN'
   | 'SSP_PROCESS_ADOPT_RESULT_INVALID';
@@ -62,7 +63,7 @@ function adoptedComponent(process: JsonObject): JsonObject {
 }
 
 /** Fügt Rollen oder Parteien hinzu, die im Ziel fehlen; gleiche Kennung mit anderem Inhalt bricht ab. Rollen-IDs gelten exakt, UUIDs ohne Groß-/Kleinschreibung. */
-function mergeRows(metadata: JsonObject, field: 'roles' | 'parties', rows: readonly JsonObject[], id: 'id' | 'uuid'): string | false {
+function mergeRows(metadata: JsonObject, field: 'roles' | 'parties' | 'locations', rows: readonly JsonObject[], id: 'id' | 'uuid'): string | false {
   const existing = readArray(metadata[field]).filter(isJsonObject);
   const added: JsonObject[] = [];
   const sameId = (a: unknown, b: unknown) => id === 'uuid' ? key(a) === key(b) : a === b;
@@ -119,6 +120,18 @@ function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObj
   return false;
 }
 
+/** Standorte, auf die die Parteien des Abschlusses verweisen; `undefined`, wenn einer in der Quelle fehlt. */
+function partyLocations(source: unknown, parties: readonly JsonObject[]): JsonObject[] | undefined {
+  const locations = readArray(readSspValue(source, ['metadata', 'locations'])).filter(isJsonObject);
+  const found: JsonObject[] = [];
+  for (const uuid of new Set(parties.flatMap(party => readArray(party['location-uuids']).map(key)))) {
+    const location = locations.find(item => key(item.uuid) === uuid);
+    if (!location) return undefined;
+    found.push(location);
+  }
+  return found;
+}
+
 /** Prozess-IDs sind je SSP nach NFC, Trim und ohne Groß-/Kleinschreibung eindeutig; liefert die Quell-ID, wenn das Ziel sie schon führt. */
 function takenProcessId(process: JsonObject, target: unknown): string | undefined {
   const processId = readString(targetProps(process, 'process-id')[0]?.value);
@@ -144,6 +157,8 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   } catch {
     return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED');
   }
+  const locations = partyLocations(source, references.parties);
+  if (!locations) return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED');
   const next = addSspItem(target, SSP_COMPONENT_PATH, adoptedComponent(process));
   const metadata = readSspValue(next, ['metadata']);
   if (!isJsonObject(metadata)) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');
@@ -151,6 +166,8 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   if (role !== false) return fail('SSP_PROCESS_ADOPT_ROLE_DIFFERS', role);
   const party = mergeRows(metadata, 'parties', references.parties, 'uuid');
   if (party !== false) return fail('SSP_PROCESS_ADOPT_PARTY_DIFFERS', party);
+  const location = mergeRows(metadata, 'locations', locations, 'uuid');
+  if (location !== false) return fail('SSP_PROCESS_ADOPT_LOCATION_DIFFERS', location);
   const category = mergeCategories(source, metadata, process);
   if (category !== false) return fail(category.code, category.label);
   // Ein gültiges Ziel bleibt gültig: Jede weitere Projektregelverletzung durch die Übernahme bricht ab.
