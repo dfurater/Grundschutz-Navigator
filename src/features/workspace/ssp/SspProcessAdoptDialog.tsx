@@ -70,9 +70,10 @@ function sspOptions(others: readonly ScopeSsp[]) {
   });
 }
 
-function targetUuids(working: unknown): ReadonlySet<string> {
-  return new Set(readArray(readSspValue(working, SSP_COMPONENT_PATH)).flatMap(item =>
-    isJsonObject(item) && typeof item.uuid === 'string' ? [item.uuid.toLowerCase()] : []));
+/** Kleingeschriebene UUIDs aller Components, auch Anwendungen; eine UUID darf je SSP nur einmal vorkommen. */
+function componentUuids(source: unknown): string[] {
+  return readArray(readSspValue(source, SSP_COMPONENT_PATH)).flatMap(item =>
+    isJsonObject(item) && typeof item.uuid === 'string' ? [item.uuid.toLowerCase()] : []);
 }
 
 export function SspProcessAdoptDialog({ targetName, scopeName, others, working, onAdopt, onClose }: Readonly<{
@@ -90,8 +91,9 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   const [failure, setFailure] = useState<{ readonly title: string; readonly text: string }>();
   const source = others.find(ssp => ssp.localId === sourceId);
   const processes = source ? describeProcesses(source) : [];
-  const present = targetUuids(working);
-  const ambiguous = new Set(processes.map(process => process.uuid).filter((uuid, index, all) => all.indexOf(uuid) !== index));
+  const present = new Set(componentUuids(working));
+  const sourceUuids = componentUuids(source?.source);
+  const ambiguous = new Set(sourceUuids.filter((uuid, index) => sourceUuids.indexOf(uuid) !== index));
   const choose = (id: string) => { setSourceId(id); setSelected([]); setFailure(undefined); };
   const toggle = (uuid: string, checked: boolean) => {
     setFailure(undefined);
@@ -99,7 +101,13 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   };
   const confirm = () => {
     if (!source || selected.length === 0) return;
-    const result = adoptProcesses(source.source, selected, working);
+    let result: ProcessAdoptResult;
+    try {
+      result = adoptProcesses(source.source, selected, working);
+    } catch {
+      setFailure({ title: 'Arbeitsstand nicht auswertbar', text: 'Der Arbeitsstand dieses SSP ließ sich für die Übernahme nicht lesen.' });
+      return;
+    }
     if (!result.ok) {
       const description = processes.find(item => item.uuid === result.processUuid.toLowerCase());
       setFailure(adoptFailureText(result, description ? processName(description) : result.processUuid));

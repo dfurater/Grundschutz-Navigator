@@ -132,8 +132,10 @@ interface DecisionContext extends DecisionGate {
   readonly parties: ReturnType<typeof referenceOptions>;
 }
 
-function ProcessRow({ editor, protection, allProtection, autoOpen, parties, applications, decision, identity }: Readonly<{
+function ProcessRow({ editor, protection, allProtection, autoOpen, parties, applications, decision, identity, sharedUuid }: Readonly<{
   identity?: ProcessIdentity;
+  /** Eine weitere Prozesszeile dieses SSP trägt dieselbe UUID. */
+  sharedUuid: boolean;
   editor: SspEditor;
   protection: ProcessProtection;
   allProtection: SspProcessProtection;
@@ -225,6 +227,8 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
     if (!found.length) setConfirming(true);
   };
   const legacy = targetProps(readSspValue(editor.working, path), 'protection-need-level')[0];
+  // Zeilen gleicher UUID lassen sich nicht stabil zuordnen; offene Eingaben gingen beim Entfernen verloren.
+  const removalBlocked = sharedUuid && editor.hasPendingTargetForms;
   const hasProtocols = readArray(readSspValue(editor.working, [...path, 'protocols'])).length > 0;
   const hasOtherRoles = readArray(readSspValue(editor.working, [...path, 'responsible-roles']))
     .some(role => !isJsonObject(role) || role['role-id'] !== PROCESS_OWNER_ROLE);
@@ -265,8 +269,9 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
           })) reset();
         }}>Prozess übernehmen</Button>
         <Button variant="ghost" className="min-h-touch" disabled={!pending} onClick={reset}>Eingaben zurücksetzen</Button>
-        <Button variant="ghost" className="min-h-touch" disabled={checking || !uuid} onClick={() => { void requestRemoval(); }}>Prozess entfernen…</Button>
+        <Button variant="ghost" className="min-h-touch" disabled={checking || !uuid || removalBlocked} onClick={() => { void requestRemoval(); }}>Prozess entfernen…</Button>
       </div>
+      {removalBlocked && <p className="text-sm text-[var(--color-text-secondary)]">Entfernen ist gesperrt, solange Eingaben offen sind: Ein weiterer Prozess trägt dieselbe UUID. Eingaben übernehmen oder zurücksetzen.</p>}
       {uses.length > 0 && <div className="text-sm">
         <output>Der Prozess bleibt. Vorhandene oder nicht vollständig prüfbare Verwendungen.</output>
         <ul>{uses.map(use => <li key={use} className="break-all font-mono text-xs">{use}</li>)}</ul>
@@ -315,11 +320,11 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
   const applications = referenceOptions(readSspValue(editor.working, SSP_COMPONENT_PATH), 'title',
     item => item.type !== BUSINESS_PROCESS_COMPONENT_TYPE);
   // Eine doppelt vergebene UUID taugt allein nicht als Zeilenschlüssel; das n-te Vorkommen bleibt stabil, wenn andere Components entfallen.
-  const rowKey = (process: ProcessProtection, index: number) => {
-    const uuid = process.uuid?.toLowerCase();
-    if (!uuid) return process.path;
-    const occurrence = protection.processes.slice(0, index).filter(other => other.uuid?.toLowerCase() === uuid).length;
-    return occurrence ? `${process.uuid}#${occurrence}` : process.uuid;
+  const sameUuid = (process: ProcessProtection) => protection.processes.filter(other => process.uuid && other.uuid?.toLowerCase() === process.uuid.toLowerCase());
+  const rowKey = (process: ProcessProtection) => {
+    const occurrence = sameUuid(process).indexOf(process);
+    if (!process.uuid) return process.path;
+    return occurrence > 0 ? `${process.uuid}#${occurrence}` : process.uuid;
   };
   const adopt = (source: unknown, uuids: readonly string[]) => {
     const applied = editor.apply(current => {
@@ -349,8 +354,8 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
     {protection.processes.length === 0
       ? <p className="rounded-md border border-dashed border-[var(--color-border-default)] p-4 text-sm">Noch kein Geschäftsprozess erfasst</p>
       : <div className="rounded-md border border-[var(--color-border-default)]">
-        {protection.processes.map((process, index) => (
-          <ProcessRow key={rowKey(process, index)} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
+        {protection.processes.map(process => (
+          <ProcessRow key={rowKey(process)} sharedUuid={sameUuid(process).length > 1} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
             protection={process} autoOpen={process.uuid !== undefined && process.uuid === added} parties={parties} applications={applications}
             decision={{ ...gate, approval: process.uuid ? approvals?.get(process.uuid.toLowerCase()) : undefined, parties: decisionParties }} />
         ))}

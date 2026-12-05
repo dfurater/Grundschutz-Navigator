@@ -60,7 +60,7 @@ function OpenStructure({ missing, processItems, identityNote }: Readonly<{
     <section aria-label="Offene Struktur" className="space-y-2">
       <h2 className={`${SECTION_LABEL} flex justify-between gap-2`}>
         <span>Offene Struktur</span>
-        <span className="tabular-nums">{count}</span>
+        {!identityNote && <span className="tabular-nums">{count}</span>}
       </h2>
       {identityNote && <p className="text-sm text-[var(--color-text-secondary)]">{identityNote}</p>}
       {count === 0
