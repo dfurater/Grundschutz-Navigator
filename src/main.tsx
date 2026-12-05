@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, startTransition } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -25,9 +25,14 @@ void preloadInitialPage(globalThis.location.pathname, routerBasename).then(() =>
     createAppRoutes(<CatalogProvider><WorkspaceProvider><AppShell /></WorkspaceProvider></CatalogProvider>),
     { basename: routerBasename },
   );
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <RouterProvider router={router} />
-    </StrictMode>,
-  );
+  const root = createRoot(document.getElementById('root')!);
+  // Als Transition rendert React in Zeitscheiben statt in einer langen Aufgabe;
+  // das vorgerenderte Markup bleibt bis zum Commit stehen (TBT, GSPP-744).
+  startTransition(() => {
+    root.render(
+      <StrictMode>
+        <RouterProvider router={router} />
+      </StrictMode>,
+    );
+  });
 });
