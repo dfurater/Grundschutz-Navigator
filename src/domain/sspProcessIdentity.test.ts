@@ -75,6 +75,12 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     expect(exported).toMatchObject({ ok: true, report: { schema: 'passed', references: 'passed' } });
   });
 
+  it('ergänzt eine Rolle, deren ID sich von einer Zielrolle nur in der Schreibweise unterscheidet', () => {
+    const target = targetSsp();
+    (metadata(target).roles as JsonObject[]).push({ id: 'PROCESS-OWNER', title: 'Andere Rolle' });
+    expect((metadata(adopted(sourceSsp(), target)).roles as JsonObject[]).map(role => role.id)).toEqual(expect.arrayContaining(['PROCESS-OWNER', 'process-owner']));
+  });
+
   it('legt eine im Ziel inhaltsgleiche Partei nicht doppelt an (F8-B 2)', () => {
     const target = targetSsp();
     parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3' });
@@ -89,6 +95,11 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     ['Rolle gleicher ID mit anderem Inhalt', 'SSP_PROCESS_ADOPT_ROLE_DIFFERS', (_source, target) => { (metadata(target).roles as JsonObject[]).push({ id: 'process-owner', title: 'Eigentümer' }); }],
     ['abweichende Kategoriedefinition', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-definition', value: 'Andere Definition.', group: 'cat-kritisch' }]; }],
     ['gleiche Kategoriebezeichnung in anderer Zielgruppe', 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-label', value: ' kritisch ', group: 'cat-alt' }]; }],
+    ['fehlendes Quell-Mapping bei bekanntem Ziel-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (source, target) => {
+      metadata(target).props = (metadata(source).props as JsonObject[]).filter(prop => prop.group === 'cat-kritisch').map(prop => structuredClone(prop));
+      metadata(source).props = (metadata(source).props as JsonObject[]).filter(prop => prop.name !== 'process-category-mapping');
+    }],
+    ['fehlendes Ziel-Mapping bei bekannter Zielkategorie', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-label', value: 'Kritisch', group: 'cat-kritisch' }]; }],
     ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
   ];
 

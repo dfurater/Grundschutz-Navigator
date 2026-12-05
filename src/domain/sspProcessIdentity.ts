@@ -11,7 +11,7 @@ import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
 /** Datenvertrag Prozess-CIA §6a: übernommene Prozess-Properties; Anwendungsbezüge und Nullfall bleiben im Quellverbund. */
 const ADOPTED_PROPS = new Set(['process-id', 'process-priority', 'process-protection-category', ...PROCESS_GOAL_KEYS.map(goal => `process-protection-${goal}`)]);
 const CATEGORY_NAMES = ['process-category-label', 'process-category-definition', 'process-category-mapping'] as const;
-/** Abweichende Bezeichnung lässt die Zielbezeichnung stehen; Definition und Mapping müssen gleich sein. */
+/** Abweichende Bezeichnung lässt die Zielbezeichnung stehen; kennt das Ziel die Kategorie, müssen Definition und Mapping in Vorhandensein und Inhalt gleich sein. */
 const COMPARED_CATEGORY_NAMES = new Set(['process-category-definition', 'process-category-mapping']);
 
 export type ProcessAdoptFailureCode =
@@ -59,17 +59,22 @@ function adoptedComponent(process: JsonObject): JsonObject {
   return copy;
 }
 
-/** Fügt Rollen oder Parteien hinzu, die im Ziel fehlen; gleiche Kennung mit anderem Inhalt bricht ab. */
+/** Fügt Rollen oder Parteien hinzu, die im Ziel fehlen; gleiche Kennung mit anderem Inhalt bricht ab. Rollen-IDs gelten exakt, UUIDs ohne Groß-/Kleinschreibung. */
 function mergeRows(metadata: JsonObject, field: 'roles' | 'parties', rows: readonly JsonObject[], id: 'id' | 'uuid'): string | false {
   const existing = readArray(metadata[field]).filter(isJsonObject);
   const added: JsonObject[] = [];
+  const sameId = (a: unknown, b: unknown) => id === 'uuid' ? key(a) === key(b) : a === b;
   for (const row of rows) {
-    const match = existing.filter(entry => key(entry[id]) === key(row[id]));
+    const match = existing.filter(entry => sameId(entry[id], row[id]));
     if (match.length > 1 || (match.length === 1 && !same(match[0], row))) return readString(row.title) ?? readString(row.name) ?? String(row[id]);
     if (match.length === 0) added.push(structuredClone(row));
   }
   if (added.length) metadata[field] = [...readArray(metadata[field]), ...added];
   return false;
+}
+
+function sameCategoryProp(a: RawOscalProp | undefined, b: RawOscalProp | undefined): boolean {
+  return a?.value === b?.value && (a?.remarks ?? '') === (b?.remarks ?? '');
 }
 
 /** Bezeichnungen sind über alle Gruppen eindeutig (`process-category-label`); eine neue darf keine Bezeichnung einer anderen Zielgruppe tragen. */
@@ -80,15 +85,16 @@ function labelTaken(metadata: JsonObject, group: string, label: RawOscalProp): b
 /** Sammelt die im Ziel fehlenden Properties einer Kategorie oder nennt den Widerspruch zwischen Quelle und Ziel. */
 function missingCategoryProps(sourceMetadata: unknown, metadata: JsonObject, group: string): RawOscalProp[] | 'differs' | 'label-taken' {
   const added: RawOscalProp[] = [];
+  // Ein im Ziel bekanntes Mapping darf einen offenen Quellwert nicht auflösen und umgekehrt.
+  const known = CATEGORY_NAMES.some(name => categoryProps(metadata, group, name).length > 0);
   for (const name of CATEGORY_NAMES) {
     const from = categoryProps(sourceMetadata, group, name);
     const to = categoryProps(metadata, group, name);
     if (from.length > 1 || to.length > 1) return 'differs';
-    if (from.length === 0) continue;
-    if (to.length === 0) {
-      if (name === 'process-category-label' && labelTaken(metadata, group, from[0])) return 'label-taken';
-      added.push(structuredClone(from[0]));
-    } else if (COMPARED_CATEGORY_NAMES.has(name) && (from[0].value !== to[0].value || (from[0].remarks ?? '') !== (to[0].remarks ?? ''))) return 'differs';
+    if (known && COMPARED_CATEGORY_NAMES.has(name) && !sameCategoryProp(from[0], to[0])) return 'differs';
+    if (from.length === 0 || to.length > 0) continue;
+    if (name === 'process-category-label' && labelTaken(metadata, group, from[0])) return 'label-taken';
+    added.push(structuredClone(from[0]));
   }
   return added;
 }
