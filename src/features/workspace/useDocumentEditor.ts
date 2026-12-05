@@ -248,7 +248,7 @@ export function useDocumentEditor<M extends string>({ localId, rootType, sameCon
       prepared = await prepare(envelope.source, working);
       if (prepared.ok) {
         const input = { source: prepared.source, context: { trustClass: 'class-2-local-user' as const }, rootType: envelope.rootType, oscalVersion };
-        result = await documents.saveDocument(localId, envelope.savedAt, latest.current.draftSavedAt, input, prepared.bindings, prepared.documentState, prepared.approval, prepared.adoptionSources);
+        result = await documents.saveDocument(localId, envelope.savedAt, latest.current.draftSavedAt, input, prepared.bindings, prepared.documentState, { approval: prepared.approval, adoptionSources: prepared.adoptionSources });
       }
     } finally {
       saving.current = false;

@@ -409,7 +409,7 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     fireEvent.click(saveButton());
     await vi.waitFor(async () => {
       const stored = await readStore(store => store.getDocument(targetLocalId));
-      expect(components(stored?.source).length).toBe(components(targetSsp()).length + 1);
+      expect(components(stored?.source)).toHaveLength(components(targetSsp()).length + 1);
     }, WAIT);
     expect(read).not.toHaveBeenCalled();
   });

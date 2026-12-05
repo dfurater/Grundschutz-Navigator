@@ -26,7 +26,7 @@ async function setup(scoped: readonly ('target' | 'source')[]) {
   value(await store.setBinding({ fromLocalId: added.localId, pointer: '/system-security-plan/metadata/title', href: 'Synthetischer SSP für Prozess-CIA', target: { kind: 'class-1', artifactKey: 'catalog-gspp' } }, added.savedAt));
   const envelope = value(await store.getDocument(added.localId))!;
   const draft = value(await store.autosaveDraft(envelope.localId, envelope.savedAt, null, { synthetic: 'Entwurf' }));
-  const save = async (sources: readonly VerbundId[]) => store.saveDocument(envelope.localId, envelope.savedAt, draft.savedAt, await imported(makeProcessCiaSsp('1.2.2')), undefined, undefined, undefined, sources);
+  const save = async (sources: readonly VerbundId[]) => store.saveDocument(envelope.localId, envelope.savedAt, draft.savedAt, await imported(makeProcessCiaSsp('1.2.2')), undefined, undefined, { adoptionSources: sources });
   return { store, source: source.verbundId, save };
 }
 

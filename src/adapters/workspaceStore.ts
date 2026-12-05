@@ -86,6 +86,9 @@ export interface ReviewApprovalWrite {
   readonly guard?: ReviewGuard;
 }
 
+/** Zusätze eines expliziten Speicherns: Freigabe samt Katalogsperre und die Quellverbünde übernommener Prozesse. */
+export type SaveDocumentOptions = Partial<ReviewApprovalWrite> & { readonly adoptionSources?: readonly VerbundId[] };
+
 interface StoreDocumentOptions {
   readonly changedBindings?: readonly WorkspaceBinding[];
   readonly state?: DocumentState;
@@ -591,8 +594,8 @@ export class WorkspaceStore {
   }
 
   /** `adoptionSources`: Quellverbünde übernommener Prozesse; sie müssen beim Schreiben im Anwendungsbereich des Dokumentverbunds liegen. */
-  async saveDocument(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, input: Class2OscalImportedDocument, changedBindings?: readonly WorkspaceBinding[], state?: DocumentState, approval?: ReviewApprovalWrite, adoptionSources?: readonly VerbundId[]): Promise<WorkspaceResult<WorkspaceEnvelope>> {
-    return this.storeDocument(localId, expectedSavedAt, expectedDraftSavedAt, input, { changedBindings, state, approval: approval?.request, guard: approval?.guard, adoptionSources });
+  async saveDocument(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, input: Class2OscalImportedDocument, changedBindings?: readonly WorkspaceBinding[], state?: DocumentState, options?: SaveDocumentOptions): Promise<WorkspaceResult<WorkspaceEnvelope>> {
+    return this.storeDocument(localId, expectedSavedAt, expectedDraftSavedAt, input, { changedBindings, state, approval: options?.request, guard: options?.guard, adoptionSources: options?.adoptionSources });
   }
 
   /** Läuft in der Schreibtransaktion: Eine zwischen Prüfung und Schreiben geänderte Zuordnung weist das Speichern ab. */
