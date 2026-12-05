@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { readArray, isJsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
@@ -7,6 +7,7 @@ import type { TargetCategoryContext } from '@/domain/sspTargetObjects';
 import { adoptProcesses, describeProcesses, type ProcessAdoptResult, type ProcessDescription, type ScopeSsp } from '@/domain/sspProcessIdentity';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { ProcessSelect, StatusChip } from '@/features/workspace/ssp/SspProcessFields';
+import type { ScopeCheck } from '@/features/workspace/ssp/useScopeSsps';
 
 type Failure = Extract<ProcessAdoptResult, { ok: false }>;
 
@@ -88,7 +89,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   /** Wendet die Übernahme auf den Arbeitsstand an; `false`, wenn der Editor sie abgewiesen hat. */
   onAdopt: (source: unknown, uuids: readonly string[]) => boolean;
   /** Prüft die Zuordnung von Ziel- und Quellverbund frisch vor dem Anwenden. */
-  sameScope: (sourceVerbundId: string) => Promise<boolean>;
+  sameScope: (sourceVerbundId: string) => Promise<ScopeCheck>;
   onClose: () => void;
 }>) {
   const options = sspOptions(others);
@@ -100,8 +101,15 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   const present = new Set(componentUuids(working));
   const sourceUuids = componentUuids(source?.source);
   const ambiguous = new Set(sourceUuids.filter((uuid, index) => sourceUuids.indexOf(uuid) !== index));
-  const choose = (id: string) => { setSourceId(id); setSelected([]); setFailure(undefined); };
+  // Jede Änderung der Auswahl und das Schließen machen eine laufende Zuordnungsprüfung ungültig.
+  const attempt = useRef(0);
+  useEffect(() => {
+    const current = attempt;
+    return () => { current.current += 1; };
+  }, []);
+  const choose = (id: string) => { attempt.current += 1; setSourceId(id); setSelected([]); setFailure(undefined); };
   const toggle = (uuid: string, checked: boolean) => {
+    attempt.current += 1;
     setFailure(undefined);
     setSelected(current => checked ? [...current, uuid] : current.filter(value => value !== uuid));
   };
@@ -110,10 +118,16 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   const [checking, setChecking] = useState(false);
   const confirm = async () => {
     if (!source || chosen.length === 0 || checking) return;
+    const mine = ++attempt.current;
     setChecking(true);
     const member = await sameScope(source.verbundId);
     setChecking(false);
-    if (!member) {
+    if (mine !== attempt.current) return;
+    if (member === 'unreadable') {
+      setFailure({ title: 'Zuordnung nicht lesbar', text: 'Die Verbundzuordnung ließ sich nicht aus dem Speicher lesen.' });
+      return;
+    }
+    if (member === 'moved') {
       setFailure({ title: 'Zuordnung geändert', text: 'Ziel- oder Quellverbund gehört nicht mehr diesem Anwendungsbereich an.' });
       return;
     }

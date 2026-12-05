@@ -8,18 +8,20 @@ export type ScopeSspState =
   | { readonly status: 'loading' | 'failed' | 'no-scope' }
   | { readonly status: 'ready'; readonly scope: WorkspaceScope; readonly others: readonly ScopeSsp[] };
 
+export type ScopeCheck = 'same' | 'moved' | 'unreadable';
+
 export type ScopeSsps = ScopeSspState & {
   readonly reload: () => void;
-  /** Liest die Zuordnung frisch: `true`, wenn Ziel- und Quellverbund noch demselben Anwendungsbereich angehören. */
-  readonly sameScope: (sourceVerbundId: string) => Promise<boolean>;
+  /** Liest die Zuordnung frisch: `same`, wenn Ziel- und Quellverbund noch demselben Anwendungsbereich angehören. */
+  readonly sameScope: (sourceVerbundId: string) => Promise<ScopeCheck>;
 };
 
 /** Die gespeicherten SSPs der anderen Dokumente im Anwendungsbereich des Verbunds; das eigene SSP liefert der Editor. */
 export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps {
-  const { verbuende, scopes, scopesFailed, listVerbuende, listDocuments, documents, reload: reloadWorkspace } = useWorkspace();
-  // Der Kontext liefert `reload` je Render neu; der Effekt ruft die aktuelle Fassung, ohne davon abzuhängen.
-  const reloadLatest = useRef(reloadWorkspace);
-  useEffect(() => { reloadLatest.current = reloadWorkspace; });
+  const { verbuende, scopes, scopesFailed, listVerbuende, listDocuments, documents, refreshInventory } = useWorkspace();
+  // Der Kontext liefert `refreshInventory` je Render neu; der Effekt ruft die aktuelle Fassung, ohne davon abzuhängen.
+  const refreshLatest = useRef(refreshInventory);
+  useEffect(() => { refreshLatest.current = refreshInventory; });
   const [loaded, setLoaded] = useState<{ readonly request: unknown; readonly others?: readonly ScopeSsp[] }>();
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision(value => value + 1), []);
@@ -60,7 +62,7 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
       // Ist der Zielverbund inzwischen anders zugeordnet, liest der Kontext die Verbundliste neu; bis dahin gilt `loading`.
       if (result === 'moved') {
         setLoaded(undefined);
-        reloadLatest.current();
+        refreshLatest.current();
         return;
       }
       // Ein gescheitertes Hintergrundlesen behält den gültigen Stand derselben Anfrage, damit ein offener Dialog seine Auswahl behält.
@@ -78,11 +80,11 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
     return loaded.others ? { status: 'ready', scope, others: loaded.others } : { status: 'failed' };
   }, [scopesFailed, verbuende, scopes, scope, loaded, request]);
   const scopeKey = scope?.scopeId;
-  const sameScope = useCallback(async (sourceVerbundId: string) => {
+  const sameScope = useCallback(async (sourceVerbundId: string): Promise<ScopeCheck> => {
     const members = await listVerbuende();
-    if (!members.ok || scopeKey === undefined) return false;
+    if (!members.ok) return 'unreadable';
     const of = (id: string) => members.value.find(row => row.verbundId === id)?.scopeId;
-    return of(verbundId) === scopeKey && of(sourceVerbundId) === scopeKey;
+    return scopeKey !== undefined && of(verbundId) === scopeKey && of(sourceVerbundId) === scopeKey ? 'same' : 'moved';
   }, [listVerbuende, scopeKey, verbundId]);
   return useMemo(() => ({ ...state, reload, sameScope }), [state, reload, sameScope]);
 }

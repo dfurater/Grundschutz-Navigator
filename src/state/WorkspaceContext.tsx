@@ -88,6 +88,8 @@ export interface WorkspaceContextValue {
   readonly activate: () => void;
   readonly selectVerbund: (verbundId: string | null) => void;
   readonly reload: () => void;
+  /** Liest Verbünde und Anwendungsbereiche neu, ohne Hinweise zu verwerfen oder Analysen zu verwerfen. */
+  readonly refreshInventory: () => void;
   readonly listScopes: WorkspacePort['listScopes'];
   readonly listVerbuende: WorkspacePort['listVerbuende'];
   readonly listDocuments: WorkspacePort['listDocuments'];
@@ -165,6 +167,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   activate: () => undefined,
   selectVerbund: () => undefined,
   reload: () => undefined,
+  refreshInventory: () => undefined,
   listScopes: unavailable,
   listVerbuende: unavailable,
   listDocuments: unavailable,
@@ -595,6 +598,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         void checkSchema(port);
       }
     },
+    refreshInventory: () => setRevision((current) => current + 1),
     listScopes: () => quiet((store) => store.listScopes()),
     listVerbuende,
     listDocuments,

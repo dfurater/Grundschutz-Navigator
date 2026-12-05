@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildWorkspaceDocumentUrl } from '@/app/routes';
 import type { JsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
@@ -128,6 +129,35 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
     expect(await dialog.findByRole('alert', undefined, WAIT)).toHaveTextContent('Zuordnung geändert');
     fireEvent.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
+  });
+
+  it('meldet einen Lesefehler der Zuordnung gesondert und übernimmt nicht', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    const dialog = await chooseFromSecondVerbund(section);
+    vi.spyOn(WorkspaceStore.prototype, 'listVerbuende').mockRejectedValueOnce(new Error('nicht lesbar'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
+    expect(await dialog.findByRole('alert', undefined, WAIT)).toHaveTextContent('Zuordnung nicht lesbar');
+    expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
+  });
+
+  it('verwirft eine laufende Zuordnungsprüfung, wenn der Dialog abgebrochen wird', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    const dialog = await chooseFromSecondVerbund(section);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = WorkspaceStore.prototype.listVerbuende;
+    const spy = vi.spyOn(WorkspaceStore.prototype, 'listVerbuende').mockImplementation(async function (this: WorkspaceStore) { await held; return list.apply(this); });
+    fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled(), WAIT);
+    fireEvent.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    release();
+    await Promise.all(spy.mock.results.map(result => result.value));
+    // Die Fortsetzung nach der Prüfung läuft einige Mikrotasks später; danach wäre ein übernommener Prozess sichtbar.
+    await new Promise(resolve => { setTimeout(resolve, 200); });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
   });
 
