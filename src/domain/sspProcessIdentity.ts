@@ -22,6 +22,7 @@ export type ProcessAdoptFailureCode =
   | 'SSP_PROCESS_ADOPT_ROLE_DIFFERS'
   | 'SSP_PROCESS_ADOPT_PARTY_DIFFERS'
   | 'SSP_PROCESS_ADOPT_LOCATION_DIFFERS'
+  | 'SSP_PROCESS_ADOPT_RESOURCE_UNRESOLVED'
   | 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS'
   | 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN'
   | 'SSP_PROCESS_ADOPT_RESULT_INVALID';
@@ -120,16 +121,36 @@ function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObj
   return false;
 }
 
-/** Standorte, auf die die Parteien des Abschlusses verweisen; `undefined`, wenn einer in der Quelle fehlt. */
+/** Standorte, auf die die Parteien des Abschlusses verweisen; `undefined`, wenn einer in der Quelle fehlt oder mehrdeutig ist. */
 function partyLocations(source: unknown, parties: readonly JsonObject[]): JsonObject[] | undefined {
   const locations = readArray(readSspValue(source, ['metadata', 'locations'])).filter(isJsonObject);
   const found: JsonObject[] = [];
   for (const uuid of new Set(parties.flatMap(party => readArray(party['location-uuids']).map(key)))) {
-    const location = locations.find(item => key(item.uuid) === uuid);
-    if (!location) return undefined;
-    found.push(location);
+    const matches = locations.filter(item => uuid !== undefined && key(item.uuid) === uuid);
+    if (matches.length !== 1) return undefined;
+    found.push(matches[0]);
   }
   return found;
+}
+
+function resource(source: unknown, uuid: string): JsonObject | undefined {
+  const matches = readArray(readSspValue(source, ['back-matter', 'resources'])).filter(isJsonObject).filter(item => key(item.uuid) === uuid);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Lokale `#`-Links übernommener Parteien und Standorte müssen im Ziel auf eine inhaltsgleiche Ressource zeigen; liefert sonst den Namen der Zeile. */
+function unresolvedResource(source: unknown, target: unknown, rows: readonly JsonObject[]): string | undefined {
+  for (const row of rows) {
+    for (const link of readArray(row.links).filter(isJsonObject)) {
+      const href = readString(link.href);
+      if (!href?.startsWith('#')) continue;
+      const uuid = href.slice(1).toLowerCase();
+      const from = resource(source, uuid);
+      const to = resource(target, uuid);
+      if (!from || !to || !same(from, to)) return readString(row.title) ?? readString(row.name) ?? String(row.uuid);
+    }
+  }
+  return undefined;
 }
 
 /** Prozess-IDs sind je SSP nach NFC, Trim und ohne Groß-/Kleinschreibung eindeutig; liefert die Quell-ID, wenn das Ziel sie schon führt. */
@@ -159,6 +180,8 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   }
   const locations = partyLocations(source, references.parties);
   if (!locations) return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED');
+  const unresolved = unresolvedResource(source, target, [...references.parties, ...locations]);
+  if (unresolved !== undefined) return fail('SSP_PROCESS_ADOPT_RESOURCE_UNRESOLVED', unresolved);
   const next = addSspItem(target, SSP_COMPONENT_PATH, adoptedComponent(process));
   const metadata = readSspValue(next, ['metadata']);
   if (!isJsonObject(metadata)) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');

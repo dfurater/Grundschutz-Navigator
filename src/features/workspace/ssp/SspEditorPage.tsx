@@ -27,7 +27,7 @@ import {
 import { openProcessStructure, SspProcessSection } from '@/features/workspace/ssp/SspProcessSection';
 import { SspDocumentContent } from '@/features/workspace/ssp/SspDocumentContent';
 import { useBaselineControls } from '@/features/workspace/ssp/useBaselineControls';
-import { useScopeSsps } from '@/features/workspace/ssp/useScopeSsps';
+import { useScopeSsps, type ScopeSsps } from '@/features/workspace/ssp/useScopeSsps';
 import { useSspEditor, type SspEditorMessage } from '@/features/workspace/ssp/useSspEditor';
 
 const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
@@ -44,9 +44,16 @@ const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
   'catalog-locked': 'Der gebundene Katalogstand gibt das Speichern nicht frei; das SSP wurde nicht gespeichert.',
 };
 
-function OpenStructure({ missing, processItems }: Readonly<{
+const IDENTITY_NOTES: Partial<Record<ScopeSsps['status'], string>> = {
+  loading: 'Identitätsprüfung im Anwendungsbereich läuft…',
+  failed: 'Identitätsprüfung im Anwendungsbereich nicht verfügbar.',
+};
+
+function OpenStructure({ missing, processItems, identityNote }: Readonly<{
   missing: readonly string[];
   processItems: ReturnType<typeof openProcessStructure>;
+  /** Solange die Identitätsprüfung fehlt, ist „keine offene Struktur“ nicht belegt. */
+  identityNote?: string;
 }>) {
   const count = missing.length + processItems.length;
   return (
@@ -55,8 +62,9 @@ function OpenStructure({ missing, processItems }: Readonly<{
         <span>Offene Struktur</span>
         <span className="tabular-nums">{count}</span>
       </h2>
+      {identityNote && <p className="text-sm text-[var(--color-text-secondary)]">{identityNote}</p>}
       {count === 0
-        ? <p className="text-sm text-[var(--color-text-secondary)]">Keine offene Struktur.</p>
+        ? !identityNote && <p className="text-sm text-[var(--color-text-secondary)]">Keine offene Struktur.</p>
         : (
           <ul className="divide-y divide-[var(--color-border-subtle)]">
             {missing.map((path) => <li key={path} className="break-all py-1.5 font-mono text-xs text-[var(--color-text-primary)]">{path}</li>)}
@@ -95,6 +103,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
   }
   const missing = missingSspStructure(editor.working);
   const processItems = openProcessStructure(editor.working, protection, identities);
+  const identityNote = IDENTITY_NOTES[scopeSsps.status];
   const state = editor.envelope.documentState === 'draft' || editor.dirty ? 'draft' : 'export-ready';
   const coverage = targetCoverage(editor.working);
   const processFailure = processProtectionFailure(protection);
@@ -126,7 +135,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
             {editor.targetFailure && <output className="block">Projektregelbefund: <span className="font-mono text-xs">{editor.targetFailure.code} · {editor.targetFailure.path}</span>. Semantische Änderungen und validierter Export sind gesperrt.</output>}
             <Button variant="ghost" size="sm" className="min-h-touch desktop:min-h-0" onClick={editor.exportPreserved}>Ungeprüften Erhaltungs-Export herunterladen</Button>
           </section>
-          {!desktop && <OpenStructure missing={missing} processItems={processItems} />}
+          {!desktop && <OpenStructure missing={missing} processItems={processItems} identityNote={identityNote} />}
           <fieldset disabled={locked} className="min-w-0 space-y-4">
             <MetadataSection editor={editor} />
             <BaselineSection editor={editor} options={options} />
@@ -150,7 +159,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
       </div>
       {desktop && (
         <EditorPanel label="Speichern und Export" footer={<PackageActions saveState={editor.saveState} dirty={editor.dirty} canExport={canExport} busy={editor.busy || locked || processFailure !== undefined} onSave={save} onExport={exportDocument} />}>
-          <OpenStructure missing={missing} processItems={processItems} />
+          <OpenStructure missing={missing} processItems={processItems} identityNote={identityNote} />
         </EditorPanel>
       )}
       <ConfirmDialog

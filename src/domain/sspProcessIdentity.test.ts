@@ -130,6 +130,14 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
       metadata(source).locations = [{ uuid: LOC, title: 'Standort Nord', address: { city: 'Kiel' } }];
       metadata(target).locations = [{ uuid: LOC, title: 'Standort Nord', address: { city: 'Lübeck' } }];
     }],
+    ['mehrdeutiger Standort in der Quelle', 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', source => {
+      parties(source)[0]['location-uuids'] = [LOC];
+      metadata(source).locations = [{ uuid: LOC, title: 'Nord', address: { city: 'Kiel' } }, { uuid: LOC, title: 'Nord', address: { city: 'Husum' } }];
+    }],
+    ['lokaler Ressourcenlink ohne Ziel', 'SSP_PROCESS_ADOPT_RESOURCE_UNRESOLVED', source => {
+      parties(source)[0].links = [{ href: '#aaaaaaaa-0000-4000-8000-0000000000c0', rel: 'reference' }];
+      (source as { 'system-security-plan': JsonObject })['system-security-plan']['back-matter'] = { resources: [{ uuid: 'aaaaaaaa-0000-4000-8000-0000000000c0', title: 'Organigramm' }] };
+    }],
     ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
   ];
 
