@@ -306,7 +306,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
   protection: SspProcessProtection;
   decisionLock?: string;
   scope: ScopeSsps;
-  identities?: Identities;
+  identities: Identities;
   verbundName: string;
 }>) {
   const [added, setAdded] = useState<string>();
