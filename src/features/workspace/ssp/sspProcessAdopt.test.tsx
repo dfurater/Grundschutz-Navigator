@@ -161,6 +161,28 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
   });
 
+  it('übernimmt nicht aus einer Quelle, die während der Zuordnungsprüfung entfernt wurde', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    const dialog = await chooseFromSecondVerbund(section);
+    await readStore(store => store.deleteDocument(sourceLocalId));
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = WorkspaceStore.prototype.listVerbuende;
+    let calls = 0;
+    vi.spyOn(WorkspaceStore.prototype, 'listVerbuende').mockImplementation(async function (this: WorkspaceStore) {
+      // Der erste Aufruf ist die Zuordnungsprüfung des Dialogs; sie wartet, bis das Fokuslesen den neuen Quellstand geliefert hat.
+      if (calls++ === 0) await held;
+      return list.apply(this);
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
+    fireEvent.focus(globalThis as unknown as Window);
+    await vi.waitFor(() => expect(dialog.queryByRole('checkbox', { name: /Beispielantrag bearbeiten/ })).toBeNull(), WAIT);
+    release();
+    expect(await dialog.findByRole('alert', undefined, WAIT)).toHaveTextContent('Quelle geändert');
+    expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
+  });
+
   it('liest die Verbundzuordnung neu, wenn der geöffnete Verbund in einem anderen Tab aus dem Anwendungsbereich gelöst wurde', async () => {
     await assignScope();
     const section = await open(targetSsp());

@@ -107,6 +107,9 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     const current = attempt;
     return () => { current.current += 1; };
   }, []);
+  // Die Bestätigung liest nach der Zuordnungsprüfung den dann aktuellen Quellstand, nicht den beim Klick.
+  const latest = useRef(others);
+  useEffect(() => { latest.current = others; }, [others]);
   const choose = (id: string) => { attempt.current += 1; setSourceId(id); setSelected([]); setFailure(undefined); };
   const toggle = (uuid: string, checked: boolean) => {
     attempt.current += 1;
@@ -131,9 +134,15 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
       setFailure({ title: 'Zuordnung geändert', text: 'Ziel- oder Quellverbund gehört nicht mehr diesem Anwendungsbereich an.' });
       return;
     }
+    const fresh = latest.current.find(ssp => ssp.localId === source.localId);
+    const picked = fresh ? chosen.filter(uuid => describeProcesses(fresh).some(process => process.uuid === uuid)) : [];
+    if (!fresh || picked.length !== chosen.length) {
+      setFailure({ title: 'Quelle geändert', text: 'Das Quell-SSP oder ein ausgewählter Prozess ist inzwischen nicht mehr vorhanden.' });
+      return;
+    }
     let result: ProcessAdoptResult;
     try {
-      result = adoptProcesses(source.source, chosen, working, categories);
+      result = adoptProcesses(fresh.source, picked, working, categories);
     } catch {
       setFailure({ title: 'Arbeitsstand nicht auswertbar', text: 'Der Arbeitsstand dieses SSP ließ sich für die Übernahme nicht lesen.' });
       return;
@@ -143,7 +152,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
       setFailure(adoptFailureText(result, description ? processName(description) : result.processUuid));
       return;
     }
-    if (onAdopt(source.source, chosen)) onClose();
+    if (onAdopt(fresh.source, picked)) onClose();
     else setFailure({ title: 'Arbeitsstand geändert', text: 'Der Arbeitsstand hat die Übernahme abgewiesen.' });
   };
   return <ConfirmDialog open form title={`Prozess aus anderem Verbund übernehmen · Ziel: ${targetName}`} confirmLabel="Prozess übernehmen" confirmVariant="primary"
