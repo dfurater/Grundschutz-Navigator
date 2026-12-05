@@ -287,14 +287,16 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
         {hasProtocols && <SspProtocolFields editor={editor} path={path} />}
         {hasOtherRoles && <TargetResponsibility editor={editor} path={path} excludeRole={PROCESS_OWNER_ROLE} />}
       </details>}
-      <ConfirmDialog open={confirming} title="Geschäftsprozess entfernen?" confirmLabel="Prozess entfernen" onCancel={() => setConfirming(false)} onConfirm={() => {
+      <ConfirmDialog open={confirming} title="Geschäftsprozess entfernen?" confirmLabel="Prozess entfernen" confirmDisabled={removalBlocked} onCancel={() => setConfirming(false)} onConfirm={() => {
+        // Die Sperre gilt auch, wenn während der Verwendungsprüfung Eingaben begonnen wurden.
+        if (removalBlocked) return;
         const index = Number(path.at(-1));
         editor.apply(source => {
           const item = readSspValue(source, path);
           return isJsonObject(item) && item.uuid === uuid ? removeSspComponent(source, index) : source;
         });
         setConfirming(false);
-      }}>Der Prozess wird mit dem SSP gespeichert oder entfernt. Außerhalb gespeicherte Kopien können weiterhin auf ihn verweisen.</ConfirmDialog>
+      }}>Der Prozess wird mit dem SSP gespeichert oder entfernt. Außerhalb gespeicherte Kopien können weiterhin auf ihn verweisen.{removalBlocked && ' Entfernen ist gesperrt, solange Eingaben offen sind: Ein weiterer Prozess trägt dieselbe UUID.'}</ConfirmDialog>
     </div>
   </details>;
 }
