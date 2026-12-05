@@ -1,0 +1,104 @@
+import 'fake-indexeddb/auto';
+import { fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildWorkspaceDocumentUrl } from '@/app/routes';
+import type { JsonObject } from '@/domain/jsonGuards';
+import { readSspValue } from '@/domain/sspAuthoring';
+import type { VerbundId } from '@/domain/workspaceModel';
+import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
+import { mainLandmark as main, renderWorkspaceArea, withLoadedCatalog } from '@/test/renderWorkspaceArea';
+import { readStore, resetWorkspace, seedWorkspace, type SeededWorkspace } from '@/test/workspaceAreaFixture';
+
+vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/workspaceNodeWorkers')).inProcessImportGate());
+vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/workspaceNodeWorkers')).inProcessReviewTrailWork());
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => true }));
+
+// Prozess aus anderem Verbund übernehmen (GSPP-685): Quelle ist das SSP des zweiten Verbunds im selben Anwendungsbereich.
+
+const WAIT = { timeout: 4000 };
+const PO = 'aaaaaaaa-0000-4000-8000-0000000000a0';
+let seeded: SeededWorkspace;
+beforeEach(async () => { seeded = await seedWorkspace(); });
+afterEach(async () => { vi.restoreAllMocks(); await resetWorkspace(); });
+
+function metadata(source: unknown) { return readSspValue(source, ['metadata']) as JsonObject; }
+function components(source: unknown) { return readSspValue(source, ['system-implementation', 'components']) as JsonObject[]; }
+
+function sourceSsp() {
+  const source = makeProcessCiaSsp('1.2.2');
+  const parties = metadata(source).parties as JsonObject[];
+  parties[0]['member-of-organizations'] = [PO];
+  parties.push({ uuid: PO, type: 'organization', name: 'Referat 3' });
+  return source;
+}
+
+function targetSsp(change?: (target: unknown) => void) {
+  const target = makeProcessCiaSsp('1.2.2') as { 'system-security-plan': JsonObject };
+  target['system-security-plan'].uuid = 'bbbbbbbb-0000-4000-8000-000000000001';
+  const meta = metadata(target);
+  delete meta.actions;
+  meta.parties = (meta.parties as JsonObject[]).filter(party => party.uuid !== 'aaaaaaaa-0000-4000-8000-000000000004');
+  components(target).shift();
+  change?.(target);
+  return target;
+}
+
+async function add(verbundId: VerbundId, source: unknown) {
+  return readStore(store => store.addDocument(verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+}
+
+async function assignScope() {
+  const scope = await readStore(store => store.createScope('Landesamt Nord'));
+  const verbuende = await readStore(store => store.listVerbuende());
+  await readStore(store => store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: verbuende.map(({ verbundId, savedAt }) => ({ verbundId, savedAt })) }));
+}
+
+async function open(target: unknown) {
+  await add(seeded.otherVerbundId, sourceSsp());
+  const document = await add(seeded.verbundId, target);
+  renderWorkspaceArea(buildWorkspaceDocumentUrl(seeded.verbundId, document.localId), withLoadedCatalog(true));
+  const section = within(await within(main()).findByRole('region', { name: 'Geschäftsprozesse' }, WAIT));
+  return section;
+}
+
+async function adoptFromSecondVerbund(section: Awaited<ReturnType<typeof open>>) {
+  const button = await section.findByRole('button', { name: 'Prozess übernehmen…' }, WAIT);
+  await vi.waitFor(() => expect(button).toBeEnabled(), WAIT);
+  fireEvent.click(button);
+  const dialog = within(await screen.findByRole('alertdialog'));
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Quellverbund' }), { target: { value: (dialog.getByRole('option', { name: 'Zweiter Verbund' }) as HTMLOptionElement).value } });
+  fireEvent.click(dialog.getByRole('checkbox', { name: /Beispielantrag bearbeiten/ }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
+  return dialog;
+}
+
+describe('Prozess aus anderem Verbund übernehmen', () => {
+  it('übernimmt den Prozess in den Arbeitsstand und zeigt ihn als in zwei Verbünden beschrieben', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+    expect(await section.findAllByText('In 2 Verbünden beschrieben')).not.toHaveLength(0);
+    expect(section.getByText(/keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind/)).toBeInTheDocument();
+  });
+
+  it('bricht bei abweichender Partei ab und lässt den Arbeitsstand unverändert', async () => {
+    await assignScope();
+    const section = await open(targetSsp(target => { (metadata(target).parties as JsonObject[]).push({ uuid: PO, type: 'organization', name: 'Referat 3 · Förderung' }); }));
+    const dialog = await adoptFromSecondVerbund(section);
+    const alert = dialog.getByRole('alert');
+    expect(alert).toHaveTextContent('Abgebrochen: Rolle oder Partei weicht ab');
+    expect(alert).toHaveTextContent('„Referat 3“');
+    expect(alert).toHaveTextContent('Es wurde nichts geändert.');
+    fireEvent.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
+  });
+
+  it('bietet ohne Anwendungsbereich keine Übernahme an und nennt den Grund', async () => {
+    const section = await open(targetSsp());
+    expect(await section.findByText(/ist nicht verfügbar: Dieser Verbund ist keinem Anwendungsbereich zugeordnet/, undefined, WAIT)).toBeInTheDocument();
+    expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeDisabled();
+    expect(section.queryByText(/Geschäftsprozesse der Institution/)).toBeNull();
+  });
+});

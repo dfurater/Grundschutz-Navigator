@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { IconDownload } from '@/components/icons';
 import { deriveSspProcessProtection, processProtectionFailure } from '@/domain/sspProcessProtection';
+import { deriveProcessIdentities } from '@/domain/sspProcessIdentity';
 import { targetCoverage } from '@/domain/sspTargetObjects';
 import { missingSspStructure } from '@/domain/sspRequirements';
 import { editLocked, reviewLocked } from '@/domain/workspaceCatalogPin';
@@ -26,6 +27,7 @@ import {
 import { openProcessStructure, SspProcessSection } from '@/features/workspace/ssp/SspProcessSection';
 import { SspDocumentContent } from '@/features/workspace/ssp/SspDocumentContent';
 import { useBaselineControls } from '@/features/workspace/ssp/useBaselineControls';
+import { useScopeSsps } from '@/features/workspace/ssp/useScopeSsps';
 import { useSspEditor, type SspEditorMessage } from '@/features/workspace/ssp/useSspEditor';
 
 const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
@@ -81,12 +83,18 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
   const [confirming, setConfirming] = useState(false);
   const navigate = useNavigate();
   const protection = useMemo(() => deriveSspProcessProtection(editor.working), [editor.working]);
+  const { verbundId, name: verbundName } = view.verbund;
+  const scopeSsps = useScopeSsps(verbundId as VerbundId, localId);
+  // Das eigene SSP geht mit dem Arbeitsstand ein, die übrigen SSPs des Anwendungsbereichs mit ihrem gespeicherten Stand.
+  const identities = useMemo(() => scopeSsps.status === 'ready'
+    ? deriveProcessIdentities([...scopeSsps.others, { verbundId, verbundName, localId, source: editor.working }])
+    : undefined, [scopeSsps, verbundId, verbundName, localId, editor.working]);
 
   if (editor.status !== 'ready' || !editor.envelope) {
     return <output className="block p-4 text-sm text-[var(--color-text-secondary)]">{editor.status === 'failed' ? 'Das SSP konnte nicht gelesen werden.' : 'SSP wird geladen…'}</output>;
   }
   const missing = missingSspStructure(editor.working);
-  const processItems = openProcessStructure(editor.working, protection);
+  const processItems = openProcessStructure(editor.working, protection, identities);
   const state = editor.envelope.documentState === 'draft' || editor.dirty ? 'draft' : 'export-ready';
   const coverage = targetCoverage(editor.working);
   const processFailure = processProtectionFailure(protection);
@@ -123,7 +131,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
             <MetadataSection editor={editor} />
             <BaselineSection editor={editor} options={options} />
             <CharacteristicsSection editor={editor} />
-            <SspProcessSection editor={editor} protection={protection}
+            <SspProcessSection editor={editor} protection={protection} scope={scopeSsps} identities={identities} verbundName={verbundName}
               decisionLock={reviewLocked(document.catalogPin) ? 'Schreibsperre: Der Katalogstand gibt Freigaben und Rücknahmen nicht frei.' : undefined} />
             <ImplementationSection editor={editor} />
             {/* Ein Baseline-Wechsel setzt die offene Anforderungswahl zurück. */}

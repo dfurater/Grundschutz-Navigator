@@ -88,6 +88,13 @@ export function processDecisionReferences(source: unknown, decisionParties: unkn
   return referenceClosure(metadata, decisionAssignments(decisionParties));
 }
 
+/** Rolle `process-owner` eines Prozesses mit dem Abschluss ihrer Parteien; wirft bei nicht berechenbarem Abschluss. */
+export function processOwnerReferences(source: unknown, process: JsonObject) {
+  const metadata = readSspValue(source, ['metadata']);
+  if (!isJsonObject(metadata)) return processBindingError();
+  return referenceClosure(metadata, processObjects(process['responsible-roles']).filter(row => row['role-id'] === 'process-owner'));
+}
+
 /** Prozessvertrag §5: nur explizit ausgewählte Knoten; Arrays behalten Quellreihenfolge. */
 export function processProjection(source: unknown, processUuid: string, decisionParties: unknown): JsonObject {
   const metadata = readSspValue(source, ['metadata']);

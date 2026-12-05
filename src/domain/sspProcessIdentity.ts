@@ -1,0 +1,216 @@
+import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
+import type { RawOscalProp } from '@/domain/models';
+import { BUSINESS_PROCESS_COMPONENT_TYPE, PROJECT_PROPS_NAMESPACE as ns } from '@/domain/projectProps';
+import { addSspItem, readSspValue } from '@/domain/sspAuthoring';
+import { PROCESS_GOAL_KEYS, PROCESS_OWNER_ROLE, SSP_COMPONENT_PATH, type ProcessGoal } from '@/domain/sspProcessEditing';
+import { processOwnerReferences } from '@/domain/sspProcessProjection';
+import { deriveSspProcessProtection, type EffectiveProcessObjective } from '@/domain/sspProcessProtection';
+import { targetProps } from '@/domain/sspTargetObjects';
+import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
+
+/** Datenvertrag Prozess-CIA §6a: übernommene Prozess-Properties; Anwendungsbezüge und Nullfall bleiben im Quellverbund. */
+const ADOPTED_PROPS = new Set(['process-id', 'process-priority', 'process-protection-category', ...PROCESS_GOAL_KEYS.map(goal => `process-protection-${goal}`)]);
+const CATEGORY_NAMES = ['process-category-label', 'process-category-definition', 'process-category-mapping'] as const;
+/** Abweichende Bezeichnung lässt die Zielbezeichnung stehen; Definition und Mapping müssen gleich sein. */
+const COMPARED_CATEGORY_NAMES = new Set(['process-category-definition', 'process-category-mapping']);
+
+export type ProcessAdoptFailureCode =
+  | 'SSP_PROCESS_ADOPT_NOT_FOUND'
+  | 'SSP_PROCESS_ADOPT_EXISTS'
+  | 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED'
+  | 'SSP_PROCESS_ADOPT_ROLE_DIFFERS'
+  | 'SSP_PROCESS_ADOPT_PARTY_DIFFERS'
+  | 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS';
+
+export type ProcessAdoptResult =
+  | { readonly ok: true; readonly source: unknown }
+  | { readonly ok: false; readonly code: ProcessAdoptFailureCode; readonly processUuid: string; readonly subject?: string };
+
+function key(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.toLowerCase() : undefined;
+}
+function textKey(value: unknown): string {
+  return typeof value === 'string' ? value.normalize('NFC').trim().toLowerCase() : '';
+}
+function same(a: unknown, b: unknown): boolean {
+  return serializeWorkspaceJsonSorted(a) === serializeWorkspaceJsonSorted(b);
+}
+function components(source: unknown): JsonObject[] {
+  return readArray(readSspValue(source, SSP_COMPONENT_PATH)).filter(isJsonObject);
+}
+function failure(processUuid: string) {
+  return (code: ProcessAdoptFailureCode, subject?: string): ProcessAdoptResult => ({ ok: false, code, processUuid, ...(subject !== undefined && { subject }) });
+}
+function categoryProps(metadata: unknown, group: string, name: string): readonly RawOscalProp[] {
+  return targetProps(metadata, name).filter(prop => prop.group === group);
+}
+
+/** Der übernommene Knoten: nur die Felder aus §6a, Status unverändert. */
+function adoptedComponent(process: JsonObject): JsonObject {
+  const copy: JsonObject = { uuid: process.uuid, type: process.type };
+  for (const field of ['title', 'description', 'purpose', 'status'] as const) {
+    if (process[field] !== undefined) copy[field] = structuredClone(process[field]);
+  }
+  const props = readArray<RawOscalProp>(process.props).filter(prop => isJsonObject(prop) && prop.ns === ns && ADOPTED_PROPS.has(prop.name));
+  if (props.length) copy.props = structuredClone(props);
+  const owner = readArray(process['responsible-roles']).filter(isJsonObject).filter(row => row['role-id'] === PROCESS_OWNER_ROLE);
+  if (owner.length) copy['responsible-roles'] = structuredClone(owner);
+  return copy;
+}
+
+/** Fügt Rollen oder Parteien hinzu, die im Ziel fehlen; gleiche Kennung mit anderem Inhalt bricht ab. */
+function mergeRows(metadata: JsonObject, field: 'roles' | 'parties', rows: readonly JsonObject[], id: 'id' | 'uuid'): string | false {
+  const existing = readArray(metadata[field]).filter(isJsonObject);
+  const added: JsonObject[] = [];
+  for (const row of rows) {
+    const match = existing.filter(entry => key(entry[id]) === key(row[id]));
+    if (match.length > 1 || (match.length === 1 && !same(match[0], row))) return readString(row.title) ?? readString(row.name) ?? String(row[id]);
+    if (match.length === 0) added.push(structuredClone(row));
+  }
+  if (added.length) metadata[field] = [...readArray(metadata[field]), ...added];
+  return false;
+}
+
+/** Sammelt die im Ziel fehlenden Properties einer Kategorie; `false`, wenn Quelle und Ziel sich widersprechen. */
+function missingCategoryProps(sourceMetadata: unknown, metadata: JsonObject, group: string): RawOscalProp[] | false {
+  const added: RawOscalProp[] = [];
+  for (const name of CATEGORY_NAMES) {
+    const from = categoryProps(sourceMetadata, group, name);
+    const to = categoryProps(metadata, group, name);
+    if (from.length > 1 || to.length > 1) return false;
+    if (from.length === 0) continue;
+    if (to.length === 0) added.push(structuredClone(from[0]));
+    else if (COMPARED_CATEGORY_NAMES.has(name) && (from[0].value !== to[0].value || (from[0].remarks ?? '') !== (to[0].remarks ?? ''))) return false;
+  }
+  return added;
+}
+
+/** Ergänzt im Ziel fehlende Kategorie-Properties; abweichende Definition oder abweichendes Mapping bricht ab. */
+function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObject): string | false {
+  const sourceMetadata = readSspValue(source, ['metadata']);
+  const added: RawOscalProp[] = [];
+  for (const group of new Set(targetProps(process, 'process-protection-category').map(prop => prop.value))) {
+    if (typeof group !== 'string') continue;
+    const missing = missingCategoryProps(sourceMetadata, metadata, group);
+    if (missing === false) return readString(categoryProps(sourceMetadata, group, 'process-category-label')[0]?.value) ?? group;
+    added.push(...missing);
+  }
+  if (added.length) metadata.props = [...readArray(metadata.props), ...added];
+  return false;
+}
+
+/**
+ * Übernimmt einen Geschäftsprozess aus einem anderen SSP desselben Anwendungsbereichs (Datenvertrag Prozess-CIA §6a).
+ * Jeder Abbruchfall wird vor jeder Änderung erkannt; Quelle und Ziel bleiben dann unverändert.
+ */
+export function adoptProcess(source: unknown, processUuid: string, target: unknown): ProcessAdoptResult {
+  const fail = failure(processUuid);
+  const process = components(source).find(item => key(item.uuid) === key(processUuid) && item.type === BUSINESS_PROCESS_COMPONENT_TYPE);
+  if (!process) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');
+  if (components(target).some(item => key(item.uuid) === key(process.uuid))) return fail('SSP_PROCESS_ADOPT_EXISTS');
+  let references: ReturnType<typeof processOwnerReferences>;
+  try {
+    references = processOwnerReferences(source, process);
+  } catch {
+    return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED');
+  }
+  const next = addSspItem(target, SSP_COMPONENT_PATH, adoptedComponent(process));
+  const metadata = readSspValue(next, ['metadata']);
+  if (!isJsonObject(metadata)) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');
+  const role = mergeRows(metadata, 'roles', references.roles, 'id');
+  if (role !== false) return fail('SSP_PROCESS_ADOPT_ROLE_DIFFERS', role);
+  const party = mergeRows(metadata, 'parties', references.parties, 'uuid');
+  if (party !== false) return fail('SSP_PROCESS_ADOPT_PARTY_DIFFERS', party);
+  const category = mergeCategories(source, metadata, process);
+  if (category !== false) return fail('SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', category);
+  return { ok: true, source: next };
+}
+
+/** Mehrere Prozesse aus demselben Quell-SSP; ein Abbruch verwirft alle. */
+export function adoptProcesses(source: unknown, processUuids: readonly string[], target: unknown): ProcessAdoptResult {
+  let next = target;
+  for (const uuid of processUuids) {
+    const result = adoptProcess(source, uuid, next);
+    if (!result.ok) return result;
+    next = result.source;
+  }
+  return { ok: true, source: next };
+}
+
+export interface ScopeSsp {
+  readonly verbundId: string;
+  readonly verbundName: string;
+  readonly localId: string;
+  readonly source: unknown;
+}
+
+export interface ProcessDescription {
+  readonly verbundId: string;
+  readonly verbundName: string;
+  readonly localId: string;
+  readonly uuid: string;
+  readonly processId: string;
+  readonly title: string;
+  readonly priority: string;
+  readonly objectives: Readonly<Record<ProcessGoal, EffectiveProcessObjective['value']>>;
+}
+
+export type ProcessIdentityState = 'single' | 'multi' | 'identity-conflict';
+
+export interface ProcessIdentity {
+  readonly state: ProcessIdentityState;
+  readonly descriptions: readonly ProcessDescription[];
+  /** Andere UUID mit gleicher Prozess-ID oder gleichem Titel; Hinweis ohne Zustandswirkung. */
+  readonly possibleDuplicate: boolean;
+  readonly conflict?: 'process-id' | 'objectives';
+}
+
+/** Je SSP eine Beschreibung pro Prozess-UUID. */
+export function describeProcesses(ssp: ScopeSsp): ProcessDescription[] {
+  const protection = new Map(deriveSspProcessProtection(ssp.source).processes.flatMap(process => process.uuid ? [[process.uuid.toLowerCase(), process] as const] : []));
+  const seen = new Set<string>();
+  return components(ssp.source).flatMap(item => {
+    const uuid = key(item.uuid);
+    const effective = uuid === undefined ? undefined : protection.get(uuid);
+    if (item.type !== BUSINESS_PROCESS_COMPONENT_TYPE || uuid === undefined || !effective || seen.has(uuid)) return [];
+    seen.add(uuid);
+    const objectives = Object.fromEntries(PROCESS_GOAL_KEYS.map(goal => [goal, effective.objectives[goal].value])) as ProcessDescription['objectives'];
+    return [{ verbundId: ssp.verbundId, verbundName: ssp.verbundName, localId: ssp.localId, uuid,
+      processId: readString(targetProps(item, 'process-id')[0]?.value) ?? '', title: readString(item.title) ?? '',
+      priority: readString(targetProps(item, 'process-priority')[0]?.value) ?? '', objectives }];
+  });
+}
+
+/**
+ * Scopeweite Prozessidentität (Datenvertrag Prozess-CIA §6a) über die SSPs eines Anwendungsbereichs.
+ * Die Menge zeigt nur die übergebenen SSPs; sie belegt keine vollständige Prozessliste der Institution.
+ */
+export function deriveProcessIdentities(ssps: readonly ScopeSsp[]): ReadonlyMap<string, ProcessIdentity> {
+  const byUuid = new Map<string, ProcessDescription[]>();
+  for (const description of ssps.flatMap(describeProcesses)) {
+    byUuid.set(description.uuid, [...byUuid.get(description.uuid) ?? [], description]);
+  }
+  const uuidsBy = (pick: (description: ProcessDescription) => string) => {
+    const index = new Map<string, Set<string>>();
+    for (const [uuid, descriptions] of byUuid) {
+      for (const value of new Set(descriptions.map(pick).filter(Boolean))) index.set(value, new Set([...index.get(value) ?? [], uuid]));
+    }
+    return index;
+  };
+  const ids = uuidsBy(description => textKey(description.processId));
+  const titles = uuidsBy(description => textKey(description.title));
+  const identities = new Map<string, ProcessIdentity>();
+  for (const [uuid, descriptions] of byUuid) {
+    const [first] = descriptions;
+    let conflict: ProcessIdentity['conflict'];
+    if (descriptions.some(description => textKey(description.processId) !== textKey(first.processId))) conflict = 'process-id';
+    else if (descriptions.some(description => PROCESS_GOAL_KEYS.some(goal => description.objectives[goal] !== first.objectives[goal]))) conflict = 'objectives';
+    const others = (index: Map<string, Set<string>>, pick: (description: ProcessDescription) => string) =>
+      descriptions.some(description => [...index.get(pick(description)) ?? []].some(other => other !== uuid));
+    const possibleDuplicate = others(ids, description => textKey(description.processId)) || others(titles, description => textKey(description.title));
+    let state: ProcessIdentityState = descriptions.length > 1 ? 'multi' : 'single';
+    if (conflict) state = 'identity-conflict';
+    identities.set(uuid, { state, descriptions, possibleDuplicate, ...(conflict && { conflict }) });
+  }
+  return identities;
+}

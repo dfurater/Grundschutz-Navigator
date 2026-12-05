@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import type { JsonObject } from '@/domain/jsonGuards';
+import { PINNED_OSCAL_VERSIONS, type PinnedOscalVersion } from '@/domain/oscalVersionMatrix';
+import { readSspValue, removeSspComponent } from '@/domain/sspAuthoring';
+import { exportSspDocument } from '@/domain/sspExport';
+import { adoptProcess, deriveProcessIdentities, type ScopeSsp } from '@/domain/sspProcessIdentity';
+import { deriveSspProcessProtection } from '@/domain/sspProcessProtection';
+import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
+
+const U1 = 'aaaaaaaa-0000-4000-8000-000000000002';
+const PF = 'aaaaaaaa-0000-4000-8000-000000000004';
+const PO = 'aaaaaaaa-0000-4000-8000-0000000000a0';
+const ns = 'https://github.com/dfurater/Grundschutz-Navigator/ns/oscal/props';
+
+function metadata(source: unknown) { return readSspValue(source, ['metadata']) as JsonObject; }
+function components(source: unknown) { return readSspValue(source, ['system-implementation', 'components']) as JsonObject[]; }
+function parties(source: unknown) { return metadata(source).parties as JsonObject[]; }
+
+/** F8-Quelle: PF gehört über `member-of-organizations` zur Organisation PO. */
+function sourceSsp(version: PinnedOscalVersion = '1.2.2', category = false) {
+  const source = makeProcessCiaSsp(version, category);
+  parties(source)[0]['member-of-organizations'] = [PO];
+  parties(source).push({ uuid: PO, type: 'organization', name: 'Referat 3' });
+  return source;
+}
+
+/** F8-Ziel: anderer Verbund ohne den Prozess, ohne PF, PO und Rolle `process-owner`. */
+function targetSsp(version: PinnedOscalVersion = '1.2.2') {
+  const target = makeProcessCiaSsp(version) as { 'system-security-plan': JsonObject };
+  target['system-security-plan'].uuid = 'bbbbbbbb-0000-4000-8000-000000000001';
+  const meta = metadata(target);
+  delete meta.actions;
+  meta.roles = (meta.roles as JsonObject[]).filter(role => role.id !== 'process-owner');
+  meta.parties = parties(target).filter(party => party.uuid !== PF);
+  components(target).shift();
+  return target;
+}
+
+function scope(a: unknown, b: unknown): ScopeSsp[] {
+  return [{ verbundId: 'va', verbundName: 'VA', localId: 'ssp-a', source: a }, { verbundId: 'vb', verbundName: 'VB', localId: 'ssp-b', source: b }];
+}
+
+function adopted(source: unknown, target: unknown) {
+  const result = adoptProcess(source, U1, target);
+  if (!result.ok) throw new Error(result.code);
+  return result.source;
+}
+
+describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
+  const pins = PINNED_OSCAL_VERSIONS.flatMap(from => PINNED_OSCAL_VERSIONS.map(to => [from, to] as const));
+
+  it.each(pins)('Quelle %s → Ziel %s: UUID, Status, Felder und Partei-Abschluss, schemagültig', async (from, to) => {
+    const source = sourceSsp(from, true);
+    const target = targetSsp(to);
+    const sourceBefore = structuredClone(source);
+    const targetBefore = structuredClone(target);
+    const result = adopted(source, target);
+
+    expect(source).toEqual(sourceBefore);
+    expect(target).toEqual(targetBefore);
+    const process = components(result).find(item => item.uuid === U1)!;
+    expect(process).toMatchObject({ type: 'business-process', title: 'Beispielantrag bearbeiten', status: { state: 'operational' },
+      'responsible-roles': [{ 'role-id': 'process-owner', 'party-uuids': [PF] }] });
+    expect((process.props as JsonObject[]).map(prop => prop.name).sort()).toEqual(['process-id', 'process-priority', 'process-protection-availability',
+      'process-protection-category', 'process-protection-confidentiality', 'process-protection-integrity']);
+    expect(parties(result).map(party => party.uuid)).toEqual(expect.arrayContaining([PF, PO]));
+    expect((metadata(result).roles as JsonObject[]).filter(role => role.id === 'process-owner')).toHaveLength(1);
+    expect((metadata(result).props as JsonObject[]).filter(prop => prop.group === 'cat-kritisch')).toHaveLength(3);
+    expect(metadata(result).actions).toBeUndefined();
+
+    const protection = deriveSspProcessProtection(result).processes.find(item => item.uuid === U1)!;
+    expect(protection).toMatchObject({ context: 'context-open', cia: 'complete' });
+    expect(deriveProcessIdentities(scope(source, result)).get(U1)).toMatchObject({ state: 'multi', possibleDuplicate: false });
+    const exported = await exportSspDocument({ documentState: 'export-ready', rootType: 'system-security-plan', source: result });
+    expect(exported).toMatchObject({ ok: true, report: { schema: 'passed', references: 'passed' } });
+  });
+
+  it('legt eine im Ziel inhaltsgleiche Partei nicht doppelt an (F8-B 2)', () => {
+    const target = targetSsp();
+    parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3' });
+    expect(parties(adopted(sourceSsp(), target)).filter(party => party.uuid === PO)).toHaveLength(1);
+  });
+
+  const aborts: ReadonlyArray<readonly [string, string, (source: unknown, target: unknown) => void]> = [
+    ['gleiche UUID im Ziel', 'SSP_PROCESS_ADOPT_EXISTS', (_source, target) => { components(target).push({ uuid: U1.toUpperCase(), type: 'software', title: 'Anderes', description: 'x', status: { state: 'operational' } }); }],
+    ['fehlende Organisation in der Quelle (F8-B 3)', 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', source => { metadata(source).parties = parties(source).filter(party => party.uuid !== PO); }],
+    ['Zyklus im Organisationsbezug', 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', source => { parties(source)[2]['member-of-organizations'] = [PO]; }],
+    ['Partei gleicher UUID mit anderem Namen (F8-B 1)', 'SSP_PROCESS_ADOPT_PARTY_DIFFERS', (_source, target) => { parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3 · Förderung' }); }],
+    ['Rolle gleicher ID mit anderem Inhalt', 'SSP_PROCESS_ADOPT_ROLE_DIFFERS', (_source, target) => { (metadata(target).roles as JsonObject[]).push({ id: 'process-owner', title: 'Eigentümer' }); }],
+    ['abweichende Kategoriedefinition', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-definition', value: 'Andere Definition.', group: 'cat-kritisch' }]; }],
+    ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
+  ];
+
+  it.each(aborts)('bricht ab bei %s und lässt Quelle und Ziel unverändert', (_name, code, arrange) => {
+    const source = sourceSsp('1.2.2', true);
+    const target = targetSsp();
+    arrange(source, target);
+    const sourceBefore = structuredClone(source);
+    const targetBefore = structuredClone(target);
+    expect(adoptProcess(source, U1, target)).toMatchObject({ ok: false, code });
+    expect(source).toEqual(sourceBefore);
+    expect(target).toEqual(targetBefore);
+  });
+});
+
+describe('scopeweite Prozessidentität', () => {
+  it('meldet bei verschiedenen UUIDs mit gleicher Prozess-ID nur einen Dublettenhinweis (F9)', () => {
+    const a = sourceSsp();
+    const b = targetSsp();
+    components(b).push({ ...structuredClone(components(a)[0]), uuid: 'bbbbbbbb-0000-4000-8000-000000000002' });
+    const identities = deriveProcessIdentities(scope(a, b));
+    expect(identities.get(U1)).toMatchObject({ state: 'single', possibleDuplicate: true });
+    expect(identities.get('bbbbbbbb-0000-4000-8000-000000000002')).toMatchObject({ state: 'single', possibleDuplicate: true });
+  });
+
+  it('meldet einen Dublettenhinweis auch bei gleichem Titel und anderer Prozess-ID', () => {
+    const a = sourceSsp();
+    const b = targetSsp();
+    const copy = structuredClone(components(a)[0]);
+    copy.uuid = 'bbbbbbbb-0000-4000-8000-000000000002';
+    (copy.props as JsonObject[])[0].value = 'P-99';
+    components(b).push(copy);
+    expect(deriveProcessIdentities(scope(a, b)).get(U1)).toMatchObject({ possibleDuplicate: true });
+  });
+
+  it('meldet bei gleicher UUID und abweichendem Schutzziel einen Identitätskonflikt (F10)', () => {
+    const a = sourceSsp();
+    const b = adopted(a, targetSsp());
+    const integrity = (components(b).find(item => item.uuid === U1)!.props as JsonObject[]).find(prop => prop.name === 'process-protection-integrity')!;
+    integrity.value = 'normal';
+    expect(deriveProcessIdentities(scope(a, b)).get(U1)).toMatchObject({ state: 'identity-conflict', conflict: 'objectives', possibleDuplicate: false });
+  });
+
+  it('meldet bei gleicher UUID und abweichender Prozess-ID einen Identitätskonflikt', () => {
+    const a = sourceSsp();
+    const b = adopted(a, targetSsp());
+    (components(b).find(item => item.uuid === U1)!.props as JsonObject[])[0].value = 'P-30';
+    expect(deriveProcessIdentities(scope(a, b)).get(U1)).toMatchObject({ state: 'identity-conflict', conflict: 'process-id' });
+  });
+
+  it('belässt den Prozess im Scope, wenn eine von zwei Beschreibungen gelöscht wird', () => {
+    const a = sourceSsp();
+    const b = adopted(a, targetSsp());
+    const index = components(b).findIndex(item => item.uuid === U1);
+    const identity = deriveProcessIdentities(scope(a, removeSspComponent(b, index))).get(U1);
+    expect(identity).toMatchObject({ state: 'single' });
+    expect(identity?.descriptions.map(description => description.verbundId)).toEqual(['va']);
+  });
+});
