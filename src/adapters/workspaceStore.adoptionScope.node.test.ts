@@ -51,13 +51,14 @@ it('speichert, wenn Ziel- und Quellverbund demselben Anwendungsbereich angehöre
 });
 
 it('meldet ein Speichern anderen Tabs, ein Autosave nicht', async () => {
-  const { save } = await setup([]);
+  const { store, save } = await setup([]);
   const received: unknown[] = [];
   const otherTab = new BroadcastChannel('gspp-workspace-change');
   otherTab.onmessage = event => { received.push(event.data); };
   try {
-    value(await save([]));
+    const saved = value(await save([]));
     await vi.waitFor(() => expect(received).toHaveLength(1));
+    value(await store.autosaveDraft(saved.localId, saved.savedAt, null, { synthetic: 'Entwurf nach dem Speichern' }));
     await new Promise(resolve => { setTimeout(resolve, 20); });
     expect(received).toHaveLength(1);
   } finally { otherTab.close(); }

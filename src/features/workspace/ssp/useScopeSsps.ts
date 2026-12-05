@@ -22,8 +22,8 @@ export type ScopeSspState =
 export type ScopeFailure = 'moved' | 'unreadable';
 /** Frisch gelesenes Quell-SSP; `missing`, wenn es nicht mehr im Quellverbund liegt. */
 export type SourceRead = ScopeSsp | ScopeFailure | 'missing';
-/** Quellverbünde der übernommenen Prozesse, die das Speichern mitschreibt, oder der Grund, nicht zu speichern. */
-export type AdoptionCheck = { readonly sources: readonly VerbundId[] } | ScopeFailure;
+/** Quellverbünde der übernommenen Prozesse, die das Speichern mitschreibt, oder der Grund, nicht zu speichern; `unproven`: ein neuer Prozess ohne Herkunftsvermerk steht auch in einem anderen SSP. */
+export type AdoptionCheck = { readonly sources: readonly VerbundId[] } | ScopeFailure | 'unproven';
 
 export type ScopeSsps = ScopeSspState & {
   readonly reload: () => void;
@@ -37,10 +37,10 @@ export type ScopeSsps = ScopeSspState & {
   readonly checkAdopted: (working: unknown, storedSource: unknown) => Promise<AdoptionCheck>;
 };
 
-/** Kleingeschriebene UUIDs der Components eines SSP, wahlweise nur der Geschäftsprozesse. */
-function componentUuids(source: unknown, processesOnly = false): string[] {
+/** Kleingeschriebene UUIDs der Geschäftsprozess-Components eines SSP. */
+function processUuids(source: unknown): string[] {
   return readArray(readSspValue(source, SSP_COMPONENT_PATH)).flatMap(item =>
-    isJsonObject(item) && typeof item.uuid === 'string' && (!processesOnly || item.type === BUSINESS_PROCESS_COMPONENT_TYPE) ? [item.uuid.toLowerCase()] : []);
+    isJsonObject(item) && typeof item.uuid === 'string' && item.type === BUSINESS_PROCESS_COMPONENT_TYPE ? [item.uuid.toLowerCase()] : []);
 }
 
 type Workspace = ReturnType<typeof useWorkspace>;
@@ -141,28 +141,22 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
   }, [localId]);
 
   const checkAdopted = useCallback(async (working: unknown, storedSource: unknown): Promise<AdoptionCheck> => {
-    const known = new Set(componentUuids(storedSource));
-    const added = componentUuids(working, true).filter(uuid => !known.has(uuid));
+    // Nur gespeicherte Geschäftsprozesse gelten als bekannt; eine entfernte technische Component derselben UUID deckt keine Übernahme.
+    const known = new Set(processUuids(storedSource));
+    const added = processUuids(working).filter(uuid => !known.has(uuid));
     if (added.length === 0) return { sources: [] };
     const noted = origins.current.get(localId);
     const sources = new Set(added.flatMap(uuid => noted?.get(uuid) ?? []));
-    // Ohne Vermerk (nach Verlassen des Editors oder aus einem Entwurf eines anderen Tabs) gilt jedes SSP, das die UUID führt, als mögliche Quelle.
+    // Ohne Vermerk (nach Verlassen des Editors oder aus einem Entwurf eines anderen Tabs) ist die Herkunft nicht belegt:
+    // Führt ein anderes SSP die UUID, speichert der Editor nicht; sonst ist es eine eigene Neuanlage.
     const unknown = added.filter(uuid => !noted?.has(uuid));
     if (unknown.length === 0) return { sources: [...sources] };
     const members = await listVerbuende();
     if (!members.ok) return 'unreadable';
-    const own = members.value.find(row => row.verbundId === verbundId)?.scopeId;
     const ssps = await readSsps(members.value, localId, { listDocuments, documents });
     if (ssps === 'unreadable') return ssps;
-    for (const uuid of unknown) {
-      const holders = ssps.filter(ssp => componentUuids(ssp.source, true).includes(uuid));
-      if (holders.length === 0) continue;
-      // Führt auch ein Verbund außerhalb des Bereichs die UUID, ist die Herkunft nicht eindeutig: abweisen statt raten.
-      if (holders.some(ssp => own === undefined || ssp.scopeId !== own)) return 'moved';
-      for (const holder of holders) sources.add(holder.verbundId as VerbundId);
-    }
-    return { sources: [...sources] };
-  }, [listVerbuende, listDocuments, documents, verbundId, localId]);
+    return ssps.some(ssp => processUuids(ssp.source).some(uuid => unknown.includes(uuid))) ? 'unproven' : { sources: [...sources] };
+  }, [listVerbuende, listDocuments, documents, localId]);
 
   return useMemo(() => ({ ...state, reload, retry, readSource, noteOrigin, checkAdopted }),
     [state, reload, retry, readSource, noteOrigin, checkAdopted]);

@@ -333,36 +333,44 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(await storedProcess(PROCESS)).toBe(false);
   });
 
-  it('prüft einen Prozess ohne Übernahmevermerk beim Speichern über die SSPs, die ihn führen', async () => {
+  it.each([
+    ['dessen führender Verbund den Anwendungsbereich verlassen hat', true],
+    ['auch wenn das führende SSP im Anwendungsbereich liegt', false],
+  ])('speichert einen Prozess ohne Herkunftsvermerk nicht, %s', async (_case, leaves) => {
     await assignScope();
     const section = await open(targetSsp(), withSourceProcess);
+    expect(await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
+    if (leaves) await unassign(seeded.otherVerbundId);
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist nicht belegt/, undefined, WAIT)).toBeInTheDocument();
+    expect(await storedProcess(PROCESS)).toBe(false);
+    expect(section.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+  });
+
+  it('prüft einen übernommenen Prozess, dessen UUID zuvor eine entfernte technische Component trug', async () => {
+    await assignScope();
+    const technical = (target: unknown) => { components(target).push({ uuid: PROCESS, type: 'software', title: 'Fachverfahren', description: 'Technische Component', status: { state: 'operational' } }); };
+    const section = await open(targetSsp(technical), draft => {
+      components(draft).splice(components(draft).findIndex(item => item.uuid === PROCESS), 1);
+      return draft;
+    });
+    await adoptFromSecondVerbund(section);
     expect(await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
     await unassign(seeded.otherVerbundId);
     fireEvent.click(saveButton());
     expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
-    expect(await storedProcess(PROCESS)).toBe(false);
+    const stored = await readStore(store => store.getDocument(targetLocalId));
+    expect(components(stored?.source).find(item => item.uuid === PROCESS)?.type).toBe('software');
   });
 
-  it('speichert einen Prozess ohne Übernahmevermerk nicht, wenn auch ein Verbund außerhalb des Anwendungsbereichs ihn führt', async () => {
-    await assignScope();
-    // Ein SSP des Zielverbunds im Bereich führt dieselbe UUID; die Herkunft bleibt mehrdeutig.
-    await add(seeded.verbundId, sourceSsp());
-    const section = await open(targetSsp(), withSourceProcess);
-    expect(await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
-    await unassign(seeded.otherVerbundId);
-    fireEvent.click(saveButton());
-    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
-    expect(await storedProcess(PROCESS)).toBe(false);
-  });
-
-  it('verwirft Übernahmevermerke beim Verlassen des Editors und prüft danach den gespeicherten Bestand', async () => {
+  it('verwirft Herkunftsvermerke beim Verlassen des Editors und speichert danach eine unbelegte Übernahme nicht', async () => {
     await assignScope();
     const section = await open(targetSsp());
     await adoptFromSecondVerbund(section);
     expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
     await vi.waitFor(async () => expect(JSON.stringify((await readStore(store => store.getDraft(targetLocalId)))?.source)).toContain(PROCESS), WAIT);
     cleanup();
-    // Der vermerkte Quellverbund führt den Prozess nicht mehr und verlässt den Bereich; ein SSP im Bereich führt ihn.
+    // Die ursprüngliche Quelle ist gelöscht und verlässt den Bereich; eine UUID-Kopie im Zielverbund ersetzt sie nicht.
     await add(seeded.verbundId, sourceSsp());
     await readStore(store => store.deleteDocument(sourceLocalId));
     await unassign(seeded.otherVerbundId);
@@ -370,7 +378,9 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     const reopened = within(await within(main()).findByRole('region', { name: 'Geschäftsprozesse' }, WAIT));
     expect(await reopened.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
     fireEvent.click(saveButton());
-    await vi.waitFor(async () => expect(await storedProcess(PROCESS)).toBe(true), WAIT);
+    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist nicht belegt/, undefined, WAIT)).toBeInTheDocument();
+    expect(await storedProcess(PROCESS)).toBe(false);
+    expect(reopened.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
   });
 
   it('speichert nach einem Restore in einem anderen Tab nicht über den wiederhergestellten Stand und behält den Arbeitsstand', async () => {

@@ -22,9 +22,9 @@ import type { AdoptionCheck } from '@/features/workspace/ssp/useScopeSsps';
 import type { PendingImportTarget } from '@/state/workspaceDocuments';
 import type { DecisionParty } from '@/state/processDecisionDrafts';
 
-type SspMessage = 'adopt-scope-changed' | 'adopt-scope-unreadable' | 'saved-as-draft' | 'component-unresolved' | 'component-referenced' | 'patch-failed' | 'catalog-locked' | 'target-invalid' | 'target-delete-blocked' | 'target-form-pending';
+type SspMessage = `adopt-scope-${Exclude<AdoptionCheck, object>}` | 'saved-as-draft' | 'component-unresolved' | 'component-referenced' | 'patch-failed' | 'catalog-locked' | 'target-invalid' | 'target-delete-blocked' | 'target-form-pending';
 export type SspEditorMessage = DocumentEditorCoreMessage | SspMessage;
-const REFUSAL_MESSAGES: Readonly<Record<string, SspMessage>> = { SSP_TARGET_DELETE_BLOCKED: 'target-delete-blocked', SSP_PROCESS_ADOPT_SCOPE_CHANGED: 'adopt-scope-changed', [SSP_ADAPTER_DIAGNOSTIC_CODES.COMPONENT_REFERENCE_UNRESOLVED]: 'component-unresolved' };
+const REFUSAL_MESSAGES: Readonly<Record<string, SspMessage>> = { SSP_TARGET_DELETE_BLOCKED: 'target-delete-blocked', SSP_PROCESS_ADOPT_SCOPE_CHANGED: 'adopt-scope-moved', [SSP_ADAPTER_DIAGNOSTIC_CODES.COMPONENT_REFERENCE_UNRESOLVED]: 'component-unresolved' };
 export type { DecisionParty } from '@/state/processDecisionDrafts';
 
 export interface SspEditor {
@@ -158,7 +158,7 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
       if (!targets.ok) { setMessage('target-invalid'); return targets; }
       snapshot = targets.source;
       const adopted = checkAdopted ? await checkAdopted(snapshot, storedSource) : { sources: [] };
-      if (typeof adopted === 'string') { setMessage(adopted === 'moved' ? 'adopt-scope-changed' : 'adopt-scope-unreadable'); return { ok: false, code: `SSP_PROCESS_ADOPT_SCOPE_${adopted.toUpperCase()}` }; }
+      if (typeof adopted === 'string') { setMessage(`adopt-scope-${adopted}`); return { ok: false, code: `SSP_PROCESS_ADOPT_SCOPE_${adopted.toUpperCase()}` }; }
       const blocker = sspSaveBlocker(snapshot);
       if (blocker) return { ok: false, code: blocker.code };
       // Schreibschutz aus dem gespeicherten Stand; eine Bindung an einen BSI-Katalog erhält das Paar des ausgelieferten Stands.
