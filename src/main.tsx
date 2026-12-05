@@ -1,5 +1,5 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { StrictMode, startTransition } from 'react';
+import { createRoot as createReactRoot, type Root } from 'react-dom/client';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { CatalogProvider } from '@/state/CatalogContext';
@@ -31,3 +31,14 @@ void preloadInitialPage(globalThis.location.pathname, routerBasename).then(() =>
     </StrictMode>,
   );
 });
+
+function createRoot(container: HTMLElement): Pick<Root, 'render'> {
+  const root = createReactRoot(container);
+  return {
+    render(children) {
+      startTransition(() => {
+        root.render(children);
+      });
+    },
+  };
+}
