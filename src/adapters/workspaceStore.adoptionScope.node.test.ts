@@ -27,7 +27,7 @@ async function setup(scoped: readonly ('target' | 'source')[]) {
   const envelope = value(await store.getDocument(added.localId))!;
   const draft = value(await store.autosaveDraft(envelope.localId, envelope.savedAt, null, { synthetic: 'Entwurf' }));
   const save = async (sources: readonly VerbundId[]) => store.saveDocument(envelope.localId, envelope.savedAt, draft.savedAt, await imported(makeProcessCiaSsp('1.2.2')), undefined, undefined, { adoptionSources: sources });
-  return { store, source: source.verbundId, save };
+  return { store, source: source.verbundId, target: target.verbundId, save };
 }
 
 it.each([
@@ -48,6 +48,13 @@ it.each([
 it('speichert, wenn Ziel- und Quellverbund demselben Anwendungsbereich angehören', async () => {
   const { source, save } = await setup(['target', 'source']);
   expect((await save([source])).ok).toBe(true);
+});
+
+it('weist den Dokumentverbund selbst als Quellverbund ab', async () => {
+  const { store, target, save } = await setup(['target', 'source']);
+  const before = value(await store.exportBackup());
+  expect(await save([target])).toMatchObject({ ok: false, diagnostic: { code: 'SSP_PROCESS_ADOPT_SCOPE_CHANGED' } });
+  expect(value(await store.exportBackup())).toBe(before);
 });
 
 it('meldet ein Speichern anderen Tabs, ein Autosave nicht', async () => {

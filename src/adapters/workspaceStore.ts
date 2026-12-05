@@ -593,7 +593,7 @@ export class WorkspaceStore {
     if (sspDeletionBlocked(current.source, next, current.localId, [], bindings)) reject('SSP_TARGET_DELETE_BLOCKED');
   }
 
-  /** `adoptionSources`: Quellverbünde übernommener Prozesse; sie müssen beim Schreiben im Anwendungsbereich des Dokumentverbunds liegen. */
+  /** `adoptionSources`: Quellverbünde übernommener Prozesse; sie müssen beim Schreiben andere Verbünde im Anwendungsbereich des Dokumentverbunds sein. */
   async saveDocument(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, input: Class2OscalImportedDocument, changedBindings?: readonly WorkspaceBinding[], state?: DocumentState, options?: SaveDocumentOptions): Promise<WorkspaceResult<WorkspaceEnvelope>> {
     return this.storeDocument(localId, expectedSavedAt, expectedDraftSavedAt, input, { changedBindings, state, approval: options?.request, guard: options?.guard, adoptionSources: options?.adoptionSources });
   }
@@ -602,7 +602,7 @@ export class WorkspaceStore {
   private async assertAdoptionScope(verbundId: VerbundId, sources: readonly VerbundId[]): Promise<void> {
     const scopeId = (await this.verbuende.get(verbundId))?.scopeId;
     for (const source of sources) {
-      if (scopeId === undefined || (await this.verbuende.get(source))?.scopeId !== scopeId) reject('SSP_PROCESS_ADOPT_SCOPE_CHANGED');
+      if (scopeId === undefined || source === verbundId || (await this.verbuende.get(source))?.scopeId !== scopeId) reject('SSP_PROCESS_ADOPT_SCOPE_CHANGED');
     }
   }
 

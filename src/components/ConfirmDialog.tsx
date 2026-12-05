@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { BackdropTint } from '@/components/BackdropTint';
 import { Button, type ButtonVariant } from '@/components/Button';
 import { ModalPortal } from '@/components/ModalPortal';
@@ -25,16 +25,18 @@ export interface ConfirmDialogProps {
   readonly onCancel: () => void;
   /** Schließen ohne Nutzerentscheidung, etwa durch das Suchkürzel; ohne Angabe wie Abbrechen. */
   readonly onDismiss?: () => void;
+  /** Rückkehrziel des Fokus nach dem Schließen; ohne Angabe das beim Öffnen fokussierte Element. */
+  readonly returnFocus?: RefObject<HTMLElement | null>;
 }
 
 /** Ausdrückliche Bestätigung mit Abbrechen als anfänglichem Fokus. */
-export function ConfirmDialog({ open, title, children, confirmLabel, confirmVariant = 'danger', confirmDisabled = false, busy = false, form = false, onConfirm, onCancel, onDismiss = onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, children, confirmLabel, confirmVariant = 'danger', confirmDisabled = false, busy = false, form = false, onConfirm, onCancel, onDismiss = onCancel, returnFocus }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const cancel = () => { if (!busy) onCancel(); };
-  useModalDialog(dialogRef, open, () => { if (!busy) onDismiss(); });
+  useModalDialog(dialogRef, open, () => { if (!busy) onDismiss(); }, returnFocus);
   // Nach `useModalDialog`: Dessen Rückkehrziel bleibt der auslösende Knopf, erst danach wandert der Fokus auf die Überschrift.
   useLayoutEffect(() => { if (open && form) titleRef.current?.focus(); }, [open, form]);
   useScrollLock(open);

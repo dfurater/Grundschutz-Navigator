@@ -129,6 +129,18 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(section.getByText(/keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind/)).toBeInTheDocument();
   });
 
+  it('bietet kein weiteres SSP des Zielverbunds als Quelle an', async () => {
+    await assignScope();
+    await add(seeded.verbundId, sourceSsp());
+    const section = await open(targetSsp());
+    const button = await section.findByRole('button', { name: 'Prozess übernehmen…' }, WAIT);
+    await vi.waitFor(() => expect(button).toBeEnabled(), WAIT);
+    fireEvent.click(button);
+    const dialog = within(await screen.findByRole('alertdialog'));
+    const sources = dialog.getAllByRole('option').filter(option => (option as HTMLOptionElement).value !== '');
+    expect(sources.map(option => option.textContent)).toEqual(['Zweiter Verbund']);
+  });
+
   it('liest die SSPs des Anwendungsbereichs neu, wenn das Fenster den Fokus erhält', async () => {
     await assignScope();
     const section = await open(targetSsp());

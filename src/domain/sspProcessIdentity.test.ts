@@ -93,17 +93,35 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     expect(metadata(adopted(source, targetSsp())).locations).toEqual([{ uuid: LOC, title: 'Standort Nord', address: { city: 'Kiel' } }]);
   });
 
-  it('legt eine im Ziel inhaltsgleiche Partei nicht doppelt an (F8-B 2)', () => {
-    const target = targetSsp();
+  it.each(pins)('Quelle %s → Ziel %s: legt eine im Ziel inhaltsgleiche Partei nicht doppelt an, schemagültig (F8-B 2)', async (from, to) => {
+    const target = targetSsp(to);
     parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3' });
-    expect(parties(adopted(sourceSsp(), target)).filter(party => party.uuid === PO)).toHaveLength(1);
+    const result = adopted(sourceSsp(from), target);
+    expect(parties(result).filter(party => party.uuid === PO)).toHaveLength(1);
+    const exported = await exportSspDocument({ documentState: 'export-ready', rootType: 'system-security-plan', source: result });
+    expect(exported).toMatchObject({ ok: true, report: { schema: 'passed', references: 'passed' } });
+  });
+
+  it.each(pins)('Quelle %s → Ziel %s: bricht bei abweichender Partei (F8-B 1) und fehlender Organisation (F8-B 3) ohne Änderung ab', (from, to) => {
+    const cases: ReadonlyArray<readonly [string, (source: unknown, target: unknown) => void]> = [
+      ['SSP_PROCESS_ADOPT_PARTY_DIFFERS', (_source, target) => { parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3 · Förderung' }); }],
+      ['SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', source => { metadata(source).parties = parties(source).filter(party => party.uuid !== PO); }],
+    ];
+    for (const [code, arrange] of cases) {
+      const source = sourceSsp(from);
+      const target = targetSsp(to);
+      arrange(source, target);
+      const sourceBefore = structuredClone(source);
+      const targetBefore = structuredClone(target);
+      expect(adoptProcess(source, U1, target)).toMatchObject({ ok: false, code });
+      expect(source).toEqual(sourceBefore);
+      expect(target).toEqual(targetBefore);
+    }
   });
 
   const aborts: ReadonlyArray<readonly [string, string, (source: unknown, target: unknown) => void]> = [
     ['gleiche UUID im Ziel', 'SSP_PROCESS_ADOPT_EXISTS', (_source, target) => { components(target).push({ uuid: U1.toUpperCase(), type: 'software', title: 'Anderes', description: 'x', status: { state: 'operational' } }); }],
-    ['fehlende Organisation in der Quelle (F8-B 3)', 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', source => { metadata(source).parties = parties(source).filter(party => party.uuid !== PO); }],
     ['Zyklus im Organisationsbezug', 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', source => { parties(source)[2]['member-of-organizations'] = [PO]; }],
-    ['Partei gleicher UUID mit anderem Namen (F8-B 1)', 'SSP_PROCESS_ADOPT_PARTY_DIFFERS', (_source, target) => { parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3 · Förderung' }); }],
     ['Rolle gleicher ID mit anderem Inhalt', 'SSP_PROCESS_ADOPT_ROLE_DIFFERS', (_source, target) => { (metadata(target).roles as JsonObject[]).push({ id: 'process-owner', title: 'Eigentümer' }); }],
     ['abweichende Kategoriedefinition', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-definition', value: 'Andere Definition.', group: 'cat-kritisch' }]; }],
     ['gleiche Kategoriebezeichnung in anderer Zielgruppe', 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-label', value: ' kritisch ', group: 'cat-alt' }]; }],

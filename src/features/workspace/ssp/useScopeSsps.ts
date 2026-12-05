@@ -13,6 +13,8 @@ export type ScopeSspState =
   | { readonly status: 'loading' | 'failed' | 'no-scope' }
   | {
     readonly status: 'ready'; readonly scope: WorkspaceScope; readonly others: readonly ScopeSsp[];
+    /** Die SSPs aus `others`, die anderen Verbünden gehören: die zulässigen Quellen einer Übernahme. */
+    readonly sources: readonly ScopeSsp[];
     /** Das letzte Hintergrundlesen ist gescheitert; `others` ist der zuletzt gelesene, nicht erneut geprüfte Stand. */
     readonly stale: boolean;
     /** Ein Hintergrundlesen läuft; `others` ist bis zu seinem Abschluss der vorherige Stand. */
@@ -20,8 +22,8 @@ export type ScopeSspState =
   };
 
 export type ScopeFailure = 'moved' | 'unreadable';
-/** Frisch gelesenes Quell-SSP; `missing`, wenn es nicht mehr im Quellverbund liegt. */
-export type SourceRead = ScopeSsp | ScopeFailure | 'missing';
+/** Frisch gelesenes Quell-SSP; `missing`, wenn es nicht mehr im Quellverbund liegt; `own`, wenn der Quellverbund der Zielverbund ist. */
+export type SourceRead = ScopeSsp | ScopeFailure | 'missing' | 'own';
 /** Quellverbünde der übernommenen Prozesse, die das Speichern mitschreibt, oder der Grund, nicht zu speichern; `unproven`: ein neuer Prozess ohne Herkunftsvermerk steht auch in einem anderen SSP. */
 export type AdoptionCheck = { readonly sources: readonly VerbundId[] } | ScopeFailure | 'unproven';
 
@@ -37,7 +39,7 @@ export type ScopeSsps = ScopeSspState & {
   readonly reload: () => void;
   /** Liest im Hintergrund neu, ohne `ready` zu verlassen; ein offener Dialog bleibt stehen. */
   readonly retry: () => void;
-  /** Liest Zuordnung und Quell-SSP frisch: das SSP, wenn Ziel- und Quellverbund demselben Anwendungsbereich angehören. */
+  /** Liest Zuordnung und Quell-SSP frisch: das SSP, wenn Ziel- und Quellverbund verschieden sind und demselben Anwendungsbereich angehören. */
   readonly readSource: (sourceVerbundId: VerbundId, sourceLocalId: LocalId) => Promise<SourceRead>;
   /** Vermerkt die Herkunft neuer Prozesse dieses Dokuments: den Quellverbund oder `null` für eine eigene Neuanlage. */
   readonly noteOrigin: (uuids: readonly string[], source: VerbundId | null) => void;
@@ -132,11 +134,12 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
     if (!scope) return { status: 'no-scope' };
     if (loaded?.request !== request) return { status: 'loading' };
     return loaded.others
-      ? { status: 'ready', scope, others: loaded.others, stale: loaded.stale === true, refreshing: loaded.refresh !== refresh }
+      ? { status: 'ready', scope, others: loaded.others, sources: loaded.others.filter(ssp => ssp.verbundId !== verbundId), stale: loaded.stale === true, refreshing: loaded.refresh !== refresh }
       : { status: 'failed' };
-  }, [scopesFailed, verbuende, scopes, scope, loaded, request, refresh]);
+  }, [scopesFailed, verbuende, scopes, scope, loaded, request, refresh, verbundId]);
 
   const readSource = useCallback(async (sourceVerbundId: VerbundId, sourceLocalId: LocalId): Promise<SourceRead> => {
+    if (sourceVerbundId === verbundId) return 'own';
     const members = await listVerbuende();
     if (!members.ok) return 'unreadable';
     const of = (id: VerbundId) => members.value.find(row => row.verbundId === id);

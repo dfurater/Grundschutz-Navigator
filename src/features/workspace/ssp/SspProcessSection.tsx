@@ -312,6 +312,8 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
 }>) {
   const [added, setAdded] = useState<string>();
   const [adopting, setAdopting] = useState(false);
+  // `reload()` sperrt den Auslöser bis zum Ende des Lesens; er verliert dabei den Fokus, bevor der Dialog sein Rückkehrziel erfasst.
+  const adoptTrigger = useRef<HTMLButtonElement>(null);
   // Eine gespeicherte, noch nicht übernommene Entscheidung bestimmt die Anzeige, damit kein veralteter Freigabestand erscheint.
   const saved = editor.unadoptedDecision?.source ?? editor.envelope?.source;
   const approvals = useProcessApprovals(saved, protection.processes.flatMap(process => process.uuid ? [process.uuid] : []));
@@ -340,7 +342,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
   };
   return <FormSection title="Geschäftsprozesse" count={protection.processes.length} action={
       <span className="flex flex-wrap gap-2">
-        <Button variant="secondary" className="min-h-touch" disabled={scope.status !== 'ready'} onClick={() => { scope.reload(); setAdopting(true); }}>Prozess übernehmen…</Button>
+        <Button ref={adoptTrigger} variant="secondary" className="min-h-touch" disabled={scope.status !== 'ready'} onClick={() => { scope.reload(); setAdopting(true); }}>Prozess übernehmen…</Button>
         <Button variant="secondary" className="min-h-touch" onClick={() => {
           const uuid = crypto.randomUUID();
           if (editor.apply(source => addSspItem(source, SSP_COMPONENT_PATH, {
@@ -370,7 +372,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
     {scope.status === 'ready' && <p className="text-xs text-[var(--color-text-secondary)]">
       {scope.refreshing && !scope.stale && 'Wird aktualisiert… '}Identität über den Arbeitsstand dieses SSP und die {scope.stale ? 'zuletzt gelesenen' : 'gespeicherten'} übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
     </p>}
-    {adopting && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.others}
-      working={editor.working} categories={editor.categories} readSource={scope.readSource} stale={scope.stale} onRetry={scope.retry} onAdopt={adopt} onClose={() => setAdopting(false)} />}
+    {adopting && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.sources}
+      working={editor.working} categories={editor.categories} readSource={scope.readSource} stale={scope.stale} onRetry={scope.retry} onAdopt={adopt} onClose={() => setAdopting(false)} returnFocus={adoptTrigger} />}
   </FormSection>;
 }

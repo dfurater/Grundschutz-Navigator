@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { readArray, isJsonObject } from '@/domain/jsonGuards';
@@ -22,6 +22,7 @@ const READ_FAILURES = {
   unreadable: { title: 'Zuordnung oder Quelle nicht lesbar', text: 'Verbundzuordnung oder Quell-SSP ließen sich nicht aus dem Speicher lesen.' },
   moved: { title: 'Zuordnung geändert', text: 'Ziel- oder Quellverbund gehört nicht mehr diesem Anwendungsbereich an.' },
   missing: { title: 'Quelle geändert', text: 'Das Quell-SSP oder ein ausgewählter Prozess ist inzwischen nicht mehr vorhanden.' },
+  own: { title: 'Quelle im Zielverbund', text: 'Das Quell-SSP gehört zum Zielverbund; übernommen wird nur aus einem anderen Verbund.' },
 } as const;
 const GOAL_LETTERS = { confidentiality: 'C', integrity: 'I', availability: 'A' } as const;
 const VALUE_LABELS = { normal: 'normal', hoch: 'hoch', unknown: 'offen', conflict: 'Konflikt' } as const;
@@ -86,7 +87,7 @@ function componentUuids(source: unknown): string[] {
     isJsonObject(item) && typeof item.uuid === 'string' ? [item.uuid.toLowerCase()] : []);
 }
 
-export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, readSource, stale, onRetry, onAdopt, onClose }: Readonly<{
+export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, readSource, stale, onRetry, onAdopt, onClose, returnFocus }: Readonly<{
   targetName: string;
   scopeName: string;
   others: readonly ScopeSsp[];
@@ -102,6 +103,8 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   /** Liest die Quell-SSPs erneut, ohne den Dialog zu schließen. */
   onRetry: () => void;
   onClose: () => void;
+  /** Auslöser des Dialogs; er ist beim Öffnen gesperrt und erhält den Fokus nach dem Schließen zurück. */
+  returnFocus: RefObject<HTMLElement | null>;
 }>) {
   const options = sspOptions(others);
   const [sourceId, setSourceId] = useState(options.length === 1 ? options[0].value : '');
@@ -156,7 +159,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     else setFailure({ title: 'Arbeitsstand geändert', text: 'Der Arbeitsstand hat die Übernahme abgewiesen.' });
   };
   return <ConfirmDialog open form title={`Prozess aus anderem Verbund übernehmen · Ziel: ${targetName}`} confirmLabel="Prozess übernehmen" confirmVariant="primary"
-    confirmDisabled={!source || chosen.length === 0 || checking || stale} onCancel={onClose} onConfirm={() => { void confirm(); }}>
+    confirmDisabled={!source || chosen.length === 0 || checking || stale} onCancel={onClose} returnFocus={returnFocus} onConfirm={() => { void confirm(); }}>
     <div className="min-w-0 space-y-3 text-[var(--color-text-primary)]">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="min-w-0 space-y-1 max-sm:hidden">
