@@ -183,10 +183,17 @@ function collectDocuments(context: BundleContext, rows: readonly unknown[]): boo
   return true;
 }
 
+/** Nichtleere Abbildung kleingeschriebener Prozess-UUIDs auf eine Verbund-UUID oder `null`. */
+export function validAdoptionOrigins(value: unknown): boolean {
+  return record(value) && Object.keys(value).length > 0
+    && Object.entries(value).every(([key, origin]) => uuid(key) && key === key.toLowerCase() && (origin === null || uuid(origin)));
+}
+
 function validDrafts(context: BundleContext, rows: readonly unknown[]): boolean {
   for (const row of rows) {
-    if (!fields(row, ['localId', 'savedAt', 'source'], ['backupSavedAt']) || !uuid(row.localId) || !context.documents.has(row.localId)
-      || context.drafts.has(row.localId) || !timestamp(row.savedAt) || !validBackupSavedAt(row.backupSavedAt)) return false;
+    if (!fields(row, ['localId', 'savedAt', 'source'], ['backupSavedAt', 'adoptionOrigins']) || !uuid(row.localId) || !context.documents.has(row.localId)
+      || context.drafts.has(row.localId) || !timestamp(row.savedAt) || !validBackupSavedAt(row.backupSavedAt)
+      || (row.adoptionOrigins !== undefined && !validAdoptionOrigins(row.adoptionOrigins))) return false;
     context.drafts.add(row.localId);
   }
   return true;

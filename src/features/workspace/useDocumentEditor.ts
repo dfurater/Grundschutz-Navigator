@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { downloadBlob } from '@/adapters/browserDownload';
 import type { ReviewApprovalRequest } from '@/adapters/workspaceStore';
 import { isPinnedOscalVersion, type OscalRootKey } from '@/domain/oscalVersionMatrix';
-import type { LocalId, VerbundId, WorkspaceBinding, WorkspaceEnvelope } from '@/domain/workspaceModel';
+import type { AdoptionOrigins, LocalId, VerbundId, WorkspaceBinding, WorkspaceEnvelope } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
 /** Wartezeit nach der letzten Änderung, bevor der Entwurf automatisch gesichert wird. */
@@ -83,6 +83,8 @@ export interface DocumentEditorOptions {
   readonly alignBindings?: (own: readonly WorkspaceBinding[], storedSource: unknown, draftSource: unknown) => WorkspaceBinding[];
   /** Offene Bindungs- oder Formulareingaben sperren die Übernahme eines neueren Stands. */
   readonly hasPendingBindings?: (working: unknown, envelope: WorkspaceEnvelope | undefined) => boolean;
+  /** Herkunftsvermerke neuer Prozesse: Der Autosave schreibt `read()` mit dem Entwurf, ein geladener Entwurf übergibt seine an `load()`. */
+  readonly origins?: { readonly read: () => AdoptionOrigins | undefined; readonly load: (origins: AdoptionOrigins | undefined) => void };
 }
 /**
  * Lebenszyklus eines bearbeitbaren Workspace-Dokuments: Laden von Dokument,
@@ -91,7 +93,7 @@ export interface DocumentEditorOptions {
  * Speichern, Übernahme eines neueren Stands, Export aus dem gespeicherten Stand
  * und Löschung. Was ein Speichern schreibt, bestimmt die Station.
  */
-export function useDocumentEditor<M extends string>({ localId, rootType, sameContent, alignBindings, hasPendingBindings }: DocumentEditorOptions): DocumentEditorCore<M> {
+export function useDocumentEditor<M extends string>({ localId, rootType, sameContent, alignBindings, hasPendingBindings, origins }: DocumentEditorOptions): DocumentEditorCore<M> {
   const { documents, registerAutosave } = useWorkspace();
   const [envelope, setEnvelope] = useState<WorkspaceEnvelope>();
   const [status, setStatus] = useState<DocumentEditorCore<M>['status']>('loading');
@@ -111,8 +113,8 @@ export function useDocumentEditor<M extends string>({ localId, rootType, sameCon
   // das Öffnen liest ihn über die Referenz, damit es den Arbeitsstand nicht zurücksetzt.
   const documentsRef = useRef(documents);
   useEffect(() => { documentsRef.current = documents; }, [documents]);
-  const options = useRef({ rootType, sameContent, alignBindings, hasPendingBindings });
-  useEffect(() => { options.current = { rootType, sameContent, alignBindings, hasPendingBindings }; }, [rootType, sameContent, alignBindings, hasPendingBindings]);
+  const options = useRef({ rootType, sameContent, alignBindings, hasPendingBindings, origins });
+  useEffect(() => { options.current = { rootType, sameContent, alignBindings, hasPendingBindings, origins }; }, [rootType, sameContent, alignBindings, hasPendingBindings, origins]);
 
   const ownBindings = useCallback((all: readonly WorkspaceBinding[], document: WorkspaceEnvelope, draftSource: unknown) => {
     const own = all.filter((binding) => binding.fromLocalId === localId);
@@ -139,6 +141,7 @@ export function useDocumentEditor<M extends string>({ localId, rootType, sameCon
         return;
       }
       const working = draft.value?.source ?? document.value.source;
+      options.current.origins?.load(draft.value?.adoptionOrigins);
       show({ working, envelope: document.value, draftSavedAt: draft.value?.savedAt ?? null, unsaved: false }, bindings.value, draft.value?.source, draftState(draft.value));
       setStatus('ready');
     });
@@ -159,7 +162,7 @@ export function useDocumentEditor<M extends string>({ localId, rootType, sameCon
           const state = latest.current;
           if (!state.unsaved || !state.envelope) return { ok: true as const, value: undefined };
           const snapshot = state.working;
-          const result = await documents.autosaveDraft(localId, state.envelope.savedAt, state.draftSavedAt, snapshot);
+          const result = await documents.autosaveDraft(localId, state.envelope.savedAt, state.draftSavedAt, snapshot, options.current.origins?.read());
           if (!result.ok) {
             setSaveState({ kind: 'failed' });
             return result;
@@ -214,6 +217,7 @@ export function useDocumentEditor<M extends string>({ localId, rootType, sameCon
     }
     if (current.envelope !== before.envelope || current.working !== before.working || current.unsaved || options.current.hasPendingBindings?.(current.working, current.envelope)) return 'blocked';
     if (!current.envelope || !options.current.sameContent(current.envelope.source, current.working)) return 'blocked';
+    options.current.origins?.load(draft.value?.adoptionOrigins);
     show({ working: draft.value?.source ?? document.source, envelope: document, draftSavedAt: draft.value?.savedAt ?? null, unsaved: false }, bindings.value, draft.value?.source, draftState(draft.value));
     setMessage(undefined);
     return 'adopted';

@@ -5,7 +5,7 @@ import type { Class2OscalImportedDocument } from '@/domain/oscalClass2Import';
 import {
   STORAGE_SCHEMA_VERSION, isVerbundName,
   type DocumentState, type LocalId, type VerbundId, type WorkspaceBinding,
-  type WorkspaceDraft, type WorkspaceEnvelope, type WorkspaceMeta, type WorkspaceDocumentSummary,
+  type AdoptionOrigins, type WorkspaceDraft, type WorkspaceEnvelope, type WorkspaceMeta, type WorkspaceDocumentSummary,
   type WorkspaceResult, type WorkspaceVerbund, type WorkspaceRestorePreview, type WorkspaceVerbundRestorePreview,
   type WorkspaceBackupFile, type WorkspaceVerbundBackup,
   type ScopeId, type ScopeSnapshot, type WorkspaceScope, type VerbundWriteExpectation, type ScopeMembershipExpectation,
@@ -27,7 +27,7 @@ import { boundaryItem, buildScopeBoundary, type ScopeBoundaryInput } from '@/dom
 import { normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import { readSspValue } from '@/domain/sspAuthoring';
-import { validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
+import { validAdoptionOrigins, validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
 import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
 import { documentBody } from '@/domain/documentContent';
@@ -692,14 +692,17 @@ export class WorkspaceStore {
     return this.storeDocument(localId, expectedSavedAt, expectedDraftSavedAt, input, { resetBaseline: true });
   }
 
-  async autosaveDraft(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, source: unknown): Promise<WorkspaceResult<WorkspaceDraft>> {
+  /** `adoptionOrigins` wird mit dem Entwurf geschrieben; eine leere Abbildung entfällt. */
+  async autosaveDraft(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, source: unknown, adoptionOrigins?: AdoptionOrigins): Promise<WorkspaceResult<WorkspaceDraft>> {
     try {
       if (enforceClass2ObjectGraphInvariants(source)) reject('WORKSPACE_DRAFT_INVALID');
       if (new TextEncoder().encode(serializeWorkspaceJson(source)).byteLength > CLASS_2_IMPORT_LIMITS.maxBytes) reject('WORKSPACE_DRAFT_INVALID');
+      const origins = adoptionOrigins && Object.keys(adoptionOrigins).length > 0 ? { ...adoptionOrigins } : undefined;
+      if (origins && !validAdoptionOrigins(origins)) reject('WORKSPACE_DRAFT_INVALID');
       const snapshot = structuredClone(source);
       return this.write(async stamp => {
         await this.current(localId, expectedSavedAt, expectedDraftSavedAt);
-        const draft = { localId, source: snapshot, savedAt: stamp };
+        const draft: WorkspaceDraft = { localId, source: snapshot, savedAt: stamp, ...(origins ? { adoptionOrigins: origins } : {}) };
         await this.drafts.put(draft);
         return draft;
       }, true, false);

@@ -63,3 +63,16 @@ it('meldet ein Speichern anderen Tabs, ein Autosave nicht', async () => {
     expect(received).toHaveLength(1);
   } finally { otherTab.close(); }
 });
+
+it('schreibt Herkunftsvermerke mit dem Entwurf und weist fehlerhafte Vermerke ab', async () => {
+  const { store, source } = await setup([]);
+  const [summary] = value(await store.listDocuments(value(await store.listVerbuende()).find(row => row.name === 'Ziel')!.verbundId));
+  const draft = value(await store.getDraft(summary.localId))!;
+  const process = 'aaaaaaaa-0000-4000-8000-0000000000b1';
+  const written = value(await store.autosaveDraft(summary.localId, summary.savedAt, draft.savedAt, { synthetic: 'Übernahme' }, { [process]: source }));
+  expect(value(await store.getDraft(summary.localId))?.adoptionOrigins).toEqual({ [process]: source });
+  const empty = value(await store.autosaveDraft(summary.localId, summary.savedAt, written.savedAt, { synthetic: 'ohne' }, {}));
+  expect(empty).not.toHaveProperty('adoptionOrigins');
+  expect(await store.autosaveDraft(summary.localId, summary.savedAt, empty.savedAt, { synthetic: 'falsch' }, { [process]: 'Quelle' as VerbundId }))
+    .toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_DRAFT_INVALID' } });
+});

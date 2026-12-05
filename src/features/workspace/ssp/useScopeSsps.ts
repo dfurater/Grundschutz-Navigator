@@ -5,7 +5,7 @@ import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import { readSspValue } from '@/domain/sspAuthoring';
 import { SSP_COMPONENT_PATH } from '@/domain/sspProcessEditing';
 import type { ScopeSsp } from '@/domain/sspProcessIdentity';
-import type { LocalId, VerbundId, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
+import type { AdoptionOrigins, LocalId, VerbundId, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import { useGlobalEventListener } from '@/hooks/useGlobalEventListener';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
@@ -33,6 +33,10 @@ export type ScopeSsps = ScopeSspState & {
   readonly readSource: (sourceVerbundId: VerbundId, sourceLocalId: LocalId) => Promise<SourceRead>;
   /** Vermerkt die Herkunft neuer Prozesse dieses Dokuments: den Quellverbund oder `null` für eine eigene Neuanlage. */
   readonly noteOrigin: (uuids: readonly string[], source: VerbundId | null) => void;
+  /** Die Vermerke dieses Dokuments für den Autosave in den Entwurf; `undefined` ohne Vermerk. */
+  readonly origins: () => AdoptionOrigins | undefined;
+  /** Übernimmt die Vermerke eines geladenen Entwurfs; sie ersetzen Vermerke derselben UUID. */
+  readonly loadOrigins: (origins: AdoptionOrigins | undefined) => void;
   /** Ermittelt vor dem Speichern die Quellverbünde der gegenüber dem gespeicherten Stand neuen Geschäftsprozesse. */
   readonly checkAdopted: (working: unknown, storedSource: unknown) => Promise<AdoptionCheck>;
 };
@@ -73,8 +77,8 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
   // Hintergrundaktualisierung: liest neu, ohne den Zustand auf `loading` zu setzen; ein offener Dialog bleibt stehen.
   const [refresh, setRefresh] = useState(0);
   const retry = useCallback(() => setRefresh(value => value + 1), []);
-  // Herkunft neuer Prozesse je Dokument; sie gilt nur, solange dieser Editor geöffnet ist, und entfällt mit dem Verlassen.
-  const origins = useRef(new Map<LocalId, Map<string, VerbundId | null>>());
+  // Herkunft neuer Prozesse je Dokument; der Autosave schreibt sie mit dem Entwurf, ein geladener Entwurf bringt sie zurück.
+  const originMap = useRef(new Map<LocalId, Map<string, VerbundId | null>>());
   const scopeId = verbuende?.find(row => row.verbundId === verbundId)?.scopeId;
   const scope = scopes?.find(row => row.scopeId === scopeId);
   // Ein Ergebnis gilt nur für genau diese Anfrage: Bereich, Mitgliederliste, eigenes Dokument und Neuladeanforderung.
@@ -135,19 +139,28 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
   }, [listVerbuende, documents, scope, verbundId]);
 
   const noteOrigin = useCallback((uuids: readonly string[], source: VerbundId | null) => {
-    const noted = origins.current.get(localId) ?? new Map<string, VerbundId | null>();
+    const noted = originMap.current.get(localId) ?? new Map<string, VerbundId | null>();
     for (const uuid of uuids) noted.set(uuid.toLowerCase(), source);
-    origins.current.set(localId, noted);
+    originMap.current.set(localId, noted);
   }, [localId]);
+
+  const origins = useCallback((): AdoptionOrigins | undefined => {
+    const noted = originMap.current.get(localId);
+    return noted && noted.size > 0 ? Object.fromEntries(noted) : undefined;
+  }, [localId]);
+
+  const loadOrigins = useCallback((loaded: AdoptionOrigins | undefined) => {
+    for (const [uuid, source] of Object.entries(loaded ?? {})) noteOrigin([uuid], source);
+  }, [noteOrigin]);
 
   const checkAdopted = useCallback(async (working: unknown, storedSource: unknown): Promise<AdoptionCheck> => {
     // Nur gespeicherte Geschäftsprozesse gelten als bekannt; eine entfernte technische Component derselben UUID deckt keine Übernahme.
     const known = new Set(processUuids(storedSource));
     const added = processUuids(working).filter(uuid => !known.has(uuid));
     if (added.length === 0) return { sources: [] };
-    const noted = origins.current.get(localId);
+    const noted = originMap.current.get(localId);
     const sources = new Set(added.flatMap(uuid => noted?.get(uuid) ?? []));
-    // Ohne Vermerk (nach Verlassen des Editors oder aus einem Entwurf eines anderen Tabs) ist die Herkunft nicht belegt:
+    // Ohne Vermerk (etwa aus einem Entwurf, der ohne Vermerk gespeichert wurde) ist die Herkunft nicht belegt:
     // Führt ein anderes SSP die UUID, speichert der Editor nicht; sonst ist es eine eigene Neuanlage.
     const unknown = added.filter(uuid => !noted?.has(uuid));
     if (unknown.length === 0) return { sources: [...sources] };
@@ -158,6 +171,6 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
     return ssps.some(ssp => processUuids(ssp.source).some(uuid => unknown.includes(uuid))) ? 'unproven' : { sources: [...sources] };
   }, [listVerbuende, listDocuments, documents, localId]);
 
-  return useMemo(() => ({ ...state, reload, retry, readSource, noteOrigin, checkAdopted }),
-    [state, reload, retry, readSource, noteOrigin, checkAdopted]);
+  return useMemo(() => ({ ...state, reload, retry, readSource, noteOrigin, origins, loadOrigins, checkAdopted }),
+    [state, reload, retry, readSource, noteOrigin, origins, loadOrigins, checkAdopted]);
 }

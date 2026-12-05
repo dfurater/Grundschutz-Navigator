@@ -17,7 +17,7 @@ import type { SspPath } from '@/domain/sspAuthoring';
 import { useCatalog } from '@/hooks/useCatalog';
 import { StorageFailure, UNSAVED_INPUT_CODE, failure } from '@/adapters/workspaceStorageFailure';
 import { useWorkspace } from '@/hooks/useWorkspace';
-import { useDocumentEditor, type DocumentEditorCoreMessage, type DocumentSaveState } from '@/features/workspace/useDocumentEditor';
+import { useDocumentEditor, type DocumentEditorCoreMessage, type DocumentEditorOptions, type DocumentSaveState } from '@/features/workspace/useDocumentEditor';
 import type { AdoptionCheck } from '@/features/workspace/ssp/useScopeSsps';
 import type { PendingImportTarget } from '@/state/workspaceDocuments';
 import type { DecisionParty } from '@/state/processDecisionDrafts';
@@ -83,9 +83,9 @@ const decisionWrites = new Map<LocalId, Promise<WorkspaceEnvelope | undefined>>(
 
 /**
  * Arbeitsstand eines SSP: gezielte Patches, Autosave in den Entwurf und explizites Speichern mit unveränderter Root-UUID. `export-ready` entsteht
- * nur mit bestandenem Schema und bestandener Referenzprüfung; die Baseline ist eine Bindung am Pointer `import-profile.href`, nie ein aufgelöster Verweis. `checkAdopted` lässt das Speichern übernommener Prozesse nur zu, solange ihre Quelle im Anwendungsbereich dieses Verbunds liegt.
+ * nur mit bestandenem Schema und bestandener Referenzprüfung; die Baseline ist eine Bindung am Pointer `import-profile.href`, nie ein aufgelöster Verweis. `checkAdopted` lässt das Speichern übernommener Prozesse nur zu, solange ihre Quelle im Anwendungsbereich dieses Verbunds liegt; `origins` trägt ihre Herkunftsvermerke durch den Entwurf.
  */
-export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown, storedSource: unknown) => Promise<AdoptionCheck>): SspEditor {
+export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown, storedSource: unknown) => Promise<AdoptionCheck>, origins?: DocumentEditorOptions['origins']): SspEditor {
   const { documents, catalogDelivery, registerAutosave } = useWorkspace();
   const catalog = useCatalog();
   const categories = useMemo(() => sspCategoryContext(catalog), [catalog]);
@@ -100,7 +100,7 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
   const pending = documents.importTargets(localId);
   const hasPendingBindings = useCallback((current: unknown, envelope: WorkspaceEnvelope | undefined) =>
     pendingForms.current.size > 0 || effectiveChoice(pending.get(SSP_IMPORT_PROFILE_POINTER), baselineHref(current), envelope) !== undefined, [pending]);
-  const core = useDocumentEditor<SspMessage>({ localId, rootType: 'system-security-plan', sameContent: sameSspContent, hasPendingBindings });
+  const core = useDocumentEditor<SspMessage>({ localId, rootType: 'system-security-plan', sameContent: sameSspContent, hasPendingBindings, origins });
   const { working, stored, change, commit, latest, setMessage, exportWith } = core;
   // Nicht übernommene Bewertungseingaben liegen nur im Formular; der Bereichswechsel bleibt gesperrt, bis sie übernommen oder zurückgesetzt sind.
   useEffect(() => registerAutosave(async () => {

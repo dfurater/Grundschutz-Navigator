@@ -98,6 +98,14 @@ describe('workspace backup structure v7', () => {
     expect(validWorkspaceBackupStructure(mutate(bundle()))).toBe(false);
   });
 
+  it('nimmt Herkunftsvermerke im Entwurf nur als nichtleere Abbildung kleingeschriebener UUIDs an', () => {
+    const withOrigins = (adoptionOrigins: unknown) => ({ ...bundle(), drafts: [{ localId, savedAt: timestamp, source, adoptionOrigins }] });
+    expect(validWorkspaceBackupStructure(withOrigins({ [actionUuid]: verbundId, [partyUuid]: null }))).toBe(true);
+    for (const invalid of [{}, [], { 'AAAAAAAA-0000-4000-8000-0000000000B1': verbundId }, { 'kein-uuid': null }, { [actionUuid]: 'Zweiter Verbund' }]) {
+      expect(validWorkspaceBackupStructure(withOrigins(invalid))).toBe(false);
+    }
+  });
+
   it('akzeptiert historische Stände mit eigenem Root-Typ nach einem Root-Wechsel', () => {
     const backup = bundle();
     const historic = { ...stand, rootType: 'profile' as const };

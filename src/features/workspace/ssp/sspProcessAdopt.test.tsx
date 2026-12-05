@@ -342,7 +342,7 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
     if (leaves) await unassign(seeded.otherVerbundId);
     fireEvent.click(saveButton());
-    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist in diesem Editor nicht vermerkt/, undefined, WAIT)).toBeInTheDocument();
+    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist nicht vermerkt/, undefined, WAIT)).toBeInTheDocument();
     expect(await storedProcess(PROCESS)).toBe(false);
     expect(section.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
   });
@@ -363,24 +363,47 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(components(stored?.source).find(item => item.uuid === PROCESS)?.type).toBe('software');
   });
 
-  it('verwirft Herkunftsvermerke beim Verlassen des Editors und speichert danach eine unbelegte Übernahme nicht', async () => {
-    await assignScope();
-    const section = await open(targetSsp());
-    await adoptFromSecondVerbund(section);
-    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
-    await vi.waitFor(async () => expect(JSON.stringify((await readStore(store => store.getDraft(targetLocalId)))?.source)).toContain(PROCESS), WAIT);
+  /** Wartet, bis der Autosave den übernommenen Prozess samt Vermerk geschrieben hat, und schließt den Editor. */
+  async function leaveAfterAutosave() {
+    await vi.waitFor(async () => expect((await readStore(store => store.getDraft(targetLocalId)))?.adoptionOrigins).toEqual({ [PROCESS]: seeded.otherVerbundId }), WAIT);
     cleanup();
-    // Die ursprüngliche Quelle ist gelöscht und verlässt den Bereich; eine UUID-Kopie im Zielverbund ersetzt sie nicht.
-    await add(seeded.verbundId, sourceSsp());
-    await readStore(store => store.deleteDocument(sourceLocalId));
-    await unassign(seeded.otherVerbundId);
+  }
+
+  async function reopen() {
     renderWorkspaceArea(buildWorkspaceDocumentUrl(seeded.verbundId, targetLocalId), withLoadedCatalog(true));
     const reopened = within(await within(main()).findByRole('region', { name: 'Geschäftsprozesse' }, WAIT));
     expect(await reopened.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
+    return reopened;
+  }
+
+  it('behält den Herkunftsvermerk über das Verlassen des Editors und prüft danach die ursprüngliche Quelle', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    await leaveAfterAutosave();
+    // Die ursprüngliche Quelle verlässt den Bereich; eine UUID-Kopie im Zielverbund ersetzt sie nicht.
+    await add(seeded.verbundId, sourceSsp());
+    await readStore(store => store.deleteDocument(sourceLocalId));
+    await unassign(seeded.otherVerbundId);
+    const reopened = await reopen();
     fireEvent.click(saveButton());
-    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist in diesem Editor nicht vermerkt/, undefined, WAIT)).toBeInTheDocument();
+    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
     expect(await storedProcess(PROCESS)).toBe(false);
     expect(reopened.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+  });
+
+  it('speichert eine Übernahme nach erneutem Öffnen, auch wenn ein SSP in einem anderen Anwendungsbereich dieselbe UUID führt', async () => {
+    await assignScope();
+    const third = await readStore(store => store.createVerbund('Dritter Verbund'));
+    const other = await readStore(store => store.createScope('Landesamt Süd'));
+    await readStore(store => store.assignVerbuende(other.scopeId, { scopeSavedAt: other.savedAt, verbuende: [{ verbundId: third.verbundId, savedAt: third.savedAt }] }));
+    await add(third.verbundId, sourceSsp());
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    await leaveAfterAutosave();
+    await reopen();
+    fireEvent.click(saveButton());
+    await vi.waitFor(async () => expect(await storedProcess(PROCESS)).toBe(true), WAIT);
   });
 
   it('speichert nach einem Restore in einem anderen Tab nicht über den wiederhergestellten Stand und behält den Arbeitsstand', async () => {

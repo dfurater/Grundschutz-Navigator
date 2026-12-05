@@ -43,7 +43,7 @@ const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
   'patch-failed': 'Die Änderung passt nicht zur Struktur des Dokuments und wurde nicht übernommen.',
   'catalog-locked': 'Der gebundene Katalogstand gibt das Speichern nicht frei; das SSP wurde nicht gespeichert.',
   'adopt-scope-moved': 'Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund, der nicht mehr dem Anwendungsbereich dieses Verbunds angehört. Den Prozess entfernen oder die Zuordnung prüfen; der Arbeitsstand bleibt erhalten.',
-  'adopt-scope-unproven': 'Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist in diesem Editor nicht vermerkt, etwa nach erneutem Öffnen oder aus einem Entwurf eines anderen Tabs. Den Prozess entfernen und erneut übernehmen; der Arbeitsstand bleibt erhalten.',
+  'adopt-scope-unproven': 'Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist nicht vermerkt. Den Prozess entfernen und erneut übernehmen; der Arbeitsstand bleibt erhalten.',
   'adopt-scope-unreadable': 'Nicht gespeichert: Die Bereichszuordnung übernommener Prozesse ließ sich nicht lesen; der Arbeitsstand bleibt erhalten.',
 };
 
@@ -96,7 +96,9 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
   const localId = document.localId as LocalId;
   const { verbundId, name: verbundName } = view.verbund;
   const scopeSsps = useScopeSsps(verbundId as VerbundId, localId);
-  const editor = useSspEditor(localId, scopeSsps.checkAdopted);
+  const { origins: readOrigins, loadOrigins } = scopeSsps;
+  const origins = useMemo(() => ({ read: readOrigins, load: loadOrigins }), [readOrigins, loadOrigins]);
+  const editor = useSspEditor(localId, scopeSsps.checkAdopted, origins);
   const options = useImportTargets(view);
   const controls = useBaselineControls(view.verbund.verbundId as VerbundId, editor.baseline, document.catalogPin);
   const [confirming, setConfirming] = useState(false);
