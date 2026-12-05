@@ -42,7 +42,7 @@ const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
   'component-referenced': 'Die Komponente bleibt: Eine Umsetzungsaussage verweist auf sie.',
   'patch-failed': 'Die Änderung passt nicht zur Struktur des Dokuments und wurde nicht übernommen.',
   'catalog-locked': 'Der gebundene Katalogstand gibt das Speichern nicht frei; das SSP wurde nicht gespeichert.',
-  'adopt-scope-changed': 'Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund, der nicht mehr dem Anwendungsbereich dieses Verbunds angehört. Den Prozess entfernen oder die Zuordnung prüfen; der Arbeitsstand bleibt erhalten.',
+  'adopt-scope-changed': 'Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund, der nicht mehr dem Anwendungsbereich dieses Verbunds angehört, oder ein Verbund außerhalb des Anwendungsbereichs führt ihn ebenfalls. Den Prozess entfernen und erneut übernehmen oder die Zuordnung prüfen; der Arbeitsstand bleibt erhalten.',
   'adopt-scope-unreadable': 'Nicht gespeichert: Die Bereichszuordnung übernommener Prozesse ließ sich nicht lesen; der Arbeitsstand bleibt erhalten.',
 };
 

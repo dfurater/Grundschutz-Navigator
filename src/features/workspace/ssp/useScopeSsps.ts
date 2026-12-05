@@ -37,9 +37,6 @@ export type ScopeSsps = ScopeSspState & {
   readonly checkAdopted: (working: unknown, storedSource: unknown) => Promise<AdoptionCheck>;
 };
 
-/** Herkunft neuer Prozesse je Dokument im Arbeitsspeicher des Tabs; sie überdauert das Aushängen der Station. */
-const origins = new Map<LocalId, Map<string, VerbundId | null>>();
-
 /** Kleingeschriebene UUIDs der Components eines SSP, wahlweise nur der Geschäftsprozesse. */
 function componentUuids(source: unknown, processesOnly = false): string[] {
   return readArray(readSspValue(source, SSP_COMPONENT_PATH)).flatMap(item =>
@@ -76,6 +73,8 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
   // Hintergrundaktualisierung: liest neu, ohne den Zustand auf `loading` zu setzen; ein offener Dialog bleibt stehen.
   const [refresh, setRefresh] = useState(0);
   const retry = useCallback(() => setRefresh(value => value + 1), []);
+  // Herkunft neuer Prozesse je Dokument; sie gilt nur, solange dieser Editor geöffnet ist, und entfällt mit dem Verlassen.
+  const origins = useRef(new Map<LocalId, Map<string, VerbundId | null>>());
   const scopeId = verbuende?.find(row => row.verbundId === verbundId)?.scopeId;
   const scope = scopes?.find(row => row.scopeId === scopeId);
   // Ein Ergebnis gilt nur für genau diese Anfrage: Bereich, Mitgliederliste, eigenes Dokument und Neuladeanforderung.
@@ -84,7 +83,8 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
   // Ein anderer Tab kann SSPs oder Zuordnungen geändert haben: Er meldet jedes Schreiben, und beim Zurückkehren wird ebenfalls neu gelesen.
   useGlobalEventListener('window', 'focus', retry);
   useGlobalEventListener('document', 'visibilitychange', () => { if (document.visibilityState === 'visible') retry(); });
-  useEffect(() => onWorkspaceChange(retry), [retry]);
+  // Ohne Bereich gibt es nichts neu zu lesen; eine Zuordnung aus einem anderen Tab erreicht den Tab erst über das Inventar.
+  useEffect(() => onWorkspaceChange(scope ? retry : () => refreshLatest.current()), [retry, scope]);
 
   useEffect(() => {
     if (!scope || !verbuende) return;
@@ -135,18 +135,18 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
   }, [listVerbuende, documents, scope, verbundId]);
 
   const noteOrigin = useCallback((uuids: readonly string[], source: VerbundId | null) => {
-    const noted = origins.get(localId) ?? new Map<string, VerbundId | null>();
+    const noted = origins.current.get(localId) ?? new Map<string, VerbundId | null>();
     for (const uuid of uuids) noted.set(uuid.toLowerCase(), source);
-    origins.set(localId, noted);
+    origins.current.set(localId, noted);
   }, [localId]);
 
   const checkAdopted = useCallback(async (working: unknown, storedSource: unknown): Promise<AdoptionCheck> => {
     const known = new Set(componentUuids(storedSource));
     const added = componentUuids(working, true).filter(uuid => !known.has(uuid));
     if (added.length === 0) return { sources: [] };
-    const noted = origins.get(localId);
+    const noted = origins.current.get(localId);
     const sources = new Set(added.flatMap(uuid => noted?.get(uuid) ?? []));
-    // Ohne Vermerk (nach Neuladen der Seite oder aus einem Entwurf eines anderen Tabs) gilt als Quelle ein SSP, das die UUID führt.
+    // Ohne Vermerk (nach Verlassen des Editors oder aus einem Entwurf eines anderen Tabs) gilt jedes SSP, das die UUID führt, als mögliche Quelle.
     const unknown = added.filter(uuid => !noted?.has(uuid));
     if (unknown.length === 0) return { sources: [...sources] };
     const members = await listVerbuende();
@@ -157,9 +157,9 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
     for (const uuid of unknown) {
       const holders = ssps.filter(ssp => componentUuids(ssp.source, true).includes(uuid));
       if (holders.length === 0) continue;
-      const inScope = holders.find(ssp => own !== undefined && ssp.scopeId === own);
-      if (!inScope) return 'moved';
-      sources.add(inScope.verbundId as VerbundId);
+      // Führt auch ein Verbund außerhalb des Bereichs die UUID, ist die Herkunft nicht eindeutig: abweisen statt raten.
+      if (holders.some(ssp => own === undefined || ssp.scopeId !== own)) return 'moved';
+      for (const holder of holders) sources.add(holder.verbundId as VerbundId);
     }
     return { sources: [...sources] };
   }, [listVerbuende, listDocuments, documents, verbundId, localId]);
