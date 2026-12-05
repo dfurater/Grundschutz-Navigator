@@ -406,6 +406,38 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     await vi.waitFor(async () => expect(await storedProcess(PROCESS)).toBe(true), WAIT);
   });
 
+  it('prüft die Quelle einer erneuten Übernahme, auch wenn die Prozess-UUID bereits gespeichert ist', async () => {
+    await assignScope();
+    const section = await open(withSourceProcess(targetSsp()));
+    const row = within((await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).closest('details')!);
+    fireEvent.click(row.getByRole('button', { name: 'Prozess entfernen…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Prozess entfernen' }));
+    await vi.waitFor(() => expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull(), WAIT);
+    await adoptFromSecondVerbund(section);
+    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+    const before = (await readStore(store => store.getDocument(targetLocalId)))?.savedAt;
+    await unassign(seeded.otherVerbundId);
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
+    expect((await readStore(store => store.getDocument(targetLocalId)))?.savedAt).toBe(before);
+  });
+
+  it('bindet eine gespeicherte Übernahme nicht dauerhaft an ihren Quellverbund', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    fireEvent.click(saveButton());
+    await vi.waitFor(async () => expect(await storedProcess(PROCESS)).toBe(true), WAIT);
+    await unassign(seeded.otherVerbundId);
+    await vi.waitFor(() => expect(section.getByRole('button', { name: 'Geschäftsprozess hinzufügen' })).toBeEnabled(), WAIT);
+    fireEvent.click(section.getByRole('button', { name: 'Geschäftsprozess hinzufügen' }));
+    fireEvent.click(saveButton());
+    await vi.waitFor(async () => {
+      const stored = await readStore(store => store.getDocument(targetLocalId));
+      expect(components(stored?.source)).toHaveLength(components(targetSsp()).length + 2);
+    }, WAIT);
+  });
+
   it('speichert nach einem Restore in einem anderen Tab nicht über den wiederhergestellten Stand und behält den Arbeitsstand', async () => {
     await assignScope();
     const section = await open(targetSsp());

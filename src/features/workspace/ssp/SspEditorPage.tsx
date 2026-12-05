@@ -98,7 +98,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
   const scopeSsps = useScopeSsps(verbundId as VerbundId, localId);
   const { origins: readOrigins, loadOrigins } = scopeSsps;
   const origins = useMemo(() => ({ read: readOrigins, load: loadOrigins }), [readOrigins, loadOrigins]);
-  const editor = useSspEditor(localId, scopeSsps.checkAdopted, origins);
+  const editor = useSspEditor(localId, scopeSsps.beginAdoption, origins);
   const options = useImportTargets(view);
   const controls = useBaselineControls(view.verbund.verbundId as VerbundId, editor.baseline, document.catalogPin);
   const [confirming, setConfirming] = useState(false);

@@ -18,7 +18,7 @@ import { useCatalog } from '@/hooks/useCatalog';
 import { StorageFailure, UNSAVED_INPUT_CODE, failure } from '@/adapters/workspaceStorageFailure';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useDocumentEditor, type DocumentEditorCoreMessage, type DocumentEditorOptions, type DocumentSaveState } from '@/features/workspace/useDocumentEditor';
-import type { AdoptionCheck } from '@/features/workspace/ssp/useScopeSsps';
+import type { AdoptionCheck, AdoptionRound } from '@/features/workspace/ssp/useScopeSsps';
 import type { PendingImportTarget } from '@/state/workspaceDocuments';
 import type { DecisionParty } from '@/state/processDecisionDrafts';
 
@@ -83,9 +83,9 @@ const decisionWrites = new Map<LocalId, Promise<WorkspaceEnvelope | undefined>>(
 
 /**
  * Arbeitsstand eines SSP: gezielte Patches, Autosave in den Entwurf und explizites Speichern mit unveränderter Root-UUID. `export-ready` entsteht
- * nur mit bestandenem Schema und bestandener Referenzprüfung; die Baseline ist eine Bindung am Pointer `import-profile.href`, nie ein aufgelöster Verweis. `checkAdopted` lässt das Speichern übernommener Prozesse nur zu, solange ihre Quelle im Anwendungsbereich dieses Verbunds liegt; `origins` trägt ihre Herkunftsvermerke durch den Entwurf.
+ * nur mit bestandenem Schema und bestandener Referenzprüfung; die Baseline ist eine Bindung am Pointer `import-profile.href`, nie ein aufgelöster Verweis. `beginAdoption` lässt das Speichern übernommener Prozesse nur zu, solange ihre Quelle im Anwendungsbereich dieses Verbunds liegt; `origins` trägt ihre Herkunftsvermerke durch den Entwurf.
  */
-export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown, storedSource: unknown) => Promise<AdoptionCheck>, origins?: DocumentEditorOptions['origins']): SspEditor {
+export function useSspEditor(localId: LocalId, beginAdoption?: () => AdoptionRound, origins?: DocumentEditorOptions['origins']): SspEditor {
   const { documents, catalogDelivery, registerAutosave } = useWorkspace();
   const catalog = useCatalog();
   const categories = useMemo(() => sspCategoryContext(catalog), [catalog]);
@@ -149,6 +149,8 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
 
   const commitSsp = useCallback(async (rebind: boolean) => {
     if (pendingForms.current.size) { setMessage('target-form-pending'); return { ok: false as const, code: UNSAVED_INPUT_CODE }; }
+    // Die Vermerke gehören zu genau dem Arbeitsstand, den dieses Speichern schreibt.
+    const round = beginAdoption?.();
     const result = await commit(latest.current.working, async (storedSource, snapshot) => {
       const importedFailure = validateSspTargets(storedSource, categories);
       if (importedFailure) { setMessage('target-invalid'); return { ok: false, code: importedFailure.code }; }
@@ -157,7 +159,7 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
       const targets = sameSspContent(storedSource, snapshot) ? { ok: true as const, source: snapshot } : prepareSspTargets(snapshot, categories, { allowInvalidProcessDraft: rebind });
       if (!targets.ok) { setMessage('target-invalid'); return targets; }
       snapshot = targets.source;
-      const adopted = checkAdopted ? await checkAdopted(snapshot, storedSource) : { sources: [] };
+      const adopted: AdoptionCheck = round ? await round.check(snapshot, storedSource) : { sources: [] };
       if (typeof adopted === 'string') { setMessage(`adopt-scope-${adopted}`); return { ok: false, code: `SSP_PROCESS_ADOPT_SCOPE_${adopted.toUpperCase()}` }; }
       const blocker = sspSaveBlocker(snapshot);
       if (blocker) return { ok: false, code: blocker.code };
@@ -172,6 +174,7 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
       const ready = !processFailure && schema.status === 'passed' && sspReadinessBlocker(source) === undefined;
       return { ok: true, source, documentState: ready ? 'export-ready' : 'draft', bindings, adoptionSources: adopted.sources };
     }, (saved, savedAt) => {
+      round?.settle();
       const written = saved.find((binding) => binding.pointer === SSP_IMPORT_PROFILE_POINTER);
       const open = pending.get(SSP_IMPORT_PROFILE_POINTER);
       if (!open) return;
@@ -189,7 +192,7 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
     if (refused) setMessage(refused);
     else if (result.ok && result.documentState === 'draft') setMessage('saved-as-draft');
     return result;
-  }, [bindings, categories, catalogDelivery, checkAdopted, commit, documents, latest, pending, setMessage, stored]);
+  }, [beginAdoption, bindings, categories, catalogDelivery, commit, documents, latest, pending, setMessage, stored]);
 
   const save = useCallback(async () => { await commitSsp(false); }, [commitSsp]);
   // Ein offener Entwurf wird dabei mitgespeichert: Er ist sonst unter der Sperre nicht mehr zu sichern.
