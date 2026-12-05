@@ -171,6 +171,17 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     expect(adoptProcess(source, U1, targetSsp())).toMatchObject({ ok: false, code: 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', subject: LOC });
   });
 
+  it('nennt eine direkt in process-owner genannte fehlende Partei, bei transitiven Fehlern keine', () => {
+    const missing = sourceSsp();
+    metadata(missing).parties = parties(missing).filter(party => party.uuid !== PF);
+    expect(adoptProcess(missing, U1, targetSsp())).toMatchObject({ ok: false, code: 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', subject: PF });
+    const transitive = sourceSsp();
+    metadata(transitive).parties = parties(transitive).filter(party => party.uuid !== PO);
+    const result = adoptProcess(transitive, U1, targetSsp());
+    expect(result).toMatchObject({ ok: false, code: 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED' });
+    expect(result.ok || result.subject).toBeUndefined();
+  });
+
   it('prüft das Ergebnis mit dem Kategoriekontext, wenn das Ziel kategorisierte Zielobjekte führt', () => {
     const source = sourceSsp('1.2.2', true);
     (components(source)[0].props as JsonObject[]).push({ ns, name: 'process-priority', value: '2' });

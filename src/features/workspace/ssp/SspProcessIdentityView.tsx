@@ -9,14 +9,17 @@ export function identityOf(identities: Identities, process: ProcessProtection): 
   return process.uuid ? identities?.get(process.uuid.toLowerCase()) : undefined;
 }
 
-export function IdentityChips({ identity }: Readonly<{ identity?: ProcessIdentity }>) {
-  if (!identity) return null;
+function multiText(identity: ProcessIdentity): string {
   const verbunde = new Set(identity.descriptions.map(description => description.verbundId)).size;
   const count = new Set(identity.descriptions.map(description => description.localId)).size;
-  const multi = verbunde === count ? `In ${count} Verbünden beschrieben` : `In ${count} SSPs beschrieben`;
+  return verbunde === count ? `In ${count} Verbünden beschrieben` : `In ${count} SSPs beschrieben`;
+}
+
+export function IdentityChips({ identity }: Readonly<{ identity?: ProcessIdentity }>) {
+  if (!identity) return null;
   const main = {
     'identity-conflict': { text: 'Identitätskonflikt', tone: 'error' },
-    multi: { text: multi, tone: 'complete' },
+    multi: { text: multiText(identity), tone: 'complete' },
     single: { text: 'Einzeln beschrieben', tone: 'neutral' },
   }[identity.state] as { text: string; tone: 'error' | 'complete' | 'neutral' };
   return <>
@@ -53,7 +56,7 @@ export function IdentityBlock({ identity }: Readonly<{ identity?: ProcessIdentit
         <StatusChip text={CONFLICT_CHIPS[identity.conflict ?? 'objectives']} tone="error" /></p>
       <p>{conflictText(identity)}</p>
     </div>}
-    {identity.state === 'multi' && <p className="text-sm">Beschrieben in {[...new Map<string, string>(identity.descriptions.map(description => [description.verbundId, description.verbundName])).values()].join(', ')}</p>}
+    {identity.state === 'multi' && <p className="flex flex-wrap items-center gap-2 text-sm"><StatusChip text={multiText(identity)} tone="complete" />{[...new Map<string, string>(identity.descriptions.map(description => [description.verbundId, description.verbundName])).values()].join(', ')}</p>}
     {identity.possibleDuplicate && <p className="text-sm">Mögliche Dublette: Ein anderer Prozess im Anwendungsbereich trägt dieselbe Prozess-ID oder denselben Namen.</p>}
   </div>;
 }

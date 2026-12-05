@@ -78,7 +78,7 @@ function componentUuids(source: unknown): string[] {
     isJsonObject(item) && typeof item.uuid === 'string' ? [item.uuid.toLowerCase()] : []);
 }
 
-export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, onAdopt, onClose }: Readonly<{
+export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, sameScope, onAdopt, onClose }: Readonly<{
   targetName: string;
   scopeName: string;
   others: readonly ScopeSsp[];
@@ -87,6 +87,8 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   categories?: TargetCategoryContext;
   /** Wendet die Übernahme auf den Arbeitsstand an; `false`, wenn der Editor sie abgewiesen hat. */
   onAdopt: (source: unknown, uuids: readonly string[]) => boolean;
+  /** Prüft die Zuordnung von Ziel- und Quellverbund frisch vor dem Anwenden. */
+  sameScope: (sourceVerbundId: string) => Promise<boolean>;
   onClose: () => void;
 }>) {
   const options = sspOptions(others);
@@ -103,11 +105,21 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     setFailure(undefined);
     setSelected(current => checked ? [...current, uuid] : current.filter(value => value !== uuid));
   };
-  const confirm = () => {
-    if (!source || selected.length === 0) return;
+  // Eine in einem anderen Tab entfernte Quellzeile bleibt nicht unsichtbar ausgewählt.
+  const chosen = selected.filter(uuid => processes.some(process => process.uuid === uuid));
+  const [checking, setChecking] = useState(false);
+  const confirm = async () => {
+    if (!source || chosen.length === 0 || checking) return;
+    setChecking(true);
+    const member = await sameScope(source.verbundId);
+    setChecking(false);
+    if (!member) {
+      setFailure({ title: 'Zuordnung geändert', text: 'Ziel- oder Quellverbund gehört nicht mehr diesem Anwendungsbereich an.' });
+      return;
+    }
     let result: ProcessAdoptResult;
     try {
-      result = adoptProcesses(source.source, selected, working, categories);
+      result = adoptProcesses(source.source, chosen, working, categories);
     } catch {
       setFailure({ title: 'Arbeitsstand nicht auswertbar', text: 'Der Arbeitsstand dieses SSP ließ sich für die Übernahme nicht lesen.' });
       return;
@@ -117,11 +129,11 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
       setFailure(adoptFailureText(result, description ? processName(description) : result.processUuid));
       return;
     }
-    if (onAdopt(source.source, selected)) onClose();
+    if (onAdopt(source.source, chosen)) onClose();
     else setFailure({ title: 'Arbeitsstand geändert', text: 'Der Arbeitsstand hat die Übernahme abgewiesen.' });
   };
   return <ConfirmDialog open form title={`Prozess aus anderem Verbund übernehmen · Ziel: ${targetName}`} confirmLabel="Prozess übernehmen" confirmVariant="primary"
-    confirmDisabled={!source || selected.length === 0} onCancel={onClose} onConfirm={confirm}>
+    confirmDisabled={!source || chosen.length === 0 || checking} onCancel={onClose} onConfirm={() => { void confirm(); }}>
     <div className="min-w-0 space-y-3 text-[var(--color-text-primary)]">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="min-w-0 space-y-1 max-sm:hidden">

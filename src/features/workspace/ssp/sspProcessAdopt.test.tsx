@@ -53,6 +53,13 @@ async function assignScope() {
   await readStore(store => store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: verbuende.map(({ verbundId, savedAt }) => ({ verbundId, savedAt })) }));
 }
 
+/** Löst den Verbund aus seinem Anwendungsbereich, wie es ein anderer Tab täte. */
+async function unassign(verbundId: VerbundId) {
+  const [scope] = await readStore(store => store.listScopes());
+  const verbund = (await readStore(store => store.listVerbuende())).find(row => row.verbundId === verbundId)!;
+  await readStore(store => store.changeVerbundScope(verbundId, { scopeId: scope.scopeId, savedAt: scope.savedAt }, null, verbund.savedAt));
+}
+
 let sourceLocalId: LocalId;
 async function open(target: unknown) {
   sourceLocalId = (await add(seeded.otherVerbundId, sourceSsp())).localId;
@@ -62,14 +69,20 @@ async function open(target: unknown) {
   return section;
 }
 
-async function adoptFromSecondVerbund(section: Awaited<ReturnType<typeof open>>) {
+async function chooseFromSecondVerbund(section: Awaited<ReturnType<typeof open>>) {
   const button = await section.findByRole('button', { name: 'Prozess übernehmen…' }, WAIT);
   await vi.waitFor(() => expect(button).toBeEnabled(), WAIT);
   fireEvent.click(button);
   const dialog = within(await screen.findByRole('alertdialog'));
   fireEvent.change(dialog.getByRole('combobox', { name: 'Quellverbund' }), { target: { value: (dialog.getByRole('option', { name: 'Zweiter Verbund' }) as HTMLOptionElement).value } });
   fireEvent.click(dialog.getByRole('checkbox', { name: /Beispielantrag bearbeiten/ }));
+  return dialog;
+}
+
+async function adoptFromSecondVerbund(section: Awaited<ReturnType<typeof open>>) {
+  const dialog = await chooseFromSecondVerbund(section);
   fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
+  await vi.waitFor(() => expect(screen.queryByRole('alertdialog') === null || dialog.queryByRole('alert') !== null).toBe(true), WAIT);
   return dialog;
 }
 
@@ -105,6 +118,27 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(alert).toHaveTextContent('Es wurde nichts geändert.');
     fireEvent.click(dialog.getByRole('button', { name: 'Abbrechen' }));
     expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
+  });
+
+  it('übernimmt nicht, wenn der Quellverbund inzwischen einem anderen Anwendungsbereich angehört', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    const dialog = await chooseFromSecondVerbund(section);
+    await unassign(seeded.otherVerbundId);
+    fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
+    expect(await dialog.findByRole('alert', undefined, WAIT)).toHaveTextContent('Zuordnung geändert');
+    fireEvent.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
+  });
+
+  it('liest die Verbundzuordnung neu, wenn der geöffnete Verbund in einem anderen Tab aus dem Anwendungsbereich gelöst wurde', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await vi.waitFor(() => expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeEnabled(), WAIT);
+    await unassign(seeded.verbundId);
+    fireEvent.focus(globalThis as unknown as Window);
+    expect(await section.findByText(/Dieser Verbund ist keinem Anwendungsbereich zugeordnet/, undefined, WAIT)).toBeInTheDocument();
+    expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeDisabled();
   });
 
   it('bietet ohne Anwendungsbereich keine Übernahme an und nennt den Grund', async () => {

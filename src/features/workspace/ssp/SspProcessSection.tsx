@@ -366,6 +366,6 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
       Identität über den Arbeitsstand dieses SSP und die gespeicherten übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
     </p>}
     {adopting && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.others}
-      working={editor.working} categories={editor.categories} onAdopt={adopt} onClose={() => setAdopting(false)} />}
+      working={editor.working} categories={editor.categories} sameScope={scope.sameScope} onAdopt={adopt} onClose={() => setAdopting(false)} />}
   </FormSection>;
 }
