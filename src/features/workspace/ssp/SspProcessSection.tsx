@@ -8,7 +8,8 @@ import { isJsonObject, readArray, readString } from '@/domain/jsonGuards';
 import { isOscalUuid } from '@/domain/identifierQuery';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import { addSspItem, readSspValue, removeSspComponent, SspPatchError } from '@/domain/sspAuthoring';
-import { adoptProcesses, type ProcessIdentity } from '@/domain/sspProcessIdentity';
+import { adoptProcesses, type ProcessIdentity, type ScopeSsp } from '@/domain/sspProcessIdentity';
+import type { VerbundId } from '@/domain/workspaceModel';
 import { PROCESS_GOALS, PROCESS_GOAL_KEYS, PROCESS_OWNER_ROLE, readProcessDraft, rebaseProcessCategories, SSP_COMPONENT_PATH, writeProcessDraft, type ProcessDraft } from '@/domain/sspProcessEditing';
 import { deriveSspProcessProtection, isProcessProtectionBlocker, type ProcessProtection, type SspProcessProtection } from '@/domain/sspProcessProtection';
 import { targetProps } from '@/domain/sspTargetObjects';
@@ -328,13 +329,13 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
     if (!process.uuid) return process.path;
     return occurrence > 0 ? `${process.uuid}#${occurrence}` : process.uuid;
   };
-  const adopt = (source: unknown, uuids: readonly string[]) => {
+  const adopt = (source: ScopeSsp, uuids: readonly string[]) => {
     const applied = editor.apply(current => {
-      const result = adoptProcesses(source, uuids, current, editor.categories);
+      const result = adoptProcesses(source.source, uuids, current, editor.categories);
       if (!result.ok) throw new SspPatchError(result.code);
       return result.source;
     });
-    if (applied) setAdded(uuids[0]);
+    if (applied) { scope.noteOrigin(uuids, source.verbundId as VerbundId); setAdded(uuids[0]); }
     return applied;
   };
   return <FormSection title="Geschäftsprozesse" count={protection.processes.length} action={
@@ -344,7 +345,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
           const uuid = crypto.randomUUID();
           if (editor.apply(source => addSspItem(source, SSP_COMPONENT_PATH, {
             uuid, type: BUSINESS_PROCESS_COMPONENT_TYPE, status: { state: 'under-development' },
-          }))) setAdded(uuid);
+          }))) { scope.noteOrigin([uuid], null); setAdded(uuid); }
         }}>Geschäftsprozess hinzufügen</Button>
       </span>
     }>
@@ -367,9 +368,9 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
         ))}
       </div>}
     {scope.status === 'ready' && <p className="text-xs text-[var(--color-text-secondary)]">
-      Identität über den Arbeitsstand dieses SSP und die {scope.stale ? 'zuletzt gelesenen' : 'gespeicherten'} übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
+      {scope.refreshing && !scope.stale && 'Wird aktualisiert… '}Identität über den Arbeitsstand dieses SSP und die {scope.stale ? 'zuletzt gelesenen' : 'gespeicherten'} übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
     </p>}
     {adopting && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.others}
-      working={editor.working} categories={editor.categories} sameScope={scope.sameScope} stale={scope.stale} onRetry={scope.retry} onAdopt={adopt} onClose={() => setAdopting(false)} />}
+      working={editor.working} categories={editor.categories} readSource={scope.readSource} stale={scope.stale} onRetry={scope.retry} onAdopt={adopt} onClose={() => setAdopting(false)} />}
   </FormSection>;
 }

@@ -8,7 +8,8 @@ import type { TargetCategoryContext } from '@/domain/sspTargetObjects';
 import { adoptProcesses, describeProcesses, type ProcessAdoptResult, type ProcessDescription, type ScopeSsp } from '@/domain/sspProcessIdentity';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { ProcessSelect, StatusChip } from '@/features/workspace/ssp/SspProcessFields';
-import type { ScopeCheck } from '@/features/workspace/ssp/useScopeSsps';
+import type { LocalId, VerbundId } from '@/domain/workspaceModel';
+import type { SourceRead } from '@/features/workspace/ssp/useScopeSsps';
 
 type Failure = Extract<ProcessAdoptResult, { ok: false }>;
 
@@ -17,17 +18,11 @@ const TERM = 'text-[var(--color-text-secondary)]';
 const FACTS = 'grid gap-x-4 gap-y-1 sm:grid-cols-[12rem_minmax(0,1fr)]';
 const CHOICE = 'flex min-h-touch cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-60 has-checked:bg-[var(--color-accent-soft)]';
 const CHOICE_INPUT = `shrink-0 accent-[var(--color-accent-default)] ${FOCUS_RING}`;
-const SCOPE_FAILURES = {
-  unreadable: { title: 'Zuordnung nicht lesbar', text: 'Die Verbundzuordnung ließ sich nicht aus dem Speicher lesen.' },
+const READ_FAILURES = {
+  unreadable: { title: 'Zuordnung oder Quelle nicht lesbar', text: 'Verbundzuordnung oder Quell-SSP ließen sich nicht aus dem Speicher lesen.' },
   moved: { title: 'Zuordnung geändert', text: 'Ziel- oder Quellverbund gehört nicht mehr diesem Anwendungsbereich an.' },
-  stale: { title: 'Quellstand nicht lesbar', text: 'Die Quell-SSPs ließen sich nicht erneut lesen; der angezeigte Stand ist nicht aktuell geprüft.' },
+  missing: { title: 'Quelle geändert', text: 'Das Quell-SSP oder ein ausgewählter Prozess ist inzwischen nicht mehr vorhanden.' },
 } as const;
-
-/** Ergebnis der Zuordnungsprüfung; ein währenddessen gescheitertes Lesen lässt den Quellstand ungeprüft. */
-function scopeFailure(member: ScopeCheck, stale: boolean) {
-  if (member !== 'same') return SCOPE_FAILURES[member];
-  return stale ? SCOPE_FAILURES.stale : undefined;
-}
 const GOAL_LETTERS = { confidentiality: 'C', integrity: 'I', availability: 'A' } as const;
 const VALUE_LABELS = { normal: 'normal', hoch: 'hoch', unknown: 'offen', conflict: 'Konflikt' } as const;
 
@@ -91,7 +86,7 @@ function componentUuids(source: unknown): string[] {
     isJsonObject(item) && typeof item.uuid === 'string' ? [item.uuid.toLowerCase()] : []);
 }
 
-export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, sameScope, stale, onRetry, onAdopt, onClose }: Readonly<{
+export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, readSource, stale, onRetry, onAdopt, onClose }: Readonly<{
   targetName: string;
   scopeName: string;
   others: readonly ScopeSsp[];
@@ -99,9 +94,9 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   /** Kategoriekontext des Editors, damit die Vorprüfung dieselben Projektregeln anwendet wie das Anwenden. */
   categories?: TargetCategoryContext;
   /** Wendet die Übernahme auf den Arbeitsstand an; `false`, wenn der Editor sie abgewiesen hat. */
-  onAdopt: (source: unknown, uuids: readonly string[]) => boolean;
-  /** Prüft die Zuordnung von Ziel- und Quellverbund frisch vor dem Anwenden. */
-  sameScope: (sourceVerbundId: string) => Promise<ScopeCheck>;
+  onAdopt: (source: ScopeSsp, uuids: readonly string[]) => boolean;
+  /** Liest Zuordnung von Ziel- und Quellverbund und das Quell-SSP frisch vor dem Anwenden. */
+  readSource: (sourceVerbundId: VerbundId, sourceLocalId: LocalId) => Promise<SourceRead>;
   /** Das letzte Lesen der Quell-SSPs ist gescheitert; die angezeigten Quellen sind nicht aktuell geprüft. */
   stale: boolean;
   /** Liest die Quell-SSPs erneut, ohne den Dialog zu schließen. */
@@ -123,9 +118,6 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     const current = attempt;
     return () => { current.current += 1; };
   }, []);
-  // Die Bestätigung liest nach der Zuordnungsprüfung den dann aktuellen Quellstand, nicht den beim Klick.
-  const latest = useRef({ others, stale });
-  useEffect(() => { latest.current = { others, stale }; }, [others, stale]);
   const choose = (id: string) => { attempt.current += 1; setSourceId(id); setSelected([]); setFailure(undefined); };
   const toggle = (uuid: string, checked: boolean) => {
     attempt.current += 1;
@@ -139,18 +131,13 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     if (!source || chosen.length === 0 || checking || stale) return;
     const mine = ++attempt.current;
     setChecking(true);
-    const member = await sameScope(source.verbundId);
+    // Übernommen wird aus dem hier frisch gelesenen Quell-SSP, unabhängig vom Stand des Hintergrundlesens.
+    const fresh = await readSource(source.verbundId as VerbundId, source.localId as LocalId);
     setChecking(false);
     if (mine !== attempt.current) return;
-    const stop = scopeFailure(member, latest.current.stale);
-    if (stop) {
-      setFailure(stop);
-      return;
-    }
-    const fresh = latest.current.others.find(ssp => ssp.localId === source.localId);
-    const picked = fresh ? chosen.filter(uuid => describeProcesses(fresh).some(process => process.uuid === uuid)) : [];
-    if (!fresh || picked.length !== chosen.length) {
-      setFailure({ title: 'Quelle geändert', text: 'Das Quell-SSP oder ein ausgewählter Prozess ist inzwischen nicht mehr vorhanden.' });
+    const picked = typeof fresh === 'string' ? [] : chosen.filter(uuid => describeProcesses(fresh).some(process => process.uuid === uuid));
+    if (typeof fresh === 'string' || picked.length !== chosen.length) {
+      setFailure(READ_FAILURES[typeof fresh === 'string' ? fresh : 'missing']);
       return;
     }
     let result: ProcessAdoptResult;
@@ -165,7 +152,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
       setFailure(adoptFailureText(result, description ? processName(description) : result.processUuid));
       return;
     }
-    if (onAdopt(fresh.source, picked)) onClose();
+    if (onAdopt(fresh, picked)) onClose();
     else setFailure({ title: 'Arbeitsstand geändert', text: 'Der Arbeitsstand hat die Übernahme abgewiesen.' });
   };
   return <ConfirmDialog open form title={`Prozess aus anderem Verbund übernehmen · Ziel: ${targetName}`} confirmLabel="Prozess übernehmen" confirmVariant="primary"

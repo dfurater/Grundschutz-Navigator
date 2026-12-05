@@ -5,6 +5,7 @@ import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildWorkspaceDocumentUrl } from '@/app/routes';
 import type { JsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
+import { adoptProcesses } from '@/domain/sspProcessIdentity';
 import type { LocalId, VerbundId } from '@/domain/workspaceModel';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { mainLandmark as main, renderWorkspaceArea, withLoadedCatalog } from '@/test/renderWorkspaceArea';
@@ -63,10 +64,12 @@ async function unassign(verbundId: VerbundId) {
 
 let sourceLocalId: LocalId;
 let targetLocalId: LocalId;
-async function open(target: unknown) {
+/** `draft`: Arbeitsstand aus einem früheren Besuch, etwa nach dem Neuladen der Seite; ohne Übernahmevermerk dieses Tabs. */
+async function open(target: unknown, draft?: (target: unknown) => unknown) {
   sourceLocalId = (await add(seeded.otherVerbundId, sourceSsp())).localId;
   const document = await add(seeded.verbundId, target);
   targetLocalId = document.localId;
+  if (draft) await readStore(store => store.autosaveDraft(document.localId, document.savedAt, null, draft(structuredClone(target))));
   renderWorkspaceArea(buildWorkspaceDocumentUrl(seeded.verbundId, document.localId), withLoadedCatalog(true));
   const section = within(await within(main()).findByRole('region', { name: 'Geschäftsprozesse' }, WAIT));
   return section;
@@ -86,6 +89,17 @@ async function chooseFromSecondVerbund(section: Awaited<ReturnType<typeof open>>
 async function failNextRead() {
   vi.spyOn(WorkspaceStore.prototype, 'listDocuments').mockRejectedValueOnce(new Error('nicht lesbar'));
   fireEvent.focus(globalThis as unknown as Window);
+}
+
+/** Meldet ein Schreiben aus einem anderen Tab, wie es der Speicher dort nach jedem Schreiben tut. */
+function announceFromOtherTab() { new BroadcastChannel('gspp-workspace-change').postMessage('anderer-tab'); }
+
+const PROCESS = components(sourceSsp())[0].uuid as string;
+/** Der Arbeitsstand trägt den Prozess der Quelle, ohne dass dieser Tab ihn übernommen hat. */
+function withSourceProcess(target: unknown) {
+  const adopted = adoptProcesses(sourceSsp(), [PROCESS], target);
+  if (!adopted.ok) throw new Error(adopted.code);
+  return adopted.source;
 }
 
 async function storedProcess(uuid: string) {
@@ -153,7 +167,7 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     const dialog = await chooseFromSecondVerbund(section);
     vi.spyOn(WorkspaceStore.prototype, 'listVerbuende').mockRejectedValueOnce(new Error('nicht lesbar'));
     fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
-    expect(await dialog.findByRole('alert', undefined, WAIT)).toHaveTextContent('Zuordnung nicht lesbar');
+    expect(await dialog.findByRole('alert', undefined, WAIT)).toHaveTextContent('Zuordnung oder Quelle nicht lesbar');
     expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
   });
 
@@ -254,6 +268,84 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     fireEvent.click(saveButton());
     const uuid = components(sourceSsp())[0].uuid as string;
     await vi.waitFor(async () => expect(await storedProcess(uuid)).toBe(true), WAIT);
+  });
+
+  it('übernimmt aus dem frisch gelesenen Quell-SSP, auch wenn das Hintergrundlesen den alten Stand zeigt', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    const dialog = await chooseFromSecondVerbund(section);
+    // Ohne Fokuswechsel und ohne Meldung liest der Hintergrund nicht; die Bestätigung liest selbst.
+    await readStore(store => store.deleteDocument(sourceLocalId));
+    fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
+    expect(await dialog.findByRole('alert', undefined, WAIT)).toHaveTextContent('Quelle geändert');
+    expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull();
+  });
+
+  it('liest die SSPs neu, wenn ein anderer Tab schreibt, und kennzeichnet das laufende Lesen', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    expect(await section.findAllByText('In 2 Verbünden beschrieben')).not.toHaveLength(0);
+    await readStore(store => store.deleteDocument(sourceLocalId));
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const list = WorkspaceStore.prototype.listVerbuende;
+    vi.spyOn(WorkspaceStore.prototype, 'listVerbuende').mockImplementationOnce(async function (this: WorkspaceStore) { await held; return list.apply(this); });
+    announceFromOtherTab();
+    expect(await within(main()).findByText('Identitätsprüfung im Anwendungsbereich wird aktualisiert…', undefined, WAIT)).toBeInTheDocument();
+    expect(section.getByText(/Wird aktualisiert…/)).toBeInTheDocument();
+    release();
+    await vi.waitFor(() => expect(section.queryByText('In 2 Verbünden beschrieben')).toBeNull(), WAIT);
+    expect(within(main()).queryByText(/wird aktualisiert…/)).toBeNull();
+  });
+
+  it('speichert nicht, wenn der tatsächliche Quellverbund wechselt, auch wenn ein SSP im Bereich dieselbe UUID führt', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    // Ein weiteres SSP des Zielverbunds führt dieselbe Prozess-UUID; es belegt die Herkunft der Übernahme nicht.
+    await add(seeded.verbundId, sourceSsp());
+    await adoptFromSecondVerbund(section);
+    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+    await unassign(seeded.otherVerbundId);
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
+    expect(await storedProcess(PROCESS)).toBe(false);
+  });
+
+  it('prüft einen Prozess ohne Übernahmevermerk beim Speichern über die SSPs, die ihn führen', async () => {
+    await assignScope();
+    const section = await open(targetSsp(), withSourceProcess);
+    expect(await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
+    await unassign(seeded.otherVerbundId);
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
+    expect(await storedProcess(PROCESS)).toBe(false);
+  });
+
+  it('speichert einen Prozess ohne Übernahmevermerk nicht, wenn die Bereichszuordnung beim Speichern nicht lesbar ist', async () => {
+    await assignScope();
+    const section = await open(targetSsp(), withSourceProcess);
+    expect(await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
+    await vi.waitFor(() => expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeEnabled(), WAIT);
+    vi.spyOn(WorkspaceStore.prototype, 'listDocuments').mockRejectedValueOnce(new Error('nicht lesbar'));
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText(/Bereichszuordnung übernommener Prozesse ließ sich nicht lesen/, undefined, WAIT)).toBeInTheDocument();
+    expect(await storedProcess(PROCESS)).toBe(false);
+    expect(section.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+  });
+
+  it('speichert einen selbst angelegten Geschäftsprozess, ohne andere SSPs zu lesen', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await vi.waitFor(() => expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeEnabled(), WAIT);
+    fireEvent.click(section.getByRole('button', { name: 'Geschäftsprozess hinzufügen' }));
+    const read = vi.spyOn(WorkspaceStore.prototype, 'listDocuments').mockRejectedValue(new Error('nicht lesbar'));
+    fireEvent.click(saveButton());
+    await vi.waitFor(async () => {
+      const stored = await readStore(store => store.getDocument(targetLocalId));
+      expect(components(stored?.source).length).toBe(components(targetSsp()).length + 1);
+    }, WAIT);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('bietet ohne Anwendungsbereich keine Übernahme an und nennt den Grund', async () => {

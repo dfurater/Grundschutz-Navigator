@@ -20,6 +20,7 @@ import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { exportNewerWorkspaceBackup } from '@/adapters/workspaceRecoveryStorage';
 import { exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
 import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspaceStorageFailure';
+import { announceWorkspaceChange } from '@/adapters/workspaceChangeSignal';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
@@ -91,6 +92,7 @@ interface StoreDocumentOptions {
   readonly approval?: ReviewApprovalRequest;
   readonly guard?: ReviewGuard;
   readonly resetBaseline?: boolean;
+  readonly adoptionSources?: readonly VerbundId[];
 }
 
 /**
@@ -249,7 +251,7 @@ export class WorkspaceStore {
   }
 
   /** Every savedAt written in one transaction is its stamp; workspaceMeta.savedAt therefore bounds every issued comparison value. Without `touchMeta` the operation is a restore and issues its own stamp (`restoredStamp()`). */
-  private async write<T>(operation: (stamp: string) => Promise<T>, touchMeta = true): Promise<WorkspaceResult<T>> {
+  private async write<T>(operation: (stamp: string) => Promise<T>, touchMeta = true, announce = true): Promise<WorkspaceResult<T>> {
     try {
       if (this.newerSchema) reject('WORKSPACE_SCHEMA_NEWER');
       const value = await this.db.transaction('rw', this.db.tables, async () => {
@@ -261,6 +263,7 @@ export class WorkspaceStore {
         if (touchMeta) await this.meta.put({ ...meta, savedAt: stamp });
         return result;
       });
+      if (announce) announceWorkspaceChange();
       return { ok: true, value };
     } catch (error) { return failure(error); }
   }
@@ -587,8 +590,17 @@ export class WorkspaceStore {
     if (sspDeletionBlocked(current.source, next, current.localId, [], bindings)) reject('SSP_TARGET_DELETE_BLOCKED');
   }
 
-  async saveDocument(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, input: Class2OscalImportedDocument, changedBindings?: readonly WorkspaceBinding[], state?: DocumentState, approval?: ReviewApprovalWrite): Promise<WorkspaceResult<WorkspaceEnvelope>> {
-    return this.storeDocument(localId, expectedSavedAt, expectedDraftSavedAt, input, { changedBindings, state, approval: approval?.request, guard: approval?.guard });
+  /** `adoptionSources`: Quellverbünde übernommener Prozesse; sie müssen beim Schreiben im Anwendungsbereich des Dokumentverbunds liegen. */
+  async saveDocument(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, input: Class2OscalImportedDocument, changedBindings?: readonly WorkspaceBinding[], state?: DocumentState, approval?: ReviewApprovalWrite, adoptionSources?: readonly VerbundId[]): Promise<WorkspaceResult<WorkspaceEnvelope>> {
+    return this.storeDocument(localId, expectedSavedAt, expectedDraftSavedAt, input, { changedBindings, state, approval: approval?.request, guard: approval?.guard, adoptionSources });
+  }
+
+  /** Läuft in der Schreibtransaktion: Eine zwischen Prüfung und Schreiben geänderte Zuordnung weist das Speichern ab. */
+  private async assertAdoptionScope(verbundId: VerbundId, sources: readonly VerbundId[]): Promise<void> {
+    const scopeId = (await this.verbuende.get(verbundId))?.scopeId;
+    for (const source of sources) {
+      if (scopeId === undefined || (await this.verbuende.get(source))?.scopeId !== scopeId) reject('SSP_PROCESS_ADOPT_SCOPE_CHANGED');
+    }
   }
 
   /** Prozessentscheidung nur zum gespeicherten Stand; keine lokale Prüfspur und keine Entwurfsübernahme. */
@@ -629,7 +641,8 @@ export class WorkspaceStore {
   }
 
   private async storeDocument(localId: LocalId, expectedSavedAt: string, expectedDraftSavedAt: string | null, input: Class2OscalImportedDocument, options: StoreDocumentOptions): Promise<WorkspaceResult<WorkspaceEnvelope>> {
-    const { changedBindings, state, approval, guard, resetBaseline = false } = options;
+    const { changedBindings, state, approval, guard, resetBaseline = false, adoptionSources } = options;
+    const sources = adoptionSources === undefined ? [] : [...adoptionSources];
     try {
       const bindingSnapshot = changedBindings === undefined ? undefined : structuredClone(changedBindings);
       if (state !== undefined) assertState(state);
@@ -642,6 +655,7 @@ export class WorkspaceStore {
       }
       return await this.write(async stamp => {
         const current = await this.current(localId, expectedSavedAt, expectedDraftSavedAt);
+        await this.assertAdoptionScope(current.verbundId, sources);
         await this.assertSspTargetDeletionAllowed(current, document.source);
         assertAdmissible(state ?? current.documentState, schemaValid);
         if (approval && (state ?? current.documentState) === 'draft') reject('REVIEW_APPROVAL_BLOCKED');
@@ -685,7 +699,7 @@ export class WorkspaceStore {
         const draft = { localId, source: snapshot, savedAt: stamp };
         await this.drafts.put(draft);
         return draft;
-      });
+      }, true, false);
     } catch (error) { return failure(error); }
   }
 

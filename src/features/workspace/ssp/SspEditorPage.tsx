@@ -46,7 +46,11 @@ const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
   'adopt-scope-unreadable': 'Nicht gespeichert: Die Bereichszuordnung übernommener Prozesse ließ sich nicht lesen; der Arbeitsstand bleibt erhalten.',
 };
 
-const STALE_IDENTITY_NOTE = 'Identitätsprüfung nicht aktuell: Die SSPs des Anwendungsbereichs ließen sich nicht erneut lesen.';
+/** Ein gescheitertes oder laufendes Hintergrundlesen belegt den angezeigten Identitätsstand nicht. */
+function readyIdentityNote({ stale, refreshing }: Readonly<{ stale: boolean; refreshing: boolean }>): string | undefined {
+  if (stale) return 'Identitätsprüfung nicht aktuell: Die SSPs des Anwendungsbereichs ließen sich nicht erneut lesen.';
+  return refreshing ? 'Identitätsprüfung im Anwendungsbereich wird aktualisiert…' : undefined;
+}
 
 const IDENTITY_NOTES: Partial<Record<ScopeSsps['status'], string>> = {
   loading: 'Identitätsprüfung im Anwendungsbereich läuft…',
@@ -107,7 +111,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
   }
   const missing = missingSspStructure(editor.working);
   const processItems = openProcessStructure(editor.working, protection, identities);
-  const identityNote = scopeSsps.status === 'ready' && scopeSsps.stale ? STALE_IDENTITY_NOTE : IDENTITY_NOTES[scopeSsps.status];
+  const identityNote = scopeSsps.status === 'ready' ? readyIdentityNote(scopeSsps) : IDENTITY_NOTES[scopeSsps.status];
   const state = editor.envelope.documentState === 'draft' || editor.dirty ? 'draft' : 'export-ready';
   const coverage = targetCoverage(editor.working);
   const processFailure = processProtectionFailure(protection);

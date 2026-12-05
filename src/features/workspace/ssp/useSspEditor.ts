@@ -18,12 +18,13 @@ import { useCatalog } from '@/hooks/useCatalog';
 import { StorageFailure, UNSAVED_INPUT_CODE, failure } from '@/adapters/workspaceStorageFailure';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useDocumentEditor, type DocumentEditorCoreMessage, type DocumentSaveState } from '@/features/workspace/useDocumentEditor';
+import type { AdoptionCheck } from '@/features/workspace/ssp/useScopeSsps';
 import type { PendingImportTarget } from '@/state/workspaceDocuments';
 import type { DecisionParty } from '@/state/processDecisionDrafts';
 
 type SspMessage = 'adopt-scope-changed' | 'adopt-scope-unreadable' | 'saved-as-draft' | 'component-unresolved' | 'component-referenced' | 'patch-failed' | 'catalog-locked' | 'target-invalid' | 'target-delete-blocked' | 'target-form-pending';
-
 export type SspEditorMessage = DocumentEditorCoreMessage | SspMessage;
+const REFUSAL_MESSAGES: Readonly<Record<string, SspMessage>> = { SSP_TARGET_DELETE_BLOCKED: 'target-delete-blocked', SSP_PROCESS_ADOPT_SCOPE_CHANGED: 'adopt-scope-changed', [SSP_ADAPTER_DIAGNOSTIC_CODES.COMPONENT_REFERENCE_UNRESOLVED]: 'component-unresolved' };
 export type { DecisionParty } from '@/state/processDecisionDrafts';
 
 export interface SspEditor {
@@ -82,10 +83,9 @@ const decisionWrites = new Map<LocalId, Promise<WorkspaceEnvelope | undefined>>(
 
 /**
  * Arbeitsstand eines SSP: gezielte Patches, Autosave in den Entwurf und explizites Speichern mit unveränderter Root-UUID. `export-ready` entsteht
- * nur mit bestandenem Schema und bestandener Referenzprüfung; die Baseline ist eine Bindung am Pointer `import-profile.href`, nie ein aufgelöster Verweis.
- * `checkAdopted` lässt das Speichern übernommener Prozesse nur zu, solange ihre Quelle im Anwendungsbereich dieses Verbunds liegt.
+ * nur mit bestandenem Schema und bestandener Referenzprüfung; die Baseline ist eine Bindung am Pointer `import-profile.href`, nie ein aufgelöster Verweis. `checkAdopted` lässt das Speichern übernommener Prozesse nur zu, solange ihre Quelle im Anwendungsbereich dieses Verbunds liegt.
  */
-export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown, storedSource: unknown) => Promise<'same' | 'moved' | 'unreadable'>): SspEditor {
+export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown, storedSource: unknown) => Promise<AdoptionCheck>): SspEditor {
   const { documents, catalogDelivery, registerAutosave } = useWorkspace();
   const catalog = useCatalog();
   const categories = useMemo(() => sspCategoryContext(catalog), [catalog]);
@@ -157,8 +157,8 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
       const targets = sameSspContent(storedSource, snapshot) ? { ok: true as const, source: snapshot } : prepareSspTargets(snapshot, categories, { allowInvalidProcessDraft: rebind });
       if (!targets.ok) { setMessage('target-invalid'); return targets; }
       snapshot = targets.source;
-      const adopted = checkAdopted ? await checkAdopted(snapshot, storedSource) : 'same';
-      if (adopted !== 'same') { setMessage(adopted === 'moved' ? 'adopt-scope-changed' : 'adopt-scope-unreadable'); return { ok: false, code: `SSP_PROCESS_ADOPT_SCOPE_${adopted.toUpperCase()}` }; }
+      const adopted = checkAdopted ? await checkAdopted(snapshot, storedSource) : { sources: [] };
+      if (typeof adopted === 'string') { setMessage(adopted === 'moved' ? 'adopt-scope-changed' : 'adopt-scope-unreadable'); return { ok: false, code: `SSP_PROCESS_ADOPT_SCOPE_${adopted.toUpperCase()}` }; }
       const blocker = sspSaveBlocker(snapshot);
       if (blocker) return { ok: false, code: blocker.code };
       // Schreibschutz aus dem gespeicherten Stand; eine Bindung an einen BSI-Katalog erhält das Paar des ausgelieferten Stands.
@@ -170,7 +170,7 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
       const { source } = commitSspSave(storedSource, pinned.source, new Date().toISOString());
       const schema = await documents.checkProfileSchema(source);
       const ready = !processFailure && schema.status === 'passed' && sspReadinessBlocker(source) === undefined;
-      return { ok: true, source, documentState: ready ? 'export-ready' : 'draft', bindings };
+      return { ok: true, source, documentState: ready ? 'export-ready' : 'draft', bindings, adoptionSources: adopted.sources };
     }, (saved, savedAt) => {
       const written = saved.find((binding) => binding.pointer === SSP_IMPORT_PROFILE_POINTER);
       const open = pending.get(SSP_IMPORT_PROFILE_POINTER);
@@ -185,8 +185,8 @@ export function useSspEditor(localId: LocalId, checkAdopted?: (working: unknown,
         setPendingBaseline(rebased);
       }
     });
-    if (!result.ok && result.code === 'SSP_TARGET_DELETE_BLOCKED') setMessage('target-delete-blocked');
-    else if (!result.ok && result.code === SSP_ADAPTER_DIAGNOSTIC_CODES.COMPONENT_REFERENCE_UNRESOLVED) setMessage('component-unresolved');
+    const refused = result.ok ? undefined : REFUSAL_MESSAGES[result.code];
+    if (refused) setMessage(refused);
     else if (result.ok && result.documentState === 'draft') setMessage('saved-as-draft');
     return result;
   }, [bindings, categories, catalogDelivery, checkAdopted, commit, documents, latest, pending, setMessage, stored]);

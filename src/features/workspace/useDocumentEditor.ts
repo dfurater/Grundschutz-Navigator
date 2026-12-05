@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { downloadBlob } from '@/adapters/browserDownload';
 import type { ReviewApprovalRequest } from '@/adapters/workspaceStore';
 import { isPinnedOscalVersion, type OscalRootKey } from '@/domain/oscalVersionMatrix';
-import type { LocalId, WorkspaceBinding, WorkspaceEnvelope } from '@/domain/workspaceModel';
+import type { LocalId, VerbundId, WorkspaceBinding, WorkspaceEnvelope } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
 /** Wartezeit nach der letzten Änderung, bevor der Entwurf automatisch gesichert wird. */
@@ -27,6 +27,8 @@ export type PreparedSave =
     readonly documentState: 'export-ready' | 'draft';
     readonly bindings: readonly WorkspaceBinding[];
     readonly approval?: ReviewApprovalRequest;
+    /** Quellverbünde übernommener Prozesse; der Speicher prüft ihre Bereichszuordnung in der Schreibtransaktion. */
+    readonly adoptionSources?: readonly VerbundId[];
   }
   | { readonly ok: false; readonly code: string };
 export type CommitResult = { readonly ok: true; readonly documentState: 'export-ready' | 'draft' } | { readonly ok: false; readonly code: string };
@@ -246,7 +248,7 @@ export function useDocumentEditor<M extends string>({ localId, rootType, sameCon
       prepared = await prepare(envelope.source, working);
       if (prepared.ok) {
         const input = { source: prepared.source, context: { trustClass: 'class-2-local-user' as const }, rootType: envelope.rootType, oscalVersion };
-        result = await documents.saveDocument(localId, envelope.savedAt, latest.current.draftSavedAt, input, prepared.bindings, prepared.documentState, prepared.approval);
+        result = await documents.saveDocument(localId, envelope.savedAt, latest.current.draftSavedAt, input, prepared.bindings, prepared.documentState, prepared.approval, prepared.adoptionSources);
       }
     } finally {
       saving.current = false;
