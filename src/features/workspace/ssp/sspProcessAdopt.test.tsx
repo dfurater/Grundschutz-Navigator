@@ -62,9 +62,11 @@ async function unassign(verbundId: VerbundId) {
 }
 
 let sourceLocalId: LocalId;
+let targetLocalId: LocalId;
 async function open(target: unknown) {
   sourceLocalId = (await add(seeded.otherVerbundId, sourceSsp())).localId;
   const document = await add(seeded.verbundId, target);
+  targetLocalId = document.localId;
   renderWorkspaceArea(buildWorkspaceDocumentUrl(seeded.verbundId, document.localId), withLoadedCatalog(true));
   const section = within(await within(main()).findByRole('region', { name: 'Geschäftsprozesse' }, WAIT));
   return section;
@@ -79,6 +81,19 @@ async function chooseFromSecondVerbund(section: Awaited<ReturnType<typeof open>>
   fireEvent.click(dialog.getByRole('checkbox', { name: /Beispielantrag bearbeiten/ }));
   return dialog;
 }
+
+/** Lässt das nächste Hintergrundlesen der SSPs scheitern, wie ein vorübergehend gesperrter Speicher. */
+async function failNextRead() {
+  vi.spyOn(WorkspaceStore.prototype, 'listDocuments').mockRejectedValueOnce(new Error('nicht lesbar'));
+  fireEvent.focus(globalThis as unknown as Window);
+}
+
+async function storedProcess(uuid: string) {
+  const stored = await readStore(store => store.getDocument(targetLocalId));
+  return components(stored?.source).some(item => item.uuid === uuid);
+}
+
+function saveButton() { return within(main()).getAllByRole('button', { name: 'Speichern' })[0]; }
 
 async function adoptFromSecondVerbund(section: Awaited<ReturnType<typeof open>>) {
   const dialog = await chooseFromSecondVerbund(section);
@@ -191,6 +206,54 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     fireEvent.focus(globalThis as unknown as Window);
     expect(await section.findByText(/Dieser Verbund ist keinem Anwendungsbereich zugeordnet/, undefined, WAIT)).toBeInTheDocument();
     expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeDisabled();
+  });
+
+  it('sperrt die Bestätigung bei einem gescheiterten Hintergrundlesen und gibt sie nach erneutem Lesen frei', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    const dialog = await chooseFromSecondVerbund(section);
+    await failNextRead();
+    expect(await dialog.findByText(/Die Übernahme ist gesperrt, bis das Lesen gelingt/, undefined, WAIT)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Prozess übernehmen' })).toHaveAttribute('aria-disabled', 'true');
+    expect(dialog.getByRole('checkbox', { name: /Beispielantrag bearbeiten/ })).toBeChecked();
+    fireEvent.click(dialog.getByRole('button', { name: 'Erneut lesen' }));
+    await vi.waitFor(() => expect(dialog.queryByText(/Die Übernahme ist gesperrt/)).toBeNull(), WAIT);
+    expect(dialog.getByRole('button', { name: 'Prozess übernehmen' })).not.toHaveAttribute('aria-disabled');
+    expect(dialog.getByRole('checkbox', { name: /Beispielantrag bearbeiten/ })).toBeChecked();
+  });
+
+  it('kennzeichnet die Identitätsangaben nach einem gescheiterten Hintergrundlesen als nicht aktuell geprüft', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await vi.waitFor(() => expect(section.getByRole('button', { name: 'Prozess übernehmen…' })).toBeEnabled(), WAIT);
+    await failNextRead();
+    expect(await section.findByText(/die Identitätsangaben sind nicht aktuell geprüft/, undefined, WAIT)).toBeInTheDocument();
+    expect(within(main()).getByText(/Identitätsprüfung nicht aktuell/)).toBeInTheDocument();
+    fireEvent.click(section.getByRole('button', { name: 'Erneut lesen' }));
+    await vi.waitFor(() => expect(section.queryByText(/nicht aktuell geprüft/)).toBeNull(), WAIT);
+    expect(within(main()).queryByText(/Identitätsprüfung nicht aktuell/)).toBeNull();
+  });
+
+  it('speichert eine Übernahme nicht, wenn der Quellverbund danach den Anwendungsbereich verlassen hat', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+    await unassign(seeded.otherVerbundId);
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
+    expect(await storedProcess(components(sourceSsp())[0].uuid as string)).toBe(false);
+    expect(section.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+  });
+
+  it('speichert eine Übernahme, solange der Quellverbund im Anwendungsbereich liegt', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+    fireEvent.click(saveButton());
+    const uuid = components(sourceSsp())[0].uuid as string;
+    await vi.waitFor(async () => expect(await storedProcess(uuid)).toBe(true), WAIT);
   });
 
   it('bietet ohne Anwendungsbereich keine Übernahme an und nennt den Grund', async () => {

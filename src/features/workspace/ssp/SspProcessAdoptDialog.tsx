@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { readArray, isJsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
@@ -16,6 +17,17 @@ const TERM = 'text-[var(--color-text-secondary)]';
 const FACTS = 'grid gap-x-4 gap-y-1 sm:grid-cols-[12rem_minmax(0,1fr)]';
 const CHOICE = 'flex min-h-touch cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-60 has-checked:bg-[var(--color-accent-soft)]';
 const CHOICE_INPUT = `shrink-0 accent-[var(--color-accent-default)] ${FOCUS_RING}`;
+const SCOPE_FAILURES = {
+  unreadable: { title: 'Zuordnung nicht lesbar', text: 'Die Verbundzuordnung ließ sich nicht aus dem Speicher lesen.' },
+  moved: { title: 'Zuordnung geändert', text: 'Ziel- oder Quellverbund gehört nicht mehr diesem Anwendungsbereich an.' },
+  stale: { title: 'Quellstand nicht lesbar', text: 'Die Quell-SSPs ließen sich nicht erneut lesen; der angezeigte Stand ist nicht aktuell geprüft.' },
+} as const;
+
+/** Ergebnis der Zuordnungsprüfung; ein währenddessen gescheitertes Lesen lässt den Quellstand ungeprüft. */
+function scopeFailure(member: ScopeCheck, stale: boolean) {
+  if (member !== 'same') return SCOPE_FAILURES[member];
+  return stale ? SCOPE_FAILURES.stale : undefined;
+}
 const GOAL_LETTERS = { confidentiality: 'C', integrity: 'I', availability: 'A' } as const;
 const VALUE_LABELS = { normal: 'normal', hoch: 'hoch', unknown: 'offen', conflict: 'Konflikt' } as const;
 
@@ -79,7 +91,7 @@ function componentUuids(source: unknown): string[] {
     isJsonObject(item) && typeof item.uuid === 'string' ? [item.uuid.toLowerCase()] : []);
 }
 
-export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, sameScope, onAdopt, onClose }: Readonly<{
+export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, sameScope, stale, onRetry, onAdopt, onClose }: Readonly<{
   targetName: string;
   scopeName: string;
   others: readonly ScopeSsp[];
@@ -90,6 +102,10 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   onAdopt: (source: unknown, uuids: readonly string[]) => boolean;
   /** Prüft die Zuordnung von Ziel- und Quellverbund frisch vor dem Anwenden. */
   sameScope: (sourceVerbundId: string) => Promise<ScopeCheck>;
+  /** Das letzte Lesen der Quell-SSPs ist gescheitert; die angezeigten Quellen sind nicht aktuell geprüft. */
+  stale: boolean;
+  /** Liest die Quell-SSPs erneut, ohne den Dialog zu schließen. */
+  onRetry: () => void;
   onClose: () => void;
 }>) {
   const options = sspOptions(others);
@@ -108,8 +124,8 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     return () => { current.current += 1; };
   }, []);
   // Die Bestätigung liest nach der Zuordnungsprüfung den dann aktuellen Quellstand, nicht den beim Klick.
-  const latest = useRef(others);
-  useEffect(() => { latest.current = others; }, [others]);
+  const latest = useRef({ others, stale });
+  useEffect(() => { latest.current = { others, stale }; }, [others, stale]);
   const choose = (id: string) => { attempt.current += 1; setSourceId(id); setSelected([]); setFailure(undefined); };
   const toggle = (uuid: string, checked: boolean) => {
     attempt.current += 1;
@@ -120,21 +136,18 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   const chosen = selected.filter(uuid => processes.some(process => process.uuid === uuid));
   const [checking, setChecking] = useState(false);
   const confirm = async () => {
-    if (!source || chosen.length === 0 || checking) return;
+    if (!source || chosen.length === 0 || checking || stale) return;
     const mine = ++attempt.current;
     setChecking(true);
     const member = await sameScope(source.verbundId);
     setChecking(false);
     if (mine !== attempt.current) return;
-    if (member === 'unreadable') {
-      setFailure({ title: 'Zuordnung nicht lesbar', text: 'Die Verbundzuordnung ließ sich nicht aus dem Speicher lesen.' });
+    const stop = scopeFailure(member, latest.current.stale);
+    if (stop) {
+      setFailure(stop);
       return;
     }
-    if (member === 'moved') {
-      setFailure({ title: 'Zuordnung geändert', text: 'Ziel- oder Quellverbund gehört nicht mehr diesem Anwendungsbereich an.' });
-      return;
-    }
-    const fresh = latest.current.find(ssp => ssp.localId === source.localId);
+    const fresh = latest.current.others.find(ssp => ssp.localId === source.localId);
     const picked = fresh ? chosen.filter(uuid => describeProcesses(fresh).some(process => process.uuid === uuid)) : [];
     if (!fresh || picked.length !== chosen.length) {
       setFailure({ title: 'Quelle geändert', text: 'Das Quell-SSP oder ein ausgewählter Prozess ist inzwischen nicht mehr vorhanden.' });
@@ -156,7 +169,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     else setFailure({ title: 'Arbeitsstand geändert', text: 'Der Arbeitsstand hat die Übernahme abgewiesen.' });
   };
   return <ConfirmDialog open form title={`Prozess aus anderem Verbund übernehmen · Ziel: ${targetName}`} confirmLabel="Prozess übernehmen" confirmVariant="primary"
-    confirmDisabled={!source || chosen.length === 0 || checking} onCancel={onClose} onConfirm={() => { void confirm(); }}>
+    confirmDisabled={!source || chosen.length === 0 || checking || stale} onCancel={onClose} onConfirm={() => { void confirm(); }}>
     <div className="min-w-0 space-y-3 text-[var(--color-text-primary)]">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="min-w-0 space-y-1 max-sm:hidden">
@@ -202,6 +215,10 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
         <p className="font-medium">Hinweis</p>
         <p className="text-sm">Die Übernahme erzeugt keine Freigabe und löst keine Verschmelzung aus. Identitätskonflikte bereinigen Menschen.</p>
       </div>
+      {stale && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p className="min-w-0 flex-1">Die Quell-SSPs ließen sich nicht erneut lesen. Die Übernahme ist gesperrt, bis das Lesen gelingt; die Auswahl bleibt erhalten.</p>
+        <Button variant="secondary" size="sm" className="min-h-touch desktop:min-h-0" onClick={onRetry}>Erneut lesen</Button>
+      </div>}
       {failure && <div role="alert" className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-sm text-[var(--color-danger-text)]">
         <p className="flex flex-wrap items-center gap-2 font-semibold">Abgebrochen: {failure.title}
           <StatusChip text="Quelle unverändert" tone="neutral" /><StatusChip text="Ziel unverändert" tone="neutral" />

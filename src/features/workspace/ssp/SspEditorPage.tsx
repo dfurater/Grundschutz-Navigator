@@ -42,7 +42,11 @@ const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
   'component-referenced': 'Die Komponente bleibt: Eine Umsetzungsaussage verweist auf sie.',
   'patch-failed': 'Die Änderung passt nicht zur Struktur des Dokuments und wurde nicht übernommen.',
   'catalog-locked': 'Der gebundene Katalogstand gibt das Speichern nicht frei; das SSP wurde nicht gespeichert.',
+  'adopt-scope-changed': 'Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund, der nicht mehr dem Anwendungsbereich dieses Verbunds angehört. Den Prozess entfernen oder die Zuordnung prüfen; der Arbeitsstand bleibt erhalten.',
+  'adopt-scope-unreadable': 'Nicht gespeichert: Die Bereichszuordnung übernommener Prozesse ließ sich nicht lesen; der Arbeitsstand bleibt erhalten.',
 };
+
+const STALE_IDENTITY_NOTE = 'Identitätsprüfung nicht aktuell: Die SSPs des Anwendungsbereichs ließen sich nicht erneut lesen.';
 
 const IDENTITY_NOTES: Partial<Record<ScopeSsps['status'], string>> = {
   loading: 'Identitätsprüfung im Anwendungsbereich läuft…',
@@ -85,14 +89,14 @@ function OpenStructure({ missing, processItems, identityNote }: Readonly<{
 export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; document: WorkspaceDocumentView }>) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const localId = document.localId as LocalId;
-  const editor = useSspEditor(localId);
+  const { verbundId, name: verbundName } = view.verbund;
+  const scopeSsps = useScopeSsps(verbundId as VerbundId, localId);
+  const editor = useSspEditor(localId, scopeSsps.checkAdopted);
   const options = useImportTargets(view);
   const controls = useBaselineControls(view.verbund.verbundId as VerbundId, editor.baseline, document.catalogPin);
   const [confirming, setConfirming] = useState(false);
   const navigate = useNavigate();
   const protection = useMemo(() => deriveSspProcessProtection(editor.working), [editor.working]);
-  const { verbundId, name: verbundName } = view.verbund;
-  const scopeSsps = useScopeSsps(verbundId as VerbundId, localId);
   // Das eigene SSP geht mit dem Arbeitsstand ein, die übrigen SSPs des Anwendungsbereichs mit ihrem gespeicherten Stand.
   const identities = useMemo(() => scopeSsps.status === 'ready'
     ? deriveProcessIdentities([...scopeSsps.others, { verbundId, verbundName, localId, source: editor.working }])
@@ -103,7 +107,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
   }
   const missing = missingSspStructure(editor.working);
   const processItems = openProcessStructure(editor.working, protection, identities);
-  const identityNote = IDENTITY_NOTES[scopeSsps.status];
+  const identityNote = scopeSsps.status === 'ready' && scopeSsps.stale ? STALE_IDENTITY_NOTE : IDENTITY_NOTES[scopeSsps.status];
   const state = editor.envelope.documentState === 'draft' || editor.dirty ? 'draft' : 'export-ready';
   const coverage = targetCoverage(editor.working);
   const processFailure = processProtectionFailure(protection);

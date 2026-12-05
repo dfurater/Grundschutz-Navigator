@@ -201,10 +201,17 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     (second.props as JsonObject[]).find(prop => prop.name === 'process-id')!.value = 'P-77';
     components(source).push(second);
     const target = targetSsp();
+    // Unbekannte Inhalte in Quelle und Ziel: Der Abbruch darf weder sie noch etwas anderes in beiden Dokumenten verändern.
+    metadata(source)['x-unbekannt'] = { quelle: [1, 2] };
+    components(source)[0]['x-unbekannt'] = 'Quelle';
+    metadata(target)['x-unbekannt'] = { ziel: true };
+    components(target)[0]['x-unbekannt'] = 'Ziel';
+    const sourceBefore = structuredClone(source);
     const targetBefore = structuredClone(target);
     const both = adoptProcesses(source, [U1, second.uuid as string], target);
     expect(both.ok && components(both.source).filter(item => item.uuid === U1 || item.uuid === second.uuid)).toHaveLength(2);
     expect(adoptProcesses(source, [U1, 'aaaaaaaa-0000-4000-8000-0000000000ff'], target)).toMatchObject({ ok: false, code: 'SSP_PROCESS_ADOPT_NOT_FOUND' });
+    expect(source).toEqual(sourceBefore);
     expect(target).toEqual(targetBefore);
   });
 });

@@ -353,6 +353,10 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
       <Link to={buildVerbundUrl(editor.envelope.verbundId)} className={`inline-flex min-h-touch items-center rounded font-medium catalog-link-color desktop:min-h-0 ${FOCUS_RING}`}>Zuordnen…</Link>
     </p>}
     {scope.status === 'failed' && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Die SSPs des Anwendungsbereichs konnten nicht gelesen werden; Übernahme und Identitätsansicht sind nicht verfügbar.</p>}
+    {scope.status === 'ready' && scope.stale && !adopting && <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-danger-text)]">
+      Die SSPs des Anwendungsbereichs ließen sich nicht erneut lesen; die Identitätsangaben sind nicht aktuell geprüft.
+      <Button variant="ghost" size="sm" className="min-h-touch desktop:min-h-0" onClick={scope.retry}>Erneut lesen</Button>
+    </p>}
     {protection.processes.length === 0
       ? <p className="rounded-md border border-dashed border-[var(--color-border-default)] p-4 text-sm">Noch kein Geschäftsprozess erfasst</p>
       : <div className="rounded-md border border-[var(--color-border-default)]">
@@ -363,9 +367,9 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
         ))}
       </div>}
     {scope.status === 'ready' && <p className="text-xs text-[var(--color-text-secondary)]">
-      Identität über den Arbeitsstand dieses SSP und die gespeicherten übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
+      Identität über den Arbeitsstand dieses SSP und die {scope.stale ? 'zuletzt gelesenen' : 'gespeicherten'} übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
     </p>}
     {adopting && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.others}
-      working={editor.working} categories={editor.categories} sameScope={scope.sameScope} onAdopt={adopt} onClose={() => setAdopting(false)} />}
+      working={editor.working} categories={editor.categories} sameScope={scope.sameScope} stale={scope.stale} onRetry={scope.retry} onAdopt={adopt} onClose={() => setAdopting(false)} />}
   </FormSection>;
 }
