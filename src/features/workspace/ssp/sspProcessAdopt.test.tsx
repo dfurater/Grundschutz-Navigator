@@ -342,7 +342,7 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(await section.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
     if (leaves) await unassign(seeded.otherVerbundId);
     fireEvent.click(saveButton());
-    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist nicht belegt/, undefined, WAIT)).toBeInTheDocument();
+    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist in diesem Editor nicht vermerkt/, undefined, WAIT)).toBeInTheDocument();
     expect(await storedProcess(PROCESS)).toBe(false);
     expect(section.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
   });
@@ -378,7 +378,7 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     const reopened = within(await within(main()).findByRole('region', { name: 'Geschäftsprozesse' }, WAIT));
     expect(await reopened.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
     fireEvent.click(saveButton());
-    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist nicht belegt/, undefined, WAIT)).toBeInTheDocument();
+    expect(await within(main()).findByText(/Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist in diesem Editor nicht vermerkt/, undefined, WAIT)).toBeInTheDocument();
     expect(await storedProcess(PROCESS)).toBe(false);
     expect(reopened.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
   });
