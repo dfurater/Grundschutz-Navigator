@@ -43,7 +43,7 @@ export function IdentityBlock({ identity }: Readonly<{ identity?: ProcessIdentit
         <StatusChip text={identity.conflict === 'process-id' ? 'gleiche UUID, abweichende Prozess-ID' : 'gleiche UUID, abweichende Schutzziele'} tone="error" /></p>
       <p>{conflictText(identity)}</p>
     </div>}
-    {identity.state === 'multi' && <p className="text-sm">Beschrieben in {identity.descriptions.map(description => description.verbundName).join(', ')}</p>}
+    {identity.state === 'multi' && <p className="text-sm">Beschrieben in {[...new Map(identity.descriptions.map(description => [description.verbundId, description.verbundName])).values()].join(', ')}</p>}
     {identity.possibleDuplicate && <p className="text-sm">Mögliche Dublette: Ein anderer Prozess im Anwendungsbereich trägt dieselbe Prozess-ID oder denselben Namen.</p>}
   </div>;
 }

@@ -5,7 +5,7 @@ import { addSspItem, readSspValue } from '@/domain/sspAuthoring';
 import { PROCESS_GOAL_KEYS, PROCESS_OWNER_ROLE, SSP_COMPONENT_PATH, type ProcessGoal } from '@/domain/sspProcessEditing';
 import { processOwnerReferences } from '@/domain/sspProcessProjection';
 import { deriveSspProcessProtection, type EffectiveProcessObjective } from '@/domain/sspProcessProtection';
-import { targetProps } from '@/domain/sspTargetObjects';
+import { targetProps, validateSspTargets } from '@/domain/sspTargetObjects';
 import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
 
 /** Datenvertrag Prozess-CIA §6a: übernommene Prozess-Properties; Anwendungsbezüge und Nullfall bleiben im Quellverbund. */
@@ -17,11 +17,13 @@ const COMPARED_CATEGORY_NAMES = new Set(['process-category-definition', 'process
 export type ProcessAdoptFailureCode =
   | 'SSP_PROCESS_ADOPT_NOT_FOUND'
   | 'SSP_PROCESS_ADOPT_EXISTS'
+  | 'SSP_PROCESS_ADOPT_PROCESS_ID_TAKEN'
   | 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED'
   | 'SSP_PROCESS_ADOPT_ROLE_DIFFERS'
   | 'SSP_PROCESS_ADOPT_PARTY_DIFFERS'
   | 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS'
-  | 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN';
+  | 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN'
+  | 'SSP_PROCESS_ADOPT_RESULT_INVALID';
 
 export type ProcessAdoptResult =
   | { readonly ok: true; readonly source: unknown }
@@ -77,13 +79,14 @@ function sameCategoryProp(a: RawOscalProp | undefined, b: RawOscalProp | undefin
   return a?.value === b?.value && (a?.remarks ?? '') === (b?.remarks ?? '');
 }
 
-/** Bezeichnungen sind über alle Gruppen eindeutig (`process-category-label`); eine neue darf keine Bezeichnung einer anderen Zielgruppe tragen. */
-function labelTaken(metadata: JsonObject, group: string, label: RawOscalProp): boolean {
-  return targetProps(metadata, 'process-category-label').some(prop => prop.group !== group && textKey(prop.value) === textKey(label.value));
+/** Bezeichnungen sind über alle Gruppen eindeutig (`process-category-label`); eine neue darf keine Bezeichnung einer anderen Zielgruppe oder einer schon gesammelten Ergänzung tragen. */
+function labelTaken(metadata: JsonObject, added: readonly RawOscalProp[], group: string, label: RawOscalProp): boolean {
+  return [...targetProps(metadata, 'process-category-label'), ...added.filter(prop => prop.name === 'process-category-label')]
+    .some(prop => prop.group !== group && textKey(prop.value) === textKey(label.value));
 }
 
 /** Sammelt die im Ziel fehlenden Properties einer Kategorie oder nennt den Widerspruch zwischen Quelle und Ziel. */
-function missingCategoryProps(sourceMetadata: unknown, metadata: JsonObject, group: string): RawOscalProp[] | 'differs' | 'label-taken' {
+function missingCategoryProps(sourceMetadata: unknown, metadata: JsonObject, group: string, collected: readonly RawOscalProp[]): RawOscalProp[] | 'differs' | 'label-taken' {
   const added: RawOscalProp[] = [];
   // Ein im Ziel bekanntes Mapping darf einen offenen Quellwert nicht auflösen und umgekehrt.
   const known = CATEGORY_NAMES.some(name => categoryProps(metadata, group, name).length > 0);
@@ -93,7 +96,7 @@ function missingCategoryProps(sourceMetadata: unknown, metadata: JsonObject, gro
     if (from.length > 1 || to.length > 1) return 'differs';
     if (known && COMPARED_CATEGORY_NAMES.has(name) && !sameCategoryProp(from[0], to[0])) return 'differs';
     if (from.length === 0 || to.length > 0) continue;
-    if (name === 'process-category-label' && labelTaken(metadata, group, from[0])) return 'label-taken';
+    if (name === 'process-category-label' && labelTaken(metadata, collected, group, from[0])) return 'label-taken';
     added.push(structuredClone(from[0]));
   }
   return added;
@@ -105,7 +108,7 @@ function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObj
   const added: RawOscalProp[] = [];
   for (const group of new Set(targetProps(process, 'process-protection-category').map(prop => prop.value))) {
     if (typeof group !== 'string') continue;
-    const missing = missingCategoryProps(sourceMetadata, metadata, group);
+    const missing = missingCategoryProps(sourceMetadata, metadata, group, added);
     if (typeof missing === 'string') {
       const label = readString(categoryProps(sourceMetadata, group, 'process-category-label')[0]?.value) ?? group;
       return { code: missing === 'differs' ? 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS' : 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN', label };
@@ -114,6 +117,14 @@ function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObj
   }
   if (added.length) metadata.props = [...readArray(metadata.props), ...added];
   return false;
+}
+
+/** Prozess-IDs sind je SSP nach NFC, Trim und ohne Groß-/Kleinschreibung eindeutig; liefert die Quell-ID, wenn das Ziel sie schon führt. */
+function takenProcessId(process: JsonObject, target: unknown): string | undefined {
+  const processId = readString(targetProps(process, 'process-id')[0]?.value);
+  if (!processId?.trim()) return undefined;
+  return components(target).some(item => item.type === BUSINESS_PROCESS_COMPONENT_TYPE
+    && targetProps(item, 'process-id').some(prop => textKey(prop.value) === textKey(processId))) ? processId : undefined;
 }
 
 /**
@@ -125,6 +136,8 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   const process = components(source).find(item => key(item.uuid) === key(processUuid) && item.type === BUSINESS_PROCESS_COMPONENT_TYPE);
   if (!process) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');
   if (components(target).some(item => key(item.uuid) === key(process.uuid))) return fail('SSP_PROCESS_ADOPT_EXISTS');
+  const takenId = takenProcessId(process, target);
+  if (takenId !== undefined) return fail('SSP_PROCESS_ADOPT_PROCESS_ID_TAKEN', takenId);
   let references: ReturnType<typeof processOwnerReferences>;
   try {
     references = processOwnerReferences(source, process);
@@ -140,6 +153,9 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   if (party !== false) return fail('SSP_PROCESS_ADOPT_PARTY_DIFFERS', party);
   const category = mergeCategories(source, metadata, process);
   if (category !== false) return fail(category.code, category.label);
+  // Ein gültiges Ziel bleibt gültig: Jede weitere Projektregelverletzung durch die Übernahme bricht ab.
+  const invalid = validateSspTargets(next, undefined, false);
+  if (invalid && !validateSspTargets(target, undefined, false)) return fail('SSP_PROCESS_ADOPT_RESULT_INVALID', invalid.code);
   return { ok: true, source: next };
 }
 

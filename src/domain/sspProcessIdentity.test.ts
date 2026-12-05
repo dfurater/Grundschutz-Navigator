@@ -100,6 +100,22 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
       metadata(source).props = (metadata(source).props as JsonObject[]).filter(prop => prop.name !== 'process-category-mapping');
     }],
     ['fehlendes Ziel-Mapping bei bekannter Zielkategorie', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-label', value: 'Kritisch', group: 'cat-kritisch' }]; }],
+    ['gleiche normalisierte Prozess-ID im Ziel', 'SSP_PROCESS_ADOPT_PROCESS_ID_TAKEN', (source, target) => {
+      const other = structuredClone(components(source)[0]);
+      other.uuid = 'bbbbbbbb-0000-4000-8000-000000000009';
+      (other.props as JsonObject[]).find(prop => prop.name === 'process-id')!.value = ` ${String((other.props as JsonObject[]).find(prop => prop.name === 'process-id')!.value).toLowerCase()} `;
+      delete other['responsible-roles'];
+      other.props = (other.props as JsonObject[]).filter(prop => prop.name === 'process-id');
+      components(target).push(other);
+    }],
+    ['zwei Quellkategorien mit gleicher normalisierter Bezeichnung', 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN', source => {
+      const meta = metadata(source);
+      meta.props = [...meta.props as JsonObject[], ...(meta.props as JsonObject[]).filter(prop => prop.group === 'cat-kritisch').map(prop => ({ ...prop, group: 'cat-zwei', value: prop.name === 'process-category-label' ? 'KRITISCH ' : prop.value }))];
+      const process = components(source)[0];
+      const use = (process.props as JsonObject[]).find(prop => prop.name === 'process-protection-category')!;
+      (process.props as JsonObject[]).push({ ...use, group: use.group === 'confidentiality' ? 'integrity' : 'confidentiality', value: 'cat-zwei' });
+    }],
+    ['Projektregelverletzung im übernommenen Knoten', 'SSP_PROCESS_ADOPT_RESULT_INVALID', source => { (components(source)[0].props as JsonObject[]).push({ ns, name: 'process-priority', value: '2' }); }],
     ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
   ];
 

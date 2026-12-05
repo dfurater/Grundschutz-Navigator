@@ -35,6 +35,10 @@ export function adoptFailureText({ code, subject }: Failure, label: string): { r
   switch (code) {
     case 'SSP_PROCESS_ADOPT_EXISTS':
       return { title: 'Prozess im Ziel vorhanden', text: `Im Ziel besteht bereits ein Prozess mit der UUID von ${label}.` };
+    case 'SSP_PROCESS_ADOPT_PROCESS_ID_TAKEN':
+      return { title: 'Prozess-ID im Ziel vergeben', text: `Im Ziel führt bereits ein anderer Geschäftsprozess die Prozess-ID ${name}.` };
+    case 'SSP_PROCESS_ADOPT_RESULT_INVALID':
+      return { title: 'Projektregeln verletzt', text: `Nach der Übernahme von ${label} wären die Projektregeln des Ziels verletzt (${subject ?? 'unbekannter Befund'}).` };
     case 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED':
       return { title: 'Verantwortung nicht berechenbar', text: `Die Parteien der Rolle process-owner von ${label} lassen sich im Quell-SSP nicht vollständig auflösen (fehlende, doppelte oder zyklisch verknüpfte Partei).` };
     case 'SSP_PROCESS_ADOPT_ROLE_DIFFERS':
