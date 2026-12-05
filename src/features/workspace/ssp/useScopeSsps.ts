@@ -12,11 +12,13 @@ export type ScopeSsps = ScopeSspState & { readonly reload: () => void };
 /** Die gespeicherten SSPs der anderen Dokumente im Anwendungsbereich des Verbunds; das eigene SSP liefert der Editor. */
 export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps {
   const { verbuende, scopes, listDocuments, documents } = useWorkspace();
-  const [loaded, setLoaded] = useState<{ readonly scope: WorkspaceScope; readonly others?: readonly ScopeSsp[] }>();
+  const [loaded, setLoaded] = useState<{ readonly request: unknown; readonly others?: readonly ScopeSsp[] }>();
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision(value => value + 1), []);
   const scopeId = verbuende?.find(row => row.verbundId === verbundId)?.scopeId;
   const scope = scopes?.find(row => row.scopeId === scopeId);
+  // Ein Ergebnis gilt nur für genau diese Anfrage: Bereich, Mitgliederliste, eigenes Dokument und Neuladeanforderung.
+  const request = useMemo(() => ({ scope, verbuende, localId, revision }), [scope, verbuende, localId, revision]);
 
   useEffect(() => {
     if (!scope || !verbuende) return;
@@ -35,16 +37,15 @@ export function useScopeSsps(verbundId: VerbundId, localId: LocalId): ScopeSsps 
       }
       return others;
     };
-    void read().then(others => { if (current) setLoaded({ scope, others }); });
+    void read().then(others => { if (current) setLoaded({ request, others }); });
     return () => { current = false; };
-  }, [verbuende, scope, localId, listDocuments, documents, revision]);
+  }, [request, verbuende, scope, localId, listDocuments, documents]);
 
   const state = useMemo((): ScopeSspState => {
     if (verbuende === null || scopes === null) return { status: 'loading' };
     if (!scope) return { status: 'no-scope' };
-    // Ein Ergebnis für einen anderen oder älteren Bereichsstand gilt nicht.
-    if (loaded?.scope !== scope) return { status: 'loading' };
+    if (loaded?.request !== request) return { status: 'loading' };
     return loaded.others ? { status: 'ready', scope, others: loaded.others } : { status: 'failed' };
-  }, [verbuende, scopes, scope, loaded]);
+  }, [verbuende, scopes, scope, loaded, request]);
   return useMemo(() => ({ ...state, reload }), [state, reload]);
 }

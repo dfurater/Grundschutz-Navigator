@@ -348,7 +348,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
         ))}
       </div>}
     {scope.status === 'ready' && <p className="text-xs text-[var(--color-text-secondary)]">
-      Identität über die gespeicherten SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
+      Identität über den Arbeitsstand dieses SSP und die gespeicherten übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
     </p>}
     {adopting && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.others}
       working={editor.working} onAdopt={adopt} onClose={() => setAdopting(false)} />}

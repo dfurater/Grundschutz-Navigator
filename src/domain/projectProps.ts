@@ -838,7 +838,8 @@ function hasValidRuntimeValueFields(
   return valid;
 }
 
-function normalizedText(value: string): string {
+/** Vergleichsform für Namen, die nach NFC, Trim und ohne Groß-/Kleinschreibung eindeutig sind. */
+export function normalizedText(value: string): string {
   return value.normalize('NFC').trim().toLowerCase();
 }
 

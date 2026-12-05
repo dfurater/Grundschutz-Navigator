@@ -88,6 +88,7 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     ['Partei gleicher UUID mit anderem Namen (F8-B 1)', 'SSP_PROCESS_ADOPT_PARTY_DIFFERS', (_source, target) => { parties(target).push({ uuid: PO, type: 'organization', name: 'Referat 3 · Förderung' }); }],
     ['Rolle gleicher ID mit anderem Inhalt', 'SSP_PROCESS_ADOPT_ROLE_DIFFERS', (_source, target) => { (metadata(target).roles as JsonObject[]).push({ id: 'process-owner', title: 'Eigentümer' }); }],
     ['abweichende Kategoriedefinition', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-definition', value: 'Andere Definition.', group: 'cat-kritisch' }]; }],
+    ['gleiche Kategoriebezeichnung in anderer Zielgruppe', 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-label', value: ' kritisch ', group: 'cat-alt' }]; }],
     ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
   ];
 

@@ -43,6 +43,8 @@ export function adoptFailureText({ code, subject }: Failure, label: string): { r
       return { title: 'Rolle oder Partei weicht ab', text: `Im Ziel besteht die Partei ${name} mit anderem Inhalt als in der Quelle.` };
     case 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS':
       return { title: 'Kategoriedefinition weicht ab', text: `Die Kategorie ${name} ist im Ziel anders definiert oder zugeordnet als in der Quelle.` };
+    case 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN':
+      return { title: 'Kategoriebezeichnung vergeben', text: `Im Ziel trägt eine andere Kategorie bereits die Bezeichnung ${name}.` };
     default:
       return { title: 'Prozess nicht gefunden', text: `${label} ist im gespeicherten Quell-SSP nicht mehr vorhanden.` };
   }

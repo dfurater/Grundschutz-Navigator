@@ -1,6 +1,6 @@
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
 import type { RawOscalProp } from '@/domain/models';
-import { BUSINESS_PROCESS_COMPONENT_TYPE, PROJECT_PROPS_NAMESPACE as ns } from '@/domain/projectProps';
+import { BUSINESS_PROCESS_COMPONENT_TYPE, normalizedText, PROJECT_PROPS_NAMESPACE as ns } from '@/domain/projectProps';
 import { addSspItem, readSspValue } from '@/domain/sspAuthoring';
 import { PROCESS_GOAL_KEYS, PROCESS_OWNER_ROLE, SSP_COMPONENT_PATH, type ProcessGoal } from '@/domain/sspProcessEditing';
 import { processOwnerReferences } from '@/domain/sspProcessProjection';
@@ -20,7 +20,8 @@ export type ProcessAdoptFailureCode =
   | 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED'
   | 'SSP_PROCESS_ADOPT_ROLE_DIFFERS'
   | 'SSP_PROCESS_ADOPT_PARTY_DIFFERS'
-  | 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS';
+  | 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS'
+  | 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN';
 
 export type ProcessAdoptResult =
   | { readonly ok: true; readonly source: unknown }
@@ -30,7 +31,7 @@ function key(value: unknown): string | undefined {
   return typeof value === 'string' ? value.toLowerCase() : undefined;
 }
 function textKey(value: unknown): string {
-  return typeof value === 'string' ? value.normalize('NFC').trim().toLowerCase() : '';
+  return typeof value === 'string' ? normalizedText(value) : '';
 }
 function same(a: unknown, b: unknown): boolean {
   return serializeWorkspaceJsonSorted(a) === serializeWorkspaceJsonSorted(b);
@@ -71,28 +72,38 @@ function mergeRows(metadata: JsonObject, field: 'roles' | 'parties', rows: reado
   return false;
 }
 
-/** Sammelt die im Ziel fehlenden Properties einer Kategorie; `false`, wenn Quelle und Ziel sich widersprechen. */
-function missingCategoryProps(sourceMetadata: unknown, metadata: JsonObject, group: string): RawOscalProp[] | false {
+/** Bezeichnungen sind über alle Gruppen eindeutig (`process-category-label`); eine neue darf keine Bezeichnung einer anderen Zielgruppe tragen. */
+function labelTaken(metadata: JsonObject, group: string, label: RawOscalProp): boolean {
+  return targetProps(metadata, 'process-category-label').some(prop => prop.group !== group && textKey(prop.value) === textKey(label.value));
+}
+
+/** Sammelt die im Ziel fehlenden Properties einer Kategorie oder nennt den Widerspruch zwischen Quelle und Ziel. */
+function missingCategoryProps(sourceMetadata: unknown, metadata: JsonObject, group: string): RawOscalProp[] | 'differs' | 'label-taken' {
   const added: RawOscalProp[] = [];
   for (const name of CATEGORY_NAMES) {
     const from = categoryProps(sourceMetadata, group, name);
     const to = categoryProps(metadata, group, name);
-    if (from.length > 1 || to.length > 1) return false;
+    if (from.length > 1 || to.length > 1) return 'differs';
     if (from.length === 0) continue;
-    if (to.length === 0) added.push(structuredClone(from[0]));
-    else if (COMPARED_CATEGORY_NAMES.has(name) && (from[0].value !== to[0].value || (from[0].remarks ?? '') !== (to[0].remarks ?? ''))) return false;
+    if (to.length === 0) {
+      if (name === 'process-category-label' && labelTaken(metadata, group, from[0])) return 'label-taken';
+      added.push(structuredClone(from[0]));
+    } else if (COMPARED_CATEGORY_NAMES.has(name) && (from[0].value !== to[0].value || (from[0].remarks ?? '') !== (to[0].remarks ?? ''))) return 'differs';
   }
   return added;
 }
 
 /** Ergänzt im Ziel fehlende Kategorie-Properties; abweichende Definition oder abweichendes Mapping bricht ab. */
-function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObject): string | false {
+function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObject): { code: ProcessAdoptFailureCode; label: string } | false {
   const sourceMetadata = readSspValue(source, ['metadata']);
   const added: RawOscalProp[] = [];
   for (const group of new Set(targetProps(process, 'process-protection-category').map(prop => prop.value))) {
     if (typeof group !== 'string') continue;
     const missing = missingCategoryProps(sourceMetadata, metadata, group);
-    if (missing === false) return readString(categoryProps(sourceMetadata, group, 'process-category-label')[0]?.value) ?? group;
+    if (typeof missing === 'string') {
+      const label = readString(categoryProps(sourceMetadata, group, 'process-category-label')[0]?.value) ?? group;
+      return { code: missing === 'differs' ? 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS' : 'SSP_PROCESS_ADOPT_CATEGORY_LABEL_TAKEN', label };
+    }
     added.push(...missing);
   }
   if (added.length) metadata.props = [...readArray(metadata.props), ...added];
@@ -122,7 +133,7 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   const party = mergeRows(metadata, 'parties', references.parties, 'uuid');
   if (party !== false) return fail('SSP_PROCESS_ADOPT_PARTY_DIFFERS', party);
   const category = mergeCategories(source, metadata, process);
-  if (category !== false) return fail('SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', category);
+  if (category !== false) return fail(category.code, category.label);
   return { ok: true, source: next };
 }
 
