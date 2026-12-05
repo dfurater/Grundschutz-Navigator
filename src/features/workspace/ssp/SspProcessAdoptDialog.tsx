@@ -137,7 +137,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
                 ? <StatusChip text={exists ? 'bereits im Ziel · nicht wählbar' : 'UUID mehrfach vergeben · nicht wählbar'} tone="open" />
                 : <>
                   <StatusChip text={process.priority ? `Priorität ${process.priority}` : 'ohne Priorität'} tone="neutral" />
-                  <span className="max-sm:hidden"><StatusChip text={objectivesLabel(process)} tone="neutral" /></span>
+                  <StatusChip text={objectivesLabel(process)} tone="neutral" />
                 </>}
             </span>
           </label>;

@@ -139,7 +139,7 @@ function resource(source: unknown, uuid: string): JsonObject | undefined {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-/** Lokale `#`-Links übernommener Parteien und Standorte müssen im Ziel auf eine inhaltsgleiche Ressource zeigen; liefert sonst den Namen der Zeile. */
+/** Lokale `#`-Links übernommener Rollen, Parteien und Standorte müssen im Ziel auf eine inhaltsgleiche Ressource zeigen; liefert sonst den Namen der Zeile. */
 function unresolvedResource(source: unknown, target: unknown, rows: readonly JsonObject[]): string | undefined {
   for (const row of rows) {
     for (const link of readArray(row.links).filter(isJsonObject)) {
@@ -148,7 +148,7 @@ function unresolvedResource(source: unknown, target: unknown, rows: readonly Jso
       const uuid = href.slice(1).toLowerCase();
       const from = resource(source, uuid);
       const to = resource(target, uuid);
-      if (!from || !to || !same(from, to)) return readString(row.title) ?? readString(row.name) ?? String(row.uuid);
+      if (!from || !to || !same(from, to)) return readString(row.title) ?? readString(row.name) ?? readString(row.uuid) ?? readString(row.id) ?? '';
     }
   }
   return undefined;
@@ -183,7 +183,7 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   }
   const locations = partyLocations(source, references.parties);
   if (!locations) return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED');
-  const unresolved = unresolvedResource(source, target, [...references.parties, ...locations]);
+  const unresolved = unresolvedResource(source, target, [...references.roles, ...references.parties, ...locations]);
   if (unresolved !== undefined) return fail('SSP_PROCESS_ADOPT_RESOURCE_UNRESOLVED', unresolved);
   const next = addSspItem(target, SSP_COMPONENT_PATH, adoptedComponent(process));
   const metadata = readSspValue(next, ['metadata']);

@@ -314,9 +314,13 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
     item => item.type === 'person' || item.type === 'organization');
   const applications = referenceOptions(readSspValue(editor.working, SSP_COMPONENT_PATH), 'title',
     item => item.type !== BUSINESS_PROCESS_COMPONENT_TYPE);
-  // Eine doppelt vergebene UUID taugt nicht als Zeilenschlüssel; diese Zeilen folgen ihrer Position.
-  const rowUuids = protection.processes.map(process => process.uuid?.toLowerCase());
-  const rowKey = (process: ProcessProtection) => process.uuid && rowUuids.indexOf(process.uuid.toLowerCase()) === rowUuids.lastIndexOf(process.uuid.toLowerCase()) ? process.uuid : process.path;
+  // Eine doppelt vergebene UUID taugt allein nicht als Zeilenschlüssel; das n-te Vorkommen bleibt stabil, wenn andere Components entfallen.
+  const rowKey = (process: ProcessProtection, index: number) => {
+    const uuid = process.uuid?.toLowerCase();
+    if (!uuid) return process.path;
+    const occurrence = protection.processes.slice(0, index).filter(other => other.uuid?.toLowerCase() === uuid).length;
+    return occurrence ? `${process.uuid}#${occurrence}` : process.uuid;
+  };
   const adopt = (source: unknown, uuids: readonly string[]) => {
     const applied = editor.apply(current => {
       const result = adoptProcesses(source, uuids, current);
@@ -345,8 +349,8 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
     {protection.processes.length === 0
       ? <p className="rounded-md border border-dashed border-[var(--color-border-default)] p-4 text-sm">Noch kein Geschäftsprozess erfasst</p>
       : <div className="rounded-md border border-[var(--color-border-default)]">
-        {protection.processes.map(process => (
-          <ProcessRow key={rowKey(process)} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
+        {protection.processes.map((process, index) => (
+          <ProcessRow key={rowKey(process, index)} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
             protection={process} autoOpen={process.uuid !== undefined && process.uuid === added} parties={parties} applications={applications}
             decision={{ ...gate, approval: process.uuid ? approvals?.get(process.uuid.toLowerCase()) : undefined, parties: decisionParties }} />
         ))}
