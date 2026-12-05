@@ -13,6 +13,7 @@
 
 import {
   createContext,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -232,16 +233,21 @@ export function CatalogProvider({
         }
 
         if (cancelled) return;
-        dispatch({
-          type: 'VOCABULARY_LOADED',
-          vocabularyRegistry,
-          vocabularyProvenance,
-          vocabularyVerification,
-        });
-        dispatch({
-          type: 'CATALOG_LOAD_SUCCESS',
-          catalogKey: entryCatalogKey,
-          ...catalogFetch.result,
+        const catalogResult = catalogFetch.result;
+        // Die erste Katalogansicht ist das größte Rendern des Starts; als
+        // Transition zerfällt es in Zeitscheiben (TBT, GSPP-744).
+        startTransition(() => {
+          dispatch({
+            type: 'VOCABULARY_LOADED',
+            vocabularyRegistry,
+            vocabularyProvenance,
+            vocabularyVerification,
+          });
+          dispatch({
+            type: 'CATALOG_LOAD_SUCCESS',
+            catalogKey: entryCatalogKey,
+            ...catalogResult,
+          });
         });
       } catch (err) {
         if (!cancelled) {
