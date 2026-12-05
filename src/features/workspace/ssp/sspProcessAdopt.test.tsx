@@ -9,9 +9,11 @@ import { adoptProcesses } from '@/domain/sspProcessIdentity';
 import type { LocalId, VerbundId } from '@/domain/workspaceModel';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { mainLandmark as main, renderWorkspaceArea, withLoadedCatalog } from '@/test/renderWorkspaceArea';
+import { restoreWorkspaceBackup } from '@/test/restoreWorkspaceBackup';
 import { readStore, resetWorkspace, seedWorkspace, type SeededWorkspace } from '@/test/workspaceAreaFixture';
 
 vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/workspaceNodeWorkers')).inProcessImportGate());
+vi.mock('@/adapters/workspaceBackup', async () => (await import('@/test/workspaceNodeWorkers')).inProcessBackupParser());
 vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/workspaceNodeWorkers')).inProcessReviewTrailWork());
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => true }));
 
@@ -369,6 +371,21 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(await reopened.findByText('Beispielantrag bearbeiten', undefined, WAIT)).toBeInTheDocument();
     fireEvent.click(saveButton());
     await vi.waitFor(async () => expect(await storedProcess(PROCESS)).toBe(true), WAIT);
+  });
+
+  it('speichert nach einem Restore in einem anderen Tab nicht über den wiederhergestellten Stand und behält den Arbeitsstand', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    const backup = await readStore(store => store.exportBackup());
+    await adoptFromSecondVerbund(section);
+    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+    // Der Restore vergibt neue Vergleichsstempel; der Vermerk dieses Editors entscheidet danach nichts mehr.
+    await readStore(store => restoreWorkspaceBackup(store, new TextEncoder().encode(backup)));
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText('In einem anderen Tab geändert', undefined, WAIT)).toBeInTheDocument();
+    expect(within(main()).queryByText(/Nicht gespeichert: Ein übernommener Prozess/)).toBeNull();
+    expect(await storedProcess(PROCESS)).toBe(false);
+    expect(section.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
   });
 
   it('speichert einen Prozess ohne Übernahmevermerk nicht, wenn die Bereichszuordnung beim Speichern nicht lesbar ist', async () => {

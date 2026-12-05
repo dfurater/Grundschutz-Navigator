@@ -21,8 +21,12 @@ async function setup(scoped: readonly ('target' | 'source')[]) {
     const members = [target, source].filter((_, index) => scoped.includes(index === 0 ? 'target' : 'source'));
     value(await store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: members.map(({ verbundId, savedAt }) => ({ verbundId, savedAt })) }));
   }
-  const envelope = value(await store.addDocument(target.verbundId, await imported(makeProcessCiaSsp('1.2.2')), 'export-ready'));
-  const save = async (sources: readonly VerbundId[]) => store.saveDocument(envelope.localId, envelope.savedAt, null, await imported(makeProcessCiaSsp('1.2.2')), undefined, undefined, undefined, sources);
+  const added = value(await store.addDocument(target.verbundId, await imported(makeProcessCiaSsp('1.2.2')), 'export-ready'));
+  // Vorhandene Bindung und vorhandener Entwurf: Der Abbruch muss beide unverändert lassen.
+  value(await store.setBinding({ fromLocalId: added.localId, pointer: '/system-security-plan/metadata/title', href: 'Synthetischer SSP für Prozess-CIA', target: { kind: 'class-1', artifactKey: 'catalog-gspp' } }, added.savedAt));
+  const envelope = value(await store.getDocument(added.localId))!;
+  const draft = value(await store.autosaveDraft(envelope.localId, envelope.savedAt, null, { synthetic: 'Entwurf' }));
+  const save = async (sources: readonly VerbundId[]) => store.saveDocument(envelope.localId, envelope.savedAt, draft.savedAt, await imported(makeProcessCiaSsp('1.2.2')), undefined, undefined, undefined, sources);
   return { store, source: source.verbundId, save };
 }
 
@@ -33,6 +37,8 @@ it.each([
 ])('weist das Speichern ab und lässt den Bestand unverändert, wenn %s', async (_case, scoped) => {
   const { store, source, save } = await setup(scoped);
   const before = value(await store.exportBackup());
+  expect(before).toContain('/system-security-plan/metadata/title');
+  expect(before).toContain('Entwurf');
   expect(await save([source])).toMatchObject({ ok: false, diagnostic: { code: 'SSP_PROCESS_ADOPT_SCOPE_CHANGED' } });
   expect(value(await store.exportBackup())).toBe(before);
   // Kontrolle: Ohne übernommene Prozesse speichert derselbe Zustand.
@@ -45,14 +51,13 @@ it('speichert, wenn Ziel- und Quellverbund demselben Anwendungsbereich angehöre
 });
 
 it('meldet ein Speichern anderen Tabs, ein Autosave nicht', async () => {
-  const { store, save } = await setup([]);
+  const { save } = await setup([]);
   const received: unknown[] = [];
   const otherTab = new BroadcastChannel('gspp-workspace-change');
   otherTab.onmessage = event => { received.push(event.data); };
   try {
-    const saved = value(await save([]));
+    value(await save([]));
     await vi.waitFor(() => expect(received).toHaveLength(1));
-    value(await store.autosaveDraft(saved.localId, saved.savedAt, null, { synthetic: 'Entwurf' }));
     await new Promise(resolve => { setTimeout(resolve, 20); });
     expect(received).toHaveLength(1);
   } finally { otherTab.close(); }
