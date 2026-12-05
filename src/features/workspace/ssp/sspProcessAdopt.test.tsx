@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildWorkspaceDocumentUrl } from '@/app/routes';
 import type { JsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
-import type { VerbundId } from '@/domain/workspaceModel';
+import type { LocalId, VerbundId } from '@/domain/workspaceModel';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { mainLandmark as main, renderWorkspaceArea, withLoadedCatalog } from '@/test/renderWorkspaceArea';
 import { readStore, resetWorkspace, seedWorkspace, type SeededWorkspace } from '@/test/workspaceAreaFixture';
@@ -53,8 +53,9 @@ async function assignScope() {
   await readStore(store => store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: verbuende.map(({ verbundId, savedAt }) => ({ verbundId, savedAt })) }));
 }
 
+let sourceLocalId: LocalId;
 async function open(target: unknown) {
-  await add(seeded.otherVerbundId, sourceSsp());
+  sourceLocalId = (await add(seeded.otherVerbundId, sourceSsp())).localId;
   const document = await add(seeded.verbundId, target);
   renderWorkspaceArea(buildWorkspaceDocumentUrl(seeded.verbundId, document.localId), withLoadedCatalog(true));
   const section = within(await within(main()).findByRole('region', { name: 'Geschäftsprozesse' }, WAIT));
@@ -81,6 +82,17 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
     expect(await section.findAllByText('In 2 Verbünden beschrieben')).not.toHaveLength(0);
     expect(section.getByText(/keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind/)).toBeInTheDocument();
+  });
+
+  it('liest die SSPs des Anwendungsbereichs neu, wenn das Fenster den Fokus erhält', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await adoptFromSecondVerbund(section);
+    expect(await section.findAllByText('In 2 Verbünden beschrieben')).not.toHaveLength(0);
+    await readStore(store => store.deleteDocument(sourceLocalId));
+    fireEvent.focus(globalThis as unknown as Window);
+    await vi.waitFor(() => expect(section.queryByText('In 2 Verbünden beschrieben')).toBeNull(), WAIT);
+    expect(section.getAllByText('Einzeln beschrieben')).not.toHaveLength(0);
   });
 
   it('bricht bei abweichender Partei ab und lässt den Arbeitsstand unverändert', async () => {

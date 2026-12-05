@@ -5,7 +5,8 @@ import { addSspItem, readSspValue } from '@/domain/sspAuthoring';
 import { PROCESS_GOAL_KEYS, PROCESS_OWNER_ROLE, SSP_COMPONENT_PATH, type ProcessGoal } from '@/domain/sspProcessEditing';
 import { processOwnerReferences } from '@/domain/sspProcessProjection';
 import { deriveSspProcessProtection, type EffectiveProcessObjective } from '@/domain/sspProcessProtection';
-import { targetProps, validateSspTargets } from '@/domain/sspTargetObjects';
+import { localFragmentUuid } from '@/domain/referenceResolution';
+import { targetProps, validateSspTargets, type TargetCategoryContext } from '@/domain/sspTargetObjects';
 import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
 
 /** Datenvertrag Prozess-CIA §6a: übernommene Prozess-Properties; Anwendungsbezüge und Nullfall bleiben im Quellverbund. */
@@ -122,16 +123,24 @@ function mergeCategories(source: unknown, metadata: JsonObject, process: JsonObj
   return false;
 }
 
-/** Standorte, auf die die Parteien des Abschlusses verweisen; `undefined`, wenn einer in der Quelle fehlt oder mehrdeutig ist. */
-function partyLocations(source: unknown, parties: readonly JsonObject[]): JsonObject[] | undefined {
+/** Standorte, auf die die Parteien des Abschlusses verweisen; sonst die UUID des Standorts, der in der Quelle fehlt oder mehrdeutig ist. */
+function partyLocations(source: unknown, parties: readonly JsonObject[]): JsonObject[] | string {
   const locations = readArray(readSspValue(source, ['metadata', 'locations'])).filter(isJsonObject);
   const found: JsonObject[] = [];
   for (const uuid of new Set(parties.flatMap(party => readArray(party['location-uuids']).map(key)))) {
     const matches = locations.filter(item => uuid !== undefined && key(item.uuid) === uuid);
-    if (matches.length !== 1) return undefined;
+    if (matches.length !== 1) return uuid ?? '';
     found.push(matches[0]);
   }
   return found;
+}
+
+/** Erste direkt in `process-owner` genannte Partei, die im Quell-SSP nicht genau einmal vorkommt; transitive Fehler und Zyklen nennen keine Partei. */
+function unresolvedOwnerParty(source: unknown, process: JsonObject): string | undefined {
+  const parties = readArray(readSspValue(source, ['metadata', 'parties'])).filter(isJsonObject);
+  const owners = readArray(process['responsible-roles']).filter(isJsonObject).filter(row => row['role-id'] === PROCESS_OWNER_ROLE);
+  return owners.flatMap(row => readArray(row['party-uuids']).filter((uuid): uuid is string => typeof uuid === 'string'))
+    .find(uuid => parties.filter(party => key(party.uuid) === key(uuid)).length !== 1);
 }
 
 function resource(source: unknown, uuid: string): JsonObject | undefined {
@@ -139,16 +148,16 @@ function resource(source: unknown, uuid: string): JsonObject | undefined {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-/** Lokale `#`-Links übernommener Rollen, Parteien und Standorte müssen im Ziel auf eine inhaltsgleiche Ressource zeigen; liefert sonst den Namen der Zeile. */
+/** Lokale `#`-Links übernommener Rollen, Parteien, Standorte und `process-owner`-Zeilen müssen im Ziel auf eine inhaltsgleiche Ressource zeigen; liefert sonst den Namen der Zeile. */
 function unresolvedResource(source: unknown, target: unknown, rows: readonly JsonObject[]): string | undefined {
   for (const row of rows) {
     for (const link of readArray(row.links).filter(isJsonObject)) {
       const href = readString(link.href);
-      if (!href?.startsWith('#')) continue;
-      const uuid = href.slice(1).toLowerCase();
+      const uuid = href === undefined ? null : localFragmentUuid(href);
+      if (uuid === null) continue;
       const from = resource(source, uuid);
       const to = resource(target, uuid);
-      if (!from || !to || !same(from, to)) return readString(row.title) ?? readString(row.name) ?? readString(row.uuid) ?? readString(row.id) ?? '';
+      if (!from || !to || !same(from, to)) return readString(row.title) ?? readString(row.name) ?? readString(row.uuid) ?? readString(row.id) ?? readString(row['role-id']) ?? '';
     }
   }
   return undefined;
@@ -166,7 +175,7 @@ function takenProcessId(process: JsonObject, target: unknown): string | undefine
  * Übernimmt einen Geschäftsprozess aus einem anderen SSP desselben Anwendungsbereichs (Datenvertrag Prozess-CIA §6a).
  * Jeder Abbruchfall wird vor jeder Änderung erkannt; Quelle und Ziel bleiben dann unverändert.
  */
-export function adoptProcess(source: unknown, processUuid: string, target: unknown): ProcessAdoptResult {
+export function adoptProcess(source: unknown, processUuid: string, target: unknown, categories?: TargetCategoryContext): ProcessAdoptResult {
   const fail = failure(processUuid);
   const matches = components(source).filter(item => key(item.uuid) === key(processUuid));
   if (matches.length > 1) return fail('SSP_PROCESS_ADOPT_AMBIGUOUS');
@@ -179,13 +188,15 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   try {
     references = processOwnerReferences(source, process);
   } catch {
-    return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED');
+    return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', unresolvedOwnerParty(source, process));
   }
   const locations = partyLocations(source, references.parties);
-  if (!locations) return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED');
-  const unresolved = unresolvedResource(source, target, [...references.roles, ...references.parties, ...locations]);
+  if (typeof locations === 'string') return fail('SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', locations);
+  const component = adoptedComponent(process);
+  const ownerRows = readArray(component['responsible-roles']).filter(isJsonObject);
+  const unresolved = unresolvedResource(source, target, [...references.roles, ...references.parties, ...locations, ...ownerRows]);
   if (unresolved !== undefined) return fail('SSP_PROCESS_ADOPT_RESOURCE_UNRESOLVED', unresolved);
-  const next = addSspItem(target, SSP_COMPONENT_PATH, adoptedComponent(process));
+  const next = addSspItem(target, SSP_COMPONENT_PATH, component);
   const metadata = readSspValue(next, ['metadata']);
   if (!isJsonObject(metadata)) return fail('SSP_PROCESS_ADOPT_NOT_FOUND');
   const role = mergeRows(metadata, 'roles', references.roles, 'id');
@@ -197,16 +208,16 @@ export function adoptProcess(source: unknown, processUuid: string, target: unkno
   const category = mergeCategories(source, metadata, process);
   if (category !== false) return fail(category.code, category.label);
   // Ein gültiges Ziel bleibt gültig: Jede weitere Projektregelverletzung durch die Übernahme bricht ab.
-  const invalid = validateSspTargets(next, undefined, false);
-  if (invalid && !validateSspTargets(target, undefined, false)) return fail('SSP_PROCESS_ADOPT_RESULT_INVALID', invalid.code);
+  const invalid = validateSspTargets(next, categories, false);
+  if (invalid && !validateSspTargets(target, categories, false)) return fail('SSP_PROCESS_ADOPT_RESULT_INVALID', invalid.code);
   return { ok: true, source: next };
 }
 
 /** Mehrere Prozesse aus demselben Quell-SSP; ein Abbruch verwirft alle. */
-export function adoptProcesses(source: unknown, processUuids: readonly string[], target: unknown): ProcessAdoptResult {
+export function adoptProcesses(source: unknown, processUuids: readonly string[], target: unknown, categories?: TargetCategoryContext): ProcessAdoptResult {
   let next = target;
   for (const uuid of processUuids) {
-    const result = adoptProcess(source, uuid, next);
+    const result = adoptProcess(source, uuid, next, categories);
     if (!result.ok) return result;
     next = result.source;
   }
@@ -229,6 +240,8 @@ export interface ProcessDescription {
   readonly title: string;
   readonly priority: string;
   readonly objectives: Readonly<Record<ProcessGoal, EffectiveProcessObjective['value']>>;
+  /** Die UUID trägt in diesem SSP mehr als eine Component, Anwendungen eingeschlossen. */
+  readonly duplicated: boolean;
 }
 
 export type ProcessIdentityState = 'single' | 'multi' | 'identity-conflict';
@@ -241,8 +254,23 @@ export interface ProcessIdentity {
   readonly conflict?: 'duplicate-uuid' | 'process-id' | 'objectives';
 }
 
-/** Eine Beschreibung je Geschäftsprozess-Component; der Schutzbedarf gehört zur Component an derselben Position. */
+const described = new WeakMap<ScopeSsp, ProcessDescription[]>();
+
+/** Eine Beschreibung je Geschäftsprozess-Component; der Schutzbedarf gehört zur Component an derselben Position. Je `ScopeSsp`-Objekt wird einmal gerechnet. */
 export function describeProcesses(ssp: ScopeSsp): ProcessDescription[] {
+  const cached = described.get(ssp);
+  if (cached) return cached;
+  const result = describeUncached(ssp);
+  described.set(ssp, result);
+  return result;
+}
+
+function describeUncached(ssp: ScopeSsp): ProcessDescription[] {
+  const counts = new Map<string, number>();
+  for (const item of readArray(readSspValue(ssp.source, SSP_COMPONENT_PATH))) {
+    const uuid = isJsonObject(item) ? key(item.uuid) : undefined;
+    if (uuid !== undefined) counts.set(uuid, (counts.get(uuid) ?? 0) + 1);
+  }
   const protection = new Map(deriveSspProcessProtection(ssp.source).processes.map(process => [Number(process.path.split('/').at(-1)), process]));
   return readArray(readSspValue(ssp.source, SSP_COMPONENT_PATH)).flatMap((item, index) => {
     const uuid = isJsonObject(item) ? key(item.uuid) : undefined;
@@ -251,7 +279,7 @@ export function describeProcesses(ssp: ScopeSsp): ProcessDescription[] {
     const objectives = Object.fromEntries(PROCESS_GOAL_KEYS.map(goal => [goal, effective.objectives[goal].value])) as ProcessDescription['objectives'];
     return [{ verbundId: ssp.verbundId, verbundName: ssp.verbundName, localId: ssp.localId, uuid,
       processId: readString(targetProps(item, 'process-id')[0]?.value) ?? '', title: readString(item.title) ?? '',
-      priority: readString(targetProps(item, 'process-priority')[0]?.value) ?? '', objectives }];
+      priority: readString(targetProps(item, 'process-priority')[0]?.value) ?? '', objectives, duplicated: (counts.get(uuid) ?? 0) > 1 }];
   });
 }
 
@@ -262,12 +290,18 @@ export function describeProcesses(ssp: ScopeSsp): ProcessDescription[] {
 export function deriveProcessIdentities(ssps: readonly ScopeSsp[]): ReadonlyMap<string, ProcessIdentity> {
   const byUuid = new Map<string, ProcessDescription[]>();
   for (const description of ssps.flatMap(describeProcesses)) {
-    byUuid.set(description.uuid, [...byUuid.get(description.uuid) ?? [], description]);
+    const list = byUuid.get(description.uuid);
+    if (list) list.push(description);
+    else byUuid.set(description.uuid, [description]);
   }
   const uuidsBy = (pick: (description: ProcessDescription) => string) => {
     const index = new Map<string, Set<string>>();
     for (const [uuid, descriptions] of byUuid) {
-      for (const value of new Set(descriptions.map(pick).filter(Boolean))) index.set(value, new Set([...index.get(value) ?? [], uuid]));
+      for (const value of new Set(descriptions.map(pick).filter(Boolean))) {
+        const uuids = index.get(value);
+        if (uuids) uuids.add(uuid);
+        else index.set(value, new Set([uuid]));
+      }
     }
     return index;
   };
@@ -277,8 +311,8 @@ export function deriveProcessIdentities(ssps: readonly ScopeSsp[]): ReadonlyMap<
   for (const [uuid, descriptions] of byUuid) {
     const [first] = descriptions;
     let conflict: ProcessIdentity['conflict'];
-    // Zwei Components derselben UUID in einem SSP sind mehrdeutig; keine von beiden wird ausgewählt.
-    if (new Set(descriptions.map(description => description.localId)).size < descriptions.length) conflict = 'duplicate-uuid';
+    // Zwei Components derselben UUID in einem SSP sind mehrdeutig, auch wenn eine davon eine Anwendung ist; keine wird ausgewählt.
+    if (descriptions.some(description => description.duplicated)) conflict = 'duplicate-uuid';
     else if (descriptions.some(description => textKey(description.processId) !== textKey(first.processId))) conflict = 'process-id';
     else if (descriptions.some(description => PROCESS_GOAL_KEYS.some(goal => description.objectives[goal] !== first.objectives[goal]))) conflict = 'objectives';
     const others = (index: Map<string, Set<string>>, pick: (description: ProcessDescription) => string) =>

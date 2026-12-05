@@ -33,9 +33,8 @@ const CONFLICT_CHIPS = {
 
 function conflictText(identity: ProcessIdentity): string {
   if (identity.conflict === 'duplicate-uuid') {
-    const localIds = identity.descriptions.map(description => description.localId);
-    const names = [...new Set<string>(identity.descriptions.filter(description => localIds.indexOf(description.localId) !== localIds.lastIndexOf(description.localId)).map(description => description.verbundName))];
-    return `In ${names.join(', ')} tragen mehrere Geschäftsprozesse dieselbe UUID. Bitte dort eine eindeutige UUID vergeben; die Anwendung wählt keinen der Einträge aus.`;
+    const names = [...new Set<string>(identity.descriptions.filter(description => description.duplicated).map(description => description.verbundName))];
+    return `In ${names.join(', ')} tragen mehrere Geschäftsprozesse oder Anwendungen dieselbe UUID. Bitte dort eine eindeutige UUID vergeben; die Anwendung wählt keinen der Einträge aus.`;
   }
   if (identity.conflict === 'process-id') {
     const rows = identity.descriptions.map(description => `${description.verbundName} führt ${description.processId || 'keine Prozess-ID'}`);

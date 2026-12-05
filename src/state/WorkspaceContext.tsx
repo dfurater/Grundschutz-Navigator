@@ -89,6 +89,7 @@ export interface WorkspaceContextValue {
   readonly selectVerbund: (verbundId: string | null) => void;
   readonly reload: () => void;
   readonly listScopes: WorkspacePort['listScopes'];
+  readonly listVerbuende: WorkspacePort['listVerbuende'];
   readonly listDocuments: WorkspacePort['listDocuments'];
   readonly createScope: WorkspacePort['createScope'];
   readonly renameScope: WorkspacePort['renameScope'];
@@ -165,6 +166,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   selectVerbund: () => undefined,
   reload: () => undefined,
   listScopes: unavailable,
+  listVerbuende: unavailable,
   listDocuments: unavailable,
   createScope: unavailable,
   renameScope: unavailable,
@@ -519,6 +521,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     return result;
   }, [port, report]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
+  const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
 
   const documents = useMemo(
     () => createWorkspaceDocuments({ port, write, quiet, class1, delivery, targets: importTargets, analysisVersion }),
@@ -593,6 +596,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       }
     },
     listScopes: () => quiet((store) => store.listScopes()),
+    listVerbuende,
     listDocuments,
     createScope: (name) => {
       // Eine laufende Anlage mit demselben Namen, etwa nach Verlassen und Wiederöffnen der Anlageansicht, legt keinen zweiten Anwendungsbereich an.
@@ -785,7 +789,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     foundationDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [status, verbuende, scopes, scopesFailed, packages, scopeDrafts, boundaryDrafts, foundationDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts]);
+  }), [status, verbuende, scopes, scopesFailed, packages, scopeDrafts, boundaryDrafts, foundationDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

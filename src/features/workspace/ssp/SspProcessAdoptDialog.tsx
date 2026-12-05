@@ -3,6 +3,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { readArray, isJsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
 import { PROCESS_GOAL_KEYS, SSP_COMPONENT_PATH } from '@/domain/sspProcessEditing';
+import type { TargetCategoryContext } from '@/domain/sspTargetObjects';
 import { adoptProcesses, describeProcesses, type ProcessAdoptResult, type ProcessDescription, type ScopeSsp } from '@/domain/sspProcessIdentity';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { ProcessSelect, StatusChip } from '@/features/workspace/ssp/SspProcessFields';
@@ -32,6 +33,7 @@ export function processName(description: Pick<ProcessDescription, 'processId' | 
 /** Je Ursache eine Meldung; jede nennt, dass nichts geändert wurde. */
 export function adoptFailureText({ code, subject }: Failure, label: string): { readonly title: string; readonly text: string } {
   const name = subject ? `„${subject}“` : 'aus der Quelle';
+  const affected = subject ? `; betroffen: ${name}` : '';
   switch (code) {
     case 'SSP_PROCESS_ADOPT_AMBIGUOUS':
       return { title: 'UUID in der Quelle mehrdeutig', text: `Im Quell-SSP tragen mehrere Components die UUID von ${label}.` };
@@ -42,7 +44,7 @@ export function adoptFailureText({ code, subject }: Failure, label: string): { r
     case 'SSP_PROCESS_ADOPT_RESULT_INVALID':
       return { title: 'Projektregeln verletzt', text: `Nach der Übernahme von ${label} wären die Projektregeln des Ziels verletzt (${subject ?? 'unbekannter Befund'}).` };
     case 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED':
-      return { title: 'Verantwortung nicht berechenbar', text: `Die Parteien der Rolle process-owner von ${label} lassen sich im Quell-SSP nicht vollständig auflösen (fehlende, doppelte oder zyklisch verknüpfte Partei oder fehlender beziehungsweise mehrdeutiger Standort).` };
+      return { title: 'Verantwortung nicht berechenbar', text: `Die Parteien der Rolle process-owner von ${label} lassen sich im Quell-SSP nicht vollständig auflösen (fehlende, doppelte oder zyklisch verknüpfte Partei oder fehlender beziehungsweise mehrdeutiger Standort)${affected}.` };
     case 'SSP_PROCESS_ADOPT_ROLE_DIFFERS':
       return { title: 'Rolle oder Partei weicht ab', text: `Im Ziel besteht die Rolle ${name} mit anderem Inhalt als in der Quelle.` };
     case 'SSP_PROCESS_ADOPT_PARTY_DIFFERS':
@@ -76,11 +78,13 @@ function componentUuids(source: unknown): string[] {
     isJsonObject(item) && typeof item.uuid === 'string' ? [item.uuid.toLowerCase()] : []);
 }
 
-export function SspProcessAdoptDialog({ targetName, scopeName, others, working, onAdopt, onClose }: Readonly<{
+export function SspProcessAdoptDialog({ targetName, scopeName, others, working, categories, onAdopt, onClose }: Readonly<{
   targetName: string;
   scopeName: string;
   others: readonly ScopeSsp[];
   working: unknown;
+  /** Kategoriekontext des Editors, damit die Vorprüfung dieselben Projektregeln anwendet wie das Anwenden. */
+  categories?: TargetCategoryContext;
   /** Wendet die Übernahme auf den Arbeitsstand an; `false`, wenn der Editor sie abgewiesen hat. */
   onAdopt: (source: unknown, uuids: readonly string[]) => boolean;
   onClose: () => void;
@@ -103,7 +107,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
     if (!source || selected.length === 0) return;
     let result: ProcessAdoptResult;
     try {
-      result = adoptProcesses(source.source, selected, working);
+      result = adoptProcesses(source.source, selected, working, categories);
     } catch {
       setFailure({ title: 'Arbeitsstand nicht auswertbar', text: 'Der Arbeitsstand dieses SSP ließ sich für die Übernahme nicht lesen.' });
       return;

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { JsonObject } from '@/domain/jsonGuards';
+import { readArray, type JsonObject } from '@/domain/jsonGuards';
+import type { VocabularyNamespaceData } from '@/domain/models';
 import { PINNED_OSCAL_VERSIONS, type PinnedOscalVersion } from '@/domain/oscalVersionMatrix';
 import { readSspValue, removeSspComponent } from '@/domain/sspAuthoring';
 import { exportSspDocument } from '@/domain/sspExport';
-import { adoptProcess, deriveProcessIdentities, type ScopeSsp } from '@/domain/sspProcessIdentity';
+import { adoptProcess, adoptProcesses, deriveProcessIdentities, type ScopeSsp } from '@/domain/sspProcessIdentity';
 import { deriveSspProcessProtection } from '@/domain/sspProcessProtection';
+import { bindSspCategories, validateSspTargets, type TargetCategoryContext } from '@/domain/sspTargetObjects';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 
 const U1 = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -12,6 +14,8 @@ const PF = 'aaaaaaaa-0000-4000-8000-000000000004';
 const PO = 'aaaaaaaa-0000-4000-8000-0000000000a0';
 const LOC = 'aaaaaaaa-0000-4000-8000-0000000000b0';
 const ns = 'https://github.com/dfurater/Grundschutz-Navigator/ns/oscal/props';
+const CATEGORY = 'cccccccc-0000-4000-8000-000000000001';
+const CATEGORIES: TargetCategoryContext = { commit: 'a'.repeat(40), namespace: { entries: [{ value: 'Beispiel', columns: { UUID: CATEGORY, ChildOfUUID: '', Typ: '' } }] } as unknown as VocabularyNamespaceData };
 
 function metadata(source: unknown) { return readSspValue(source, ['metadata']) as JsonObject; }
 function components(source: unknown) { return readSspValue(source, ['system-implementation', 'components']) as JsonObject[]; }
@@ -142,6 +146,10 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
       (metadata(source).roles as JsonObject[]).find(role => role.id === 'process-owner')!.links = [{ href: '#aaaaaaaa-0000-4000-8000-0000000000c1', rel: 'reference' }];
       (source as { 'system-security-plan': JsonObject })['system-security-plan']['back-matter'] = { resources: [{ uuid: 'aaaaaaaa-0000-4000-8000-0000000000c1', title: 'Rollenbeschreibung' }] };
     }],
+    ['lokaler Ressourcenlink der process-owner-Zeile ohne Ziel', 'SSP_PROCESS_ADOPT_RESOURCE_UNRESOLVED', source => {
+      (components(source)[0]['responsible-roles'] as JsonObject[]).find(row => row['role-id'] === 'process-owner')!.links = [{ href: '#aaaaaaaa-0000-4000-8000-0000000000c2', rel: 'reference' }];
+      (source as { 'system-security-plan': JsonObject })['system-security-plan']['back-matter'] = { resources: [{ uuid: 'aaaaaaaa-0000-4000-8000-0000000000c2', title: 'Zuständigkeitsnachweis' }] };
+    }],
     ['zwei Components derselben UUID in der Quelle', 'SSP_PROCESS_ADOPT_AMBIGUOUS', source => { components(source).push({ ...structuredClone(components(source)[0]), title: 'Andere Beschreibung' }); }],
     ['abweichendes Kategorie-Mapping', 'SSP_PROCESS_ADOPT_CATEGORY_DIFFERS', (_source, target) => { metadata(target).props = [{ ns, name: 'process-category-mapping', value: 'normal', group: 'cat-kritisch', remarks: 'Anders.' }]; }],
   ];
@@ -154,6 +162,38 @@ describe('Prozess aus anderem Verbund übernehmen (F8)', () => {
     const targetBefore = structuredClone(target);
     expect(adoptProcess(source, U1, target)).toMatchObject({ ok: false, code });
     expect(source).toEqual(sourceBefore);
+    expect(target).toEqual(targetBefore);
+  });
+
+  it('nennt den fehlenden Standort als Ursache', () => {
+    const source = sourceSsp();
+    parties(source)[0]['location-uuids'] = [LOC];
+    expect(adoptProcess(source, U1, targetSsp())).toMatchObject({ ok: false, code: 'SSP_PROCESS_ADOPT_OWNER_UNRESOLVED', subject: LOC });
+  });
+
+  it('prüft das Ergebnis mit dem Kategoriekontext, wenn das Ziel kategorisierte Zielobjekte führt', () => {
+    const source = sourceSsp('1.2.2', true);
+    (components(source)[0].props as JsonObject[]).push({ ns, name: 'process-priority', value: '2' });
+    const target = bindSspCategories(targetSsp(), CATEGORIES);
+    const application = components(target).find(item => item.type !== 'business-process')!;
+    application.props = [...readArray(application.props), { ns, name: 'target-object-category', value: CATEGORY, group: 'gspp' }];
+    expect(validateSspTargets(target, undefined, false)).toMatchObject({ code: 'SSP_CATEGORY_CONTEXT_UNAVAILABLE' });
+    expect(validateSspTargets(target, CATEGORIES, false)).toBeUndefined();
+    expect(adoptProcess(source, U1, target, CATEGORIES)).toMatchObject({ ok: false, code: 'SSP_PROCESS_ADOPT_RESULT_INVALID' });
+  });
+
+  it('übernimmt mehrere Prozesse als eine Änderung und verwirft bei einem Abbruch alle', () => {
+    const source = sourceSsp();
+    const second = structuredClone(components(source)[0]);
+    second.uuid = 'aaaaaaaa-0000-4000-8000-0000000000d0';
+    second.title = 'Zweiter Prozess';
+    (second.props as JsonObject[]).find(prop => prop.name === 'process-id')!.value = 'P-77';
+    components(source).push(second);
+    const target = targetSsp();
+    const targetBefore = structuredClone(target);
+    const both = adoptProcesses(source, [U1, second.uuid as string], target);
+    expect(both.ok && components(both.source).filter(item => item.uuid === U1 || item.uuid === second.uuid)).toHaveLength(2);
+    expect(adoptProcesses(source, [U1, 'aaaaaaaa-0000-4000-8000-0000000000ff'], target)).toMatchObject({ ok: false, code: 'SSP_PROCESS_ADOPT_NOT_FOUND' });
     expect(target).toEqual(targetBefore);
   });
 });
@@ -201,6 +241,14 @@ describe('scopeweite Prozessidentität', () => {
     const identity = deriveProcessIdentities(scope(a, targetSsp())).get(U1);
     expect(identity).toMatchObject({ state: 'identity-conflict', conflict: 'duplicate-uuid' });
     expect(identity?.descriptions.map(description => description.objectives.integrity)).toEqual(['hoch', 'normal']);
+  });
+
+  it('meldet einen Identitätskonflikt, wenn eine Anwendung desselben SSP die UUID des Prozesses trägt', () => {
+    const a = sourceSsp();
+    components(a).push({ uuid: U1.toUpperCase(), type: 'software', title: 'Fachverfahren', description: 'x', status: { state: 'operational' } });
+    const identity = deriveProcessIdentities(scope(a, targetSsp())).get(U1);
+    expect(identity).toMatchObject({ state: 'identity-conflict', conflict: 'duplicate-uuid' });
+    expect(identity?.descriptions).toHaveLength(1);
   });
 
   it('belässt den Prozess im Scope, wenn eine von zwei Beschreibungen gelöscht wird', () => {

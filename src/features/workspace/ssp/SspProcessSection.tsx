@@ -330,7 +330,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
   };
   const adopt = (source: unknown, uuids: readonly string[]) => {
     const applied = editor.apply(current => {
-      const result = adoptProcesses(source, uuids, current);
+      const result = adoptProcesses(source, uuids, current, editor.categories);
       if (!result.ok) throw new SspPatchError(result.code);
       return result.source;
     });
@@ -358,7 +358,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
       : <div className="rounded-md border border-[var(--color-border-default)]">
         {protection.processes.map(process => (
           <ProcessRow key={rowKey(process)} sharedUuid={sameUuid(process).length > 1} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
-            protection={process} autoOpen={process.uuid !== undefined && process.uuid === added} parties={parties} applications={applications}
+            protection={process} autoOpen={process.uuid !== undefined && process.uuid.toLowerCase() === added?.toLowerCase()} parties={parties} applications={applications}
             decision={{ ...gate, approval: process.uuid ? approvals?.get(process.uuid.toLowerCase()) : undefined, parties: decisionParties }} />
         ))}
       </div>}
@@ -366,6 +366,6 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
       Identität über den Arbeitsstand dieses SSP und die gespeicherten übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
     </p>}
     {adopting && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.others}
-      working={editor.working} onAdopt={adopt} onClose={() => setAdopting(false)} />}
+      working={editor.working} categories={editor.categories} onAdopt={adopt} onClose={() => setAdopting(false)} />}
   </FormSection>;
 }
