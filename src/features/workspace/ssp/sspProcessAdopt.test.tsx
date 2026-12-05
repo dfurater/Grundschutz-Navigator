@@ -77,12 +77,12 @@ async function open(target: unknown, draft?: (target: unknown) => unknown) {
   return section;
 }
 
-async function chooseFromSecondVerbund(section: Awaited<ReturnType<typeof open>>) {
+async function chooseFromSecondVerbund(section: Awaited<ReturnType<typeof open>>, verbund = 'Zweiter Verbund') {
   const button = await section.findByRole('button', { name: 'Prozess übernehmen…' }, WAIT);
   await vi.waitFor(() => expect(button).toBeEnabled(), WAIT);
   fireEvent.click(button);
   const dialog = within(await screen.findByRole('alertdialog'));
-  fireEvent.change(dialog.getByRole('combobox', { name: 'Quellverbund' }), { target: { value: (dialog.getByRole('option', { name: 'Zweiter Verbund' }) as HTMLOptionElement).value } });
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Quellverbund' }), { target: { value: (dialog.getByRole('option', { name: verbund }) as HTMLOptionElement).value } });
   fireEvent.click(dialog.getByRole('checkbox', { name: /Beispielantrag bearbeiten/ }));
   return dialog;
 }
@@ -111,8 +111,8 @@ async function storedProcess(uuid: string) {
 
 function saveButton() { return within(main()).getAllByRole('button', { name: 'Speichern' })[0]; }
 
-async function adoptFromSecondVerbund(section: Awaited<ReturnType<typeof open>>) {
-  const dialog = await chooseFromSecondVerbund(section);
+async function adoptFromSecondVerbund(section: Awaited<ReturnType<typeof open>>, verbund?: string) {
+  const dialog = await chooseFromSecondVerbund(section, verbund);
   fireEvent.click(dialog.getByRole('button', { name: 'Prozess übernehmen' }));
   await vi.waitFor(() => expect(screen.queryByRole('alertdialog') === null || dialog.queryByRole('alert') !== null).toBe(true), WAIT);
   return dialog;
@@ -436,6 +436,49 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
       const stored = await readStore(store => store.getDocument(targetLocalId));
       expect(components(stored?.source)).toHaveLength(components(targetSsp()).length + 2);
     }, WAIT);
+  });
+
+  /**
+   * Hält das Speichern im Warten auf den laufenden Autosave an. Währenddessen ersetzt der Nutzer die Übernahme aus dem
+   * zweiten Verbund durch dieselbe UUID aus einem dritten Verbund desselben Anwendungsbereichs.
+   */
+  async function replaceAdoptionWhileSaving() {
+    const third = await readStore(store => store.createVerbund('Dritter Verbund'));
+    await add(third.verbundId, sourceSsp());
+    await assignScope();
+    const section = await open(targetSsp());
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const autosave = WorkspaceStore.prototype.autosaveDraft;
+    const spy = vi.spyOn(WorkspaceStore.prototype, 'autosaveDraft').mockImplementationOnce(async function (this: WorkspaceStore, ...args) { await held; return autosave.apply(this, args); });
+    await adoptFromSecondVerbund(section);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled(), WAIT);
+    fireEvent.click(saveButton());
+    const row = within((await section.findByText('Beispielantrag bearbeiten')).closest('details')!);
+    fireEvent.click(row.getByRole('button', { name: 'Prozess entfernen…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Prozess entfernen' }));
+    await vi.waitFor(() => expect(section.queryByText('Beispielantrag bearbeiten')).toBeNull(), WAIT);
+    await adoptFromSecondVerbund(section, 'Dritter Verbund');
+    expect(await section.findByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+    return { section, third: third.verbundId, release };
+  }
+
+  it('prüft beim Speichern die Quelle des geschriebenen Stands, auch wenn die Übernahme währenddessen ersetzt wird', async () => {
+    const { section, release } = await replaceAdoptionWhileSaving();
+    await unassign(seeded.otherVerbundId);
+    release();
+    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
+    expect(await storedProcess(PROCESS)).toBe(false);
+    expect(section.getByText('Beispielantrag bearbeiten')).toBeInTheDocument();
+  });
+
+  it('behält eine während des Speicherns ersetzte Übernahme samt Vermerk für das nächste Speichern', async () => {
+    const { release, third } = await replaceAdoptionWhileSaving();
+    release();
+    await vi.waitFor(async () => expect(await storedProcess(PROCESS)).toBe(true), WAIT);
+    await unassign(third);
+    fireEvent.click(saveButton());
+    expect(await within(main()).findByText(/Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund/, undefined, WAIT)).toBeInTheDocument();
   });
 
   it('speichert nach einem Restore in einem anderen Tab nicht über den wiederhergestellten Stand und behält den Arbeitsstand', async () => {
