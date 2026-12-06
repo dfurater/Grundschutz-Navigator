@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildUpstreamManifest } from './upstream-artifacts.mjs';
 import { listOscalArtifacts } from '../src/domain/sourceRegistry.mjs';
 import { UNKNOWN_COMPANION_ROOT_TYPE } from './companion-artifacts.mjs';
@@ -166,6 +166,13 @@ describe('CI-Integration', () => {
     expect(packageJson.scripts['verify-upstream-oscal']).toBe(
       'node scripts/verify-upstream-oscal.mjs',
     );
+    const cacheStep = workflow.indexOf('name: Cache verified go-oscal release');
+    const verifyStep = workflow.indexOf('name: Verify upstream OSCAL schemas with go-oscal');
+    expect(cacheStep).toBeGreaterThan(-1);
+    expect(verifyStep).toBeGreaterThan(cacheStep);
+    expect(workflow.slice(cacheStep, verifyStep)).toContain('key: go-oscal-v0.7.1-linux-amd64');
+    expect(workflow.slice(verifyStep)).toContain('GO_OSCAL_CACHE_DIR: ${{ runner.temp }}/go-oscal-release');
+    expect(workflow.slice(verifyStep)).toContain('GH_TOKEN: ${{ github.token }}');
     expect(workflow).toContain('run: npm run verify-upstream-oscal');
     expect(workflow).toContain('GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.1_Linux_amd64.sbom');
     const sbomUploadStep = workflow.match(
@@ -376,7 +383,9 @@ describe('Sperrsemantik und Werkzeugfehler', () => {
         '--validation-result',
         '/private/tmp/result.json',
       ],
-      { maxBuffer: 1024 * 1024, timeout: GO_OSCAL_EXECUTION_TIMEOUT_MS, windowsHide: true },
+      expect.objectContaining({
+        maxBuffer: 1024 * 1024, timeout: GO_OSCAL_EXECUTION_TIMEOUT_MS, windowsHide: true,
+      }),
     );
   });
 
@@ -484,7 +493,7 @@ async function createCorpusFixture() {
     return 0;
   });
 
-  function run(fetchImpl: (url: string) => Promise<Response>, overrides: Record<string, unknown> = {}) {
+  function run(fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, overrides: Record<string, unknown> = {}) {
     return runVerifyUpstreamOscal({
       repoRoot: tempRoot,
       registry,
@@ -512,6 +521,160 @@ async function createCorpusFixture() {
     cleanup: () => rm(tempRoot, { recursive: true, force: true }),
   };
 }
+
+describe('go-oscal Release-Abruf und Cache', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ['primär', 'test-primary', 'test-fallback', 'Bearer test-primary'],
+    ['Fallback', undefined, 'test-fallback', 'Bearer test-fallback'],
+    ['anonym', undefined, undefined, null],
+  ])('prüft Authorization je Ziel (%s)', async (_case, ghToken, githubToken, expected) => {
+    vi.stubEnv('GH_TOKEN', ghToken);
+    vi.stubEnv('GITHUB_TOKEN', githubToken);
+    const fixture = await createCorpusFixture();
+    const redirectUrl = 'https://release-assets.githubusercontent.com/fixture';
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const expectedHeader = url === fixture.metadataUrl ? expected : null;
+      expect(new Headers(init?.headers).get('authorization')).toBe(expectedHeader);
+      if (url === fixture.binaryUrl) return Response.redirect(redirectUrl);
+      return fixture.respond(url === redirectUrl ? fixture.binaryUrl : url);
+    });
+    try {
+      expect((await fixture.run(fetchImpl)).verificationPassed).toBe(true);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toContain(redirectUrl);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it('übergibt die GitHub-Token nicht an den go-oscal-Prozess', async () => {
+    vi.stubEnv('GH_TOKEN', 'test-primary');
+    vi.stubEnv('GITHUB_TOKEN', 'test-fallback');
+    const execFileImpl = vi.fn(async (_binary, _args, options) => {
+      expect(options.env).not.toHaveProperty('GH_TOKEN');
+      expect(options.env).not.toHaveProperty('GITHUB_TOKEN');
+    });
+    await executeGoOscal({
+      binaryPath: 'go-oscal', inputPath: 'input.json', resultPath: 'result.json',
+      artifactKey: 'catalog-fixture',
+    }, { execFileImpl });
+    expect(execFileImpl).toHaveBeenCalledOnce();
+  });
+
+  it('gibt einen 403 ohne Token oder Antwortinhalt aus', async () => {
+    const token = 'test-token-for-403';
+    vi.stubEnv('GH_TOKEN', token);
+    const fixture = await createCorpusFixture();
+    const fetchImpl = vi.fn(async () => new Response(token, { status: 403 }));
+    try {
+      await fixture.run(fetchImpl).then(
+        () => { throw new Error('403 hätte den Lauf abbrechen müssen'); },
+        (error: unknown) => {
+          expect(formatVerificationFailure(error)).toBe(
+            `GO_OSCAL_VERIFICATION_FAILED httpStatus=403 attempt=1 url=${fixture.metadataUrl}`,
+          );
+        },
+      );
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  const files = [
+    'release.json', 'checksums.txt', 'go-oscal_vtest_Linux_amd64',
+    'sbom_go-oscal_vtest_Linux_amd64.sbom',
+  ];
+
+  async function createCacheFixture() {
+    const fixture = await createCorpusFixture();
+    const cacheDirectory = resolve(fixture.tempRoot, 'cache');
+    const sbomOutputPath = resolve(fixture.tempRoot, files[3]);
+    const reportCacheStatus = vi.fn();
+    const options = {
+      cacheDirectory, sbomOutputPath, runnerTempDirectory: fixture.tempRoot, reportCacheStatus,
+    };
+    const download = vi.fn(async (url: string) => fixture.respond(url));
+    const bsiOnly = vi.fn(async (url: string) => {
+      expect(url).toBe(fixture.bsiUrl);
+      return fixture.respond(url);
+    });
+    return { fixture, cacheDirectory, sbomOutputPath, reportCacheStatus, options, download, bsiOnly };
+  }
+
+  it('meldet off ohne Verzeichnis und erzeugt auch beim Offline-Release-Treffer eine SBOM', async () => {
+    const { fixture, cacheDirectory, sbomOutputPath, reportCacheStatus, options, download, bsiOnly } =
+      await createCacheFixture();
+    try {
+      const off = await fixture.run(download, { ...options, cacheDirectory: '' });
+      expect(existsSync(cacheDirectory)).toBe(false);
+      const miss = await fixture.run(download, options);
+      expect((await readdir(cacheDirectory)).sort()).toEqual([...files].sort());
+      expect(await readFile(sbomOutputPath, 'utf8')).toBe('sbom');
+      await rm(sbomOutputPath);
+
+      const hit = await fixture.run(bsiOnly, options);
+      expect(hit.verificationPassed).toBe(true);
+      expect(hit.summary).toBe(miss.summary);
+      expect(hit.summary).toBe(off.summary);
+      expect(bsiOnly).toHaveBeenCalledTimes(1);
+      expect(await readFile(sbomOutputPath, 'utf8')).toBe('sbom');
+      expect(reportCacheStatus.mock.calls).toEqual([['off'], ['miss'], ['hit']]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it.each(files)('bricht bei manipuliertem %s ab und lädt nichts nach', async (file) => {
+    const { fixture, cacheDirectory, options, download, bsiOnly } = await createCacheFixture();
+    try {
+      await fixture.run(download, options);
+      const filePath = resolve(cacheDirectory, file);
+      const bytes = await readFile(filePath);
+      // Ein JSON-Leerzeichen ändert die Bytes, ohne die Metadatenfelder zu ändern.
+      if (file === 'release.json') await writeFile(filePath, Buffer.concat([bytes, Buffer.from(' ')]));
+      else {
+        bytes[0] ^= 1;
+        await writeFile(filePath, bytes);
+      }
+      fixture.executeTool.mockClear();
+
+      await expect(fixture.run(bsiOnly, options)).rejects.toThrow();
+      expect(bsiOnly).not.toHaveBeenCalled();
+      expect(fixture.executeTool).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it.each(files)('lädt bei fehlendem %s vollständig neu und veröffentlicht nur geprüfte Bytes', async (file) => {
+    const { fixture, cacheDirectory, reportCacheStatus, options, download } = await createCacheFixture();
+    try {
+      await fixture.run(download, options);
+      const missingPath = resolve(cacheDirectory, file);
+      await rm(missingPath);
+
+      await expect(fixture.run(async (url) => {
+        expect(existsSync(missingPath)).toBe(false);
+        return url.endsWith('.sbom') ? new Response('falsche SBOM') : fixture.respond(url);
+      }, options)).rejects.toThrow('Berechneter SHA-256 stimmt nicht mit dem Pin überein');
+      expect(existsSync(missingPath)).toBe(false);
+
+      download.mockClear();
+      expect((await fixture.run(download, options)).verificationPassed).toBe(true);
+      expect(download.mock.calls.map(([url]) => url)).toEqual([
+        fixture.metadataUrl,
+        ...files.slice(1).map((name) => `${fixture.releaseBase}/${name}`),
+        fixture.bsiUrl,
+      ]);
+      expect((await readdir(cacheDirectory)).sort()).toEqual([...files].sort());
+      expect(reportCacheStatus.mock.calls).toEqual([['miss'], ['miss'], ['miss']]);
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+});
 
 describe('Korpus-Orchestrierung', () => {
   it('prüft ein Begleitartefakt ohne vorbereitbare $schema-Direktive nicht, ohne den Lauf abzubrechen', async () => {

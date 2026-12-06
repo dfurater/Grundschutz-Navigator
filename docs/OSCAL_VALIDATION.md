@@ -42,9 +42,9 @@ das CI-Gate `npm run verify-oscal-schemas` und die Tests. Einzelheiten unter
 [Umgesetzte Stufe 3](#umgesetzte-stufe-3-ajv-konfiguration-schemazugriff-und-codes).
 
 **Unabhängige CI-Schema-Stufe.**
-[`npm run verify-upstream-oscal`](../package.json) lädt ausschließlich
-`go-oscal` 0.7.1 aus der statisch gepinnten Release-Tabelle, verifiziert
-Release-Metadaten, API-Digest, `checksums.txt` und berechnete SHA-256-Werte und
+[`npm run verify-upstream-oscal`](../package.json) verwendet `go-oscal` 0.7.1 aus
+der statisch gepinnten Release-Tabelle, verifiziert Release-Metadaten,
+API-Digests, `checksums.txt` und berechnete SHA-256-Werte und
 prüft den vollständigen im gepinnten `upstream-manifest.json` geführten
 OSCAL-Korpus: die Produktartefakte aus dem Quellregister und jedes
 Begleitartefakt mit eindeutiger OSCAL-Wurzel. Die `vocabulary`-Dateien tragen
@@ -640,7 +640,13 @@ Vertrags.
 | --- | --- | --- |
 | NIST-JSON-Schemas, eingecheckt | Offizielle Releases `v1.1.2`, `v1.1.3`, `v1.2.1` und `v1.2.2`; root-spezifische JSON-Schemadatei, abgelegt unter `schemas/oscal/v<VERSION>/<ASSET>`. CC0 1.0 / Public Domain | Eine maschinenlesbare Allowlist bindet Release, Root, Version, Dateiname und SHA-256. Download ist nur im expliziten Wartungslauf `npm run sync-oscal-schemas` erlaubt. Das netzfreie CI-Gate `npm run verify-oscal-schemas` prüft jede eingecheckte Datei gegen SHA-256, `$id` und draft-07 und lehnt jede Datei ohne Pin ab. Fehlender oder abweichender Hash blockiert den Build. |
 | Ajv, aktiviert | npm-Paket `ajv` exakt 8.20.0, MIT | Der `package-lock.json` bindet Tarball und SRI-Integrität. Transitiv: `fast-deep-equal`, `fast-uri`, `json-schema-traverse`, `require-from-string`. Konfiguration und Begründung stehen unter [Umgesetzte Stufe 3](#umgesetzte-stufe-3-ajv-konfiguration-schemazugriff-und-codes). |
-| go-oscal, CI aktiviert | Offizielles GitHub-Release `v0.7.1`, Apache-2.0; Namen und SHA-256 aller unterstützten Plattformartefakte sind statisch in [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) gepinnt | Vor der Ausführung müssen Tag, direkter Release-URL und GitHub-API-Digest zum statischen Pin passen. Das geladene Binary und die SBOM müssen zusätzlich ihren statischen SHA-256 und den zugehörigen Eintrag aus `checksums.txt` erfüllen. Ausschließlich geworfene Transportfehler und HTTP-5xx erhalten pro HTTP-Aufruf höchstens zwei Wiederholungen; alle Pin- und sonstigen Prüffehler bleiben sofort fail-closed. CI nutzt Linux amd64, schreibt die verifizierte SBOM nur nach `$RUNNER_TEMP` und archiviert sie via SHA-gepinntem `actions/upload-artifact`. Die ausführbare Datei wird weder eingecheckt noch außerhalb des temporären Laufs abgelegt. |
+| go-oscal, CI aktiviert | Offizielles GitHub-Release `v0.7.1`, Apache-2.0; Namen und SHA-256 aller unterstützten Plattformartefakte sind statisch in [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) gepinnt | Vor der Ausführung müssen Tag, direkter Release-URL und GitHub-API-Digest zum statischen Pin passen. Das geladene Binary und die SBOM müssen zusätzlich ihren statischen SHA-256 und den zugehörigen Eintrag aus `checksums.txt` erfüllen. Ausschließlich geworfene Transportfehler und HTTP-5xx erhalten pro HTTP-Aufruf höchstens zwei Wiederholungen; alle Pin- und sonstigen Prüffehler bleiben sofort fail-closed. CI nutzt Linux amd64 und archiviert die verifizierte SBOM aus `$RUNNER_TEMP` via SHA-gepinntem `actions/upload-artifact`. Das Skript führt die verifizierte Binärdatei aus einem separaten, temporären Verzeichnis aus. |
+
+Der Metadatenabruf an `api.github.com` verwendet `GH_TOKEN ?? GITHUB_TOKEN` als Bearer-Token, sofern ein Token gesetzt ist. CI übergibt dafür `github.token` als `GH_TOKEN`. Asset-Abrufe einschließlich Weiterleitungen sowie lokale Metadatenabrufe ohne Token erfolgen anonym.
+
+In CI stellt `actions/cache` unter dem Schlüssel `go-oscal-v0.7.1-linux-amd64` das über `GO_OSCAL_CACHE_DIR` konfigurierte Verzeichnis `$RUNNER_TEMP/go-oscal-release` wieder her. Es enthält `release.json` mit Tag, Asset-Namen, Download-URLs und API-Digests im kanonischen JSON-Format, `checksums.txt`, die Binärdatei und die SBOM. Sind alle vier Dateien vorhanden, prüft das Skript Metadaten und Bytes gegen dieselben statischen Pins und Digests wie beim Download. Fehler beenden den Lauf ohne erneuten Release-Abruf. Fehlt eine Datei, lädt das Skript alle vier neu und schreibt erst nach vollständiger Prüfung in den Cache. Die verifizierte SBOM wird auf beiden Pfaden für die Archivierung ausgegeben.
+
+GitHub Actions kann PR-Caches auf derselben Merge-Ref wiederherstellen. Ein erfolgreicher manueller Lauf auf `develop` kann den Cache im Default-Branch-Scope bereitstellen. Das Skript meldet `release-cache=hit`, `release-cache=miss` oder ohne Cache-Verzeichnis `release-cache=off` auf einer eigenen Zeile vor der deterministischen Zusammenfassung.
 | Eigene Regeln | App-Quellcode und Tests | Pinning durch Commit-SHA; jede Regel nennt betroffene Root×Version-Paare und stabile Diagnostic-Codes. |
 
 Schema- und Toolupdates sind atomar: neue Datei beziehungsweise neue Version,

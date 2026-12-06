@@ -4,7 +4,7 @@ import { encodeRepositoryPath } from '../src/domain/repositoryPath.mjs';
 import { compareStringsByCodeUnit } from '../src/domain/codeUnitOrder.mjs';
 import { computeGitBlobSha, sha256Hex } from './contentHashes.mjs';
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -463,13 +463,13 @@ async function fetchReleaseAsset(asset, fetchImpl, maxBytes, retryDelaysMs) {
 async function fetchReleaseMetadata(releaseConfig, fetchImpl, retryDelaysMs) {
   const message = 'GitHub-Release-Metadaten konnten nicht geladen werden';
   const url = `https://api.github.com/repos/${releaseConfig.repository}/releases/tags/${releaseConfig.tag}`;
+  const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const { response, attempts } = await fetchForDownloadGuard(
     fetchImpl,
     url,
-    {
-      headers: { Accept: 'application/vnd.github+json' },
-      redirect: 'error',
-    },
+    { headers, redirect: 'error' },
     retryDelaysMs,
     { message },
   );
@@ -479,6 +479,117 @@ async function fetchReleaseMetadata(releaseConfig, fetchImpl, retryDelaysMs) {
   } catch {
     throw new Error('GitHub-Release-Metadaten sind kein gültiges JSON');
   }
+}
+
+const RELEASE_METADATA_NAME = 'release.json';
+
+async function statCachePath(filePath) {
+  try {
+    return await lstat(filePath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function findReleaseCacheFiles(cacheDirectory, names) {
+  if (!cacheDirectory) return null;
+  const directory = await statCachePath(cacheDirectory);
+  if (!directory) return null;
+  if (!directory.isDirectory()) throw new Error('go-oscal-Cache ist kein reguläres Verzeichnis');
+
+  const files = await Promise.all(names.map(async (name) => {
+    const filePath = path.join(cacheDirectory, name);
+    const stat = await statCachePath(filePath);
+    return [name, { filePath, stat }];
+  }));
+  return files.every(([, { stat }]) => stat) ? Object.fromEntries(files) : null;
+}
+
+function readCachedReleaseFile({ filePath, stat }, maxBytes) {
+  if (!stat.isFile() || stat.size > maxBytes) {
+    throw new Error('go-oscal-Cache-Datei hat einen ungültigen Typ oder eine ungültige Größe');
+  }
+  return readFile(filePath);
+}
+
+function serializeReleaseMetadata(tag, assets) {
+  return Buffer.from(JSON.stringify({
+    tag_name: tag,
+    assets: Object.values(assets).map(({ name, browser_download_url, digest }) => ({
+      name, browser_download_url, digest,
+    })),
+  }));
+}
+
+async function writeVerifiedReleaseCache(cacheDirectory, files) {
+  await mkdir(cacheDirectory, { recursive: true, mode: 0o700 });
+  const stagingDirectory = await mkdtemp(path.join(path.dirname(cacheDirectory), '.go-oscal-'));
+  try {
+    for (const [name, bytes] of files) {
+      await writeFile(path.join(stagingDirectory, name), bytes, { mode: 0o600 });
+    }
+    for (const [name] of files) {
+      await rename(path.join(stagingDirectory, name), path.join(cacheDirectory, name));
+    }
+  } finally {
+    await rm(stagingDirectory, { recursive: true, force: true });
+  }
+}
+
+async function loadVerifiedRelease({
+  target, releaseConfig, fetchImpl, retryDelaysMs, cacheDirectory, reportCacheStatus,
+}) {
+  const cachedFiles = await findReleaseCacheFiles(cacheDirectory, [
+    RELEASE_METADATA_NAME, releaseConfig.checksumsName, target.binaryName, target.sbomName,
+  ]);
+  const uncachedStatus = cacheDirectory ? 'miss' : 'off';
+  reportCacheStatus(cachedFiles ? 'hit' : uncachedStatus);
+
+  const cachedMetadata = cachedFiles
+    ? await readCachedReleaseFile(cachedFiles[RELEASE_METADATA_NAME], MAX_SBOM_BYTES)
+    : null;
+  const release = cachedMetadata
+    ? JSON.parse(cachedMetadata.toString('utf8'))
+    : await fetchReleaseMetadata(releaseConfig, fetchImpl, retryDelaysMs);
+  const assets = getReleaseAssetsForPlatform(release, target, releaseConfig);
+  const metadata = serializeReleaseMetadata(release.tag_name, assets);
+  if (cachedMetadata && !cachedMetadata.equals(metadata)) {
+    throw new Error('go-oscal-Cache-Metadaten haben kein kanonisches Format');
+  }
+
+  const readAsset = (asset, maxBytes) => cachedFiles
+    ? readCachedReleaseFile(cachedFiles[asset.name], maxBytes)
+    : fetchReleaseAsset(asset, fetchImpl, maxBytes, retryDelaysMs);
+
+  const checksumsBytes = await readAsset(assets.checksums, MAX_SBOM_BYTES);
+  verifyApiPinnedAsset(checksumsBytes, releaseConfig.checksumsSha256, assets.checksums.digest);
+  const checksums = parseChecksums(checksumsBytes.toString('utf8'));
+
+  const binaryBytes = await readAsset(assets.binary, MAX_RELEASE_BINARY_BYTES);
+  verifyPinnedAsset({
+    bytes: binaryBytes,
+    expectedSha256: target.binarySha256,
+    apiDigest: assets.binary.digest,
+    checksumDigest: checksums.get(target.binaryName),
+  });
+  const sbomBytes = await readAsset(assets.sbom, MAX_SBOM_BYTES);
+  verifyPinnedAsset({
+    bytes: sbomBytes,
+    expectedSha256: target.sbomSha256,
+    apiDigest: assets.sbom.digest,
+    checksumDigest: checksums.get(target.sbomName),
+  });
+
+  if (cacheDirectory && !cachedFiles) {
+    await writeVerifiedReleaseCache(path.resolve(cacheDirectory), [
+      [releaseConfig.checksumsName, checksumsBytes],
+      [target.binaryName, binaryBytes],
+      [target.sbomName, sbomBytes],
+      [RELEASE_METADATA_NAME, metadata],
+    ]);
+  }
+  return { binaryBytes, sbomBytes };
 }
 
 function bsiRawUrl(manifest, artifact) {
@@ -519,6 +630,10 @@ export async function executeGoOscal(
   { binaryPath, inputPath, resultPath, artifactKey },
   { execFileImpl = execFileAsync } = {},
 ) {
+  // Die GitHub-Zugangsdaten sind ausschließlich für den Metadatenabruf bestimmt.
+  const env = { ...process.env };
+  delete env.GH_TOKEN;
+  delete env.GITHUB_TOKEN;
   try {
     await execFileImpl(
       binaryPath,
@@ -527,6 +642,7 @@ export async function executeGoOscal(
         maxBuffer: 1024 * 1024,
         timeout: GO_OSCAL_EXECUTION_TIMEOUT_MS,
         windowsHide: true,
+        env,
       },
     );
   } catch (error) {
@@ -790,6 +906,8 @@ export async function runVerifyUpstreamOscal({
   platform = process.platform,
   arch = process.arch,
   releaseConfig = GO_OSCAL_RELEASE,
+  cacheDirectory = process.env.GO_OSCAL_CACHE_DIR,
+  reportCacheStatus = () => {},
   sbomOutputPath = process.env.GO_OSCAL_SBOM_OUTPUT,
   runnerTempDirectory = process.env.RUNNER_TEMP,
   retryDelaysMs = TRANSIENT_RETRY_DELAYS_MS,
@@ -805,39 +923,8 @@ export async function runVerifyUpstreamOscal({
 
   const selection = selectManifestOscalArtifacts(manifest, registry);
   const target = resolveGoOscalPlatform({ platform, arch }, releaseConfig);
-  const release = await fetchReleaseMetadata(releaseConfig, fetchImpl, retryDelaysMs);
-  const assets = getReleaseAssetsForPlatform(release, target, releaseConfig);
-  const checksumsBytes = await fetchReleaseAsset(
-    assets.checksums,
-    fetchImpl,
-    MAX_SBOM_BYTES,
-    retryDelaysMs,
-  );
-  verifyApiPinnedAsset(checksumsBytes, releaseConfig.checksumsSha256, assets.checksums.digest);
-  const checksums = parseChecksums(checksumsBytes.toString('utf8'));
-  const binaryBytes = await fetchReleaseAsset(
-    assets.binary,
-    fetchImpl,
-    MAX_RELEASE_BINARY_BYTES,
-    retryDelaysMs,
-  );
-  verifyPinnedAsset({
-    bytes: binaryBytes,
-    expectedSha256: target.binarySha256,
-    apiDigest: assets.binary.digest,
-    checksumDigest: checksums.get(target.binaryName),
-  });
-  const sbomBytes = await fetchReleaseAsset(
-    assets.sbom,
-    fetchImpl,
-    MAX_SBOM_BYTES,
-    retryDelaysMs,
-  );
-  verifyPinnedAsset({
-    bytes: sbomBytes,
-    expectedSha256: target.sbomSha256,
-    apiDigest: assets.sbom.digest,
-    checksumDigest: checksums.get(target.sbomName),
+  const { binaryBytes, sbomBytes } = await loadVerifiedRelease({
+    target, releaseConfig, fetchImpl, retryDelaysMs, cacheDirectory, reportCacheStatus,
   });
 
   const outputPath = resolveSbomOutputPath(sbomOutputPath, target, runnerTempDirectory);
@@ -920,7 +1007,9 @@ const isDirectExecution = process.argv[1] && import.meta.url === pathToFileURL(p
 
 if (isDirectExecution) {
   try {
-    const result = await runVerifyUpstreamOscal();
+    const result = await runVerifyUpstreamOscal({
+      reportCacheStatus: (status) => console.log(`release-cache=${status}`),
+    });
     console.log(result.summary);
     if (!result.verificationPassed) process.exitCode = 1;
   } catch (error) {

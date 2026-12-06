@@ -139,9 +139,18 @@ jobs:
         if: steps.scope.outputs.scope != 'docs_only'
         run: npm run test:profile-resolution
 
+      - name: Cache verified go-oscal release
+        if: steps.scope.outputs.scope != 'docs_only'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/go-oscal-release
+          key: go-oscal-v0.7.1-linux-amd64
+
       - name: Verify upstream OSCAL schemas with go-oscal
         if: steps.scope.outputs.scope != 'docs_only'
         env:
+          GH_TOKEN: ${{ github.token }}
+          GO_OSCAL_CACHE_DIR: ${{ runner.temp }}/go-oscal-release
           GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.1_Linux_amd64.sbom
         run: npm run verify-upstream-oscal
 
