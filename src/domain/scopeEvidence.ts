@@ -81,6 +81,8 @@ export interface EvidencePickDraft {
   readonly version: string;
   readonly issuedAt: string;
   readonly locator: string;
+  /** Vom zuletzt gewählten lokalen Dokument übernommene Angaben; unveränderte folgen einem neu gewählten Dokument. */
+  readonly auto?: { readonly title: string; readonly version: string };
 }
 
 /** Offene Eingaben der Ansicht „Beleg zuordnen“ je `scopeId` und `itemId`, nur im Arbeitsspeicher des Tabs. */
@@ -124,6 +126,8 @@ export function validScopeEvidence(value: unknown): value is ScopeEvidence {
     && (sourceVersion === undefined || text(sourceVersion)) && (issuedAt === undefined || isIssuedAt(issuedAt))
     && (sourceVersion !== undefined || issuedAt !== undefined)
     && typeof recordedAt === 'string' && TIMESTAMP.test(recordedAt) && Number.isFinite(Date.parse(recordedAt))
+    // Date.parse rollt einen nicht existierenden Tag weiter; die Rückkonvertierung muss den Eingabewert ergeben.
+    && new Date(recordedAt).toISOString().slice(0, 19) === recordedAt.slice(0, 19)
     && validTarget(target)
     && (unavailableReason === undefined || (text(unavailableReason) && (target as { kind: string }).kind === 'external'));
 }

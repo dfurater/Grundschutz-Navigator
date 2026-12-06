@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StorageFailure, UNSAVED_INPUT_CODE, failure } from '@/adapters/workspaceStorageFailure';
+import { onWorkspaceChange } from '@/adapters/workspaceChangeSignal';
 import { isLocalIdentity } from '@/app/routes';
 import type { CatalogKey } from '@/domain/sourceRegistry';
 import type { CatalogDelivery } from '@/domain/workspaceCatalogPin';
@@ -8,9 +9,8 @@ import { catalogDelivery, verifiedCatalogArtifacts } from '@/state/workspaceCata
 import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
-import { evidenceStateKey, type LocalEvidenceResolution } from '@/domain/scopeEvidence';
+import { evidenceStateKey, type EvidencePickDrafts, type LocalEvidenceResolution } from '@/domain/scopeEvidence';
 import type { FoundationDrafts } from '@/domain/scopeFoundations';
-import type { EvidencePickDrafts } from '@/domain/scopeEvidence';
 import { uuidKey } from '@/domain/scopeItems';
 import type { ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import {
@@ -47,6 +47,14 @@ function pruneScopeDrafts(scopes: readonly WorkspaceScope[], ...scopeDrafts: rea
   for (const drafts of scopeDrafts) {
     for (const key of drafts.keys()) if (!keys.has(key)) drafts.delete(key);
   }
+}
+
+/** Verwirft einen Entwurf eines Bereichs nur, wenn er seit dem Sammeln unverändert ist. */
+function discardScopedDraft<K, V>(drafts: Map<string, Map<K, V>>, scopeId: string, key: K, draft: V): void {
+  const scoped = drafts.get(scopeId);
+  if (scoped?.get(key) !== draft) return;
+  scoped.delete(key);
+  if (!scoped.size) drafts.delete(scopeId);
 }
 
 /** Paketzustände je `verbundId`; ein Lesefehler wird gemeldet und ergibt `null`, nie einen leeren Bestand. */
@@ -272,6 +280,13 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const invalidateAnalysis = useCallback(() => {
     setAnalysisRevision(analysisEpoch.advance());
   }, [analysisEpoch]);
+  // Nach einem Schreiben, auch in einem anderen Tab: Zieldokumente können sich geändert haben, bis zur nächsten Lesung gilt kein Belegstand.
+  const reread = useCallback(() => {
+    setEvidenceStates(null);
+    invalidateAnalysis();
+    setRevision((value) => value + 1);
+  }, [invalidateAnalysis]);
+  useEffect(() => onWorkspaceChange(reread), [reread]);
   const openRef = useRef(open);
   const opening = useRef<Promise<WorkspacePort | null> | null>(null);
   const autosaves = useRef(new Set<AutosaveFlush>());
@@ -445,12 +460,10 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const writeTo = useCallback(async <T,>(store: WorkspacePort | null, operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>): Promise<WorkspaceResult<T>> => {
     if (!store) return storageFailed();
     const result = await operation(store);
-    if (result.ok) {
-      invalidateAnalysis();
-      setRevision((value) => value + 1);
-    } else if (result.diagnostic.code !== 'WORKSPACE_OPERATION_CANCELLED') report(result.diagnostic);
+    if (result.ok) reread();
+    else if (result.diagnostic.code !== 'WORKSPACE_OPERATION_CANCELLED') report(result.diagnostic);
     return result;
-  }, [report, invalidateAnalysis]);
+  }, [report, reread]);
   const write = useCallback(async <T,>(operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>) => writeTo(port, operation), [port, writeTo]);
   const writeMembership = useCallback(async <T,>(operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>) => {
     return write(async (store) => {
@@ -771,8 +784,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         evidencePickDrafts.clear();
       }
       setLoaded((current) => preview.kind === 'workspace' || current?.verbundId === preview.verbundId ? null : current);
-      invalidateAnalysis();
-      setRevision((value) => value + 1);
+      reread();
       return result;
     },
     pendingRestoreInputs: async (scope, rowDrafts) => {
@@ -795,19 +807,11 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     },
     discardRestoreInput: (input, rowDrafts) => {
       if (input.kind === 'evidence') {
-        const drafts = evidencePickDrafts.get(input.scope.scopeId);
-        if (drafts?.get(input.itemId) === input.draft) {
-          drafts.delete(input.itemId);
-          if (!drafts.size) evidencePickDrafts.delete(input.scope.scopeId);
-        }
+        discardScopedDraft(evidencePickDrafts, input.scope.scopeId, input.itemId, input.draft);
         return;
       }
       if (input.kind === 'foundation') {
-        const drafts = foundationDrafts.get(input.scope.scopeId);
-        if (drafts?.get(input.key) === input.draft) {
-          drafts.delete(input.key);
-          if (!drafts.size) foundationDrafts.delete(input.scope.scopeId);
-        }
+        discardScopedDraft(foundationDrafts, input.scope.scopeId, input.key, input.draft);
         return;
       }
       if (input.kind === 'boundary') {

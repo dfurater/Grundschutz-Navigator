@@ -21,7 +21,7 @@ describe('validScopeEvidence', () => {
     const noStand = Object.fromEntries(Object.entries(external).filter(([key]) => key !== 'issuedAt'));
     const invalid = [
       { ...external, target: { kind: 'remote', locator: 'x' } }, { ...external, extra: true }, { ...external, target: { ...external.target, url: 'x' } },
-      noStand, { ...external, title: ' x' }, { ...external, evidenceId: 'x' }, { ...external, recordedAt: '2026-11-01' }, { ...external, issuedAt: '22.10.2026' },
+      noStand, { ...external, title: ' x' }, { ...external, evidenceId: 'x' }, { ...external, recordedAt: '2026-11-01' }, { ...external, recordedAt: '2026-02-30T08:00:00Z' }, { ...external, issuedAt: '22.10.2026' },
       { ...local, target: { ...local.target, stand: { ...STAND, contentHash: { ...STAND.contentHash, algorithm: 'SHA-256' } } } },
       { ...local, target: { ...local.target, stand: { ...STAND, version: '' } } },
       { ...local, target: { ...local.target, stand: { ...STAND, rootType: 'unbekannt' } } },

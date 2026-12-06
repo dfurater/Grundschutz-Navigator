@@ -205,3 +205,35 @@ it('transportiert Index und Zuordnungen in beiden Backups; ein Verbundbackup ohn
     expect(await restoreWorkspaceBackup(fresh, bytes(JSON.stringify(broken)))).toMatchObject(code('WORKSPACE_BACKUP_INVALID'));
   }
 });
+
+it('lehnt einen Verbund-Restore ab, der einen Anwendungsbereich anlegt und einen Beleg an ein Dokument eines anderen Verbunds bindet', async () => {
+  const { store, scope, va, p1, compliance } = await fixture();
+  value(await store.addScopeEvidence(scope.scopeId, local(scope, p1, va.savedAt), compliance.itemId, {
+    title: 'Profil', sourceVersion: '1.0', target: { kind: 'local-document', localId: p1.localId },
+  }));
+  const partial = JSON.parse(value(await store.exportVerbundBackup(va.verbundId)));
+  store.close();
+  await Dexie.delete(WORKSPACE_DATABASE_NAME);
+  const fresh = await open();
+  const other = value(await fresh.createVerbund('Fremd'));
+  const foreign = value(await fresh.addDocument(other.verbundId, await oscal('profile', 'FOREIGN')));
+  partial.methodikScopes[0].evidence[0].target.localId = foreign.localId;
+  const before = value(await fresh.exportBackup());
+  expect(await restoreVerbundBackup(fresh, bytes(JSON.stringify(partial)))).toMatchObject(code('WORKSPACE_BACKUP_CONFLICT'));
+  expect(value(await fresh.exportBackup())).toBe(before);
+});
+
+it('lehnt ein Zieldokument ohne metadata.version mit fachlicher Diagnose ab, ohne etwas zu schreiben', async () => {
+  const { store, scope, va, compliance } = await fixture();
+  const source = makeSchemaValidOscalDocument('profile', '1.1.3');
+  delete (source.profile as { metadata: Record<string, unknown> }).metadata.version;
+  const draft = value(await store.addDocument(va.verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'profile', oscalVersion: '1.1.3' }, 'draft'));
+  const vaNow = value(await store.listVerbuende()).find(entry => entry.verbundId === va.verbundId)!;
+  const now = await scopeOf(store, scope.scopeId);
+  expect(value(await store.listEvidenceCandidates(scope.scopeId)).find(row => row.localId === draft.localId)?.missingStand).not.toEqual([]);
+  const before = value(await store.exportBackup());
+  expect(await store.addScopeEvidence(scope.scopeId, local(now, draft, vaNow.savedAt), compliance.itemId, {
+    title: 'Entwurf', sourceVersion: '1', target: { kind: 'local-document', localId: draft.localId },
+  })).toMatchObject(code('WORKSPACE_EVIDENCE_STAND_INCOMPLETE'));
+  expect(value(await store.exportBackup())).toBe(before);
+});

@@ -42,10 +42,11 @@ export function useEvidenceFindings(scope: WorkspaceScope, item: Pick<ScopeItem,
 /** Statuswort je Grundlagenkategorie: „Fehlt“ ohne Eintrag, sonst die Rangfolge über die Belege aller Einträge der Kategorie. */
 export function useFoundationLabels(scope: WorkspaceScope, states: readonly FoundationState[]): readonly ('missing' | EvidenceLabel)[] {
   const { evidenceStates } = useWorkspace();
-  return states.map(state => state.status === 'missing' ? 'missing' : evidenceLabel(
-    itemEvidenceFindings(state.entries.flatMap(entry => entry.item.evidenceIds), scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence))),
-    state.status === 'open' ? 1 : 0,
-  ));
+  return states.map(state => {
+    if (state.status === 'missing') return 'missing';
+    const findings = itemEvidenceFindings(state.entries.flatMap(entry => entry.item.evidenceIds), scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence)));
+    return evidenceLabel(findings, state.status === 'open' ? 1 : 0);
+  });
 }
 
 /** Statuswort eines Eintrags mit Belegstand; „Extern referenziert“ gestrichelt, „Überholt“ im Warnton (Zielbild Ansicht 12). */
@@ -109,7 +110,7 @@ export function EvidenceFindingView({ finding }: Readonly<{ finding: EvidenceFin
 /** Belegstand eines Eintrags zum Lesen; ohne Zuordnung „Beleg fehlt“. */
 export function EvidenceSummary({ findings }: Readonly<{ findings: readonly EvidenceFinding[] }>) {
   if (findings.length === 0) return <p className={META}>Beleg fehlt</p>;
-  return <ul className="space-y-2">{findings.map((finding, index) => <li key={index}><EvidenceFindingView finding={finding} /></li>)}</ul>;
+  return <ul className="space-y-2">{findings.map(finding => <li key={findingId(finding)}><EvidenceFindingView finding={finding} /></li>)}</ul>;
 }
 
 function findingId(finding: EvidenceFinding): string {
@@ -138,7 +139,7 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten, locked 
   const [removing, setRemoving] = useState<ScopeEvidence>();
   const removeTrigger = useRef<HTMLButtonElement | null>(null);
   const pickTrigger = useRef<HTMLButtonElement | null>(null);
-  // Nach dem Entfernen oder Aufheben fehlt der auslösende Knopf; der Fokus geht an „Beleg zuordnen…“.
+  // Nach Entfernen, Aufheben oder Stand übernehmen fehlt der auslösende Knopf; der Fokus geht an „Beleg zuordnen…“.
   const focusPick = useRef(false);
   useEffect(() => {
     if (!focusPick.current || removing) return;
@@ -170,7 +171,7 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten, locked 
             <EvidenceFindingView finding={finding} />
             {writable && <div className="flex flex-wrap gap-2">
               {finding.kind === 'stale' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Stand übernehmen`}
-                onClick={() => void run(expected => refreshScopeEvidence(scope.scopeId, { savedAt: expected, target: finding.expected }, id))}>Stand übernehmen</Button>}
+                onClick={() => void run(expected => refreshScopeEvidence(scope.scopeId, { savedAt: expected, target: finding.expected }, id)).then(ok => { focusPick.current = ok; })}>Stand übernehmen</Button>}
               <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Zuordnung aufheben`}
                 onClick={() => void run(expected => assignScopeEvidence(scope.scopeId, expected, item.itemId, id, false)).then(ok => { focusPick.current = ok; })}>Zuordnung aufheben</Button>
               {finding.kind !== 'orphan' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Beleg entfernen…`}

@@ -243,3 +243,33 @@ it('lässt übernommene Angaben dem gewählten Dokument folgen und behält eigen
   expect(pick.getByLabelText('Titel')).toHaveValue('Profil 2');
   expect(pick.getByLabelText('Version')).toHaveValue('eigene');
 });
+
+it('vergleicht übernommene Angaben mit dem übernommenen Wert, auch wenn das Dokument inzwischen neu gelesen ist', async () => {
+  const boundary = buildScopeBoundary('11111111-aaaa-4000-8000-0123456789ab', BOUNDARY)!;
+  const scope: WorkspaceScope = { ...SCOPE, items: [boundary] };
+  const verbund = { ...VERBUND, scopeId: scope.scopeId };
+  let renamed = '';
+  const candidate = (n: number) => ({
+    localId: `0000000${n}-0000-4000-8000-000000000000` as LocalId, verbundId: verbund.verbundId, savedAt: 's', verbundSavedAt: 'v',
+    rootType: 'profile' as const, title: `Profil ${n}${n === 1 ? renamed : ''}`, version: `${n}.0`, missingStand: [],
+  });
+  const view = renderWorkspaceWithPort(fakePort({ listScopes: () => ok([scope]), listVerbuende: () => ok([verbund]), listEvidenceCandidates: () => ok([candidate(1), candidate(2)]) }), buildScopeUrl(scope.scopeId));
+  const edit = await main().findByRole('button', { name: /Abgrenzung bearbeiten/ });
+  await waitFor(() => expect(edit).toBeEnabled());
+  fireEvent.click(edit);
+  const pick = await openPick('Abgrenzung: Beleg zuordnen…');
+  fireEvent.click(await pick.findByRole('radio', { name: /Profil 1/ }));
+  expect(pick.getByLabelText('Titel')).toHaveValue('Profil 1');
+
+  renamed = ' neu';
+  await act(() => view.router.navigate('/'));
+  await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+  const again = await main().findByRole('button', { name: /Abgrenzung bearbeiten/ });
+  await waitFor(() => expect(again).toBeEnabled());
+  fireEvent.click(again);
+  const back = await openPick('Abgrenzung: Beleg zuordnen…');
+  expect(await back.findByRole('radio', { name: /Profil 1 neu/ })).toBeChecked();
+  fireEvent.click(back.getByRole('radio', { name: /Profil 2/ }));
+  expect(back.getByLabelText('Titel')).toHaveValue('Profil 2');
+  expect(back.getByLabelText('Version')).toHaveValue('2.0');
+});

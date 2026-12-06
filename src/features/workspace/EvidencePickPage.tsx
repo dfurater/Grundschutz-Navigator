@@ -77,8 +77,8 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
   const [draft, setDraft] = useState(() => evidencePickDrafts.get(scope.scopeId)?.get(item.itemId) ?? EMPTY);
   useEffect(() => {
     if (draft === EMPTY) return;
-    let drafts = evidencePickDrafts.get(scope.scopeId);
-    if (!drafts) evidencePickDrafts.set(scope.scopeId, drafts = new Map());
+    const drafts = evidencePickDrafts.get(scope.scopeId) ?? new Map<string, EvidencePickDraft>();
+    evidencePickDrafts.set(scope.scopeId, drafts);
     drafts.set(item.itemId, draft);
   }, [draft, evidencePickDrafts, scope.scopeId, item.itemId]);
   /** Mit `sent` nur dann, wenn kein neuerer Entwurf derselben Auswahl ihn ersetzt hat. */
@@ -107,12 +107,14 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
 
   const pickLocal = (candidate: EvidenceCandidate) => {
     // Vom zuvor gewählten Dokument übernommene, unveränderte Angaben folgen dem neuen Dokument; eigene Eingaben bleiben.
-    const previous = choice?.kind === 'local' ? listed.find(row => row.localId === choice.localId) : undefined;
-    const follows = (value: string, auto: string | undefined) => value === '' || (previous !== undefined && value === (auto ?? ''));
+    // Verglichen wird mit dem damals übernommenen Wert, nicht mit dem inzwischen neu gelesenen Kandidaten.
+    const follows = (value: string, taken: string | undefined) => value === '' || value === taken;
+    const auto = { title: candidate.title ?? '', version: candidate.version ?? '' };
     update({
       choice: { kind: 'local', localId: candidate.localId },
-      ...(follows(title, previous?.title) ? { title: candidate.title ?? '' } : {}),
-      ...(follows(version, previous?.version) ? { version: candidate.version ?? '' } : {}),
+      auto,
+      ...(follows(title, draft.auto?.title) ? { title: auto.title } : {}),
+      ...(follows(version, draft.auto?.version) ? { version: auto.version } : {}),
     });
   };
 

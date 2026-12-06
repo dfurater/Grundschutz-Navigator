@@ -146,3 +146,17 @@ it('führt begonnene Belegauswahlen nur beim Gesamt-Restore und nur mit Eingabe'
   ]);
   expect(collectRestoreInputs({ ...options, scope: { kind: 'verbund', verbundId: target.verbundId, documents: [] } })).toEqual([]);
 });
+
+it('benennt Belegauswahlen verschiedener Einträge einer Kategorie mit ihrer Position', () => {
+  const item = (itemId: string) => ({ itemId, category: 'compliance', details: {}, evidenceIds: [], conflictsWith: [], supersedes: [] });
+  const scope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', evidence: [],
+    items: [item('a'), item('b')],
+  } as unknown as WorkspaceScope;
+  const draft = { choice: { kind: 'external' as const }, title: '', version: '', issuedAt: '', locator: '' };
+  const inputs = collectRestoreInputs({
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope], scope: { kind: 'workspace', documents: [] },
+    evidencePickDrafts: new Map([[scope.scopeId, new Map([['a', draft], ['b', draft]])]]),
+  });
+  expect(inputs).toMatchObject([{ category: 'compliance', position: 1 }, { category: 'compliance', position: 2 }]);
+});

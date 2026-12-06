@@ -202,9 +202,9 @@ export function ClarifyItem({ label, failed, children }: Readonly<{ label: React
   );
 }
 
-function categoryLabel(category: Extract<RestoreInput, { kind: 'evidence' }>['category']): string {
+function categoryLabel(category: Extract<RestoreInput, { kind: 'evidence' }>['category'], position?: number): string {
   if (category === 'scope') return 'Abgrenzung';
-  return category ? FOUNDATION_LABELS[category] : 'Eintrag';
+  return category ? `${FOUNDATION_LABELS[category]}, Eintrag ${position ?? ''}`.trim() : 'Eintrag';
 }
 
 export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDiscard, onOpen }: Readonly<{
@@ -222,7 +222,7 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
     ? `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`
     : undefined;
   const evidenceName = entry.kind === 'evidence'
-    ? `Belegauswahl · ${categoryLabel(entry.category)} · ${entry.scope.name}`
+    ? `Belegauswahl · ${categoryLabel(entry.category, entry.position)} · ${entry.scope.name}`
     : undefined;
   const actionName = foundationName ?? evidenceName;
   let label: ReactNode;
