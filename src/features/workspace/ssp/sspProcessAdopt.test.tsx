@@ -272,6 +272,21 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('beendet die Übernahme, wenn der Zielverbund in einem anderen Tab direkt in einen anderen Anwendungsbereich wechselt, und fokussiert den Auslöser', async () => {
+    await assignScope();
+    const section = await open(targetSsp());
+    await chooseFromSecondVerbund(section);
+    const [north] = await readStore(store => store.listScopes());
+    const south = await readStore(store => store.createScope('Landesamt Süd'));
+    const verbund = (await readStore(store => store.listVerbuende())).find(row => row.verbundId === seeded.verbundId)!;
+    await readStore(store => store.changeVerbundScope(seeded.verbundId, { scopeId: north.scopeId, savedAt: north.savedAt }, { scopeId: south.scopeId, savedAt: south.savedAt }, verbund.savedAt));
+    fireEvent.focus(globalThis as unknown as Window);
+    expect(await section.findByText(/Anwendungsbereichs Landesamt Süd/, undefined, WAIT)).toBeInTheDocument();
+    const trigger = section.getByRole('button', { name: 'Prozess übernehmen…' });
+    await vi.waitFor(() => expect(trigger).toHaveFocus(), WAIT);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('sperrt die Bestätigung bei einem gescheiterten Hintergrundlesen und gibt sie nach erneutem Lesen frei', async () => {
     await assignScope();
     const section = await open(targetSsp());
