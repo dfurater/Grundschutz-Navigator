@@ -351,7 +351,9 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
   };
   return <FormSection title="Geschäftsprozesse" count={protection.processes.length} action={
       <span className="flex flex-wrap gap-2">
-        <Button ref={adoptTrigger} variant="secondary" className="min-h-touch" disabled={scope.status !== 'ready'} onClick={() => { if (scope.status !== 'ready') return; scope.reload(); setFocusAfterAdopt(undefined); setAdopting(scope.scope.scopeId); }}>Prozess übernehmen…</Button>
+        <Button ref={adoptTrigger} variant="secondary" className="min-h-touch" disabled={scope.status !== 'ready'} onClick={() => {
+          if (scope.status === 'ready') { scope.reload(); setFocusAfterAdopt(undefined); setAdopting(scope.scope.scopeId); }
+        }}>Prozess übernehmen…</Button>
         <Button variant="secondary" className="min-h-touch" onClick={() => {
           const uuid = crypto.randomUUID();
           if (editor.apply(source => addSspItem(source, SSP_COMPONENT_PATH, {
