@@ -202,6 +202,11 @@ export function ClarifyItem({ label, failed, children }: Readonly<{ label: React
   );
 }
 
+function categoryLabel(category: Extract<RestoreInput, { kind: 'evidence' }>['category']): string {
+  if (category === 'scope') return 'Abgrenzung';
+  return category ? FOUNDATION_LABELS[category] : 'Eintrag';
+}
+
 export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDiscard, onOpen }: Readonly<{
   entry: RestoreInput;
   verbundName: string;
@@ -216,11 +221,21 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
   const foundationName = entry.kind === 'foundation'
     ? `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`
     : undefined;
+  const evidenceName = entry.kind === 'evidence'
+    ? `Belegauswahl · ${categoryLabel(entry.category)} · ${entry.scope.name}`
+    : undefined;
+  const actionName = foundationName ?? evidenceName;
   let label: ReactNode;
   if (entry.kind === 'rename') label = <><span className="font-semibold">Umbenennung</span> · „{entry.name}“ → „{entry.draft}“</>;
   else if (entry.kind === 'import') label = <><span className="font-semibold">Importzuordnung</span> · {ROOT_TYPE_LABELS[entry.rootType]} in „{verbundName}“ · {plural(entry.count, 'Verweis', 'Verweise')}</>;
   else if (entry.kind === 'orphan') label = <><span className="font-semibold">Importzuordnung</span> · Dokument nicht mehr vorhanden · {plural(entry.count, 'Verweis', 'Verweise')}</>;
-  else if (entry.kind === 'evidence') label = <><span className="font-semibold">Belegauswahl</span> · „{entry.scope.name}“ · nicht zugeordnet</>;
+  else if (entry.kind === 'evidence') {
+    const summary = [entry.draft.title, entry.draft.locator].map(text => text.trim()).find(text => text !== '');
+    label = <>
+      <span className="font-semibold wrap-anywhere">{evidenceName}</span>
+      {summary && <span className="wrap-anywhere"> · {summary}</span>}
+    </>;
+  }
   else if (entry.kind === 'boundary') label = <><span className="font-semibold">Abgrenzung</span> · „{entry.scope.name}“ · nicht gespeichert</>;
   else if (entry.kind === 'foundation') {
     const { input } = entry.draft;
@@ -245,7 +260,7 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
       {entry.kind === 'import' && (
         <Button variant="secondary" size="sm" className={BUTTON} onClick={() => onOpen(entry)}>Zum Dokument</Button>
       )}
-      <Button variant="ghost" size="sm" className={BUTTON} aria-label={foundationName && `Verwerfen: ${foundationName}`} disabled={saving} onClick={onDiscard}>Verwerfen</Button>
+      <Button variant="ghost" size="sm" className={BUTTON} aria-label={actionName && `Verwerfen: ${actionName}`} disabled={saving} onClick={onDiscard}>Verwerfen</Button>
     </ClarifyItem>
   );
 }

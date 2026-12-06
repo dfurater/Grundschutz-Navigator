@@ -106,7 +106,14 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
       && (choice.kind === 'external' ? normalizeText(locator) !== '' : chosen !== undefined));
 
   const pickLocal = (candidate: EvidenceCandidate) => {
-    update({ choice: { kind: 'local', localId: candidate.localId }, ...(title ? {} : { title: candidate.title ?? '' }), ...(version ? {} : { version: candidate.version ?? '' }) });
+    // Vom zuvor gewählten Dokument übernommene, unveränderte Angaben folgen dem neuen Dokument; eigene Eingaben bleiben.
+    const previous = choice?.kind === 'local' ? listed.find(row => row.localId === choice.localId) : undefined;
+    const follows = (value: string, auto: string | undefined) => value === '' || (previous !== undefined && value === (auto ?? ''));
+    update({
+      choice: { kind: 'local', localId: candidate.localId },
+      ...(follows(title, previous?.title) ? { title: candidate.title ?? '' } : {}),
+      ...(follows(version, previous?.version) ? { version: candidate.version ?? '' } : {}),
+    });
   };
 
   const confirm = async () => {

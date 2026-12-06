@@ -11,7 +11,7 @@ import {
   EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
 } from '@/features/workspace/ScopeFoundationEditor';
 import {
-  FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
+  EntryEvidence, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
@@ -75,6 +75,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                 <h3 className="font-semibold">{label}</h3>
                 <div className="min-w-0 space-y-2">
                   <FoundationSummary scope={scope} state={categoryState} showFields={!isEditable(category)} />
+                  {!isEditable(category) && entries.map(({ item }) => <EntryEvidence key={item.itemId} scope={scope} item={item} />)}
                   {isEditable(category) && <>
                     {entries.length > 0 && <ul className="divide-y divide-[var(--color-border-subtle)]">
                       {entries.map(({ item, missing }, index) => isEditableItem(item) && (

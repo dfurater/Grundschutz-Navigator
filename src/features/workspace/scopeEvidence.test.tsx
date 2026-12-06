@@ -7,7 +7,7 @@ import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { LocalId, ScopeId, WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
 import type { WorkspaceStore } from '@/adapters/workspaceStore';
 import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixtures';
-import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
+import { SCOPE, VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
@@ -222,4 +222,24 @@ it('meldet einen Lesefehler der Dokumente mit Wiederholen und behält die Eingab
   fireEvent.click(await main().findByRole('button', { name: 'Abgrenzung: Beleg zuordnen…' }));
   const fresh = within((await main().findByRole('heading', { level: 1, name: 'Beleg zuordnen' })).parentElement!);
   expect(fresh.getByRole('radio', { name: 'Fundort als Text erfassen' })).not.toBeChecked();
+});
+
+it('lässt übernommene Angaben dem gewählten Dokument folgen und behält eigene Eingaben', async () => {
+  const boundary = buildScopeBoundary('11111111-aaaa-4000-8000-0123456789ab', BOUNDARY)!;
+  const scope: WorkspaceScope = { ...SCOPE, items: [boundary] };
+  const verbund = { ...VERBUND, scopeId: scope.scopeId };
+  const candidate = (n: number) => ({
+    localId: `0000000${n}-0000-4000-8000-000000000000` as LocalId, verbundId: verbund.verbundId, savedAt: 's', verbundSavedAt: 'v',
+    rootType: 'profile' as const, title: `Profil ${n}`, version: `${n}.0`, missingStand: [],
+  });
+  renderWorkspaceWithPort(fakePort({ listScopes: () => ok([scope]), listVerbuende: () => ok([verbund]), listEvidenceCandidates: () => ok([candidate(1), candidate(2)]) }), buildScopeUrl(scope.scopeId));
+  const edit = await main().findByRole('button', { name: /Abgrenzung bearbeiten/ });
+  await waitFor(() => expect(edit).toBeEnabled());
+  fireEvent.click(edit);
+  const pick = await openPick('Abgrenzung: Beleg zuordnen…');
+  fireEvent.click(await pick.findByRole('radio', { name: /Profil 1/ }));
+  fireEvent.change(pick.getByLabelText('Version'), { target: { value: 'eigene' } });
+  fireEvent.click(pick.getByRole('radio', { name: /Profil 2/ }));
+  expect(pick.getByLabelText('Titel')).toHaveValue('Profil 2');
+  expect(pick.getByLabelText('Version')).toHaveValue('eigene');
 });

@@ -3,9 +3,10 @@ import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationState } from '@/domain/scopeFoundations';
-import type { ScopeContextItem, ScopeItemCategory } from '@/domain/scopeItems';
+import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { useWorkspace } from '@/hooks/useWorkspace';
 import { EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 
 export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
@@ -78,11 +79,21 @@ export function FoundationEntry({ scope, item, missing }: Readonly<{ scope: Work
   </div>;
 }
 
+/** Zugeordnete Belege eines Eintrags ohne Editor; ohne Zuordnung nichts. */
+export function EntryEvidence({ scope, item }: Readonly<{ scope: WorkspaceScope; item: ScopeItem }>) {
+  const findings = useEvidenceFindings(scope, item);
+  return findings.length > 0 ? <EvidenceSummary findings={findings} /> : null;
+}
+
 export const FOUNDATION_PANEL = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-4';
 export const FOUNDATION_LINK = `inline-flex min-h-touch items-center rounded text-sm font-semibold catalog-prose-link desktop:min-h-0 ${FOCUS_RING}`;
 
 function FoundationCount({ scope, states }: Readonly<{ scope: WorkspaceScope; states: readonly FoundationState[] }>) {
   const labels = useFoundationLabels(scope, states);
+  const { evidenceStates } = useWorkspace();
+  // Ohne gelesene Belegstände ist die Zählbasis unbekannt, sobald ein lokaler Beleg zugeordnet ist.
+  const local = new Set(scope.evidence.filter(row => row.target.kind === 'local-document').map(row => uuidKey(row.evidenceId)));
+  if (evidenceStates === null && scope.items.some(item => item.evidenceIds.some(id => local.has(uuidKey(id))))) return null;
   return <span className="text-sm tabular-nums text-[var(--color-text-secondary)]">
     {labels.filter(label => label === 'complete').length} von {states.length} erfasst
   </span>;

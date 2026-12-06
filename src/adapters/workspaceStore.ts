@@ -411,11 +411,12 @@ export class WorkspaceStore {
       const listed = await this.read(['methodikScopes'], () => this.scopes.toArray());
       if (!listed.ok) return listed;
       const rows: { scopeId: ScopeId; evidenceId: string; target: ScopeEvidenceTarget; resolution: LocalEvidenceResolution }[] = [];
-      // Je Ziel eine eigene Lesung: Höchstens eine Quelle ist zugleich im Speicher.
+      // Je Ziel eine eigene Lesung: Höchstens eine Quelle ist zugleich im Speicher. Derselbe Dokumentstand wird je Lauf einmal gehasht.
+      const hashed = new Map<string, WorkspaceResult<DocumentSnapshot>>();
       for (const scope of listed.value) {
         for (const { evidenceId, target } of scope.evidence) {
           if (target.kind !== 'local-document') continue;
-          const resolution = await this.localEvidenceResolution(scope.scopeId, target);
+          const resolution = await this.localEvidenceResolution(scope.scopeId, target, hashed);
           if (!resolution.ok) return resolution;
           rows.push({ scopeId: scope.scopeId, evidenceId, target, resolution: resolution.value });
         }
@@ -424,7 +425,7 @@ export class WorkspaceStore {
     } catch (error) { return failure(error); }
   }
 
-  private async localEvidenceResolution(scopeId: ScopeId, target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>): Promise<WorkspaceResult<LocalEvidenceResolution>> {
+  private async localEvidenceResolution(scopeId: ScopeId, target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>, hashed: Map<string, WorkspaceResult<DocumentSnapshot>>): Promise<WorkspaceResult<LocalEvidenceResolution>> {
     const read = await this.read(['documents', 'verbuende'], async () => {
       const document = await this.documents.get(target.localId);
       return { document, verbund: document && await this.verbuende.get(document.verbundId) };
@@ -432,7 +433,7 @@ export class WorkspaceStore {
     if (!read.ok) return read;
     const { document, verbund } = read.value;
     if (!document || verbund?.scopeId !== scopeId || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) return { ok: true, value: { kind: 'unresolved' } };
-    const current = await this.currentStand(document, target.stand);
+    const current = await this.currentStand(document, target.stand, hashed);
     if (!current.ok) return current;
     const title = packageTitle(document);
     const named = title === undefined ? {} : { title };
@@ -464,11 +465,16 @@ export class WorkspaceStore {
   }
 
   /** Aktueller Stand eines Dokuments gegenüber einem gebundenen: vollständig bei gleichem Stempel, sonst nur sein Stempel. */
-  private async currentStand(document: WorkspaceEnvelope, bound: DocumentSnapshot): Promise<WorkspaceResult<DocumentSnapshot | ReturnType<typeof documentStamp>>> {
+  private async currentStand(document: WorkspaceEnvelope, bound: DocumentSnapshot, hashed: Map<string, WorkspaceResult<DocumentSnapshot>>): Promise<WorkspaceResult<DocumentSnapshot | ReturnType<typeof documentStamp>>> {
     const stamp = documentStamp(document.source, document.rootType);
     if (!stamp || !sameStamp(stamp, bound)) return { ok: true, value: stamp };
+    const key = `${document.localId}\u0000${document.savedAt}`;
+    const known = hashed.get(key);
+    if (known) return known;
     const work = await reviewTrailInWorker({ source: document.source, rootType: document.rootType, previous: null, baseSequence: null, diff: false });
-    return work.ok ? { ok: true, value: work.value.snapshot } : work;
+    const result: WorkspaceResult<DocumentSnapshot> = work.ok ? { ok: true, value: work.value.snapshot } : work;
+    hashed.set(key, result);
+    return result;
   }
 
   /**

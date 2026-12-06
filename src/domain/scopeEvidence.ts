@@ -131,7 +131,10 @@ export function validScopeEvidence(value: unknown): value is ScopeEvidence {
 /** Schlüssel eines gelesenen lokalen Belegstands je Anwendungsbereich, Beleg und gebundenem Ziel; ein anders gebundener Beleg findet keinen gelesenen Stand. */
 export function evidenceStateKey(scopeId: string, evidence: Pick<ScopeEvidence, 'evidenceId' | 'target'>): string {
   const { target } = evidence;
-  const bound = target.kind === 'local-document' ? `${target.localId}:${target.resourceUuid ?? ''}:${target.stand.contentHash.value}` : '';
+  // Der Content-Hash schließt UUID und `last-modified` aus; der Schlüssel nennt deshalb jedes Snapshotfeld.
+  const bound = target.kind === 'local-document'
+    ? JSON.stringify([target.localId, target.resourceUuid ?? '', ...SNAPSHOT_FIELDS.map(key => target.stand[key]), target.stand.contentHash.value])
+    : '';
   return `${scopeId}:${uuidKey(evidence.evidenceId)}:${bound}`;
 }
 

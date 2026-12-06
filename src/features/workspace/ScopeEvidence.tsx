@@ -138,13 +138,13 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten, locked 
   const [removing, setRemoving] = useState<ScopeEvidence>();
   const removeTrigger = useRef<HTMLButtonElement | null>(null);
   const pickTrigger = useRef<HTMLButtonElement | null>(null);
-  // Nach dem Entfernen fehlt der auslösende Knopf; der Fokus geht an „Beleg zuordnen…“.
-  const removed = useRef(false);
+  // Nach dem Entfernen oder Aufheben fehlt der auslösende Knopf; der Fokus geht an „Beleg zuordnen…“.
+  const focusPick = useRef(false);
   useEffect(() => {
-    if (!removed.current || removing) return;
-    removed.current = false;
+    if (!focusPick.current || removing) return;
+    focusPick.current = false;
     pickTrigger.current?.focus();
-  }, [removing]);
+  });
   const run = async (write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>) => {
     if (busy || locked) return false;
     setBusy(true);
@@ -172,7 +172,7 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten, locked 
               {finding.kind === 'stale' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Stand übernehmen`}
                 onClick={() => void run(expected => refreshScopeEvidence(scope.scopeId, { savedAt: expected, target: finding.expected }, id))}>Stand übernehmen</Button>}
               <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Zuordnung aufheben`}
-                onClick={() => void run(expected => assignScopeEvidence(scope.scopeId, expected, item.itemId, id, false))}>Zuordnung aufheben</Button>
+                onClick={() => void run(expected => assignScopeEvidence(scope.scopeId, expected, item.itemId, id, false)).then(ok => { focusPick.current = ok; })}>Zuordnung aufheben</Button>
               {finding.kind !== 'orphan' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Beleg entfernen…`}
                 onClick={event => { removeTrigger.current = event.currentTarget; setRemoving(finding.evidence); }}>Beleg entfernen…</Button>}
             </div>}
@@ -190,7 +190,7 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten, locked 
         onConfirm={() => {
           const evidenceId = removing?.evidenceId;
           if (!evidenceId) return;
-          void run(expected => removeScopeEvidence(scope.scopeId, expected, evidenceId, 'remove-evidence')).then(ok => { removed.current = ok; setRemoving(undefined); });
+          void run(expected => removeScopeEvidence(scope.scopeId, expected, evidenceId, 'remove-evidence')).then(ok => { focusPick.current = ok; setRemoving(undefined); });
         }}>
         Der Beleg verschwindet aus dem Belegindex des Anwendungsbereichs. {users === 1 ? 'Ein Eintrag behält' : `${users} Einträge behalten`} die Zuordnung als verwaiste Referenz und zeigen „Nicht auflösbar“.
       </ConfirmDialog>

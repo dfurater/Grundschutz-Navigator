@@ -6,6 +6,7 @@ import type {
 import { boundaryDraftBase, boundaryItem, sameBoundaryInput, scopeBoundaryInput, type ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import type { FoundationDraft, FoundationDrafts } from '@/domain/scopeFoundations';
 import type { EvidencePickDraft, EvidencePickDrafts } from '@/domain/scopeEvidence';
+import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { WorkspaceContextValue } from '@/state/WorkspaceContext';
 import { discardDecisionDrafts, retainDecisionDrafts } from '@/state/processDecisionDrafts';
 
@@ -41,7 +42,7 @@ export type RestoreInput =
   | { readonly kind: 'boundary'; readonly scope: ScopeName; readonly draft: ScopeBoundaryDraft; readonly base: string }
   | { readonly kind: 'foundation'; readonly scope: ScopeName; readonly key: string; readonly position: number; readonly draft: FoundationDraft }
   /** Offene Eingabe der Ansicht „Beleg zuordnen“; die Klärung kann sie nur verwerfen. */
-  | { readonly kind: 'evidence'; readonly scope: ScopeName; readonly itemId: string; readonly draft: EvidencePickDraft };
+  | { readonly kind: 'evidence'; readonly scope: ScopeName; readonly itemId: string; readonly category?: ScopeItem['category']; readonly draft: EvidencePickDraft };
 
 /** Schlüssel eines Scope-Eintrags unter den Namensentwürfen. */
 export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): string {
@@ -145,9 +146,12 @@ function foundationInputs(drafts: Readonly<FoundationDrafts>, scopes: readonly W
 
 /** Belegauswahlen gespeicherter Bereiche mit Auswahl oder Text. */
 function evidenceInputs(drafts: Readonly<EvidencePickDrafts>, scopes: readonly WorkspaceScope[]): RestoreInput[] {
-  return scopes.flatMap(({ scopeId, name, savedAt }) => [...(drafts.get(scopeId) ?? [])]
+  return scopes.flatMap(({ scopeId, name, savedAt, items }) => [...(drafts.get(scopeId) ?? [])]
     .filter(([, draft]) => draft.choice !== undefined || [draft.title, draft.version, draft.issuedAt, draft.locator].some(text => text.trim() !== ''))
-    .map(([itemId, draft]): RestoreInput => ({ kind: 'evidence', scope: { scopeId, name, savedAt }, itemId, draft })));
+    .map(([itemId, draft]): RestoreInput => {
+      const category = items.find(item => uuidKey(item.itemId) === uuidKey(itemId))?.category;
+      return { kind: 'evidence', scope: { scopeId, name, savedAt }, itemId, ...(category ? { category } : {}), draft };
+    }));
 }
 
 /**
