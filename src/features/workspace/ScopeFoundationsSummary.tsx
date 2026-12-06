@@ -6,6 +6,7 @@ import { deriveScopeFoundations, type FoundationState } from '@/domain/scopeFoun
 import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 
@@ -91,9 +92,13 @@ export const FOUNDATION_LINK = `inline-flex min-h-touch items-center rounded tex
 function FoundationCount({ scope, states }: Readonly<{ scope: WorkspaceScope; states: readonly FoundationState[] }>) {
   const labels = useFoundationLabels(scope, states);
   const { evidenceStates } = useWorkspace();
-  // Ohne gelesene Belegstände ist die Zählbasis unbekannt, sobald ein lokaler Beleg zugeordnet ist.
-  const local = new Set(scope.evidence.filter(row => row.target.kind === 'local-document').map(row => uuidKey(row.evidenceId)));
-  if (evidenceStates === null && scope.items.some(item => item.evidenceIds.some(id => local.has(uuidKey(id))))) return null;
+  // Ohne gelesenen Stand eines zugeordneten lokalen Belegs ist die Zählbasis unbekannt.
+  const local = new Map(scope.evidence.filter(row => row.target.kind === 'local-document').map(row => [uuidKey(row.evidenceId), row]));
+  const unread = scope.items.some(item => item.evidenceIds.some(id => {
+    const row = local.get(uuidKey(id));
+    return row !== undefined && !evidenceStates?.has(evidenceStateKey(scope.scopeId, row));
+  }));
+  if (unread) return null;
   return <span className="text-sm tabular-nums text-[var(--color-text-secondary)]">
     {labels.filter(label => label === 'complete').length} von {states.length} erfasst
   </span>;

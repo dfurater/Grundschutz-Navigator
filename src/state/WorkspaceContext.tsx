@@ -720,6 +720,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     clearRequirementPackage: (...args) => writeMembership((store) => store.clearRequirementPackage(...args)),
     listEvidenceCandidates: (scopeId) => quiet((store) => store.listEvidenceCandidates(scopeId)),
     // Belegwriter schreiben den Bereich fort; offene Grundlagenentwürfe auf genau diesem Stand behalten ihre Eingabe.
+    // Das ist sicher, weil saveScopeItem() die gespeicherten evidenceIds übernimmt und die des Entwurfs ignoriert.
     addScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.addScopeEvidence(scopeId, expected, ...args)), expected.savedAt),
     assignScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.assignScopeEvidence(scopeId, expected, ...args)), expected),
     removeScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.removeScopeEvidence(scopeId, expected, ...args)), expected),
