@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildUpstreamManifest } from './upstream-artifacts.mjs';
 import { listOscalArtifacts } from '../src/domain/sourceRegistry.mjs';
 import { UNKNOWN_COMPANION_ROOT_TYPE } from './companion-artifacts.mjs';
@@ -25,6 +25,10 @@ import {
   selectManifestOscalArtifacts,
   verifyPinnedAsset,
 } from './verify-upstream-oscal.mjs';
+
+// Fixture-Läufe dürfen weder einen lokalen Release-Cache lesen noch ihn befüllen.
+beforeEach(() => vi.stubEnv('GO_OSCAL_CACHE_DIR', ''));
+afterEach(() => vi.unstubAllEnvs());
 
 function sha256(bytes: Buffer) {
   return createHash('sha256').update(bytes).digest('hex');
@@ -523,8 +527,6 @@ async function createCorpusFixture() {
 }
 
 describe('go-oscal Release-Abruf und Cache', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
   it.each([
     ['primär', 'test-primary', 'test-fallback', 'Bearer test-primary'],
     ['Fallback', undefined, 'test-fallback', 'Bearer test-fallback'],
@@ -641,6 +643,30 @@ describe('go-oscal Release-Abruf und Cache', () => {
       fixture.executeTool.mockClear();
 
       await expect(fixture.run(bsiOnly, options)).rejects.toThrow();
+      expect(bsiOnly).not.toHaveBeenCalled();
+      expect(fixture.executeTool).not.toHaveBeenCalled();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it.each(['Symlink', 'übergroße Datei'])('verwirft eine ungültige Cache-SBOM (%s)', async (kind) => {
+    const { fixture, cacheDirectory, sbomOutputPath, options, download, bsiOnly } =
+      await createCacheFixture();
+    try {
+      await fixture.run(download, options);
+      const cachedSbom = resolve(cacheDirectory, files[3]);
+      await rm(cachedSbom);
+      if (kind === 'Symlink') {
+        await symlink(sbomOutputPath, cachedSbom, 'file');
+      } else {
+        await writeFile(cachedSbom, Buffer.alloc(1024 * 1024 + 1));
+      }
+      fixture.executeTool.mockClear();
+
+      await expect(fixture.run(bsiOnly, options)).rejects.toThrow(
+        'go-oscal-Cache-Datei hat einen ungültigen Typ oder eine ungültige Größe',
+      );
       expect(bsiOnly).not.toHaveBeenCalled();
       expect(fixture.executeTool).not.toHaveBeenCalled();
     } finally {
