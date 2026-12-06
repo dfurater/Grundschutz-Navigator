@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { isIssuedAt, normalizeText } from '@/domain/scopeBoundary';
-import { evidenceStateKey, itemEvidenceFindings, sameExpectation, type EvidenceCandidate, type EvidenceFinding, type EvidencePickChoice, type EvidencePickDraft, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput } from '@/domain/scopeEvidence';
+import { changedExpectationParts, evidenceStateKey, itemEvidenceFindings, sameExpectation, type EvidenceCandidate, type EvidenceFinding, type EvidencePickChoice, type EvidencePickDraft, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput } from '@/domain/scopeEvidence';
 import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { LocalId, ScopeId, WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
@@ -62,15 +62,6 @@ function ResourceField({ resources, value, onChange }: Readonly<{ resources: Evi
       </select>
     </div>
   );
-}
-
-/** Seit der Wahl geänderte Teile des Vergleichssatzes; `target` ist `null`, wenn das Ziel entfallen ist. */
-function changedParts(held: ScopeEvidenceExpectation, scopeSavedAt: string, target: ScopeEvidenceExpectation['target'] | null): string[] {
-  const parts = held.savedAt === scopeSavedAt ? [] : ['Anwendungsbereich'];
-  if (target === null) return [...parts, held.target ? 'Dokument' : 'Beleg'];
-  if (held.target?.savedAt !== target?.savedAt) parts.push('Dokument');
-  if (held.target?.verbundSavedAt !== target?.verbundSavedAt) parts.push('Verbund');
-  return parts;
 }
 
 /**
@@ -144,7 +135,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
   const current = choice && currentExpectation(choice);
   const held = choice !== undefined && current !== undefined && current !== null && sameExpectation(choice.expected, current);
   const currentTarget = current === null ? null : current?.target;
-  const changed = choice !== undefined && current !== undefined && !held ? changedParts(choice.expected, scope.savedAt, currentTarget) : [];
+  const changed = choice !== undefined && current !== undefined && !held ? changedExpectationParts(choice.expected, scope.savedAt, currentTarget) : [];
   const chosen = held && choice.kind === 'local' ? candidateOf(choice.localId) : undefined;
   const fresh = choice?.kind === 'local' || choice?.kind === 'external';
   const standGiven = normalizeText(version) !== '' || isIssuedAt(issuedAt);

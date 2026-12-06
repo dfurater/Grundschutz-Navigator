@@ -138,10 +138,13 @@ function oneResource(document: WorkspaceEnvelope, resourceUuid: string): JsonObj
 
 function hasOneResource(document: WorkspaceEnvelope, resourceUuid: string): boolean { return oneResource(document, resourceUuid) !== undefined; }
 
-/** Als Beleg wählbare Ressourcen: UUID-Form und genau einmal vorhanden. */
+/** Als Beleg wählbare Ressourcen: UUID-Form und genau einmal vorhanden; ein Durchlauf zählt die Schlüssel. */
 function selectableResources(document: WorkspaceEnvelope): EvidenceCandidate['resources'] {
-  return resourcesOf(document)
-    .filter((entry): entry is JsonObject & { uuid: string } => isUuid(entry.uuid) && hasOneResource(document, entry.uuid))
+  const resources = resourcesOf(document);
+  const counts = new Map<string, number>();
+  for (const { uuid } of resources) if (typeof uuid === 'string') counts.set(uuidKey(uuid), (counts.get(uuidKey(uuid)) ?? 0) + 1);
+  return resources
+    .filter((entry): entry is JsonObject & { uuid: string } => isUuid(entry.uuid) && counts.get(uuidKey(entry.uuid)) === 1)
     .map(entry => ({ uuid: entry.uuid, ...(typeof entry.title === 'string' ? { title: entry.title } : {}) }));
 }
 
@@ -557,18 +560,20 @@ export class WorkspaceStore {
       if (assigned) {
         const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
         if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');
-        if (evidence.target.kind === 'local-document') {
-          const { localId, resourceUuid } = evidence.target;
-          const document = await this.documents.get(localId);
-          if (!document) reject('WORKSPACE_EVIDENCE_TARGET_MISSING');
-          const verbund = await this.verbuende.get(document.verbundId);
-          if (verbund?.scopeId !== scopeId || (resourceUuid !== undefined && !hasOneResource(document, resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
-          if (document.savedAt !== target?.savedAt || verbund.savedAt !== target.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
-        }
+        if (evidence.target.kind === 'local-document') await this.reassignableTarget(scopeId, evidence.target, target);
         evidenceIds = [...item.evidenceIds, evidence.evidenceId];
       }
       return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...row, evidenceIds } : row), stamp);
     });
+  }
+
+  /** Lokales Ziel einer erneuten Zuordnung: vorhanden, im Anwendungsbereich, Ressource eindeutig, Dokument und Verbund unverändert seit `expected`. */
+  private async reassignableTarget(scopeId: ScopeId, target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>, expected: ScopeEvidenceExpectation['target']): Promise<void> {
+    const document = await this.documents.get(target.localId);
+    if (!document) reject('WORKSPACE_EVIDENCE_TARGET_MISSING');
+    const verbund = await this.verbuende.get(document.verbundId);
+    if (verbund?.scopeId !== scopeId || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
+    if (document.savedAt !== expected?.savedAt || verbund.savedAt !== expected.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
   }
 
   /** Entfernt eine Indexzeile nach ausdrücklicher Bestätigung; zugeordnete Einträge behalten die ID als verwaiste Referenz (Scope-Vertrag §7 Nr. 5). */

@@ -92,6 +92,15 @@ export function sameExpectation(a: ScopeEvidenceExpectation, b: ScopeEvidenceExp
   return a.savedAt === b.savedAt && a.target?.savedAt === b.target?.savedAt && a.target?.verbundSavedAt === b.target?.verbundSavedAt;
 }
 
+/** Seit der Wahl geänderte Teile des Vergleichssatzes; `target` ist `null`, wenn das Ziel entfallen ist. */
+export function changedExpectationParts(held: ScopeEvidenceExpectation, scopeSavedAt: string, target: ScopeEvidenceExpectation['target'] | null): string[] {
+  const parts = held.savedAt === scopeSavedAt ? [] : ['Anwendungsbereich'];
+  if (target === null) return [...parts, held.target ? 'Dokument' : 'Beleg'];
+  if (held.target?.savedAt !== target?.savedAt) parts.push('Dokument');
+  if (held.target?.verbundSavedAt !== target?.verbundSavedAt) parts.push('Verbund');
+  return parts;
+}
+
 /** Offene Eingabe der Ansicht „Beleg zuordnen“ eines Eintrags. */
 export interface EvidencePickDraft {
   readonly choice?: EvidencePickChoice;

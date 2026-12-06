@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evidenceLabel, evidenceStateKey, itemEvidenceFindings, scopeEvidenceConsistent, validScopeEvidence, type ScopeEvidence } from '@/domain/scopeEvidence';
+import { changedExpectationParts, evidenceLabel, evidenceStateKey, itemEvidenceFindings, sameExpectation, scopeEvidenceConsistent, validScopeEvidence, type ScopeEvidence } from '@/domain/scopeEvidence';
 import type { LocalId } from '@/domain/workspaceModel';
 
 const ID = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
@@ -67,5 +67,26 @@ describe('Belegbefunde und Listenlabel', () => {
     expect(evidenceLabel(findings([ID(1), ID(2)], 'current'), 0)).toBe('complete');
     expect(evidenceLabel([], 0)).toBe('complete');
     expect(evidenceLabel(findings([ID(1), ID(2)]), 0)).toBe('open');
+  });
+});
+
+describe('Vergleichssatz einer Belegauswahl', () => {
+  const base = { savedAt: 's', target: { savedAt: 'd', verbundSavedAt: 'v' } };
+
+  it('vergleicht Bereich, Dokument und Verbund einzeln', () => {
+    expect(sameExpectation(base, { ...base })).toBe(true);
+    expect(sameExpectation(base, { ...base, savedAt: 'x' })).toBe(false);
+    expect(sameExpectation(base, { savedAt: 's', target: { savedAt: 'x', verbundSavedAt: 'v' } })).toBe(false);
+    expect(sameExpectation(base, { savedAt: 's', target: { savedAt: 'd', verbundSavedAt: 'x' } })).toBe(false);
+    expect(sameExpectation(base, { savedAt: 's' })).toBe(false);
+    expect(sameExpectation({ savedAt: 's' }, { savedAt: 's' })).toBe(true);
+  });
+
+  it('nennt jeden geänderten Teil und ein entfallenes Ziel', () => {
+    expect(changedExpectationParts(base, 's', base.target)).toEqual([]);
+    expect(changedExpectationParts(base, 'x', { savedAt: 'x', verbundSavedAt: 'x' })).toEqual(['Anwendungsbereich', 'Dokument', 'Verbund']);
+    expect(changedExpectationParts(base, 's', null)).toEqual(['Dokument']);
+    expect(changedExpectationParts({ savedAt: 's' }, 'x', null)).toEqual(['Anwendungsbereich', 'Beleg']);
+    expect(changedExpectationParts({ savedAt: 's' }, 'x', undefined)).toEqual(['Anwendungsbereich']);
   });
 });
