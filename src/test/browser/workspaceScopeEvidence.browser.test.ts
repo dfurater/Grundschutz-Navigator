@@ -197,11 +197,11 @@ it('ordnet einen vorhandenen lokalen Beleg nur unter unveränderten Stempeln von
   expect(assigned.items.find(item => item.itemId === boundary.itemId)?.evidenceIds).toEqual([evidenceId]);
 });
 
-it('listet Ressourcen aus back-matter als wählbar und bindet eine einzelne davon', async () => {
+it('listet eindeutige Ressourcen aus back-matter als wählbar, schließt mehrfache UUIDs in jeder Schreibweise aus und bindet eine einzelne', async () => {
   const { store, scope, va, compliance } = await fixture();
-  const [annexA, annexB] = [crypto.randomUUID(), crypto.randomUUID()];
+  const [annexA, annexB, twice] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   const document = value(await store.addDocument(va.verbundId, await oscal('profile', 'MIT_ANLAGEN', undefined, [
-    { uuid: annexA, title: 'Anlage A' }, { uuid: annexB, title: 'Anlage B' },
+    { uuid: annexA, title: 'Anlage A' }, { uuid: twice, title: 'Doppelt' }, { uuid: annexB, title: 'Anlage B' }, { uuid: twice.toUpperCase(), title: 'Doppelt groß' },
   ])));
   const vaNow = value(await store.listVerbuende()).find(row => row.verbundId === va.verbundId)!;
   const now = await scopeOf(store, scope.scopeId);
