@@ -9,7 +9,7 @@ declare const scopeIdBrand: unique symbol;
 export type LocalId = string & { readonly [localIdBrand]: 'LocalId' };
 export type VerbundId = string & { readonly [verbundIdBrand]: 'VerbundId' };
 export type ScopeId = string & { readonly [scopeIdBrand]: 'ScopeId' };
-export const STORAGE_SCHEMA_VERSION = 7;
+export const STORAGE_SCHEMA_VERSION = 8;
 export type DocumentState = 'imported' | 'draft' | 'export-ready';
 
 /** A verbund name carries at least one non-whitespace character. */
@@ -171,12 +171,17 @@ export interface ReviewTrailView {
   readonly draftSavedAt: string | null;
 }
 
+/** Herkunft neuer Geschäftsprozesse eines Entwurfs je kleingeschriebener Prozess-UUID: Quellverbund einer Übernahme oder `null` für eine eigene Neuanlage. */
+export type AdoptionOrigins = Readonly<Record<string, VerbundId | null>>;
+
 export interface WorkspaceDraft {
   readonly localId: LocalId;
   readonly savedAt: string;
   /** Der `savedAt`-Wert aus einem wiederhergestellten Bündel; beide Bündel-Exporte geben ihn wieder als `savedAt` aus, ein echter Schreibvorgang führt ihn nicht mit. */
   readonly backupSavedAt?: string;
   readonly source: unknown;
+  /** Herkunftsvermerke, die der Autosave zusammen mit `source` schreibt; fehlt ohne Vermerk. */
+  readonly adoptionOrigins?: AdoptionOrigins;
 }
 
 export interface WorkspaceMeta {

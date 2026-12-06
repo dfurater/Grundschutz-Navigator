@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { buildVerbundUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { IconChevronDown } from '@/components/icons';
@@ -6,6 +8,8 @@ import { isJsonObject, readArray, readString } from '@/domain/jsonGuards';
 import { isOscalUuid } from '@/domain/identifierQuery';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import { addSspItem, readSspValue, removeSspComponent, SspPatchError } from '@/domain/sspAuthoring';
+import { adoptProcesses, type ProcessIdentity, type ScopeSsp } from '@/domain/sspProcessIdentity';
+import type { ScopeId, VerbundId } from '@/domain/workspaceModel';
 import { PROCESS_GOALS, PROCESS_GOAL_KEYS, PROCESS_OWNER_ROLE, readProcessDraft, rebaseProcessCategories, SSP_COMPONENT_PATH, writeProcessDraft, type ProcessDraft } from '@/domain/sspProcessEditing';
 import { deriveSspProcessProtection, isProcessProtectionBlocker, type ProcessProtection, type SspProcessProtection } from '@/domain/sspProcessProtection';
 import { targetProps } from '@/domain/sspTargetObjects';
@@ -18,6 +22,9 @@ import { ApprovalChip, decisionGate, ProcessApprovalBlock, type DecisionGate, us
 import { SspProcessApprovalDialog, type ProcessDecisionMode } from '@/features/workspace/ssp/SspProcessApprovalDialog';
 import type { ProcessDecisionInput } from '@/domain/sspProcessApproval';
 import type { SspEditor } from '@/features/workspace/ssp/useSspEditor';
+import { SspProcessAdoptDialog } from '@/features/workspace/ssp/SspProcessAdoptDialog';
+import { IdentityBlock, IdentityChips, identityOf, type Identities } from '@/features/workspace/ssp/SspProcessIdentityView';
+import type { ScopeSsps } from '@/features/workspace/ssp/useScopeSsps';
 
 function protectionCount(protection: ProcessProtection): number {
   return Object.values(protection.objectives).filter(({ value }) => value === 'normal' || value === 'hoch').length;
@@ -85,9 +92,16 @@ function processLabel(draft: ProcessDraft, process: ProcessProtection): string {
   return draft.id.trim() || draft.title.trim() || `in Zeile ${Number(process.path.split('/').at(-1)) + 1}`;
 }
 
-export function openProcessStructure(source: unknown, { processes }: SspProcessProtection) {
+export function openProcessStructure(source: unknown, { processes }: SspProcessProtection, identities?: Identities) {
   if (processes.length === 0) return [{ key: 'no-processes', text: 'Prozess-Schutzbedarf: kein Geschäftsprozess erfasst' }];
-  return processes.flatMap(process => {
+  const conflicts = processes.flatMap(process => {
+    const identity = identityOf(identities, process);
+    if (identity?.state !== 'identity-conflict') return [];
+    const ids = [...new Set<string>(identity.descriptions.map(description => description.processId || description.title))].join(' / ');
+    const reason = { 'duplicate-uuid': ': UUID mehrfach vergeben', 'process-id': '', objectives: ': Schutzziele weichen ab' }[identity.conflict ?? 'objectives'];
+    return [{ key: `${process.path}:identity`, text: `Identitätskonflikt ${ids}${reason}` }];
+  });
+  return [...conflicts, ...processes.flatMap(process => {
     const remaining = PROCESS_GOAL_KEYS.length - protectionCount(process);
     if (process.context === 'context-complete' && remaining === 0) return [];
     const draft = readProcessDraft(source, componentPath(process));
@@ -95,7 +109,7 @@ export function openProcessStructure(source: unknown, { processes }: SspProcessP
     const reasons = contextReasons(draft, process);
     if (remaining) reasons.push(remaining === 1 ? '1 Schutzziel nicht bewertet' : `${remaining} Schutzziele nicht bewertet`);
     return reasons.map(reason => ({ key: `${process.path}:${reason}`, text: `Prozess ${label}: ${reason}` }));
-  });
+  })];
 }
 
 function affectedProcesses(before: SspProcessProtection, after: SspProcessProtection, editedPath: string) {
@@ -119,7 +133,10 @@ interface DecisionContext extends DecisionGate {
   readonly parties: ReturnType<typeof referenceOptions>;
 }
 
-function ProcessRow({ editor, protection, allProtection, autoOpen, parties, applications, decision }: Readonly<{
+function ProcessRow({ editor, protection, allProtection, autoOpen, parties, applications, decision, identity, sharedUuid }: Readonly<{
+  identity?: ProcessIdentity;
+  /** Eine weitere Prozesszeile dieses SSP trägt dieselbe UUID. */
+  sharedUuid: boolean;
   editor: SspEditor;
   protection: ProcessProtection;
   allProtection: SspProcessProtection;
@@ -211,6 +228,8 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
     if (!found.length) setConfirming(true);
   };
   const legacy = targetProps(readSspValue(editor.working, path), 'protection-need-level')[0];
+  // Zeilen gleicher UUID lassen sich nicht stabil zuordnen; offene Eingaben gingen beim Entfernen verloren.
+  const removalBlocked = sharedUuid && editor.hasPendingTargetForms;
   const hasProtocols = readArray(readSspValue(editor.working, [...path, 'protocols'])).length > 0;
   const hasOtherRoles = readArray(readSspValue(editor.working, [...path, 'responsible-roles']))
     .some(role => !isJsonObject(role) || role['role-id'] !== PROCESS_OWNER_ROLE);
@@ -218,13 +237,15 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
     <summary ref={summary} className={`flex min-h-touch cursor-pointer flex-wrap items-center gap-2 px-3 py-2 ${FOCUS_RING}`}>
       <IconChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 group-open/process:rotate-0" />
       {base.id && <span className="break-all font-mono text-xs">{base.id}</span>}
-      <span className="min-w-0 flex-1 break-words text-sm font-medium">{base.title || 'Geschäftsprozess ohne Namen'}</span>
+      <span className="min-w-48 flex-1 break-words text-sm font-medium">{base.title || 'Geschäftsprozess ohne Namen'}</span>
       <span className="flex w-full flex-wrap gap-2 group-open/process:hidden desktop:w-auto">
         <ProcessStatus protection={protection} />
         {uuid && approval && <ApprovalChip approval={approval} possible={errors.length === 0 && decision.reasons.length === 0} />}
+        <IdentityChips identity={identity} />
       </span>
     </summary>
     <div className="space-y-4 border-t border-[var(--color-border-subtle)] p-3">
+      <IdentityBlock identity={identity} />
       {uuid && <ProcessApprovalBlock approval={approval} processReasons={errors} decisionReasons={decision.reasons} blocked={decision.blocked}
         risk={protection.riskConsideration === 'required'} notice={notice} onAddRole={decision.onAddRole}
         onApprove={() => { setNotice(undefined); setDeciding('approved'); }} onWithdraw={() => { setNotice(undefined); setDeciding('withdrawn'); }} />}
@@ -249,8 +270,9 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
           })) reset();
         }}>Prozess übernehmen</Button>
         <Button variant="ghost" className="min-h-touch" disabled={!pending} onClick={reset}>Eingaben zurücksetzen</Button>
-        <Button variant="ghost" className="min-h-touch" disabled={checking || !uuid} onClick={() => { void requestRemoval(); }}>Prozess entfernen…</Button>
+        <Button variant="ghost" className="min-h-touch" disabled={checking || !uuid || removalBlocked} onClick={() => { void requestRemoval(); }}>Prozess entfernen…</Button>
       </div>
+      {removalBlocked && <p className="text-sm text-[var(--color-text-secondary)]">Entfernen ist gesperrt, solange Eingaben offen sind: Ein weiterer Prozess trägt dieselbe UUID. Eingaben übernehmen oder zurücksetzen.</p>}
       {uses.length > 0 && <div className="text-sm">
         <output>Der Prozess bleibt. Vorhandene oder nicht vollständig prüfbare Verwendungen.</output>
         <ul>{uses.map(use => <li key={use} className="break-all font-mono text-xs">{use}</li>)}</ul>
@@ -266,20 +288,41 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
         {hasProtocols && <SspProtocolFields editor={editor} path={path} />}
         {hasOtherRoles && <TargetResponsibility editor={editor} path={path} excludeRole={PROCESS_OWNER_ROLE} />}
       </details>}
-      <ConfirmDialog open={confirming} title="Geschäftsprozess entfernen?" confirmLabel="Prozess entfernen" onCancel={() => setConfirming(false)} onConfirm={() => {
+      <ConfirmDialog open={confirming} title="Geschäftsprozess entfernen?" confirmLabel="Prozess entfernen" confirmDisabled={removalBlocked} onCancel={() => setConfirming(false)} onConfirm={() => {
+        // Die Sperre gilt auch, wenn während der Verwendungsprüfung Eingaben begonnen wurden.
+        if (removalBlocked) return;
         const index = Number(path.at(-1));
         editor.apply(source => {
           const item = readSspValue(source, path);
           return isJsonObject(item) && item.uuid === uuid ? removeSspComponent(source, index) : source;
         });
         setConfirming(false);
-      }}>Der Prozess wird mit dem SSP gespeichert oder entfernt. Außerhalb gespeicherte Kopien können weiterhin auf ihn verweisen.</ConfirmDialog>
+      }}>Der Prozess wird mit dem SSP gespeichert oder entfernt. Außerhalb gespeicherte Kopien können weiterhin auf ihn verweisen.{removalBlocked && ' Entfernen ist gesperrt, solange Eingaben offen sind: Ein weiterer Prozess trägt dieselbe UUID.'}</ConfirmDialog>
     </div>
   </details>;
 }
 
-export function SspProcessSection({ editor, protection, decisionLock }: Readonly<{ editor: SspEditor; protection: SspProcessProtection; decisionLock?: string }>) {
+export function SspProcessSection({ editor, protection, decisionLock, scope, identities, verbundName }: Readonly<{
+  editor: SspEditor;
+  protection: SspProcessProtection;
+  decisionLock?: string;
+  scope: ScopeSsps;
+  identities: Identities;
+  verbundName: string;
+}>) {
   const [added, setAdded] = useState<string>();
+  // Die Übernahme gilt für den Anwendungsbereich, in dem der Dialog geöffnet wurde.
+  const [adopting, setAdopting] = useState<ScopeId>();
+  // `reload()` sperrt den Auslöser bis zum Ende des Lesens; er verliert dabei den Fokus, bevor der Dialog sein Rückkehrziel erfasst.
+  const adoptTrigger = useRef<HTMLButtonElement>(null);
+  // Ohne Bereich oder nach einem Lesefehler endet die Übernahme, und der Fokus geht auf den Hinweis.
+  // Nach einem Wechsel in einen anderen Bereich endet sie ebenfalls, und der Fokus geht auf den wieder freigegebenen Auslöser.
+  // In beiden Fällen ist der Dialog während des Ladens schon entfernt.
+  const adoptNotice = useRef<HTMLParagraphElement>(null);
+  const [focusAfterAdopt, setFocusAfterAdopt] = useState<'notice' | 'trigger'>();
+  if (adopting !== undefined && (scope.status === 'no-scope' || scope.status === 'failed')) { setAdopting(undefined); setFocusAfterAdopt('notice'); }
+  if (adopting !== undefined && scope.status === 'ready' && scope.scope.scopeId !== adopting) { setAdopting(undefined); setFocusAfterAdopt('trigger'); }
+  useEffect(() => { if (focusAfterAdopt) ({ notice: adoptNotice, trigger: adoptTrigger })[focusAfterAdopt].current?.focus(); }, [focusAfterAdopt]);
   // Eine gespeicherte, noch nicht übernommene Entscheidung bestimmt die Anzeige, damit kein veralteter Freigabestand erscheint.
   const saved = editor.unadoptedDecision?.source ?? editor.envelope?.source;
   const approvals = useProcessApprovals(saved, protection.processes.flatMap(process => process.uuid ? [process.uuid] : []));
@@ -290,22 +333,57 @@ export function SspProcessSection({ editor, protection, decisionLock }: Readonly
     item => item.type === 'person' || item.type === 'organization');
   const applications = referenceOptions(readSspValue(editor.working, SSP_COMPONENT_PATH), 'title',
     item => item.type !== BUSINESS_PROCESS_COMPONENT_TYPE);
+  // Eine doppelt vergebene UUID taugt allein nicht als Zeilenschlüssel; das n-te Vorkommen bleibt stabil, wenn andere Components entfallen.
+  const sameUuid = (process: ProcessProtection) => protection.processes.filter(other => process.uuid && other.uuid?.toLowerCase() === process.uuid.toLowerCase());
+  const rowKey = (process: ProcessProtection) => {
+    const occurrence = sameUuid(process).indexOf(process);
+    if (!process.uuid) return process.path;
+    return occurrence > 0 ? `${process.uuid}#${occurrence}` : process.uuid;
+  };
+  const adopt = (source: ScopeSsp, uuids: readonly string[]) => {
+    const applied = editor.apply(current => {
+      const result = adoptProcesses(source.source, uuids, current, editor.categories);
+      if (!result.ok) throw new SspPatchError(result.code);
+      return result.source;
+    });
+    if (applied) { scope.noteOrigin(uuids, source.verbundId as VerbundId); setAdded(uuids[0]); }
+    return applied;
+  };
   return <FormSection title="Geschäftsprozesse" count={protection.processes.length} action={
-      <Button variant="secondary" className="min-h-touch" onClick={() => {
-        const uuid = crypto.randomUUID();
-        if (editor.apply(source => addSspItem(source, SSP_COMPONENT_PATH, {
-          uuid, type: BUSINESS_PROCESS_COMPONENT_TYPE, status: { state: 'under-development' },
-        }))) setAdded(uuid);
-      }}>Geschäftsprozess hinzufügen</Button>
+      <span className="flex flex-wrap gap-2">
+        <Button ref={adoptTrigger} variant="secondary" className="min-h-touch" disabled={scope.status !== 'ready'} onClick={() => {
+          if (scope.status === 'ready') { scope.reload(); setFocusAfterAdopt(undefined); setAdopting(scope.scope.scopeId); }
+        }}>Prozess übernehmen…</Button>
+        <Button variant="secondary" className="min-h-touch" onClick={() => {
+          const uuid = crypto.randomUUID();
+          if (editor.apply(source => addSspItem(source, SSP_COMPONENT_PATH, {
+            uuid, type: BUSINESS_PROCESS_COMPONENT_TYPE, status: { state: 'under-development' },
+          }))) { scope.noteOrigin([uuid], null); setAdded(uuid); }
+        }}>Geschäftsprozess hinzufügen</Button>
+      </span>
     }>
+    {scope.status === 'no-scope' && editor.envelope && <p ref={adoptNotice} tabIndex={-1} className="text-sm text-[var(--color-text-secondary)]">
+      „Prozess übernehmen“ ist nicht verfügbar: Dieser Verbund ist keinem Anwendungsbereich zugeordnet.{' '}
+      <Link to={buildVerbundUrl(editor.envelope.verbundId)} className={`inline-flex min-h-touch items-center rounded font-medium catalog-link-color desktop:min-h-0 ${FOCUS_RING}`}>Zuordnen…</Link>
+    </p>}
+    {scope.status === 'failed' && <p ref={adoptNotice} tabIndex={-1} role="alert" className="text-sm text-[var(--color-danger-text)]">Die SSPs des Anwendungsbereichs konnten nicht gelesen werden; Übernahme und Identitätsansicht sind nicht verfügbar.</p>}
+    {scope.status === 'ready' && scope.stale && adopting === undefined && <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-danger-text)]">
+      Die SSPs des Anwendungsbereichs ließen sich nicht erneut lesen; die Identitätsangaben sind nicht aktuell geprüft.
+      <Button variant="ghost" size="sm" className="min-h-touch desktop:min-h-0" onClick={scope.retry}>Erneut lesen</Button>
+    </p>}
     {protection.processes.length === 0
       ? <p className="rounded-md border border-dashed border-[var(--color-border-default)] p-4 text-sm">Noch kein Geschäftsprozess erfasst</p>
       : <div className="rounded-md border border-[var(--color-border-default)]">
         {protection.processes.map(process => (
-          <ProcessRow key={process.uuid ?? process.path} editor={editor} allProtection={protection}
-            protection={process} autoOpen={process.uuid !== undefined && process.uuid === added} parties={parties} applications={applications}
+          <ProcessRow key={rowKey(process)} sharedUuid={sameUuid(process).length > 1} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
+            protection={process} autoOpen={process.uuid !== undefined && process.uuid.toLowerCase() === added?.toLowerCase()} parties={parties} applications={applications}
             decision={{ ...gate, approval: process.uuid ? approvals?.get(process.uuid.toLowerCase()) : undefined, parties: decisionParties }} />
         ))}
       </div>}
+    {scope.status === 'ready' && <p className="text-xs text-[var(--color-text-secondary)]">
+      {scope.refreshing && !scope.stale && 'Wird aktualisiert… '}Identität über den Arbeitsstand dieses SSP und die {scope.stale ? 'zuletzt gelesenen' : 'gespeicherten'} übrigen SSPs des Anwendungsbereichs {scope.scope.name}. Das ist keine Aussage, dass alle Geschäftsprozesse der Institution erfasst sind.
+    </p>}
+    {adopting !== undefined && scope.status === 'ready' && <SspProcessAdoptDialog targetName={verbundName} scopeName={scope.scope.name} others={scope.sources}
+      working={editor.working} categories={editor.categories} readSource={scope.readSource} stale={scope.stale} onRetry={scope.retry} onAdopt={adopt} onClose={() => setAdopting(undefined)} returnFocus={adoptTrigger} />}
   </FormSection>;
 }

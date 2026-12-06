@@ -82,11 +82,11 @@ function syncIsolation(): void {
   }
 }
 
-function openLayer(dialog: HTMLElement, dismiss: () => void): ModalLayer {
+function openLayer(dialog: HTMLElement, dismiss: () => void, returnFocus: HTMLElement | null): ModalLayer {
   const layer: ModalLayer = {
     element: layerElementOf(dialog),
     dismiss,
-    returnTo: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    returnTo: returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null),
   };
   layers.push(layer);
   syncIsolation();
@@ -144,6 +144,8 @@ export function useModalDialog(
   ref: React.RefObject<HTMLElement | null>,
   active: boolean,
   onDismiss: () => void,
+  /** Rückkehrziel, wenn der Auslöser den Fokus vor dem Öffnen verliert, etwa weil er bis dahin gesperrt ist. */
+  returnFocus?: React.RefObject<HTMLElement | null>,
 ) {
   const dismissRef = useRef(onDismiss);
   useLayoutEffect(() => { dismissRef.current = onDismiss; }, [onDismiss]);
@@ -152,10 +154,10 @@ export function useModalDialog(
     if (!active || !dialog) return;
     const handleKeyDown = wrapTabKey(dialog);
     dialog.addEventListener('keydown', handleKeyDown);
-    const layer = openLayer(dialog, () => dismissRef.current());
+    const layer = openLayer(dialog, () => dismissRef.current(), returnFocus?.current ?? null);
     return () => {
       dialog.removeEventListener('keydown', handleKeyDown);
       closeLayer(layer);
     };
-  }, [active, ref]);
+  }, [active, ref, returnFocus]);
 }

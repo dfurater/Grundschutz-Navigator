@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { IconDownload } from '@/components/icons';
 import { deriveSspProcessProtection, processProtectionFailure } from '@/domain/sspProcessProtection';
+import { deriveProcessIdentities } from '@/domain/sspProcessIdentity';
 import { targetCoverage } from '@/domain/sspTargetObjects';
 import { missingSspStructure } from '@/domain/sspRequirements';
 import { editLocked, reviewLocked } from '@/domain/workspaceCatalogPin';
@@ -26,6 +27,7 @@ import {
 import { openProcessStructure, SspProcessSection } from '@/features/workspace/ssp/SspProcessSection';
 import { SspDocumentContent } from '@/features/workspace/ssp/SspDocumentContent';
 import { useBaselineControls } from '@/features/workspace/ssp/useBaselineControls';
+import { useScopeSsps, type ScopeSsps } from '@/features/workspace/ssp/useScopeSsps';
 import { useSspEditor, type SspEditorMessage } from '@/features/workspace/ssp/useSspEditor';
 
 const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
@@ -40,21 +42,38 @@ const MESSAGES: Readonly<Record<SspEditorMessage, string>> = {
   'component-referenced': 'Die Komponente bleibt: Eine Umsetzungsaussage verweist auf sie.',
   'patch-failed': 'Die Änderung passt nicht zur Struktur des Dokuments und wurde nicht übernommen.',
   'catalog-locked': 'Der gebundene Katalogstand gibt das Speichern nicht frei; das SSP wurde nicht gespeichert.',
+  'adopt-scope-moved': 'Nicht gespeichert: Ein übernommener Prozess stammt aus einem Verbund, der nicht mehr dem Anwendungsbereich dieses Verbunds angehört. Den Prozess entfernen oder die Zuordnung prüfen; der Arbeitsstand bleibt erhalten.',
+  'adopt-scope-unproven': 'Nicht gespeichert: Die Herkunft eines übernommenen Prozesses ist nicht vermerkt. Den Prozess entfernen und erneut übernehmen; der Arbeitsstand bleibt erhalten.',
+  'adopt-scope-unreadable': 'Nicht gespeichert: Die Bereichszuordnung übernommener Prozesse ließ sich nicht lesen; der Arbeitsstand bleibt erhalten.',
 };
 
-function OpenStructure({ missing, processItems }: Readonly<{
+/** Ein gescheitertes oder laufendes Hintergrundlesen belegt den angezeigten Identitätsstand nicht. */
+function readyIdentityNote({ stale, refreshing }: Readonly<{ stale: boolean; refreshing: boolean }>): string | undefined {
+  if (stale) return 'Identitätsprüfung nicht aktuell: Die SSPs des Anwendungsbereichs ließen sich nicht erneut lesen.';
+  return refreshing ? 'Identitätsprüfung im Anwendungsbereich wird aktualisiert…' : undefined;
+}
+
+const IDENTITY_NOTES: Partial<Record<ScopeSsps['status'], string>> = {
+  loading: 'Identitätsprüfung im Anwendungsbereich läuft…',
+  failed: 'Identitätsprüfung im Anwendungsbereich nicht verfügbar.',
+};
+
+function OpenStructure({ missing, processItems, identityNote }: Readonly<{
   missing: readonly string[];
   processItems: ReturnType<typeof openProcessStructure>;
+  /** Solange die Identitätsprüfung fehlt, ist „keine offene Struktur“ nicht belegt. */
+  identityNote?: string;
 }>) {
   const count = missing.length + processItems.length;
   return (
     <section aria-label="Offene Struktur" className="space-y-2">
       <h2 className={`${SECTION_LABEL} flex justify-between gap-2`}>
         <span>Offene Struktur</span>
-        <span className="tabular-nums">{count}</span>
+        {!identityNote && <span className="tabular-nums">{count}</span>}
       </h2>
+      {identityNote && <p className="text-sm text-[var(--color-text-secondary)]">{identityNote}</p>}
       {count === 0
-        ? <p className="text-sm text-[var(--color-text-secondary)]">Keine offene Struktur.</p>
+        ? !identityNote && <p className="text-sm text-[var(--color-text-secondary)]">Keine offene Struktur.</p>
         : (
           <ul className="divide-y divide-[var(--color-border-subtle)]">
             {missing.map((path) => <li key={path} className="break-all py-1.5 font-mono text-xs text-[var(--color-text-primary)]">{path}</li>)}
@@ -75,18 +94,27 @@ function OpenStructure({ missing, processItems }: Readonly<{
 export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; document: WorkspaceDocumentView }>) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const localId = document.localId as LocalId;
-  const editor = useSspEditor(localId);
+  const { verbundId, name: verbundName } = view.verbund;
+  const scopeSsps = useScopeSsps(verbundId as VerbundId, localId);
+  const { origins: readOrigins, loadOrigins } = scopeSsps;
+  const origins = useMemo(() => ({ read: readOrigins, load: loadOrigins }), [readOrigins, loadOrigins]);
+  const editor = useSspEditor(localId, scopeSsps.beginAdoption, origins);
   const options = useImportTargets(view);
   const controls = useBaselineControls(view.verbund.verbundId as VerbundId, editor.baseline, document.catalogPin);
   const [confirming, setConfirming] = useState(false);
   const navigate = useNavigate();
   const protection = useMemo(() => deriveSspProcessProtection(editor.working), [editor.working]);
+  // Das eigene SSP geht mit dem Arbeitsstand ein, die übrigen SSPs des Anwendungsbereichs mit ihrem gespeicherten Stand.
+  const identities = useMemo(() => scopeSsps.status === 'ready'
+    ? deriveProcessIdentities([...scopeSsps.others, { verbundId, verbundName, localId, source: editor.working }])
+    : undefined, [scopeSsps, verbundId, verbundName, localId, editor.working]);
 
   if (editor.status !== 'ready' || !editor.envelope) {
     return <output className="block p-4 text-sm text-[var(--color-text-secondary)]">{editor.status === 'failed' ? 'Das SSP konnte nicht gelesen werden.' : 'SSP wird geladen…'}</output>;
   }
   const missing = missingSspStructure(editor.working);
-  const processItems = openProcessStructure(editor.working, protection);
+  const processItems = openProcessStructure(editor.working, protection, identities);
+  const identityNote = scopeSsps.status === 'ready' ? readyIdentityNote(scopeSsps) : IDENTITY_NOTES[scopeSsps.status];
   const state = editor.envelope.documentState === 'draft' || editor.dirty ? 'draft' : 'export-ready';
   const coverage = targetCoverage(editor.working);
   const processFailure = processProtectionFailure(protection);
@@ -118,12 +146,12 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
             {editor.targetFailure && <output className="block">Projektregelbefund: <span className="font-mono text-xs">{editor.targetFailure.code} · {editor.targetFailure.path}</span>. Semantische Änderungen und validierter Export sind gesperrt.</output>}
             <Button variant="ghost" size="sm" className="min-h-touch desktop:min-h-0" onClick={editor.exportPreserved}>Ungeprüften Erhaltungs-Export herunterladen</Button>
           </section>
-          {!desktop && <OpenStructure missing={missing} processItems={processItems} />}
+          {!desktop && <OpenStructure missing={missing} processItems={processItems} identityNote={identityNote} />}
           <fieldset disabled={locked} className="min-w-0 space-y-4">
             <MetadataSection editor={editor} />
             <BaselineSection editor={editor} options={options} />
             <CharacteristicsSection editor={editor} />
-            <SspProcessSection editor={editor} protection={protection}
+            <SspProcessSection editor={editor} protection={protection} scope={scopeSsps} identities={identities} verbundName={verbundName}
               decisionLock={reviewLocked(document.catalogPin) ? 'Schreibsperre: Der Katalogstand gibt Freigaben und Rücknahmen nicht frei.' : undefined} />
             <ImplementationSection editor={editor} />
             {/* Ein Baseline-Wechsel setzt die offene Anforderungswahl zurück. */}
@@ -142,7 +170,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
       </div>
       {desktop && (
         <EditorPanel label="Speichern und Export" footer={<PackageActions saveState={editor.saveState} dirty={editor.dirty} canExport={canExport} busy={editor.busy || locked || processFailure !== undefined} onSave={save} onExport={exportDocument} />}>
-          <OpenStructure missing={missing} processItems={processItems} />
+          <OpenStructure missing={missing} processItems={processItems} identityNote={identityNote} />
         </EditorPanel>
       )}
       <ConfirmDialog
