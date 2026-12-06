@@ -3,7 +3,7 @@ import Dexie from 'dexie';
 import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/reviewTrailFixtures')).importGateMock());
 import { WorkspaceStore, WORKSPACE_DATABASE_NAME } from '@/adapters/workspaceStore';
-import type { VerbundId } from '@/domain/workspaceModel';
+import type { AdoptionOrigins, VerbundId } from '@/domain/workspaceModel';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { imported, value } from '@/test/reviewTrailFixtures';
 
@@ -80,6 +80,8 @@ it('schreibt Herkunftsvermerke mit dem Entwurf und weist fehlerhafte Vermerke ab
   expect(value(await store.getDraft(summary.localId))?.adoptionOrigins).toEqual({ [process]: source });
   const empty = value(await store.autosaveDraft(summary.localId, summary.savedAt, written.savedAt, { synthetic: 'ohne' }, {}));
   expect(empty).not.toHaveProperty('adoptionOrigins');
-  expect(await store.autosaveDraft(summary.localId, summary.savedAt, empty.savedAt, { synthetic: 'falsch' }, { [process]: 'Quelle' as VerbundId }))
-    .toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_DRAFT_INVALID' } });
+  for (const invalid of [{ [process]: 'Quelle' as VerbundId }, [], null] as unknown as AdoptionOrigins[]) {
+    expect(await store.autosaveDraft(summary.localId, summary.savedAt, empty.savedAt, { synthetic: 'falsch' }, invalid))
+      .toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_DRAFT_INVALID' } });
+  }
 });

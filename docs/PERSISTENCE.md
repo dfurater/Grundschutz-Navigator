@@ -121,7 +121,7 @@ Indizes auf `documents`: `verbundId`, `rootType`, `oscalVersion`, `savedAt`. `bi
 
 Alle Envelope-Felder sind Projektkonstrukte. Keines wird jemals in ein exportiertes OSCAL-Dokument geschrieben, und keines wird jemals aus einem importierten Dokument gelesen.
 
-Eine Entwurfszeile in `drafts` trägt `localId`, `savedAt`, `source`, nach einer Wiederherstellung `backupSavedAt` und optional `adoptionOrigins`: die Herkunft neuer Geschäftsprozesse eines SSP-Entwurfs als nichtleere Abbildung kleingeschriebener Prozess-UUIDs auf eine Verbund-UUID oder `null`. `autosaveDraft()` schreibt sie zusammen mit `source`, lässt eine leere Abbildung ohne Fehler weg und weist eine andere Form mit `WORKSPACE_DRAFT_INVALID` ab; die Backup-Strukturprüfung in `src/adapters/workspaceBackupStructure.ts` lässt das Feld ab Speicherversion 8 zu und weist eine andere Form, auch eine leere Abbildung, mit dem Bündel ab.
+Eine Entwurfszeile in `drafts` trägt `localId`, `savedAt`, `source`, nach einer Wiederherstellung `backupSavedAt` und optional `adoptionOrigins`: die Herkunft neuer Geschäftsprozesse eines SSP-Entwurfs als nichtleere Abbildung kleingeschriebener Prozess-UUIDs auf eine Verbund-UUID oder `null`. `autosaveDraft()` schreibt sie zusammen mit `source`, lässt eine leere Abbildung ohne Fehler weg und weist jede andere Form, auch ein Array oder `null`, mit `WORKSPACE_DRAFT_INVALID` ab; die Backup-Strukturprüfung in `src/adapters/workspaceBackupStructure.ts` lässt das Feld ab Speicherversion 8 zu und weist eine andere Form, auch eine leere Abbildung, mit dem Bündel ab.
 
 ### Transaktionsgrenzen
 

@@ -697,6 +697,7 @@ export class WorkspaceStore {
     try {
       if (enforceClass2ObjectGraphInvariants(source)) reject('WORKSPACE_DRAFT_INVALID');
       if (new TextEncoder().encode(serializeWorkspaceJson(source)).byteLength > CLASS_2_IMPORT_LIMITS.maxBytes) reject('WORKSPACE_DRAFT_INVALID');
+      if (adoptionOrigins !== undefined && !isJsonObject(adoptionOrigins)) reject('WORKSPACE_DRAFT_INVALID');
       const origins = adoptionOrigins && Object.keys(adoptionOrigins).length > 0 ? { ...adoptionOrigins } : undefined;
       if (origins && !validAdoptionOrigins(origins)) reject('WORKSPACE_DRAFT_INVALID');
       const snapshot = structuredClone(source);
