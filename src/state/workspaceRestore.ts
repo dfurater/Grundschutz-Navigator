@@ -146,14 +146,19 @@ function foundationInputs(drafts: Readonly<FoundationDrafts>, scopes: readonly W
 
 /** Belegauswahlen gespeicherter Bereiche mit Auswahl oder Text. */
 function evidenceInputs(drafts: Readonly<EvidencePickDrafts>, scopes: readonly WorkspaceScope[]): RestoreInput[] {
-  return scopes.flatMap(({ scopeId, name, savedAt, items }) => [...(drafts.get(scopeId) ?? [])]
-    .filter(([, draft]) => draft.choice !== undefined || [draft.title, draft.version, draft.issuedAt, draft.locator].some(text => text.trim() !== ''))
-    .map(([itemId, draft]): RestoreInput => {
-      // Kategorie und Position in der Kategorie unterscheiden Auswahlen verschiedener Einträge desselben Bereichs.
-      const category = items.find(item => uuidKey(item.itemId) === uuidKey(itemId))?.category;
-      const position = items.filter(item => item.category === category).findIndex(item => uuidKey(item.itemId) === uuidKey(itemId)) + 1;
-      return { kind: 'evidence', scope: { scopeId, name, savedAt }, itemId, ...(category ? { category, position } : {}), draft };
-    }));
+  return scopes.flatMap(({ scopeId, name, savedAt, items }) => {
+    // Position wie in der Grundlagenliste: ersetzte Einträge zählen nicht mit.
+    const replaced = new Set(items.flatMap(item => item.category === 'scope' ? [] : item.supersedes.map(uuidKey)));
+    const active = items.filter(item => !replaced.has(uuidKey(item.itemId)));
+    return [...(drafts.get(scopeId) ?? [])]
+      .filter(([, draft]) => draft.choice !== undefined || [draft.title, draft.version, draft.issuedAt, draft.locator].some(text => text.trim() !== ''))
+      .map(([itemId, draft]): RestoreInput => {
+        // Kategorie und Position in der Kategorie unterscheiden Auswahlen verschiedener Einträge desselben Bereichs.
+        const category = items.find(item => uuidKey(item.itemId) === uuidKey(itemId))?.category;
+        const position = active.filter(item => item.category === category).findIndex(item => uuidKey(item.itemId) === uuidKey(itemId)) + 1;
+        return { kind: 'evidence', scope: { scopeId, name, savedAt }, itemId, ...(category ? { category } : {}), ...(position > 0 ? { position } : {}), draft };
+      });
+  });
 }
 
 /**

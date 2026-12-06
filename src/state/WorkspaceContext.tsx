@@ -281,11 +281,17 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     setAnalysisRevision(analysisEpoch.advance());
   }, [analysisEpoch]);
   // Nach einem Schreiben, auch in einem anderen Tab: Zieldokumente können sich geändert haben, bis zur nächsten Lesung gilt kein Belegstand.
+  // Ein vor dem Schreiben begonnener Lauf veröffentlicht seinen Belegstand nicht mehr; der Cleanup des Ladeeffekts käme erst beim Commit.
+  const [evidenceGeneration] = useState(() => {
+    let generation = 0;
+    return { read: () => generation, advance: () => ++generation };
+  });
   const reread = useCallback(() => {
+    evidenceGeneration.advance();
     setEvidenceStates(null);
     invalidateAnalysis();
     setRevision((value) => value + 1);
-  }, [invalidateAnalysis]);
+  }, [invalidateAnalysis, evidenceGeneration]);
   useEffect(() => onWorkspaceChange(reread), [reread]);
   const openRef = useRef(open);
   const opening = useRef<Promise<WorkspacePort | null> | null>(null);
@@ -382,6 +388,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   useEffect(() => {
     if (!port) return;
     let current = true;
+    const generation = evidenceGeneration.read();
     void port.listVerbuende().then(async (result) => {
       if (!current) return;
       if (!result.ok) {
@@ -404,7 +411,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       const evidence = await port.listScopeEvidence().catch(storageFailed);
       if (!current) return;
       if (!evidence.ok) report(evidence.diagnostic);
-      setEvidenceStates(evidence.ok ? new Map(evidence.value.map(row => [evidenceStateKey(row.scopeId, row), row.resolution])) : null);
+      if (generation === evidenceGeneration.read()) {
+        setEvidenceStates(evidence.ok ? new Map(evidence.value.map(row => [evidenceStateKey(row.scopeId, row), row.resolution])) : null);
+      }
       // Ein anderswo gelöschter Verbund hinterlässt keinen Namensentwurf im Tab.
       for (const verbundId of renameDrafts.keys()) {
         if (!result.value.some((entry) => entry.verbundId === verbundId)) renameDrafts.delete(verbundId);
@@ -418,7 +427,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         : withoutNotice(notices, 'quota-warning'));
     });
     return () => { current = false; };
-  }, [port, revision, report, renameDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts]);
+  }, [port, revision, report, renameDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, evidenceGeneration]);
 
   // Nur der asynchrone Rückruf schreibt; Auswahl, Ladezustand und ungültige
   // Identitäten leitet `verbund` unten ab.
@@ -843,7 +852,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     evidencePickDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts]);
+  }), [status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

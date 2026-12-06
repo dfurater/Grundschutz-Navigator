@@ -204,7 +204,8 @@ export function ClarifyItem({ label, failed, children }: Readonly<{ label: React
 
 function categoryLabel(category: Extract<RestoreInput, { kind: 'evidence' }>['category'], position?: number): string {
   if (category === 'scope') return 'Abgrenzung';
-  return category ? `${FOUNDATION_LABELS[category]}, Eintrag ${position ?? ''}`.trim() : 'Eintrag';
+  if (!category) return 'Eintrag';
+  return position ? `${FOUNDATION_LABELS[category]}, Eintrag ${position}` : FOUNDATION_LABELS[category];
 }
 
 export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDiscard, onOpen }: Readonly<{

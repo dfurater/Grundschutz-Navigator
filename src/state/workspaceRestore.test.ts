@@ -160,3 +160,22 @@ it('benennt Belegauswahlen verschiedener Einträge einer Kategorie mit ihrer Pos
   });
   expect(inputs).toMatchObject([{ category: 'compliance', position: 1 }, { category: 'compliance', position: 2 }]);
 });
+
+it('zählt ersetzte Einträge bei der Position nicht mit, wie die Grundlagenliste', () => {
+  const item = (itemId: string, supersedes: string[] = []) => ({ itemId, category: 'compliance', details: {}, evidenceIds: [], conflictsWith: [], supersedes });
+  const scope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', evidence: [],
+    items: [item('a'), item('b', ['a']), item('c')],
+  } as unknown as WorkspaceScope;
+  const draft = { choice: { kind: 'external' as const }, title: '', version: '', issuedAt: '', locator: '' };
+  const inputs = collectRestoreInputs({
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope], scope: { kind: 'workspace', documents: [] },
+    evidencePickDrafts: new Map([[scope.scopeId, new Map([['a', draft], ['b', draft], ['c', draft]])]]),
+  });
+  expect(inputs).toEqual([
+    expect.objectContaining({ itemId: 'a', category: 'compliance' }),
+    expect.objectContaining({ itemId: 'b', category: 'compliance', position: 1 }),
+    expect.objectContaining({ itemId: 'c', category: 'compliance', position: 2 }),
+  ]);
+  expect(inputs[0]).not.toHaveProperty('position');
+});
