@@ -197,8 +197,8 @@ it('ordnet einen vorhandenen lokalen Beleg nur unter unveränderten Stempeln von
   expect(assigned.items.find(item => item.itemId === boundary.itemId)?.evidenceIds).toEqual([evidenceId]);
 });
 
-it('listet eindeutige Ressourcen aus back-matter als wählbar, schließt mehrfache UUIDs in jeder Schreibweise aus und bindet eine einzelne', async () => {
-  const { store, scope, va, compliance } = await fixture();
+it('listet eindeutige Ressourcen als wählbar, bindet eine einzelne und meldet nach ihrer Entfernung erst den Konflikt, dann die ungültige Ressource', async () => {
+  const { store, scope, va, boundary, compliance } = await fixture();
   const [annexA, annexB, twice] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   const document = value(await store.addDocument(va.verbundId, await oscal('profile', 'MIT_ANLAGEN', undefined, [
     { uuid: annexA, title: 'Anlage A' }, { uuid: twice, title: 'Doppelt' }, { uuid: annexB, title: 'Anlage B' }, { uuid: twice.toUpperCase(), title: 'Doppelt groß' },
@@ -212,7 +212,13 @@ it('listet eindeutige Ressourcen aus back-matter als wählbar, schließt mehrfac
     title: 'Anlage B', sourceVersion: '1', target: { kind: 'local-document', localId: document.localId, resourceUuid: annexB },
   }));
   expect(added.evidence[0].target).toMatchObject({ kind: 'local-document', localId: document.localId, resourceUuid: annexB });
-  expect((await states(store))[0].resolution).toMatchObject({ kind: 'current', title: 'MIT_ANLAGEN', resource: 'Anlage B' });
+  const [read] = await states(store);
+  expect(read.resolution).toMatchObject({ kind: 'current', title: 'MIT_ANLAGEN', resource: 'Anlage B' });
+  const changed = value(await store.saveDocument(document.localId, document.savedAt, null, await oscal('profile', 'OHNE_ANLAGEN', '2026-11-14T09:12:00Z')));
+  const before = value(await store.exportBackup());
+  expect(await store.assignScopeEvidence(scope.scopeId, added.savedAt, boundary.itemId, added.evidence[0].evidenceId, true, read.resolution.kind === 'current' ? read.resolution.expected : undefined)).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
+  expect(await store.assignScopeEvidence(scope.scopeId, added.savedAt, boundary.itemId, added.evidence[0].evidenceId, true, { savedAt: changed.savedAt, verbundSavedAt: value(await store.listVerbuende()).find(row => row.verbundId === va.verbundId)!.savedAt })).toMatchObject(code('WORKSPACE_EVIDENCE_INVALID'));
+  expect(value(await store.exportBackup())).toBe(before);
 });
 
 it('löst einen lokalen Beleg nach Wechsel seines Verbunds aus dem Anwendungsbereich nicht auf und weist seine Neuzuordnung ab', async () => {
@@ -224,7 +230,7 @@ it('löst einen lokalen Beleg nach Wechsel seines Verbunds aus dem Anwendungsber
   value(await store.changeVerbundScope(va.verbundId, { scopeId: scope.scopeId, savedAt: added.savedAt }, null, vaNow.savedAt));
   expect(await states(store)).toMatchObject([{ scopeId: scope.scopeId, evidenceId: added.evidence[0].evidenceId, resolution: { kind: 'unresolved' } }]);
   const now = await scopeOf(store, scope.scopeId);
-  expect(await store.assignScopeEvidence(scope.scopeId, now.savedAt, boundary.itemId, added.evidence[0].evidenceId, true)).toMatchObject(code('WORKSPACE_EVIDENCE_INVALID'));
+  expect(await store.assignScopeEvidence(scope.scopeId, now.savedAt, boundary.itemId, added.evidence[0].evidenceId, true, { savedAt: p1.savedAt, verbundSavedAt: value(await store.listVerbuende()).find(entry => entry.verbundId === va.verbundId)!.savedAt })).toMatchObject(code('WORKSPACE_EVIDENCE_INVALID'));
   expect(await scopeOf(store, scope.scopeId)).toEqual(now);
 });
 

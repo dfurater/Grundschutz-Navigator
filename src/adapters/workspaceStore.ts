@@ -567,13 +567,16 @@ export class WorkspaceStore {
     });
   }
 
-  /** Lokales Ziel einer erneuten Zuordnung: vorhanden, im Anwendungsbereich, Ressource eindeutig, Dokument und Verbund unverändert seit `expected`. */
+  /**
+   * Lokales Ziel einer erneuten Zuordnung: vorhanden, Dokument und Verbund unverändert seit `expected`, erst dann im
+   * Anwendungsbereich und mit eindeutiger Ressource. Die Stempel zuerst, damit eine Änderung seit der Wahl als Konflikt gilt.
+   */
   private async reassignableTarget(scopeId: ScopeId, target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>, expected: ScopeEvidenceExpectation['target']): Promise<void> {
     const document = await this.documents.get(target.localId);
     if (!document) reject('WORKSPACE_EVIDENCE_TARGET_MISSING');
     const verbund = await this.verbuende.get(document.verbundId);
-    if (verbund?.scopeId !== scopeId || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
-    if (document.savedAt !== expected?.savedAt || verbund.savedAt !== expected.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
+    if (document.savedAt !== expected?.savedAt || verbund?.savedAt !== expected.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
+    if (verbund.scopeId !== scopeId || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
   }
 
   /** Entfernt eine Indexzeile nach ausdrücklicher Bestätigung; zugeordnete Einträge behalten die ID als verwaiste Referenz (Scope-Vertrag §7 Nr. 5). */
