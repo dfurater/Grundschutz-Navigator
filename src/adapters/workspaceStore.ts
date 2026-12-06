@@ -406,18 +406,18 @@ export class WorkspaceStore {
    * Stand jedes lokalen Belegs aller Anwendungsbereiche. Ein fehlendes Dokument, ein Dokument eines Verbunds außerhalb des
    * Anwendungsbereichs oder eine nicht genau einmal vorhandene Ressource ist nicht auflösbar; der Content-Hash entsteht im Worker nur bei gleichem Stempel wie beim Anforderungspaket.
    */
-  async listScopeEvidence(): Promise<WorkspaceResult<{ scopeId: ScopeId; evidenceId: string; resolution: LocalEvidenceResolution }[]>> {
+  async listScopeEvidence(): Promise<WorkspaceResult<{ scopeId: ScopeId; evidenceId: string; target: ScopeEvidenceTarget; resolution: LocalEvidenceResolution }[]>> {
     try {
       const listed = await this.read(['methodikScopes'], () => this.scopes.toArray());
       if (!listed.ok) return listed;
-      const rows: { scopeId: ScopeId; evidenceId: string; resolution: LocalEvidenceResolution }[] = [];
+      const rows: { scopeId: ScopeId; evidenceId: string; target: ScopeEvidenceTarget; resolution: LocalEvidenceResolution }[] = [];
       // Je Ziel eine eigene Lesung: Höchstens eine Quelle ist zugleich im Speicher.
       for (const scope of listed.value) {
         for (const { evidenceId, target } of scope.evidence) {
           if (target.kind !== 'local-document') continue;
           const resolution = await this.localEvidenceResolution(scope.scopeId, target);
           if (!resolution.ok) return resolution;
-          rows.push({ scopeId: scope.scopeId, evidenceId, resolution: resolution.value });
+          rows.push({ scopeId: scope.scopeId, evidenceId, target, resolution: resolution.value });
         }
       }
       return { ok: true, value: rows };

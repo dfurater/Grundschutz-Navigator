@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evidenceLabel, itemEvidenceFindings, scopeEvidenceConsistent, validScopeEvidence, type ScopeEvidence } from '@/domain/scopeEvidence';
+import { evidenceLabel, evidenceStateKey, itemEvidenceFindings, scopeEvidenceConsistent, validScopeEvidence, type ScopeEvidence } from '@/domain/scopeEvidence';
 import type { LocalId } from '@/domain/workspaceModel';
 
 const ID = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
@@ -24,9 +24,18 @@ describe('validScopeEvidence', () => {
       noStand, { ...external, title: ' x' }, { ...external, evidenceId: 'x' }, { ...external, recordedAt: '2026-11-01' }, { ...external, issuedAt: '22.10.2026' },
       { ...local, target: { ...local.target, stand: { ...STAND, contentHash: { ...STAND.contentHash, algorithm: 'SHA-256' } } } },
       { ...local, target: { ...local.target, stand: { ...STAND, version: '' } } },
+      { ...local, target: { ...local.target, stand: { ...STAND, rootType: 'unbekannt' } } },
       { ...local, unavailableReason: 'weg' }, null, [],
     ];
     for (const row of invalid) expect(validScopeEvidence(row)).toBe(false);
+  });
+
+  it('bindet den Schlüssel eines gelesenen Stands an Ziel und Stand', () => {
+    const key = evidenceStateKey('s', local);
+    expect(evidenceStateKey('s', { ...local, evidenceId: local.evidenceId.toUpperCase() })).toBe(key);
+    const target = { kind: 'local-document', localId: ID(3) as LocalId, stand: STAND } as const;
+    expect(evidenceStateKey('s', { ...local, target: { ...target, stand: { ...STAND, contentHash: { ...STAND.contentHash, value: 'b'.repeat(64) } } } })).not.toBe(key);
+    expect(evidenceStateKey('s', { ...local, target: { ...target, resourceUuid: ID(4) } })).not.toBe(key);
   });
 
   it('erkennt doppelte evidenceId unabhängig von der Schreibweise', () => {

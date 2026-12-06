@@ -6,7 +6,7 @@
 import { CONTENT_HASH_ALGORITHM, CONTENT_HASH_VERSION } from '@/domain/reviewTrail';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { isNormalizedText, uuidKey } from '@/domain/scopeItems';
-import type { OscalRootKey } from '@/domain/oscalVersionMatrix';
+import { OSCAL_ROOT_KEYS, type OscalRootKey } from '@/domain/oscalVersionMatrix';
 import type { DocumentSnapshot, DocumentStamp, LocalId, VerbundId } from '@/domain/workspaceModel';
 
 export type ScopeEvidenceTarget =
@@ -103,6 +103,7 @@ const text = (value: unknown): value is string => isNormalizedText(value, false)
 
 function validSnapshot(value: unknown): boolean {
   return closed(value, [...SNAPSHOT_FIELDS, 'contentHash']) && SNAPSHOT_FIELDS.every(key => typeof value[key] === 'string' && value[key] !== '')
+    && (OSCAL_ROOT_KEYS as readonly unknown[]).includes(value.rootType)
     && closed(value.contentHash, ['version', 'algorithm', 'value']) && value.contentHash.version === CONTENT_HASH_VERSION
     && value.contentHash.algorithm === CONTENT_HASH_ALGORITHM && typeof value.contentHash.value === 'string' && SHA256.test(value.contentHash.value);
 }
@@ -127,9 +128,11 @@ export function validScopeEvidence(value: unknown): value is ScopeEvidence {
     && (unavailableReason === undefined || (text(unavailableReason) && (target as { kind: string }).kind === 'external'));
 }
 
-/** Schlüssel eines gelesenen lokalen Belegstands je Anwendungsbereich und Beleg. */
-export function evidenceStateKey(scopeId: string, evidenceId: string): string {
-  return `${scopeId}:${uuidKey(evidenceId)}`;
+/** Schlüssel eines gelesenen lokalen Belegstands je Anwendungsbereich, Beleg und gebundenem Ziel; ein anders gebundener Beleg findet keinen gelesenen Stand. */
+export function evidenceStateKey(scopeId: string, evidence: Pick<ScopeEvidence, 'evidenceId' | 'target'>): string {
+  const { target } = evidence;
+  const bound = target.kind === 'local-document' ? `${target.localId}:${target.resourceUuid ?? ''}:${target.stand.contentHash.value}` : '';
+  return `${scopeId}:${uuidKey(evidence.evidenceId)}:${bound}`;
 }
 
 /** Eindeutige `evidenceId` im Index ohne Rücksicht auf die Schreibweise. */

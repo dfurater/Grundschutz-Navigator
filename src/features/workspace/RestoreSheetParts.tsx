@@ -49,6 +49,7 @@ export function inputKey(entry: RestoreInput): string {
   if (entry.kind === 'scope') return `scope-${scopeDraftKey(entry)}`;
   if (entry.kind === 'boundary') return `boundary-${entry.scope.scopeId}`;
   if (entry.kind === 'foundation') return `foundation-${entry.scope.scopeId}-${entry.key}`;
+  if (entry.kind === 'evidence') return `evidence-${entry.scope.scopeId}-${entry.itemId}`;
   if (entry.kind !== 'rename') return `import-${entry.localId}`;
   return entry.row ? `rename-row-${entry.verbundId}` : `rename-${entry.verbundId}`;
 }
@@ -219,6 +220,7 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
   if (entry.kind === 'rename') label = <><span className="font-semibold">Umbenennung</span> · „{entry.name}“ → „{entry.draft}“</>;
   else if (entry.kind === 'import') label = <><span className="font-semibold">Importzuordnung</span> · {ROOT_TYPE_LABELS[entry.rootType]} in „{verbundName}“ · {plural(entry.count, 'Verweis', 'Verweise')}</>;
   else if (entry.kind === 'orphan') label = <><span className="font-semibold">Importzuordnung</span> · Dokument nicht mehr vorhanden · {plural(entry.count, 'Verweis', 'Verweise')}</>;
+  else if (entry.kind === 'evidence') label = <><span className="font-semibold">Belegauswahl</span> · „{entry.scope.name}“ · nicht zugeordnet</>;
   else if (entry.kind === 'boundary') label = <><span className="font-semibold">Abgrenzung</span> · „{entry.scope.name}“ · nicht gespeichert</>;
   else if (entry.kind === 'foundation') {
     const { input } = entry.draft;

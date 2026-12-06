@@ -389,7 +389,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       const evidence = await port.listScopeEvidence().catch(storageFailed);
       if (!current) return;
       if (!evidence.ok) report(evidence.diagnostic);
-      setEvidenceStates(evidence.ok ? new Map(evidence.value.map(row => [evidenceStateKey(row.scopeId, row.evidenceId), row.resolution])) : null);
+      setEvidenceStates(evidence.ok ? new Map(evidence.value.map(row => [evidenceStateKey(row.scopeId, row), row.resolution])) : null);
       // Ein anderswo gelöschter Verbund hinterlässt keinen Namensentwurf im Tab.
       for (const verbundId of renameDrafts.keys()) {
         if (!result.value.some((entry) => entry.verbundId === verbundId)) renameDrafts.delete(verbundId);
@@ -789,10 +789,18 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (!listed.ok) return listed;
       if (!storedScopes.ok) return storedScopes;
       return { ok: true, value: collectRestoreInputs({
-        scope, renameDrafts, rowDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, scopes: storedScopes.value, importTargets, verbuende: stored.value, documents: listed.value,
+        scope, renameDrafts, rowDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, scopes: storedScopes.value, importTargets, verbuende: stored.value, documents: listed.value,
       }) };
     },
     discardRestoreInput: (input, rowDrafts) => {
+      if (input.kind === 'evidence') {
+        const drafts = evidencePickDrafts.get(input.scope.scopeId);
+        if (drafts?.get(input.itemId) === input.draft) {
+          drafts.delete(input.itemId);
+          if (!drafts.size) evidencePickDrafts.delete(input.scope.scopeId);
+        }
+        return;
+      }
       if (input.kind === 'foundation') {
         const drafts = foundationDrafts.get(input.scope.scopeId);
         if (drafts?.get(input.key) === input.draft) {

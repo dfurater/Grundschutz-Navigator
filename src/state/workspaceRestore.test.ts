@@ -130,3 +130,19 @@ it('klärt Grundlagenentwürfe beim Gesamt-Restore mit dem Vergleichsstand des E
   })).toBe(true);
   expect(saveScopeItem).toHaveBeenCalledExactlyOnceWith(scope.scopeId, 's1', draft.input);
 });
+
+it('führt begonnene Belegauswahlen nur beim Gesamt-Restore und nur mit Eingabe', () => {
+  const scope: WorkspaceScope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', items: [], evidence: [],
+  };
+  const begun = { choice: { kind: 'external' as const }, title: '', version: '', issuedAt: '', locator: 'DMS' };
+  const empty = { title: ' ', version: '', issuedAt: '', locator: '' };
+  const options = {
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope],
+    evidencePickDrafts: new Map([[scope.scopeId, new Map([['item-a', begun], ['item-b', empty]])]]),
+  };
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toEqual([
+    { kind: 'evidence', scope: { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' }, itemId: 'item-a', draft: begun },
+  ]);
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'verbund', verbundId: target.verbundId, documents: [] } })).toEqual([]);
+});

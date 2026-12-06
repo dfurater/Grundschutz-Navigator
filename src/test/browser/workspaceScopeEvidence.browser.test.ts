@@ -82,7 +82,7 @@ it('bindet ein lokales Profile, meldet Änderung als überholt, übernimmt den S
   }));
   const [row] = added.evidence;
   expect(row.target).toMatchObject({ kind: 'local-document', localId: p1.localId, stand: { rootType: 'profile', lastModified: '2026-11-12T10:41:00Z', contentHash: { algorithm: 'sha-256' } } });
-  expect(await states(store)).toEqual([{ scopeId: scope.scopeId, evidenceId: row.evidenceId, resolution: { kind: 'current', title: 'P1_TITLE' } }]);
+  expect(await states(store)).toMatchObject([{ scopeId: scope.scopeId, evidenceId: row.evidenceId, resolution: { kind: 'current', title: 'P1_TITLE' } }]);
 
   const changed = value(await store.saveDocument(p1.localId, p1.savedAt, null, await oscal('profile', 'P1_CHANGED', '2026-11-14T09:12:00Z')));
   const vaNow = value(await store.listVerbuende()).find(entry => entry.verbundId === va.verbundId)!;
@@ -167,7 +167,7 @@ it('löst einen lokalen Beleg nach Wechsel seines Verbunds aus dem Anwendungsber
   }));
   const vaNow = value(await store.listVerbuende()).find(entry => entry.verbundId === va.verbundId)!;
   value(await store.changeVerbundScope(va.verbundId, { scopeId: scope.scopeId, savedAt: added.savedAt }, null, vaNow.savedAt));
-  expect(await states(store)).toEqual([{ scopeId: scope.scopeId, evidenceId: added.evidence[0].evidenceId, resolution: { kind: 'unresolved' } }]);
+  expect(await states(store)).toMatchObject([{ scopeId: scope.scopeId, evidenceId: added.evidence[0].evidenceId, resolution: { kind: 'unresolved' } }]);
   const now = await scopeOf(store, scope.scopeId);
   expect(await store.assignScopeEvidence(scope.scopeId, now.savedAt, boundary.itemId, added.evidence[0].evidenceId, true)).toMatchObject(code('WORKSPACE_EVIDENCE_INVALID'));
   expect(await scopeOf(store, scope.scopeId)).toEqual(now);
@@ -196,7 +196,7 @@ it('transportiert Index und Zuordnungen in beiden Backups; ein Verbundbackup ohn
   const fresh = await open();
   value(await restoreVerbundBackup(fresh, bytes(partial)));
   expect((await scopeOf(fresh, scope.scopeId)).evidence).toEqual(added.evidence);
-  expect(await states(fresh)).toEqual([{ scopeId: scope.scopeId, evidenceId: added.evidence[0].evidenceId, resolution: { kind: 'unresolved' } }]);
+  expect(await states(fresh)).toMatchObject([{ scopeId: scope.scopeId, evidenceId: added.evidence[0].evidenceId, resolution: { kind: 'unresolved' } }]);
 
   const parsed = JSON.parse(whole);
   const [row] = parsed.methodikScopes[0].evidence;

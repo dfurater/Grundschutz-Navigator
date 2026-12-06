@@ -163,7 +163,8 @@ it('entfernt eine Indexzeile nach Bestätigung und zeigt verwaiste Referenz und 
   const section = within(main().getByRole('region', { name: 'Belege' }));
   expect(await section.findByText('Verwaiste Referenz')).toBeVisible();
   expect(section.getByText('Nicht auflösbar')).toBeVisible();
-  await waitFor(() => expect(main().getByRole('button', { name: 'Compliance: Beleg zuordnen…' })).toBeVisible());
+  // Der auslösende Knopf ist entfallen; der Fokus geht an „Beleg zuordnen…“.
+  await waitFor(() => expect(main().getByRole('button', { name: 'Compliance: Beleg zuordnen…' })).toHaveFocus());
   fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
   const list = within(await main().findByRole('region', { name: /Alle Voraussetzungen/ }));
   expect(list.getAllByText('Nicht auflösbar')).toHaveLength(3);

@@ -81,8 +81,10 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
     if (!drafts) evidencePickDrafts.set(scope.scopeId, drafts = new Map());
     drafts.set(item.itemId, draft);
   }, [draft, evidencePickDrafts, scope.scopeId, item.itemId]);
-  const discard = () => {
+  /** Mit `sent` nur dann, wenn kein neuerer Entwurf derselben Auswahl ihn ersetzt hat. */
+  const discard = (sent?: EvidencePickDraft) => {
     const drafts = evidencePickDrafts.get(scope.scopeId);
+    if (sent !== undefined && drafts?.get(item.itemId) !== sent) return;
     drafts?.delete(item.itemId);
     if (drafts?.size === 0) evidencePickDrafts.delete(scope.scopeId);
   };
@@ -110,6 +112,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
   const confirm = async () => {
     if (busy || !complete || !choice) return;
     setBusy(true);
+    const sent = draft;
     const expected = scope.savedAt;
     const stand = { title, ...(version ? { sourceVersion: version } : {}), ...(issuedAt ? { issuedAt } : {}) };
     let result: WorkspaceResult<WorkspaceScope>;
@@ -121,7 +124,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
     }
     setBusy(false);
     if (result.ok) {
-      discard();
+      discard(sent);
       onSaved(expected, result.value);
     }
     else setFailure(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed');
@@ -138,7 +141,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
             <h2 className="mb-2 text-sm font-semibold">Vorhandener Beleg</h2>
             <ul className={`${PANEL} divide-y divide-[var(--color-border-subtle)]`}>
               {reusable.map(evidence => {
-                const [finding] = itemEvidenceFindings([evidence.evidenceId], scope.evidence, row => evidenceStates?.get(evidenceStateKey(scope.scopeId, row.evidenceId)));
+                const [finding] = itemEvidenceFindings([evidence.evidenceId], scope.evidence, row => evidenceStates?.get(evidenceStateKey(scope.scopeId, row)));
                 return <li key={evidence.evidenceId}>
                   <Radio name={name} checked={choice?.kind === 'existing' && choice.evidenceId === evidence.evidenceId} disabled={finding.kind === 'unresolved'}
                     onSelect={() => update({ choice: { kind: 'existing', evidenceId: evidence.evidenceId } })}>

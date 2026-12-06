@@ -90,6 +90,8 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
   // Während des Speicherns ist „Speichern“ gesperrt und verliert den Fokus; er geht auf die Fehlerstelle, von der Tab zur Wiederherstellungsaktion führt.
   useLayoutEffect(() => { if (failure) failureRef.current?.focus(); }, [failure]);
   const [busy, setBusy] = useState(false);
+  // Formular- und Belegschreiben schließen einander aus; beide schreiben denselben Bereich unter CAS.
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
   const input = draft?.input ?? scopeBoundaryInput(undefined);
   const change = (next: ScopeBoundaryDraft) => { boundaryDrafts.set(scopeId, next); setDraft(next); };
   const set = (key: keyof ScopeBoundaryInput) => (value: string) => { if (draft) change({ ...draft, input: { ...draft.input, [key]: value } }); };
@@ -105,7 +107,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
   };
 
   const save = async () => {
-    if (busy || !scope || !draft) return;
+    if (busy || evidenceBusy || !scope || !draft) return;
     setBusy(true);
     const saved = draft;
     const result = await saveScopeBoundary(scope.scopeId, base ?? saved.base, saved.input);
@@ -151,7 +153,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
             <Field label="Zuständige Stelle" value={input.party} onChange={set('party')} />
           </section>
         </fieldset>
-        {scope && stored && <EvidenceSection scope={scope} item={stored} label="Abgrenzung" onPick={pick.open} onWritten={() => undefined} />}
+        {scope && stored && <EvidenceSection scope={scope} item={stored} label="Abgrenzung" onPick={pick.open} onWritten={() => undefined} locked={busy} onBusy={setEvidenceBusy} />}
         {failure && (
           <div ref={failureRef} tabIndex={-1} className="space-y-2 focus:outline-none">
             {failure.kind === 'failed' && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.</p>}
@@ -168,7 +170,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || !draft}>Speichern</Button>
+          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || evidenceBusy || !draft}>Speichern</Button>
           {/* Gesperrt während des Speicherns: Ein später eintreffendes Ergebnis darf keine neu geöffnete Ansicht schließen. */}
           <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={cancel}>Abbrechen</Button>
         </div>

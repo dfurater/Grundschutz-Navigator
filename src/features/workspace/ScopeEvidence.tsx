@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
@@ -36,14 +36,14 @@ export function useEvidencePick() {
 /** Befunde der zugeordneten Belege eines Eintrags; lokale Ziele nach dem zuletzt gelesenen Stand. */
 export function useEvidenceFindings(scope: WorkspaceScope, item: Pick<ScopeItem, 'evidenceIds'> | undefined): readonly EvidenceFinding[] {
   const { evidenceStates } = useWorkspace();
-  return item ? itemEvidenceFindings(item.evidenceIds, scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence.evidenceId))) : [];
+  return item ? itemEvidenceFindings(item.evidenceIds, scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence))) : [];
 }
 
 /** Statuswort je Grundlagenkategorie: „Fehlt“ ohne Eintrag, sonst die Rangfolge über die Belege aller Einträge der Kategorie. */
 export function useFoundationLabels(scope: WorkspaceScope, states: readonly FoundationState[]): readonly ('missing' | EvidenceLabel)[] {
   const { evidenceStates } = useWorkspace();
   return states.map(state => state.status === 'missing' ? 'missing' : evidenceLabel(
-    itemEvidenceFindings(state.entries.flatMap(entry => entry.item.evidenceIds), scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence.evidenceId))),
+    itemEvidenceFindings(state.entries.flatMap(entry => entry.item.evidenceIds), scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence))),
     state.status === 'open' ? 1 : 0,
   ));
 }
@@ -120,12 +120,16 @@ function findingId(finding: EvidenceFinding): string {
  * Abschnitt „Belege“ im Editor eines gespeicherten Eintrags. Jede Aktion ist ein eigener Speichervorgang unter CAS auf
  * den Anwendungsbereich; `onWritten` meldet den geprüften und den neuen Vergleichswert.
  */
-export function EvidenceSection({ scope, item, label, onPick, onWritten }: Readonly<{
+export function EvidenceSection({ scope, item, label, onPick, onWritten, locked = false, onBusy }: Readonly<{
   scope: WorkspaceScope;
   item: ScopeItem;
   label: string;
   onPick: (trigger: HTMLButtonElement) => void;
   onWritten: (expected: string, written: WorkspaceScope) => void;
+  /** Sperrt die Aktionen, solange das Formular des Editors schreibt. */
+  locked?: boolean;
+  /** Meldet dem Editor einen laufenden Belegschreibvorgang. */
+  onBusy?: (busy: boolean) => void;
 }>) {
   const { writable, assignScopeEvidence, removeScopeEvidence, refreshScopeEvidence } = useWorkspace();
   const findings = useEvidenceFindings(scope, item);
@@ -133,12 +137,22 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten }: Reado
   const [failure, setFailure] = useState<'conflict' | 'failed'>();
   const [removing, setRemoving] = useState<ScopeEvidence>();
   const removeTrigger = useRef<HTMLButtonElement | null>(null);
+  const pickTrigger = useRef<HTMLButtonElement | null>(null);
+  // Nach dem Entfernen fehlt der auslösende Knopf; der Fokus geht an „Beleg zuordnen…“.
+  const removed = useRef(false);
+  useEffect(() => {
+    if (!removed.current || removing) return;
+    removed.current = false;
+    pickTrigger.current?.focus();
+  }, [removing]);
   const run = async (write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>) => {
-    if (busy) return false;
+    if (busy || locked) return false;
     setBusy(true);
+    onBusy?.(true);
     const expected = scope.savedAt;
     const result = await write(expected);
     setBusy(false);
+    onBusy?.(false);
     if (result.ok) { setFailure(undefined); onWritten(expected, result.value); }
     else setFailure(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed');
     return result.ok;
@@ -155,11 +169,11 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten }: Reado
           return <li key={id} className="flex flex-wrap items-start justify-between gap-2 py-2">
             <EvidenceFindingView finding={finding} />
             {writable && <div className="flex flex-wrap gap-2">
-              {finding.kind === 'stale' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy} aria-label={`${name}: Stand übernehmen`}
+              {finding.kind === 'stale' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Stand übernehmen`}
                 onClick={() => void run(expected => refreshScopeEvidence(scope.scopeId, { savedAt: expected, target: finding.expected }, id))}>Stand übernehmen</Button>}
-              <Button variant="secondary" className={ROW_BUTTON} disabled={busy} aria-label={`${name}: Zuordnung aufheben`}
+              <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Zuordnung aufheben`}
                 onClick={() => void run(expected => assignScopeEvidence(scope.scopeId, expected, item.itemId, id, false))}>Zuordnung aufheben</Button>
-              {finding.kind !== 'orphan' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy} aria-label={`${name}: Beleg entfernen…`}
+              {finding.kind !== 'orphan' && <Button variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${name}: Beleg entfernen…`}
                 onClick={event => { removeTrigger.current = event.currentTarget; setRemoving(finding.evidence); }}>Beleg entfernen…</Button>}
             </div>}
           </li>;
@@ -168,7 +182,7 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten }: Reado
       {failure && <p role="alert" className="text-[var(--color-danger-text)]">
         {failure === 'conflict' ? 'Anwendungsbereich oder Dokument inzwischen geändert. Nichts gespeichert.' : 'Lokal speichern fehlgeschlagen.'}
       </p>}
-      {writable && <Button variant="secondary" className={ROW_BUTTON} disabled={busy} aria-label={`${label}: Beleg zuordnen…`}
+      {writable && <Button ref={pickTrigger} variant="secondary" className={ROW_BUTTON} disabled={busy || locked} aria-label={`${label}: Beleg zuordnen…`}
         onClick={event => onPick(event.currentTarget)}>Beleg zuordnen…</Button>}
       <ConfirmDialog open={removing !== undefined} title={`Beleg „${removing?.title ?? ''}“ entfernen`} confirmLabel="Beleg entfernen" busy={busy}
         returnFocus={removeTrigger}
@@ -176,7 +190,7 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten }: Reado
         onConfirm={() => {
           const evidenceId = removing?.evidenceId;
           if (!evidenceId) return;
-          void run(expected => removeScopeEvidence(scope.scopeId, expected, evidenceId, 'remove-evidence')).then(() => setRemoving(undefined));
+          void run(expected => removeScopeEvidence(scope.scopeId, expected, evidenceId, 'remove-evidence')).then(ok => { removed.current = ok; setRemoving(undefined); });
         }}>
         Der Beleg verschwindet aus dem Belegindex des Anwendungsbereichs. {users === 1 ? 'Ein Eintrag behält' : `${users} Einträge behalten`} die Zuordnung als verwaiste Referenz und zeigen „Nicht auflösbar“.
       </ConfirmDialog>
