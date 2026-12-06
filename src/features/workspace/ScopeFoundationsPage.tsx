@@ -66,7 +66,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
         </header>
         {!edit && <WorkspaceNotices />}
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
-          <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" states={states} />
+          <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />
           <ul className="divide-y divide-[var(--color-border-subtle)] text-sm">
             {states.map(categoryState => {
               const { category, entries } = categoryState;
@@ -74,12 +74,12 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
               return <li key={category} className="grid gap-2 py-3 sm:grid-cols-[11rem_1fr] sm:gap-x-5">
                 <h3 className="font-semibold">{label}</h3>
                 <div className="min-w-0 space-y-2">
-                  <FoundationSummary state={categoryState} showFields={!isEditable(category)} />
+                  <FoundationSummary scope={scope} state={categoryState} showFields={!isEditable(category)} />
                   {isEditable(category) && <>
                     {entries.length > 0 && <ul className="divide-y divide-[var(--color-border-subtle)]">
                       {entries.map(({ item, missing }, index) => isEditableItem(item) && (
                         <li key={item.itemId} className="flex flex-wrap items-start justify-between gap-2 py-2">
-                          <FoundationEntry item={item} missing={missing} />
+                          <FoundationEntry scope={scope} item={item} missing={missing} />
                           {writable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag ${index + 1} bearbeiten`}
                             onClick={event => setEdit({ category, item: item, trigger: event.currentTarget })}>Bearbeiten</Button>}
                         </li>

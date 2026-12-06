@@ -24,7 +24,7 @@ export interface ScopeBoundaryItem {
   readonly details: ScopeBoundaryDetails;
   readonly source?: { readonly label: string; readonly version?: string; readonly issuedAt?: string };
   readonly responsibility?: { readonly role: string; readonly party: string };
-  readonly evidenceIds: readonly [];
+  readonly evidenceIds: readonly string[];
   readonly conflictsWith: readonly [];
   readonly supersedes: readonly [];
 }
@@ -55,8 +55,8 @@ export function isIssuedAt(value: unknown): value is string {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-/** Eintrag aus Formularwerten; leere optionale Angaben entfallen, ein ungültiges Datum wird abgelehnt. */
-export function buildScopeBoundary(itemId: string, input: ScopeBoundaryInput): ScopeBoundaryItem | null {
+/** Eintrag aus Formularwerten; leere optionale Angaben entfallen, ein ungültiges Datum wird abgelehnt. Belegzuordnungen bleiben unverändert. */
+export function buildScopeBoundary(itemId: string, input: ScopeBoundaryInput, evidenceIds: readonly string[] = []): ScopeBoundaryItem | null {
   const text = (key: keyof ScopeBoundaryInput) => normalizeText(input[key]);
   const details = Object.fromEntries(SCOPE_BOUNDARY_DETAILS.map(([key]) => [key, text(key)])) as Record<ScopeBoundaryDetailKey, string>;
   const [content, label, version, issuedAt, role, party] = (['content', 'sourceLabel', 'sourceVersion', 'sourceIssuedAt', 'role', 'party'] as const).map(text);
@@ -68,7 +68,7 @@ export function buildScopeBoundary(itemId: string, input: ScopeBoundaryInput): S
     details,
     ...(label || version || issuedAt ? { source: { label, ...(version ? { version } : {}), ...(issuedAt ? { issuedAt } : {}) } } : {}),
     ...(role || party ? { responsibility: { role, party } } : {}),
-    evidenceIds: [],
+    evidenceIds,
     conflictsWith: [],
     supersedes: [],
   };

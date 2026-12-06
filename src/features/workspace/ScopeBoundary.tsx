@@ -9,17 +9,11 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
+import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
+import { EvidenceSection, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
 
 const PANEL = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)]';
-const MARK = 'inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-xs leading-4';
 const LABEL = 'text-xs font-medium text-[var(--color-text-secondary)]';
-
-/** Statusvokabular nach Zielbild Ansicht 3: „Fehlt“ hervorgehoben, „Offen“ umrandet, „Erfasst“ zurückgenommen. */
-export function ScopeStatusChip({ kind }: Readonly<{ kind: 'missing' | 'open' | 'complete' }>) {
-  if (kind === 'complete') return <span className={`${MARK} border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]`}>Erfasst</span>;
-  const tone = kind === 'missing' ? 'font-semibold' : 'font-medium';
-  return <span className={`${MARK} border-[var(--color-border-strong)] bg-[var(--color-surface-base)] text-[var(--color-text-primary)] ${tone}`}>{kind === 'missing' ? 'Fehlt' : 'Offen'}</span>;
-}
 
 function Row({ term, children }: Readonly<{ term: string; children: ReactNode }>) {
   return (
@@ -39,6 +33,7 @@ function boundaryAction(writable: boolean, present: boolean): string {
 export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope: WorkspaceScope; writable: boolean; onEdit: (trigger: HTMLButtonElement) => void }>) {
   const item = boundaryItem(scope.items);
   const state = scopeBoundaryState(item);
+  const findings = useEvidenceFindings(scope, item);
   const source = scopeBoundarySourceText(item?.source);
   const responsibility = [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
   return (
@@ -46,8 +41,12 @@ export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope:
       <h2 id="scope-abgrenzung" className="text-base font-semibold leading-snug text-[var(--color-text-primary)]">Abgrenzung</h2>
       {item?.content && <p className="whitespace-pre-line break-words text-sm text-[var(--color-text-primary)]">{item.content}</p>}
       <dl className="grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2">
-        <Row term="Abgrenzung"><ScopeStatusChip kind={state.kind} />{source && <span>{source}</span>}</Row>
+        <Row term="Abgrenzung">
+          {state.kind === 'missing' ? <ScopeStatusChip kind="missing" /> : <ItemStateChip findings={findings} missing={state.kind === 'open' ? state.missing.length : 0} />}
+          {source && <span>{source}</span>}
+        </Row>
         {state.kind === 'open' && <Row term="Noch offen">{state.missing.join(', ')}</Row>}
+        {item && <Row term="Belege"><div className="w-full"><EvidenceSummary findings={findings} /></div></Row>}
         <Row term="Zuständigkeit">{responsibility ? <span>{responsibility}</span> : <ScopeStatusChip kind="missing" />}</Row>
       </dl>
       {/* Bei Schreibsperre bleibt eine vorhandene Abgrenzung im schreibgeschützten Editor lesbar. */}
@@ -121,9 +120,14 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
     boundaryDrafts.delete(scopeId);
     onClose();
   };
+  // Belege gehören zur gespeicherten Abgrenzung; ihre Writer schreiben den Bereich fort, `boundaryDraftBase` übernimmt den neuen Stempel.
+  const stored = scope && boundaryItem(scope.items);
+  const pick = useEvidencePick();
 
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
+      {pick.picking && scope && stored && <EvidencePickPage scope={scope} item={stored} label="Abgrenzung" onClose={pick.close} onSaved={pick.close} />}
+      <div hidden={pick.picking} className="space-y-4">
       <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{boundaryAction(writable, scope !== undefined && boundaryItem(scope.items) !== undefined)}</h1>
       <WorkspaceNotices />
       <form className="max-w-3xl space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -147,6 +151,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
             <Field label="Zuständige Stelle" value={input.party} onChange={set('party')} />
           </section>
         </fieldset>
+        {scope && stored && <EvidenceSection scope={scope} item={stored} label="Abgrenzung" onPick={pick.open} onWritten={() => undefined} />}
         {failure && (
           <div ref={failureRef} tabIndex={-1} className="space-y-2 focus:outline-none">
             {failure.kind === 'failed' && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.</p>}
@@ -168,6 +173,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
           <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={cancel}>Abbrechen</Button>
         </div>
       </form>
+      </div>
     </div>
   );
 }

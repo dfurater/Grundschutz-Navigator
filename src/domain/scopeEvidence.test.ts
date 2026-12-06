@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { evidenceLabel, itemEvidenceFindings, scopeEvidenceConsistent, validScopeEvidence, type ScopeEvidence } from '@/domain/scopeEvidence';
+import type { LocalId } from '@/domain/workspaceModel';
+
+const ID = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+const STAND = {
+  rootType: 'profile', uuid: ID(8), lastModified: '2026-11-12T10:41:00Z', version: '1.0', oscalVersion: '1.1.3',
+  contentHash: { version: 1, algorithm: 'sha-256', value: 'a'.repeat(64) },
+} as const;
+const external: ScopeEvidence = { evidenceId: ID(1), title: 'Abgrenzung v2', issuedAt: '2026-10-22', recordedAt: '2026-11-01T08:00:00.000Z', target: { kind: 'external', locator: 'DMS / ISMS' } };
+const local: ScopeEvidence = { evidenceId: ID(2), title: 'Profil', sourceVersion: '1.0', recordedAt: '2026-11-01T08:00:00.000Z', target: { kind: 'local-document', localId: ID(3) as LocalId, stand: STAND } };
+
+describe('validScopeEvidence', () => {
+  it('nimmt externe und lokale Zeilen in geschlossener Form an', () => {
+    for (const row of [external, local, { ...local, target: { ...local.target, resourceUuid: ID(4) } }, { ...external, unavailableReason: 'Archiv gelöscht', target: { ...external.target, checkedAt: '2026-11-02' } }]) {
+      expect(validScopeEvidence(row)).toBe(true);
+    }
+  });
+
+  it('lehnt unbekannte Zielart, Fremdfelder, fehlenden Stand, ungültigen Hash und Verlustgrund am lokalen Ziel ab', () => {
+    const noStand = Object.fromEntries(Object.entries(external).filter(([key]) => key !== 'issuedAt'));
+    const invalid = [
+      { ...external, target: { kind: 'remote', locator: 'x' } }, { ...external, extra: true }, { ...external, target: { ...external.target, url: 'x' } },
+      noStand, { ...external, title: ' x' }, { ...external, evidenceId: 'x' }, { ...external, recordedAt: '2026-11-01' }, { ...external, issuedAt: '22.10.2026' },
+      { ...local, target: { ...local.target, stand: { ...STAND, contentHash: { ...STAND.contentHash, algorithm: 'SHA-256' } } } },
+      { ...local, target: { ...local.target, stand: { ...STAND, version: '' } } },
+      { ...local, unavailableReason: 'weg' }, null, [],
+    ];
+    for (const row of invalid) expect(validScopeEvidence(row)).toBe(false);
+  });
+
+  it('erkennt doppelte evidenceId unabhängig von der Schreibweise', () => {
+    expect(scopeEvidenceConsistent([external, local])).toBe(true);
+    expect(scopeEvidenceConsistent([external, { ...local, evidenceId: ID(1).toUpperCase() }])).toBe(false);
+  });
+});
+
+describe('Belegbefunde und Listenlabel', () => {
+  const index = [external, local, { ...external, evidenceId: ID(5), unavailableReason: 'Archiv gelöscht' }];
+  const findings = (ids: readonly string[], kind?: 'current' | 'stale' | 'unresolved') => itemEvidenceFindings(ids, index, () => {
+    if (kind === 'stale') return { kind, expected: { savedAt: 'a', verbundSavedAt: 'b' } };
+    return kind && { kind };
+  });
+
+  it('leitet verwaist, verloren, ausstehend, aktuell und überholt ab', () => {
+    expect(findings([ID(9), ID(5)]).map(row => row.kind)).toEqual(['orphan', 'unresolved']);
+    expect(findings([ID(2)]).map(row => row.kind)).toEqual(['pending']);
+    expect(findings([ID(2)], 'current')).toEqual([{ kind: 'local', evidence: local }]);
+    expect(findings([ID(2)], 'stale')[0]).toMatchObject({ kind: 'stale', evidence: local });
+    expect(findings([ID(2)], 'unresolved')[0].kind).toBe('unresolved');
+  });
+
+  it('ordnet nach unresolved > stale > missing > referenced > documented', () => {
+    expect(evidenceLabel(findings([ID(1), ID(9)]), 0)).toBe('unresolved');
+    expect(evidenceLabel(findings([ID(2)], 'stale'), 2)).toBe('stale');
+    expect(evidenceLabel(findings([ID(1)]), 1)).toBe('open');
+    expect(evidenceLabel(findings([ID(1)]), 0)).toBe('external');
+    expect(evidenceLabel(findings([ID(1), ID(2)], 'current'), 0)).toBe('complete');
+    expect(evidenceLabel([], 0)).toBe('complete');
+  });
+});
