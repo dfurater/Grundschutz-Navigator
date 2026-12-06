@@ -71,6 +71,21 @@ export type EvidenceFinding =
   /** Der Stand des lokalen Ziels ist noch nicht gelesen. */
   | { readonly kind: 'pending'; readonly evidence: ScopeEvidence };
 
+/** Auswahl der Ansicht „Beleg zuordnen“. */
+export type EvidencePickChoice = { readonly kind: 'existing'; readonly evidenceId: string } | { readonly kind: 'local'; readonly localId: string } | { readonly kind: 'external' };
+
+/** Offene Eingabe der Ansicht „Beleg zuordnen“ eines Eintrags. */
+export interface EvidencePickDraft {
+  readonly choice?: EvidencePickChoice;
+  readonly title: string;
+  readonly version: string;
+  readonly issuedAt: string;
+  readonly locator: string;
+}
+
+/** Offene Eingaben der Ansicht „Beleg zuordnen“ je `scopeId` und `itemId`, nur im Arbeitsspeicher des Tabs. */
+export type EvidencePickDrafts = Map<string, Map<string, EvidencePickDraft>>;
+
 /** Listenlabel nach Scope-Vertrag §6: `unresolved > stale > missing > referenced > documented`; alle Befunde bleiben sichtbar. */
 export type EvidenceLabel = 'unresolved' | 'stale' | 'open' | 'external' | 'complete';
 
@@ -140,11 +155,11 @@ export function itemEvidenceFindings(
   });
 }
 
-/** Ein Listenlabel aus Belegbefunden und der Zahl fehlender Pflichtfelder. */
+/** Ein Listenlabel aus Belegbefunden und der Zahl fehlender Pflichtfelder; ein noch nicht gelesener lokaler Beleg bleibt offen. */
 export function evidenceLabel(findings: readonly EvidenceFinding[], missingFields: number): EvidenceLabel {
   if (findings.some(finding => finding.kind === 'orphan' || finding.kind === 'unresolved')) return 'unresolved';
   if (findings.some(finding => finding.kind === 'stale')) return 'stale';
-  if (missingFields > 0) return 'open';
+  if (missingFields > 0 || findings.some(finding => finding.kind === 'pending')) return 'open';
   const external = findings.some(finding => finding.kind === 'external');
   return external && !findings.some(finding => finding.kind === 'local') ? 'external' : 'complete';
 }

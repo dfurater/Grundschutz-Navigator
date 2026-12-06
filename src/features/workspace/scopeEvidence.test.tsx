@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import { buildScopeBoundary } from '@/domain/scopeBoundary';
@@ -116,7 +116,7 @@ it('zeigt einen lokalen Beleg als erfasst, nach Änderung als überholt, überni
   fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
   const list = await main().findByRole('region', { name: /Alle Voraussetzungen/ });
   await waitFor(() => expect(within(list).getByText(/^Dokument$/)).toBeVisible());
-  expect(within(list).getAllByText('Erfasst').length).toBeGreaterThan(0);
+  expect((await within(list).findAllByText('Erfasst')).length).toBeGreaterThan(0);
   first.unmount();
 
   await readStore(async store => store.saveDocument(seeded.document.localId, seeded.document.savedAt, null, profile('P1_CHANGED', '2026-11-14T09:12:00Z')));
@@ -139,7 +139,7 @@ it('zeigt einen lokalen Beleg als erfasst, nach Änderung als überholt, überni
   renderWorkspaceArea(buildScopeFoundationsUrl(seeded.scope.scopeId));
   const gone = within(await main().findByRole('region', { name: /Alle Voraussetzungen/ }));
   expect(await gone.findAllByText('Nicht auflösbar')).toHaveLength(3);
-  expect(gone.getByText(/Dokument nicht mehr vorhanden/)).toBeVisible();
+  expect(gone.getByText(/Belegziel nicht auflösbar/)).toBeVisible();
 });
 
 it('entfernt eine Indexzeile nach Bestätigung und zeigt verwaiste Referenz und fehlende Felder', async () => {
@@ -190,4 +190,35 @@ it('behält die Eingabe bei einem Konflikt und schreibt nichts', async () => {
   expect(addScopeEvidence).toHaveBeenCalledWith(scope.scopeId, { savedAt: scope.savedAt }, boundary.itemId, { title: 'Abgrenzung v2', sourceVersion: 'v2', target: { kind: 'external', locator: LOCATOR } });
   fireEvent.click(pick.getByRole('button', { name: 'Abbrechen' }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Abgrenzung: Beleg zuordnen…' })).toHaveFocus());
+});
+
+it('meldet einen Lesefehler der Dokumente mit Wiederholen und behält die Eingabe über einen Routenwechsel', async () => {
+  const boundary = buildScopeBoundary('11111111-aaaa-4000-8000-0123456789ab', BOUNDARY)!;
+  const scope: WorkspaceScope = { ...SCOPE, items: [boundary] };
+  let readable = false;
+  const listEvidenceCandidates = vi.fn(() => readable ? ok([]) : fail('WORKSPACE_STORAGE_FAILED'));
+  const view = renderWorkspaceWithPort(fakePort({ listScopes: () => ok([scope]), listEvidenceCandidates }), buildScopeUrl(scope.scopeId));
+  const edit = await main().findByRole('button', { name: /Abgrenzung bearbeiten/ });
+  await waitFor(() => expect(edit).toBeEnabled());
+  fireEvent.click(edit);
+  const pick = await openPick('Abgrenzung: Beleg zuordnen…');
+  expect(await pick.findByText('Dokumente nicht lesbar.')).toHaveAttribute('role', 'alert');
+  readable = true;
+  fireEvent.click(pick.getByRole('button', { name: 'Erneut lesen' }));
+  expect(await pick.findByText('Kein Dokument in den Informationsverbünden dieses Anwendungsbereichs')).toBeVisible();
+  fireEvent.click(pick.getByRole('radio', { name: 'Fundort als Text erfassen' }));
+  fireEvent.change(pick.getByLabelText('Fundort'), { target: { value: LOCATOR } });
+
+  await act(() => view.router.navigate('/'));
+  await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+  const again = await main().findByRole('button', { name: /Abgrenzung bearbeiten/ });
+  await waitFor(() => expect(again).toBeEnabled());
+  fireEvent.click(again);
+  const back = await openPick('Abgrenzung: Beleg zuordnen…');
+  expect(back.getByRole('radio', { name: 'Fundort als Text erfassen' })).toBeChecked();
+  expect(back.getByLabelText('Fundort')).toHaveValue(LOCATOR);
+  fireEvent.click(back.getByRole('button', { name: 'Abbrechen' }));
+  fireEvent.click(await main().findByRole('button', { name: 'Abgrenzung: Beleg zuordnen…' }));
+  const fresh = within((await main().findByRole('heading', { level: 1, name: 'Beleg zuordnen' })).parentElement!);
+  expect(fresh.getByRole('radio', { name: 'Fundort als Text erfassen' })).not.toBeChecked();
 });

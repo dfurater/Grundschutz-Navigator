@@ -50,12 +50,13 @@ describe('Belegbefunde und Listenlabel', () => {
     expect(findings([ID(2)], 'unresolved')[0].kind).toBe('unresolved');
   });
 
-  it('ordnet nach unresolved > stale > missing > referenced > documented', () => {
+  it('ordnet nach unresolved > stale > missing oder pending > referenced > documented', () => {
     expect(evidenceLabel(findings([ID(1), ID(9)]), 0)).toBe('unresolved');
     expect(evidenceLabel(findings([ID(2)], 'stale'), 2)).toBe('stale');
     expect(evidenceLabel(findings([ID(1)]), 1)).toBe('open');
     expect(evidenceLabel(findings([ID(1)]), 0)).toBe('external');
     expect(evidenceLabel(findings([ID(1), ID(2)], 'current'), 0)).toBe('complete');
     expect(evidenceLabel([], 0)).toBe('complete');
+    expect(evidenceLabel(findings([ID(1), ID(2)]), 0)).toBe('open');
   });
 });

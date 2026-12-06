@@ -98,7 +98,7 @@ export function EvidenceFindingView({ finding }: Readonly<{ finding: EvidenceFin
       {target.kind === 'local-document' && <>
         <Line term={finding.kind === 'stale' || finding.kind === 'unresolved' ? 'Zugeordneter Beleg' : 'Dokument'}>
           {finding.kind === 'local' && finding.title ? `${finding.title} · ` : ''}<Stand stamp={target.stand} />
-          {finding.kind === 'unresolved' ? ' · Dokument nicht mehr vorhanden' : ''}
+          {finding.kind === 'unresolved' ? ' · Belegziel nicht auflösbar' : ''}
         </Line>
         {finding.kind === 'stale' && finding.current && <Line term="Aktuelle Quelle"><Stand stamp={finding.current} /></Line>}
       </>}

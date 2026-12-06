@@ -403,8 +403,8 @@ export class WorkspaceStore {
   }
 
   /**
-   * Stand jedes lokalen Belegs aller Anwendungsbereiche. Ein fehlendes Dokument oder eine nicht genau einmal vorhandene
-   * Ressource ist nicht auflösbar; der Content-Hash entsteht im Worker nur bei gleichem Stempel wie beim Anforderungspaket.
+   * Stand jedes lokalen Belegs aller Anwendungsbereiche. Ein fehlendes Dokument, ein Dokument eines Verbunds außerhalb des
+   * Anwendungsbereichs oder eine nicht genau einmal vorhandene Ressource ist nicht auflösbar; der Content-Hash entsteht im Worker nur bei gleichem Stempel wie beim Anforderungspaket.
    */
   async listScopeEvidence(): Promise<WorkspaceResult<{ scopeId: ScopeId; evidenceId: string; resolution: LocalEvidenceResolution }[]>> {
     try {
@@ -415,7 +415,7 @@ export class WorkspaceStore {
       for (const scope of listed.value) {
         for (const { evidenceId, target } of scope.evidence) {
           if (target.kind !== 'local-document') continue;
-          const resolution = await this.localEvidenceResolution(target);
+          const resolution = await this.localEvidenceResolution(scope.scopeId, target);
           if (!resolution.ok) return resolution;
           rows.push({ scopeId: scope.scopeId, evidenceId, resolution: resolution.value });
         }
@@ -424,14 +424,14 @@ export class WorkspaceStore {
     } catch (error) { return failure(error); }
   }
 
-  private async localEvidenceResolution(target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>): Promise<WorkspaceResult<LocalEvidenceResolution>> {
+  private async localEvidenceResolution(scopeId: ScopeId, target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>): Promise<WorkspaceResult<LocalEvidenceResolution>> {
     const read = await this.read(['documents', 'verbuende'], async () => {
       const document = await this.documents.get(target.localId);
       return { document, verbund: document && await this.verbuende.get(document.verbundId) };
     });
     if (!read.ok) return read;
     const { document, verbund } = read.value;
-    if (!document || !verbund || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) return { ok: true, value: { kind: 'unresolved' } };
+    if (!document || verbund?.scopeId !== scopeId || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) return { ok: true, value: { kind: 'unresolved' } };
     const current = await this.currentStand(document, target.stand);
     if (!current.ok) return current;
     const title = packageTitle(document);
@@ -523,7 +523,7 @@ export class WorkspaceStore {
 
   /**
    * Ordnet eine vorhandene Indexzeile einem Eintrag zu oder entzieht sie ihm, unter CAS auf `savedAt` des Bereichs. Neue
-   * Zuordnungen verlangen eine vorhandene Zeile mit erreichbarem Ziel; entzogen werden darf auch eine verwaiste Referenz.
+   * Zuordnungen verlangen eine vorhandene Zeile mit erreichbarem Ziel im Anwendungsbereich; entzogen werden darf auch eine verwaiste Referenz.
    */
   assignScopeEvidence(scopeId: ScopeId, expectedSavedAt: string, itemId: string, evidenceId: string, assigned: boolean): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
@@ -536,7 +536,13 @@ export class WorkspaceStore {
       if (assigned) {
         const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
         if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');
-        if (evidence.target.kind === 'local-document' && !await this.documents.get(evidence.target.localId)) reject('WORKSPACE_EVIDENCE_TARGET_MISSING');
+        if (evidence.target.kind === 'local-document') {
+          const { localId, resourceUuid } = evidence.target;
+          const document = await this.documents.get(localId);
+          if (!document) reject('WORKSPACE_EVIDENCE_TARGET_MISSING');
+          const verbund = await this.verbuende.get(document.verbundId);
+          if (verbund?.scopeId !== scopeId || (resourceUuid !== undefined && !hasOneResource(document, resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
+        }
         evidenceIds = [...item.evidenceIds, evidence.evidenceId];
       }
       return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...row, evidenceIds } : row), stamp);

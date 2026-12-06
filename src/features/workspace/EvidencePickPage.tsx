@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { isIssuedAt, normalizeText } from '@/domain/scopeBoundary';
-import { evidenceStateKey, itemEvidenceFindings, type EvidenceCandidate, type ScopeEvidenceInput } from '@/domain/scopeEvidence';
+import { evidenceStateKey, itemEvidenceFindings, type EvidenceCandidate, type EvidencePickDraft, type ScopeEvidenceInput } from '@/domain/scopeEvidence';
 import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { LocalId, ScopeId, WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
@@ -18,7 +18,7 @@ const CHOICE_INPUT = `mt-0.5 shrink-0 accent-[var(--color-accent-default)] ${FOC
 const META = 'block text-xs tabular-nums text-[var(--color-text-secondary)]';
 const LABEL = 'text-xs font-medium text-[var(--color-text-secondary)]';
 
-type Choice = { readonly kind: 'existing'; readonly evidenceId: string } | { readonly kind: 'local'; readonly localId: string } | { readonly kind: 'external' };
+const EMPTY: EvidencePickDraft = { title: '', version: '', issuedAt: '', locator: '' };
 
 function Field({ label, value, onChange, type = 'text' }: Readonly<{ label: string; value: string; onChange: (value: string) => void; type?: 'text' | 'date' }>) {
   const id = useId();
@@ -54,6 +54,7 @@ function Candidate({ candidate }: Readonly<{ candidate: EvidenceCandidate }>) {
 /**
  * Ansicht „Beleg zuordnen“ als lokaler Zustand eines Editors: vorhandene Belege des Bereichs, gespeicherte Dokumente aller
  * Verbünde dieses Anwendungsbereichs oder ein externer Fundort als passiver Text. Keine Vorauswahl; ein Konflikt ändert nichts.
+ * Die Eingabe überdauert einen Routenwechsel in `evidencePickDrafts`; Abbrechen und erfolgreiches Zuordnen verwerfen sie.
  */
 export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Readonly<{
   scope: WorkspaceScope;
@@ -62,21 +63,31 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
   onClose: () => void;
   onSaved: (expected: string, written: WorkspaceScope) => void;
 }>) {
-  const { writable, verbuende, evidenceStates, listEvidenceCandidates, addScopeEvidence, assignScopeEvidence } = useWorkspace();
+  const { writable, verbuende, evidenceStates, evidencePickDrafts, listEvidenceCandidates, addScopeEvidence, assignScopeEvidence } = useWorkspace();
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
-  const [candidates, setCandidates] = useState<readonly EvidenceCandidate[] | null>(null);
+  const [reads, setReads] = useState(0);
+  const [candidates, setCandidates] = useState<readonly EvidenceCandidate[] | 'failed' | null>(null);
   // Neu gelesen nach jedem Schreiben im Bereich: Die Vergleichswerte stammen aus der jeweils letzten Lesung.
   useEffect(() => {
     let current = true;
-    void listEvidenceCandidates(scope.scopeId as ScopeId).then(result => { if (current) setCandidates(result.ok ? result.value : null); });
+    void listEvidenceCandidates(scope.scopeId as ScopeId).then(result => { if (current) setCandidates(result.ok ? result.value : 'failed'); });
     return () => { current = false; };
-  }, [listEvidenceCandidates, scope.scopeId, scope.savedAt, verbuende]);
-  const [choice, setChoice] = useState<Choice>();
-  const [title, setTitle] = useState('');
-  const [version, setVersion] = useState('');
-  const [issuedAt, setIssuedAt] = useState('');
-  const [locator, setLocator] = useState('');
+  }, [listEvidenceCandidates, scope.scopeId, scope.savedAt, verbuende, reads]);
+  const [draft, setDraft] = useState(() => evidencePickDrafts.get(scope.scopeId)?.get(item.itemId) ?? EMPTY);
+  useEffect(() => {
+    if (draft === EMPTY) return;
+    let drafts = evidencePickDrafts.get(scope.scopeId);
+    if (!drafts) evidencePickDrafts.set(scope.scopeId, drafts = new Map());
+    drafts.set(item.itemId, draft);
+  }, [draft, evidencePickDrafts, scope.scopeId, item.itemId]);
+  const discard = () => {
+    const drafts = evidencePickDrafts.get(scope.scopeId);
+    drafts?.delete(item.itemId);
+    if (drafts?.size === 0) evidencePickDrafts.delete(scope.scopeId);
+  };
+  const update = (patch: Partial<EvidencePickDraft>) => setDraft(current => ({ ...current, ...patch }));
+  const { choice, title, version, issuedAt, locator } = draft;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<'conflict' | 'failed'>();
   const name = useId();
@@ -84,17 +95,16 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
   const assigned = new Set(item.evidenceIds.map(uuidKey));
   const reusable = scope.evidence.filter(row => !assigned.has(uuidKey(row.evidenceId)) && row.unavailableReason === undefined);
   const members = (verbuende ?? []).filter(row => row.scopeId === scope.scopeId);
-  const chosen = choice?.kind === 'local' ? candidates?.find(candidate => candidate.localId === choice.localId && candidate.missingStand.length === 0) : undefined;
+  const listed = Array.isArray(candidates) ? candidates : [];
+  const chosen = choice?.kind === 'local' ? listed.find(candidate => candidate.localId === choice.localId && candidate.missingStand.length === 0) : undefined;
   const fresh = choice?.kind === 'local' || choice?.kind === 'external';
   const standGiven = normalizeText(version) !== '' || isIssuedAt(issuedAt);
-  const complete = choice?.kind === 'existing'
+  const complete = (choice?.kind === 'existing' && reusable.some(row => uuidKey(row.evidenceId) === uuidKey(choice.evidenceId)))
     || (fresh && normalizeText(title) !== '' && standGiven && (issuedAt === '' || isIssuedAt(issuedAt))
       && (choice.kind === 'external' ? normalizeText(locator) !== '' : chosen !== undefined));
 
   const pickLocal = (candidate: EvidenceCandidate) => {
-    setChoice({ kind: 'local', localId: candidate.localId });
-    if (!title) setTitle(candidate.title ?? '');
-    if (!version) setVersion(candidate.version ?? '');
+    update({ choice: { kind: 'local', localId: candidate.localId }, ...(title ? {} : { title: candidate.title ?? '' }), ...(version ? {} : { version: candidate.version ?? '' }) });
   };
 
   const confirm = async () => {
@@ -110,7 +120,10 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
       result = await addScopeEvidence(scope.scopeId, { savedAt: expected, target: { savedAt: chosen?.savedAt ?? '', verbundSavedAt: chosen?.verbundSavedAt ?? '' } }, item.itemId, input);
     }
     setBusy(false);
-    if (result.ok) onSaved(expected, result.value);
+    if (result.ok) {
+      discard();
+      onSaved(expected, result.value);
+    }
     else setFailure(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed');
   };
 
@@ -128,7 +141,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
                 const [finding] = itemEvidenceFindings([evidence.evidenceId], scope.evidence, row => evidenceStates?.get(evidenceStateKey(scope.scopeId, row.evidenceId)));
                 return <li key={evidence.evidenceId}>
                   <Radio name={name} checked={choice?.kind === 'existing' && choice.evidenceId === evidence.evidenceId} disabled={finding.kind === 'unresolved'}
-                    onSelect={() => setChoice({ kind: 'existing', evidenceId: evidence.evidenceId })}>
+                    onSelect={() => update({ choice: { kind: 'existing', evidenceId: evidence.evidenceId } })}>
                     <EvidenceFindingView finding={finding} />
                   </Radio>
                 </li>;
@@ -138,9 +151,13 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
           <div>
             <h2 className="mb-2 text-sm font-semibold">Lokales Dokument</h2>
             {candidates === null && <p className="text-sm text-[var(--color-text-secondary)]">Dokumente werden gelesen…</p>}
-            {candidates?.length === 0 && <p className="text-sm text-[var(--color-text-secondary)]">Kein Dokument in den Informationsverbünden dieses Anwendungsbereichs</p>}
+            {candidates === 'failed' && <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-sm text-[var(--color-danger-text)]">Dokumente nicht lesbar.</p>
+              <Button variant="secondary" className={ROW_BUTTON} onClick={() => { setCandidates(null); setReads(value => value + 1); }}>Erneut lesen</Button>
+            </div>}
+            {Array.isArray(candidates) && candidates.length === 0 && <p className="text-sm text-[var(--color-text-secondary)]">Kein Dokument in den Informationsverbünden dieses Anwendungsbereichs</p>}
             {members.map(verbund => {
-              const own = (candidates ?? []).filter(candidate => candidate.verbundId === verbund.verbundId);
+              const own = listed.filter(candidate => candidate.verbundId === verbund.verbundId);
               return own.length > 0 && <div key={verbund.verbundId} className="mb-2">
                 <p className={`${META} mb-1 wrap-anywhere`}>{verbund.name}</p>
                 <ul className={`${PANEL} divide-y divide-[var(--color-border-subtle)]`}>
@@ -156,17 +173,17 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
           <div>
             <h2 className="mb-2 text-sm font-semibold">Externer Fundort</h2>
             <ul className={PANEL}>
-              <li><Radio name={name} checked={choice?.kind === 'external'} onSelect={() => setChoice({ kind: 'external' })}>
+              <li><Radio name={name} checked={choice?.kind === 'external'} onSelect={() => update({ choice: { kind: 'external' } })}>
                 <span className="font-semibold text-[var(--color-text-primary)]">Fundort als Text erfassen</span>
               </Radio></li>
             </ul>
           </div>
           {fresh && <section aria-labelledby={`${name}-angaben`} className={`${PANEL} grid gap-3 p-4 sm:grid-cols-3`}>
             <h2 id={`${name}-angaben`} className="text-base font-semibold sm:col-span-3">Angaben zum Beleg</h2>
-            <div className="sm:col-span-3"><Field label="Titel" value={title} onChange={setTitle} /></div>
-            {choice.kind === 'external' && <div className="sm:col-span-3"><Field label="Fundort" value={locator} onChange={setLocator} /></div>}
-            <Field label="Version" value={version} onChange={setVersion} />
-            <Field label="Datum" type="date" value={issuedAt} onChange={setIssuedAt} />
+            <div className="sm:col-span-3"><Field label="Titel" value={title} onChange={value => update({ title: value })} /></div>
+            {choice.kind === 'external' && <div className="sm:col-span-3"><Field label="Fundort" value={locator} onChange={value => update({ locator: value })} /></div>}
+            <Field label="Version" value={version} onChange={value => update({ version: value })} />
+            <Field label="Datum" type="date" value={issuedAt} onChange={value => update({ issuedAt: value })} />
           </section>}
         </fieldset>
         {failure && <p role="alert" className="text-sm text-[var(--color-danger-text)]">
@@ -177,7 +194,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
         <div className="flex flex-wrap gap-2">
           <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || !complete}>Beleg zuordnen</Button>
           {/* Gesperrt während des Speicherns: Ein später eintreffendes Ergebnis darf keine neu geöffnete Ansicht schließen. */}
-          <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={onClose}>Abbrechen</Button>
+          <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
         </div>
       </form>
     </div>

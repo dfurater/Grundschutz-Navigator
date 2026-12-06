@@ -160,6 +160,19 @@ it('weist die Neuzuordnung eines lokalen Belegs auf ein gelöschtes Dokument ab'
   expect(await scopeOf(store, scope.scopeId)).toEqual(now);
 });
 
+it('löst einen lokalen Beleg nach Wechsel seines Verbunds aus dem Anwendungsbereich nicht auf und weist seine Neuzuordnung ab', async () => {
+  const { store, scope, va, p1, boundary, compliance } = await fixture();
+  const added = value(await store.addScopeEvidence(scope.scopeId, local(scope, p1, va.savedAt), compliance.itemId, {
+    title: 'Profil', sourceVersion: '1.0', target: { kind: 'local-document', localId: p1.localId },
+  }));
+  const vaNow = value(await store.listVerbuende()).find(entry => entry.verbundId === va.verbundId)!;
+  value(await store.changeVerbundScope(va.verbundId, { scopeId: scope.scopeId, savedAt: added.savedAt }, null, vaNow.savedAt));
+  expect(await states(store)).toEqual([{ scopeId: scope.scopeId, evidenceId: added.evidence[0].evidenceId, resolution: { kind: 'unresolved' } }]);
+  const now = await scopeOf(store, scope.scopeId);
+  expect(await store.assignScopeEvidence(scope.scopeId, now.savedAt, boundary.itemId, added.evidence[0].evidenceId, true)).toMatchObject(code('WORKSPACE_EVIDENCE_INVALID'));
+  expect(await scopeOf(store, scope.scopeId)).toEqual(now);
+});
+
 it('transportiert Index und Zuordnungen in beiden Backups; ein Verbundbackup ohne das Belegdokument bleibt gültig', async () => {
   const { store, scope, compliance } = await fixture();
   const vb = value(await store.createVerbund('VB', await scopeOf(store, scope.scopeId)));
