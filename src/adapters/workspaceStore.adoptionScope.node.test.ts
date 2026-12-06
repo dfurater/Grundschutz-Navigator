@@ -80,8 +80,10 @@ it('schreibt Herkunftsvermerke mit dem Entwurf und weist fehlerhafte Vermerke ab
   expect(value(await store.getDraft(summary.localId))?.adoptionOrigins).toEqual({ [process]: source });
   const empty = value(await store.autosaveDraft(summary.localId, summary.savedAt, written.savedAt, { synthetic: 'ohne' }, {}));
   expect(empty).not.toHaveProperty('adoptionOrigins');
+  const stored = value(await store.getDraft(summary.localId));
   for (const invalid of [{ [process]: 'Quelle' as VerbundId }, [], null] as unknown as AdoptionOrigins[]) {
     expect(await store.autosaveDraft(summary.localId, summary.savedAt, empty.savedAt, { synthetic: 'falsch' }, invalid))
       .toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_DRAFT_INVALID' } });
+    expect(value(await store.getDraft(summary.localId))).toEqual(stored);
   }
 });
