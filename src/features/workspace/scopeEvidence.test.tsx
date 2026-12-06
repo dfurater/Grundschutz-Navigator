@@ -8,7 +8,8 @@ import type { LocalId, ScopeId, WorkspaceResult, WorkspaceScope } from '@/domain
 import type { WorkspaceStore } from '@/adapters/workspaceStore';
 import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixtures';
 import { SCOPE, VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
-import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
+import { BOUNDARY, main, openPick } from '@/test/evidencePickFixture';
+import { renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
 vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/reviewTrailFixtures')).importGateMock());
@@ -16,12 +17,6 @@ vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTr
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 
 const LOCATOR = 'DMS / ISMS / Abgrenzung / v2';
-const main = () => within(mainLandmark());
-const BOUNDARY = {
-  organization: 'Verwaltung', processCoverage: 'Netzbetrieb', infrastructure: 'Standort Nord', externalParties: 'keine',
-  interfaces: 'Portal', exclusions: 'keine', content: '', sourceLabel: 'Abgrenzung', sourceVersion: 'v1', sourceIssuedAt: '',
-  role: 'ISB', party: 'Sicherheitsorganisation',
-};
 const COMPLIANCE = {
   itemId: '01234567-aaaa-4000-8000-0123456789ab', category: 'compliance',
   details: { kind: 'legal', obligation: 'NIS2', relevance: 'hoch', priority: '1', consultedFunction: 'Recht' },
@@ -44,14 +39,6 @@ const scopeOf = async (store: WorkspaceStore, scopeId: ScopeId) => {
   if (!listed.ok) throw new Error('fixture');
   return listed.value.find(row => row.scopeId === scopeId)!;
 };
-
-/** Ansicht „Beleg zuordnen“ ohne die verborgene Editoransicht. */
-async function openPick(trigger: string) {
-  fireEvent.click(main().getByRole('button', { name: trigger }));
-  const heading = await main().findByRole('heading', { level: 1, name: 'Beleg zuordnen' });
-  await waitFor(() => expect(heading).toHaveFocus());
-  return within(heading.parentElement!);
-}
 
 it('erfasst einen externen Fundort an der Abgrenzung als passiven Text und führt den Fokus zurück', async () => {
   const scope = await readStore(async store => {
@@ -230,7 +217,7 @@ it('lässt übernommene Angaben dem gewählten Dokument folgen und behält eigen
   const verbund = { ...VERBUND, scopeId: scope.scopeId };
   const candidate = (n: number) => ({
     localId: `0000000${n}-0000-4000-8000-000000000000` as LocalId, verbundId: verbund.verbundId, savedAt: 's', verbundSavedAt: 'v',
-    rootType: 'profile' as const, title: `Profil ${n}`, version: `${n}.0`, missingStand: [],
+    rootType: 'profile' as const, title: `Profil ${n}`, version: `${n}.0`, missingStand: [], resources: [],
   });
   renderWorkspaceWithPort(fakePort({ listScopes: () => ok([scope]), listVerbuende: () => ok([verbund]), listEvidenceCandidates: () => ok([candidate(1), candidate(2)]) }), buildScopeUrl(scope.scopeId));
   const edit = await main().findByRole('button', { name: /Abgrenzung bearbeiten/ });
@@ -251,7 +238,7 @@ it('vergleicht übernommene Angaben mit dem übernommenen Wert, auch wenn das Do
   let renamed = '';
   const candidate = (n: number) => ({
     localId: `0000000${n}-0000-4000-8000-000000000000` as LocalId, verbundId: verbund.verbundId, savedAt: 's', verbundSavedAt: 'v',
-    rootType: 'profile' as const, title: `Profil ${n}${n === 1 ? renamed : ''}`, version: `${n}.0`, missingStand: [],
+    rootType: 'profile' as const, title: `Profil ${n}${n === 1 ? renamed : ''}`, version: `${n}.0`, missingStand: [], resources: [],
   });
   const view = renderWorkspaceWithPort(fakePort({ listScopes: () => ok([scope]), listVerbuende: () => ok([verbund]), listEvidenceCandidates: () => ok([candidate(1), candidate(2)]) }), buildScopeUrl(scope.scopeId));
   const edit = await main().findByRole('button', { name: /Abgrenzung bearbeiten/ });

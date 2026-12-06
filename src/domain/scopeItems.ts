@@ -59,7 +59,7 @@ function closed(value: unknown, required: readonly string[], optional: readonly 
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 }
-function isUuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
+export function isUuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
 /** Identität einer UUID unabhängig von der Schreibweise (RFC 9562 §4: Vergleich ohne Groß-/Kleinschreibung). */
 export function uuidKey(id: string): string { return id.toLowerCase(); }
 /** Gespeicherter Text ist getrimmt und NFC-normalisiert; leer nur, wo das Feld leer sein darf. */

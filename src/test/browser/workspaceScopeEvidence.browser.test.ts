@@ -15,11 +15,13 @@ const SECRET = 'EVIDENCE_TITLE_SENTINEL';
 const bytes = (text: string) => new TextEncoder().encode(text);
 const code = (expected: string) => ({ ok: false, diagnostic: { code: expected } });
 
-async function oscal(rootType: OscalRootKey, title: string, lastModified = '2026-11-12T10:41:00Z') {
+async function oscal(rootType: OscalRootKey, title: string, lastModified = '2026-11-12T10:41:00Z', resources?: readonly { uuid: string; title: string }[]) {
   const source = makeSchemaValidOscalDocument(rootType, '1.1.3');
-  const metadata = (source[rootType] as { metadata: Record<string, unknown> }).metadata;
+  const body = source[rootType] as { metadata: Record<string, unknown>; 'back-matter'?: unknown };
+  const metadata = body.metadata;
   metadata.title = title;
   metadata['last-modified'] = lastModified;
+  if (resources) body['back-matter'] = { resources };
   const result = await importClass2OscalDocument(bytes(JSON.stringify(source)), { trustClass: 'class-2-local-user' });
   if (!result.ok) throw new Error(result.diagnostic.code);
   return result.document;
@@ -93,7 +95,7 @@ it('bindet ein lokales Profile, meldet Änderung als überholt, übernimmt den S
   expect(await store.refreshScopeEvidence(scope.scopeId, { savedAt: added.savedAt, target: { ...stale.resolution.expected, savedAt: p1.savedAt } }, row.evidenceId)).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
   const refreshed = value(await store.refreshScopeEvidence(scope.scopeId, { savedAt: added.savedAt, target: stale.resolution.expected }, row.evidenceId));
   expect(refreshed.evidence[0]).toMatchObject({ evidenceId: row.evidenceId, recordedAt: row.recordedAt, sourceVersion: '1.0', target: { stand: { lastModified: '2026-11-14T09:12:00Z' } } });
-  expect((await states(store))[0].resolution).toEqual({ kind: 'current', title: 'P1_CHANGED' });
+  expect((await states(store))[0].resolution).toEqual({ kind: 'current', title: 'P1_CHANGED', expected: stale.resolution.expected });
 
   value(await store.deleteDocument(p1.localId));
   expect((await states(store))[0].resolution).toEqual({ kind: 'unresolved' });
@@ -158,6 +160,59 @@ it('weist die Neuzuordnung eines lokalen Belegs auf ein gelöschtes Dokument ab'
   const now = await scopeOf(store, scope.scopeId);
   expect(await store.assignScopeEvidence(scope.scopeId, now.savedAt, boundary.itemId, added.evidence[0].evidenceId, true)).toMatchObject(code('WORKSPACE_EVIDENCE_TARGET_MISSING'));
   expect(await scopeOf(store, scope.scopeId)).toEqual(now);
+});
+
+it('ordnet einen vorhandenen lokalen Beleg nur unter unveränderten Stempeln von Zieldokument und Verbund erneut zu', async () => {
+  const { store, scope, va, p1, boundary, compliance } = await fixture();
+  const added = value(await store.addScopeEvidence(scope.scopeId, local(scope, p1, va.savedAt), compliance.itemId, {
+    title: 'Profil', sourceVersion: '1.0', target: { kind: 'local-document', localId: p1.localId },
+  }));
+  const evidenceId = added.evidence[0].evidenceId;
+  const [read] = await states(store);
+  if (read.resolution.kind !== 'current') throw new Error('fixture');
+  const seen = read.resolution.expected;
+  expect(seen).toEqual({ savedAt: p1.savedAt, verbundSavedAt: va.savedAt });
+
+  // Geändertes Zieldokument nach der Wahl: Konflikt, keine Teiländerung.
+  const changed = value(await store.saveDocument(p1.localId, p1.savedAt, null, await oscal('profile', 'P1_CHANGED', '2026-11-14T09:12:00Z')));
+  let before = value(await store.exportBackup());
+  expect(await store.assignScopeEvidence(scope.scopeId, added.savedAt, boundary.itemId, evidenceId, true, seen)).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
+  expect(await store.assignScopeEvidence(scope.scopeId, added.savedAt, boundary.itemId, evidenceId, true)).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
+  expect(value(await store.exportBackup())).toBe(before);
+
+  // Ein bewusst als überholt gewählter Beleg ist unter den bei der Wahl gelesenen Stempeln zuordenbar …
+  const [stale] = await states(store);
+  if (stale.resolution.kind !== 'stale') throw new Error('fixture');
+  expect(stale.resolution.expected.savedAt).toBe(changed.savedAt);
+  // … aber nicht mehr, sobald sich der Verbund danach erneut ändert.
+  const vaChanged = value(await store.listVerbuende()).find(row => row.verbundId === va.verbundId)!;
+  value(await store.renameVerbund(va.verbundId, 'VA neu', { savedAt: vaChanged.savedAt, scope: { scopeId: scope.scopeId, savedAt: added.savedAt } }));
+  before = value(await store.exportBackup());
+  expect(await store.assignScopeEvidence(scope.scopeId, added.savedAt, boundary.itemId, evidenceId, true, stale.resolution.expected)).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
+  expect(value(await store.exportBackup())).toBe(before);
+
+  const [again] = await states(store);
+  if (again.resolution.kind !== 'stale') throw new Error('fixture');
+  const assigned = value(await store.assignScopeEvidence(scope.scopeId, added.savedAt, boundary.itemId, evidenceId, true, again.resolution.expected));
+  expect(assigned.items.find(item => item.itemId === boundary.itemId)?.evidenceIds).toEqual([evidenceId]);
+});
+
+it('listet Ressourcen aus back-matter als wählbar und bindet eine einzelne davon', async () => {
+  const { store, scope, va, compliance } = await fixture();
+  const [annexA, annexB] = [crypto.randomUUID(), crypto.randomUUID()];
+  const document = value(await store.addDocument(va.verbundId, await oscal('profile', 'MIT_ANLAGEN', undefined, [
+    { uuid: annexA, title: 'Anlage A' }, { uuid: annexB, title: 'Anlage B' },
+  ])));
+  const vaNow = value(await store.listVerbuende()).find(row => row.verbundId === va.verbundId)!;
+  const now = await scopeOf(store, scope.scopeId);
+  const candidate = value(await store.listEvidenceCandidates(scope.scopeId)).find(row => row.localId === document.localId)!;
+  expect(candidate.resources).toEqual([{ uuid: annexA, title: 'Anlage A' }, { uuid: annexB, title: 'Anlage B' }]);
+
+  const added = value(await store.addScopeEvidence(scope.scopeId, local(now, document, vaNow.savedAt), compliance.itemId, {
+    title: 'Anlage B', sourceVersion: '1', target: { kind: 'local-document', localId: document.localId, resourceUuid: annexB },
+  }));
+  expect(added.evidence[0].target).toMatchObject({ kind: 'local-document', localId: document.localId, resourceUuid: annexB });
+  expect((await states(store))[0].resolution).toMatchObject({ kind: 'current', title: 'MIT_ANLAGEN', resource: 'Anlage B' });
 });
 
 it('löst einen lokalen Beleg nach Wechsel seines Verbunds aus dem Anwendungsbereich nicht auf und weist seine Neuzuordnung ab', async () => {

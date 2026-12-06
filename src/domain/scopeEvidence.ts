@@ -53,26 +53,44 @@ export interface EvidenceCandidate {
   readonly version?: string;
   readonly lastModified?: string;
   readonly missingStand: readonly string[];
+  /** Genau einmal vorhandene Ressourcen unter `back-matter/resources` mit UUID-Form, optional wählbar. */
+  readonly resources: readonly { readonly uuid: string; readonly title?: string }[];
 }
 
-/** Aufgelöster Stand eines lokalen Ziels, gelesen im Speicher. */
+type TargetExpectation = NonNullable<ScopeEvidenceExpectation['target']>;
+
+/**
+ * Aufgelöster Stand eines lokalen Ziels, gelesen im Speicher. `expected` sind die gelesenen Vergleichswerte von Dokument und
+ * Verbund für „Stand übernehmen“ und eine erneute Zuordnung; `resource` ist der Titel der gebundenen Ressource.
+ */
 export type LocalEvidenceResolution =
-  | { readonly kind: 'current'; readonly title?: string }
-  /** `expected` sind die gelesenen Vergleichswerte von Dokument und Verbund für „Stand übernehmen“. */
-  | { readonly kind: 'stale'; readonly title?: string; readonly current?: DocumentStamp; readonly expected: NonNullable<ScopeEvidenceExpectation['target']> }
+  | { readonly kind: 'current'; readonly title?: string; readonly resource?: string; readonly expected: TargetExpectation }
+  | { readonly kind: 'stale'; readonly title?: string; readonly resource?: string; readonly current?: DocumentStamp; readonly expected: TargetExpectation }
   | { readonly kind: 'unresolved' };
 
 export type EvidenceFinding =
   | { readonly kind: 'orphan'; readonly evidenceId: string }
   | { readonly kind: 'unresolved'; readonly evidence: ScopeEvidence }
-  | { readonly kind: 'stale'; readonly evidence: ScopeEvidence; readonly title?: string; readonly current?: DocumentStamp; readonly expected: NonNullable<ScopeEvidenceExpectation['target']> }
+  | { readonly kind: 'stale'; readonly evidence: ScopeEvidence; readonly title?: string; readonly resource?: string; readonly current?: DocumentStamp; readonly expected: TargetExpectation }
   | { readonly kind: 'external'; readonly evidence: ScopeEvidence }
-  | { readonly kind: 'local'; readonly evidence: ScopeEvidence; readonly title?: string }
+  | { readonly kind: 'local'; readonly evidence: ScopeEvidence; readonly title?: string; readonly resource?: string; readonly expected: TargetExpectation }
   /** Der Stand des lokalen Ziels ist noch nicht gelesen. */
   | { readonly kind: 'pending'; readonly evidence: ScopeEvidence };
 
-/** Auswahl der Ansicht „Beleg zuordnen“. */
-export type EvidencePickChoice = { readonly kind: 'existing'; readonly evidenceId: string } | { readonly kind: 'local'; readonly localId: string } | { readonly kind: 'external' };
+/**
+ * Auswahl der Ansicht „Beleg zuordnen“ mit den bei der Wahl gelesenen Vergleichswerten von Anwendungsbereich und, bei lokalem
+ * Ziel, Dokument und Verbund. Gespeichert wird nur unter diesen Werten; weichen die aktuellen ab, gilt die Auswahl als aufgehoben.
+ */
+export type EvidencePickChoice = (
+  | { readonly kind: 'existing'; readonly evidenceId: string }
+  | { readonly kind: 'local'; readonly localId: string; readonly resourceUuid?: string }
+  | { readonly kind: 'external' }
+) & { readonly expected: ScopeEvidenceExpectation };
+
+/** Gleiche Vergleichswerte von Anwendungsbereich und gegebenenfalls Zieldokument und Verbund. */
+export function sameExpectation(a: ScopeEvidenceExpectation, b: ScopeEvidenceExpectation): boolean {
+  return a.savedAt === b.savedAt && a.target?.savedAt === b.target?.savedAt && a.target?.verbundSavedAt === b.target?.verbundSavedAt;
+}
 
 /** Offene Eingabe der Ansicht „Beleg zuordnen“ eines Eintrags. */
 export interface EvidencePickDraft {

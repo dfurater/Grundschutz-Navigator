@@ -101,6 +101,9 @@ export function EvidenceFindingView({ finding }: Readonly<{ finding: EvidenceFin
           {finding.kind === 'local' && finding.title ? `${finding.title} · ` : ''}<Stand stamp={target.stand} />
           {finding.kind === 'unresolved' ? ' · Belegziel nicht auflösbar' : ''}
         </Line>
+        {target.resourceUuid !== undefined && <Line term="Ressource">
+          {(finding.kind === 'local' || finding.kind === 'stale') && finding.resource ? finding.resource : <span className="font-mono text-xs">{target.resourceUuid}</span>}
+        </Line>}
         {finding.kind === 'stale' && finding.current && <Line term="Aktuelle Quelle"><Stand stamp={finding.current} /></Line>}
       </>}
     </div>

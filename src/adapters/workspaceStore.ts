@@ -25,7 +25,7 @@ import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, normalizeText, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
 import { validScopeEvidence, type LocalEvidenceResolution, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput, type ScopeEvidenceTarget, type EvidenceCandidate } from '@/domain/scopeEvidence';
-import { normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import { readSspValue } from '@/domain/sspAuthoring';
 import { validAdoptionOrigins, validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
@@ -126,11 +126,23 @@ function scopeItemOf(scope: WorkspaceScope, itemId: string): ScopeItem {
   return item;
 }
 
-/** Genau eine Ressource mit dieser UUID unter `back-matter/resources` des Dokuments. */
-function hasOneResource(document: WorkspaceEnvelope, resourceUuid: string): boolean {
+function resourcesOf(document: WorkspaceEnvelope): JsonObject[] {
   const backMatter = documentBody(document.source, document.rootType)?.['back-matter'];
-  const resources = readArray(isJsonObject(backMatter) ? backMatter.resources : undefined);
-  return resources.filter(entry => isJsonObject(entry) && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(resourceUuid)).length === 1;
+  return readArray(isJsonObject(backMatter) ? backMatter.resources : undefined).filter(isJsonObject);
+}
+
+/** Genau eine Ressource mit dieser UUID unter `back-matter/resources` des Dokuments. */
+function oneResource(document: WorkspaceEnvelope, resourceUuid: string): JsonObject | undefined {
+  return onlyMatch(resourcesOf(document).filter(entry => typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(resourceUuid)));
+}
+
+function hasOneResource(document: WorkspaceEnvelope, resourceUuid: string): boolean { return oneResource(document, resourceUuid) !== undefined; }
+
+/** Als Beleg wählbare Ressourcen: UUID-Form und genau einmal vorhanden. */
+function selectableResources(document: WorkspaceEnvelope): EvidenceCandidate['resources'] {
+  return resourcesOf(document)
+    .filter((entry): entry is JsonObject & { uuid: string } => isUuid(entry.uuid) && hasOneResource(document, entry.uuid))
+    .map(entry => ({ uuid: entry.uuid, ...(typeof entry.title === 'string' ? { title: entry.title } : {}) }));
 }
 
 function approvalMatches(action: JsonObject, approval: ReviewApprovalRequest): boolean {
@@ -436,9 +448,10 @@ export class WorkspaceStore {
     const current = await this.currentStand(document, target.stand, hashed);
     if (!current.ok) return current;
     const title = packageTitle(document);
-    const named = title === undefined ? {} : { title };
-    if (current.value && 'contentHash' in current.value && sameStand(target.stand, current.value)) return { ok: true, value: { kind: 'current', ...named } };
+    const resource = target.resourceUuid === undefined ? undefined : oneResource(document, target.resourceUuid)?.title;
+    const named = { ...(title === undefined ? {} : { title }), ...(typeof resource === 'string' ? { resource } : {}) };
     const expected = { savedAt: document.savedAt, verbundSavedAt: verbund.savedAt };
+    if (current.value && 'contentHash' in current.value && sameStand(target.stand, current.value)) return { ok: true, value: { kind: 'current', ...named, expected } };
     return { ok: true, value: { kind: 'stale', ...named, ...(current.value ? { current: current.value } : {}), expected } };
   }
 
@@ -457,6 +470,7 @@ export class WorkspaceStore {
             ...(typeof metadata.version === 'string' ? { version: metadata.version } : {}),
             ...(typeof metadata['last-modified'] === 'string' ? { lastModified: metadata['last-modified'] } : {}),
             missingStand: missingStandFields(document),
+            resources: selectableResources(document),
           });
         });
       }
@@ -529,9 +543,10 @@ export class WorkspaceStore {
 
   /**
    * Ordnet eine vorhandene Indexzeile einem Eintrag zu oder entzieht sie ihm, unter CAS auf `savedAt` des Bereichs. Neue
-   * Zuordnungen verlangen eine vorhandene Zeile mit erreichbarem Ziel im Anwendungsbereich; entzogen werden darf auch eine verwaiste Referenz.
+   * Zuordnungen verlangen eine vorhandene Zeile mit erreichbarem Ziel im Anwendungsbereich, bei lokalem Ziel zusätzlich
+   * unveränderte Vergleichswerte `target` von Zieldokument und Verbund; entzogen werden darf auch eine verwaiste Referenz.
    */
-  assignScopeEvidence(scopeId: ScopeId, expectedSavedAt: string, itemId: string, evidenceId: string, assigned: boolean): Promise<WorkspaceResult<WorkspaceScope>> {
+  assignScopeEvidence(scopeId: ScopeId, expectedSavedAt: string, itemId: string, evidenceId: string, assigned: boolean, target?: ScopeEvidenceExpectation['target']): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const item = scopeItemOf(scope, itemId);
@@ -548,6 +563,7 @@ export class WorkspaceStore {
           if (!document) reject('WORKSPACE_EVIDENCE_TARGET_MISSING');
           const verbund = await this.verbuende.get(document.verbundId);
           if (verbund?.scopeId !== scopeId || (resourceUuid !== undefined && !hasOneResource(document, resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
+          if (document.savedAt !== target?.savedAt || verbund.savedAt !== target.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
         }
         evidenceIds = [...item.evidenceIds, evidence.evidenceId];
       }

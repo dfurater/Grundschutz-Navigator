@@ -47,14 +47,14 @@ describe('validScopeEvidence', () => {
 describe('Belegbefunde und Listenlabel', () => {
   const index = [external, local, { ...external, evidenceId: ID(5), unavailableReason: 'Archiv gelöscht' }];
   const findings = (ids: readonly string[], kind?: 'current' | 'stale' | 'unresolved') => itemEvidenceFindings(ids, index, () => {
-    if (kind === 'stale') return { kind, expected: { savedAt: 'a', verbundSavedAt: 'b' } };
+    if (kind === 'stale' || kind === 'current') return { kind, expected: { savedAt: 'a', verbundSavedAt: 'b' } };
     return kind && { kind };
   });
 
   it('leitet verwaist, verloren, ausstehend, aktuell und überholt ab', () => {
     expect(findings([ID(9), ID(5)]).map(row => row.kind)).toEqual(['orphan', 'unresolved']);
     expect(findings([ID(2)]).map(row => row.kind)).toEqual(['pending']);
-    expect(findings([ID(2)], 'current')).toEqual([{ kind: 'local', evidence: local }]);
+    expect(findings([ID(2)], 'current')).toEqual([{ kind: 'local', evidence: local, expected: { savedAt: 'a', verbundSavedAt: 'b' } }]);
     expect(findings([ID(2)], 'stale')[0]).toMatchObject({ kind: 'stale', evidence: local });
     expect(findings([ID(2)], 'unresolved')[0].kind).toBe('unresolved');
   });
