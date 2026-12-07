@@ -40,7 +40,8 @@ interface ScopeItemOf<C extends ScopeItemCategory> {
   readonly details: ScopeItemDetails<C>;
   readonly source?: NonNullable<ScopeBoundaryItem['source']>;
   readonly responsibility?: NonNullable<ScopeBoundaryItem['responsibility']>;
-  readonly evidenceIds: readonly [];
+  /** Zugeordnete Zeilen des Belegindexes; eine ID ohne Indexzeile ist eine verwaiste Referenz. */
+  readonly evidenceIds: readonly string[];
   readonly conflictsWith: readonly string[];
   /** Ersetzte Einträge derselben Kategorie; ein ersetzter Eintrag ist nicht mehr aktiv. */
   readonly supersedes: readonly string[];
@@ -58,14 +59,15 @@ function closed(value: unknown, required: readonly string[], optional: readonly 
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 }
-function isUuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
+export function isUuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
 /** Identität einer UUID unabhängig von der Schreibweise (RFC 9562 §4: Vergleich ohne Groß-/Kleinschreibung). */
 export function uuidKey(id: string): string { return id.toLowerCase(); }
 /** Gespeicherter Text ist getrimmt und NFC-normalisiert; leer nur, wo das Feld leer sein darf. */
 export function isNormalizedText(value: unknown, allowEmpty = true): value is string {
   return typeof value === 'string' && value === normalizeText(value) && (allowEmpty || value !== '');
 }
-function uuidSet(value: unknown): boolean {
+/** Liste eindeutiger UUIDs ohne Rücksicht auf die Schreibweise. */
+export function uuidSet(value: unknown): boolean {
   return Array.isArray(value) && value.every(isUuid) && new Set(value.map(uuidKey)).size === value.length;
 }
 
@@ -105,7 +107,7 @@ export function validScopeItem(value: unknown): value is ScopeContextItem {
     && (value.content === undefined || isNormalizedText(value.content, false))
     && validDetails(category as ScopeItemCategory, value.details)
     && validItemSource(value.source) && validItemResponsibility(value.responsibility)
-    && Array.isArray(value.evidenceIds) && value.evidenceIds.length === 0
+    && uuidSet(value.evidenceIds)
     && uuidSet(value.conflictsWith) && uuidSet(value.supersedes)
     && (value.reviewDueAt === undefined || isIssuedAt(value.reviewDueAt));
 }

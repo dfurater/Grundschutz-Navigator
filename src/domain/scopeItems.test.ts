@@ -43,17 +43,19 @@ describe('validScopeItem', () => {
     expect(validScopeItem(item(category, { details: { [first]: ' nicht getrimmt' } }))).toBe(false);
   });
 
-  it('lehnt unbekannte Kategorie, die Abgrenzung, Nicht-UUID, falsche Typen, Belege und Fremdfelder ab', () => {
+  it('lehnt unbekannte Kategorie, die Abgrenzung, Nicht-UUID, falsche Typen, doppelte Belege und Fremdfelder ab', () => {
     const invalid = [
       item('context', { category: 'risk' }), item('context', { category: 'scope' }), item('context', { category: 'toString' }),
       item('context', { itemId: 'nicht-uuid' }), item('context', { content: '' }), item('context', { content: 3 }),
       item('context', { details: null }), item('context', { details: [] }), item('context', { conflictsWith: ['x'] }),
-      item('context', { supersedes: [ID(2), ID(2)] }), item('context', { supersedes: 'x' }), item('context', { evidenceIds: [ID(2)] }),
+      item('context', { supersedes: [ID(2), ID(2)] }), item('context', { supersedes: 'x' }), item('context', { evidenceIds: [ID(2), ID(2).toUpperCase()] }), item('context', { evidenceIds: ['x'] }),
       item('context', { reviewDueAt: '2027-02-30' }), item('context', { source: { label: 'Register', issuedAt: '01.11.2026' } }),
       item('context', { source: { label: 'Register', version: '' } }), item('context', { responsibility: { role: 'ISB' } }),
       item('context', { extra: true }), null, [], 'context',
     ];
     for (const value of invalid) expect(validScopeItem(value)).toBe(false);
+    // Eine ID ohne Indexzeile ist eine zulässige verwaiste Referenz.
+    expect(validScopeItem(item('context', { evidenceIds: [ID(2)] }))).toBe(true);
     expect(validScopeItem({ itemId: ID(1), category: 'roles', details: FULL.roles, evidenceIds: [], conflictsWith: [], supersedes: [] })).toBe(true);
   });
 

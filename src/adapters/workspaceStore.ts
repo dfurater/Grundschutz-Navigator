@@ -23,13 +23,14 @@ import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspace
 import { announceWorkspaceChange } from '@/adapters/workspaceChangeSignal';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
-import { boundaryItem, buildScopeBoundary, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
-import { normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { boundaryItem, buildScopeBoundary, normalizeText, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
+import { validScopeEvidence, type LocalEvidenceResolution, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput, type ScopeEvidenceTarget, type EvidenceCandidate } from '@/domain/scopeEvidence';
+import { isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import { readSspValue } from '@/domain/sspAuthoring';
 import { validAdoptionOrigins, validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
-import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
+import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, sameStand, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
 import { documentBody } from '@/domain/documentContent';
 import { isJsonObject, readArray, type JsonObject } from '@/domain/jsonGuards';
 import { hasSspTargetDeletion, sspDeletionBlocked } from '@/domain/sspTargetDeletion';
@@ -53,7 +54,7 @@ export const WORKSPACE_SCHEMA_V3 = Object.freeze({
   workspaceMeta: 'id',
 });
 
-/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items` and v8 only the optional `adoptionOrigins` field of `drafts`. */
+/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts` and v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds`. */
 export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
 
 export const WORKSPACE_SCHEMA_V1 = Object.freeze({
@@ -117,6 +118,35 @@ export interface ReviewDecisionRequest {
 
 /** Einziger Treffer einer Suche; mehrdeutige Treffer gelten als nicht aufgelöst. */
 function onlyMatch<T>(rows: readonly T[]): T | undefined { return rows.length === 1 ? rows[0] : undefined; }
+
+/** Der Eintrag eines Bereichs über seine `itemId` ohne Rücksicht auf die Schreibweise. */
+function scopeItemOf(scope: WorkspaceScope, itemId: string): ScopeItem {
+  const item = scope.items.find(row => uuidKey(row.itemId) === uuidKey(itemId));
+  if (!item) reject('WORKSPACE_SCOPE_INVALID');
+  return item;
+}
+
+function resourcesOf(document: WorkspaceEnvelope): JsonObject[] {
+  const backMatter = documentBody(document.source, document.rootType)?.['back-matter'];
+  return readArray(isJsonObject(backMatter) ? backMatter.resources : undefined).filter(isJsonObject);
+}
+
+/** Genau eine Ressource mit dieser UUID unter `back-matter/resources` des Dokuments. */
+function oneResource(document: WorkspaceEnvelope, resourceUuid: string): JsonObject | undefined {
+  return onlyMatch(resourcesOf(document).filter(entry => typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(resourceUuid)));
+}
+
+function hasOneResource(document: WorkspaceEnvelope, resourceUuid: string): boolean { return oneResource(document, resourceUuid) !== undefined; }
+
+/** Als Beleg wählbare Ressourcen: UUID-Form und genau einmal vorhanden; ein Durchlauf zählt die Schlüssel. */
+function selectableResources(document: WorkspaceEnvelope): EvidenceCandidate['resources'] {
+  const resources = resourcesOf(document);
+  const counts = new Map<string, number>();
+  for (const { uuid } of resources) if (typeof uuid === 'string') counts.set(uuidKey(uuid), (counts.get(uuidKey(uuid)) ?? 0) + 1);
+  return resources
+    .filter((entry): entry is JsonObject & { uuid: string } => isUuid(entry.uuid) && counts.get(uuidKey(entry.uuid)) === 1)
+    .map(entry => ({ uuid: entry.uuid, ...(typeof entry.title === 'string' ? { title: entry.title } : {}) }));
+}
 
 function approvalMatches(action: JsonObject, approval: ReviewApprovalRequest): boolean {
   if (action.type !== REVIEW_ACTION_TYPE_APPROVED || action.system !== REVIEW_ACTIONS_SYSTEM) return false;
@@ -217,7 +247,7 @@ export class WorkspaceStore {
   /** Declared steps share one atomic versionchange transaction. */
   private static declareVersions(db: Dexie): void {
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
-    for (const version of [2, 3, 4, 5, 6, 7, STORAGE_SCHEMA_VERSION]) {
+    for (const version of [2, 3, 4, 5, 6, 7, 8, STORAGE_SCHEMA_VERSION]) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {
         try { await migrateWorkspaceStorage(transaction, version - 1, version); }
         catch { reject('WORKSPACE_MIGRATION_FAILED'); }
@@ -322,7 +352,7 @@ export class WorkspaceStore {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const current = boundaryItem(scope.items);
-      const item = buildScopeBoundary(current?.itemId ?? crypto.randomUUID(), input);
+      const item = buildScopeBoundary(current?.itemId ?? crypto.randomUUID(), input, current?.evidenceIds);
       if (!item) reject('WORKSPACE_SCOPE_INVALID');
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [item, ...scope.items], stamp);
     });
@@ -339,8 +369,9 @@ export class WorkspaceStore {
       if (!validScopeItem(normalized)) reject('WORKSPACE_SCOPE_INVALID');
       const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
       if (current && current.category !== normalized.category) reject('WORKSPACE_SCOPE_INVALID');
-      // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags.
-      const item = await this.resolvedProcess(scopeId, current, current ? { ...normalized, itemId: current.itemId } : normalized);
+      // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags; Belegzuordnungen ändern nur die Beleg-Writer.
+      const stored = current ? { ...normalized, itemId: current.itemId, evidenceIds: current.evidenceIds } : { ...normalized, evidenceIds: [] };
+      const item = await this.resolvedProcess(scopeId, current, stored);
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
     });
   }
@@ -379,11 +410,204 @@ export class WorkspaceStore {
     return isJsonObject(component) ? { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: component.uuid as string } : undefined;
   }
 
-  private async putScopeItems(scope: WorkspaceScope, items: readonly ScopeItem[], stamp: string): Promise<WorkspaceScope> {
-    const updated: WorkspaceScope = { ...writtenRow(scope), items, savedAt: stamp };
+  private async putScopeItems(scope: WorkspaceScope, items: readonly ScopeItem[], stamp: string, evidence = scope.evidence): Promise<WorkspaceScope> {
+    const updated: WorkspaceScope = { ...writtenRow(scope), items, evidence, savedAt: stamp };
     if (!validWorkspaceScope(updated)) reject('WORKSPACE_SCOPE_INVALID');
     await this.scopes.put(updated);
     return updated;
+  }
+
+  /**
+   * Stand jedes lokalen Belegs aller Anwendungsbereiche. Ein fehlendes Dokument, ein Dokument eines Verbunds außerhalb des
+   * Anwendungsbereichs oder eine nicht genau einmal vorhandene Ressource ist nicht auflösbar; der Content-Hash entsteht im Worker nur bei gleichem Stempel wie beim Anforderungspaket.
+   */
+  async listScopeEvidence(): Promise<WorkspaceResult<{ scopeId: ScopeId; evidenceId: string; target: ScopeEvidenceTarget; resolution: LocalEvidenceResolution }[]>> {
+    try {
+      const listed = await this.read(['methodikScopes'], () => this.scopes.toArray());
+      if (!listed.ok) return listed;
+      const rows: { scopeId: ScopeId; evidenceId: string; target: ScopeEvidenceTarget; resolution: LocalEvidenceResolution }[] = [];
+      // Je Ziel eine eigene Lesung: Höchstens eine Quelle ist zugleich im Speicher. Derselbe Dokumentstand wird je Lauf einmal gehasht.
+      const hashed = new Map<string, WorkspaceResult<DocumentSnapshot>>();
+      for (const scope of listed.value) {
+        for (const { evidenceId, target } of scope.evidence) {
+          if (target.kind !== 'local-document') continue;
+          const resolution = await this.localEvidenceResolution(scope.scopeId, target, hashed);
+          if (!resolution.ok) return resolution;
+          rows.push({ scopeId: scope.scopeId, evidenceId, target, resolution: resolution.value });
+        }
+      }
+      return { ok: true, value: rows };
+    } catch (error) { return failure(error); }
+  }
+
+  private async localEvidenceResolution(scopeId: ScopeId, target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>, hashed: Map<string, WorkspaceResult<DocumentSnapshot>>): Promise<WorkspaceResult<LocalEvidenceResolution>> {
+    const read = await this.read(['documents', 'verbuende'], async () => {
+      const document = await this.documents.get(target.localId);
+      return { document, verbund: document && await this.verbuende.get(document.verbundId) };
+    });
+    if (!read.ok) return read;
+    const { document, verbund } = read.value;
+    if (!document || verbund?.scopeId !== scopeId || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) return { ok: true, value: { kind: 'unresolved' } };
+    const current = await this.currentStand(document, target.stand, hashed);
+    if (!current.ok) return current;
+    const title = packageTitle(document);
+    const resource = target.resourceUuid === undefined ? undefined : oneResource(document, target.resourceUuid)?.title;
+    const named = { ...(title === undefined ? {} : { title }), ...(typeof resource === 'string' ? { resource } : {}) };
+    const expected = { savedAt: document.savedAt, verbundSavedAt: verbund.savedAt };
+    if (current.value && 'contentHash' in current.value && sameStand(target.stand, current.value)) return { ok: true, value: { kind: 'current', ...named, expected } };
+    return { ok: true, value: { kind: 'stale', ...named, ...(current.value ? { current: current.value } : {}), expected } };
+  }
+
+  /** Gespeicherte Dokumente der Verbünde dieses Anwendungsbereichs als Belegkandidaten mit Stempelangaben und Vergleichswerten; liest nichts außerhalb. */
+  listEvidenceCandidates(scopeId: ScopeId): Promise<WorkspaceResult<EvidenceCandidate[]>> {
+    return this.read(['verbuende', 'documents'], async () => {
+      const candidates: EvidenceCandidate[] = [];
+      for (const verbund of await this.verbuende.filter(row => row.scopeId === scopeId).toArray()) {
+        await this.documents.where('verbundId').equals(verbund.verbundId).each(document => {
+          const stamp = documentBody(document.source, document.rootType)?.metadata;
+          const metadata = isJsonObject(stamp) ? stamp : {};
+          const title = packageTitle(document);
+          candidates.push({
+            localId: document.localId, verbundId: verbund.verbundId, savedAt: document.savedAt, verbundSavedAt: verbund.savedAt, rootType: document.rootType,
+            ...(title === undefined ? {} : { title }),
+            ...(typeof metadata.version === 'string' ? { version: metadata.version } : {}),
+            ...(typeof metadata['last-modified'] === 'string' ? { lastModified: metadata['last-modified'] } : {}),
+            missingStand: missingStandFields(document),
+            resources: selectableResources(document),
+          });
+        });
+      }
+      return candidates;
+    });
+  }
+
+  /** Aktueller Stand eines Dokuments gegenüber einem gebundenen: vollständig bei gleichem Stempel, sonst nur sein Stempel. */
+  private async currentStand(document: WorkspaceEnvelope, bound: DocumentSnapshot, hashed: Map<string, WorkspaceResult<DocumentSnapshot>>): Promise<WorkspaceResult<DocumentSnapshot | ReturnType<typeof documentStamp>>> {
+    const stamp = documentStamp(document.source, document.rootType);
+    if (!stamp || !sameStamp(stamp, bound)) return { ok: true, value: stamp };
+    const key = `${document.localId}\u0000${document.savedAt}`;
+    const known = hashed.get(key);
+    if (known) return known;
+    const work = await reviewTrailInWorker({ source: document.source, rootType: document.rootType, previous: null, baseSequence: null, diff: false });
+    const result: WorkspaceResult<DocumentSnapshot> = work.ok ? { ok: true, value: work.value.snapshot } : work;
+    hashed.set(key, result);
+    return result;
+  }
+
+  /**
+   * Zieldokument einer neuen lokalen Bindung unter den Vergleichswerten: Dokument und Verbund unverändert (sonst Konflikt, auch nach
+   * einer Löschung), Verbund im Anwendungsbereich, vollständiger Stempel und gegebenenfalls genau eine Ressource.
+   */
+  private async evidenceTarget(scopeId: ScopeId, expected: ScopeEvidenceExpectation, localId: LocalId, resourceUuid?: string): Promise<WorkspaceEnvelope> {
+    const document = await this.documents.get(localId);
+    if (!expected.target || document?.savedAt !== expected.target.savedAt) reject('WORKSPACE_SAVE_CONFLICT');
+    const verbund = await this.verbuende.get(document.verbundId);
+    if (verbund?.savedAt !== expected.target.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
+    if (verbund.scopeId !== scopeId || (resourceUuid !== undefined && !hasOneResource(document, resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
+    if (missingStandFields(document).length > 0) reject('WORKSPACE_EVIDENCE_STAND_INCOMPLETE');
+    return document;
+  }
+
+  /** Stand des Zieldokuments aus dem Worker; die Schreibtransaktion prüft danach dieselben Vergleichswerte erneut. */
+  private async evidenceStand(scopeId: ScopeId, expected: ScopeEvidenceExpectation, localId: LocalId, resourceUuid?: string): Promise<WorkspaceResult<DocumentSnapshot>> {
+    const read = await this.read(['verbuende', 'documents'], () => this.evidenceTarget(scopeId, expected, localId, resourceUuid));
+    if (!read.ok) return read;
+    const work = await reviewTrailInWorker({ source: read.value.source, rootType: read.value.rootType, previous: null, baseSequence: null, diff: false });
+    return work.ok ? { ok: true, value: work.value.snapshot } : work;
+  }
+
+  /**
+   * Legt eine Belegindexzeile an und ordnet sie dem Eintrag zu, in einer Transaktion unter CAS auf `savedAt` des Bereichs, bei
+   * lokalem Ziel auch auf Zieldokument und dessen Verbund. Ein externer Fundort bleibt passiver Text.
+   */
+  async addScopeEvidence(scopeId: ScopeId, expected: ScopeEvidenceExpectation, itemId: string, input: ScopeEvidenceInput): Promise<WorkspaceResult<WorkspaceScope>> {
+    try {
+      const target = input.target;
+      const stand = target.kind === 'local-document' ? await this.evidenceStand(scopeId, expected, target.localId, target.resourceUuid) : undefined;
+      if (stand && !stand.ok) return stand;
+      return await this.write(async stamp => {
+        const scope = await this.expectedScope({ scopeId, savedAt: expected.savedAt });
+        const item = scopeItemOf(scope, itemId);
+        if (target.kind === 'local-document') await this.evidenceTarget(scopeId, expected, target.localId, target.resourceUuid);
+        const [title, sourceVersion, issuedAt] = [input.title, input.sourceVersion ?? '', input.issuedAt ?? ''].map(normalizeText);
+        const evidence: ScopeEvidence = {
+          evidenceId: crypto.randomUUID(), title, recordedAt: stamp,
+          ...(sourceVersion ? { sourceVersion } : {}), ...(issuedAt ? { issuedAt } : {}),
+          target: target.kind === 'external'
+            ? { kind: 'external', locator: normalizeText(target.locator) }
+            : { kind: 'local-document', localId: target.localId, stand: (stand as { value: DocumentSnapshot }).value, ...(target.resourceUuid ? { resourceUuid: target.resourceUuid } : {}) },
+        };
+        if (!validScopeEvidence(evidence)) reject('WORKSPACE_EVIDENCE_INVALID');
+        const items = scope.items.map(row => row === item ? { ...row, evidenceIds: [...row.evidenceIds, evidence.evidenceId] } : row);
+        return this.putScopeItems(scope, items, stamp, [...scope.evidence, evidence]);
+      });
+    } catch (error) { return failure(error); }
+  }
+
+  /**
+   * Ordnet eine vorhandene Indexzeile einem Eintrag zu oder entzieht sie ihm, unter CAS auf `savedAt` des Bereichs. Neue
+   * Zuordnungen verlangen eine vorhandene Zeile mit erreichbarem Ziel im Anwendungsbereich, bei lokalem Ziel zusätzlich
+   * unveränderte Vergleichswerte `target` von Zieldokument und Verbund; entzogen werden darf auch eine verwaiste Referenz.
+   */
+  assignScopeEvidence(scopeId: ScopeId, expectedSavedAt: string, itemId: string, evidenceId: string, assigned: boolean, target?: ScopeEvidenceExpectation['target']): Promise<WorkspaceResult<WorkspaceScope>> {
+    return this.write(async stamp => {
+      const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
+      const item = scopeItemOf(scope, itemId);
+      const key = uuidKey(evidenceId);
+      const present = item.evidenceIds.some(id => uuidKey(id) === key);
+      if (present === assigned) return scope;
+      let evidenceIds = item.evidenceIds.filter(id => uuidKey(id) !== key);
+      if (assigned) {
+        const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
+        if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');
+        if (evidence.target.kind === 'local-document') await this.reassignableTarget(scopeId, evidence.target, target);
+        evidenceIds = [...item.evidenceIds, evidence.evidenceId];
+      }
+      return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...row, evidenceIds } : row), stamp);
+    });
+  }
+
+  /**
+   * Lokales Ziel einer erneuten Zuordnung: vorhanden, Dokument und Verbund unverändert seit `expected`, erst dann im
+   * Anwendungsbereich und mit eindeutiger Ressource. Die Stempel zuerst, damit eine Änderung seit der Wahl als Konflikt gilt.
+   */
+  private async reassignableTarget(scopeId: ScopeId, target: Extract<ScopeEvidenceTarget, { kind: 'local-document' }>, expected: ScopeEvidenceExpectation['target']): Promise<void> {
+    const document = await this.documents.get(target.localId);
+    if (!document) reject('WORKSPACE_EVIDENCE_TARGET_MISSING');
+    const verbund = await this.verbuende.get(document.verbundId);
+    if (document.savedAt !== expected?.savedAt || verbund?.savedAt !== expected.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
+    if (verbund.scopeId !== scopeId || (target.resourceUuid !== undefined && !hasOneResource(document, target.resourceUuid))) reject('WORKSPACE_EVIDENCE_INVALID');
+  }
+
+  /** Entfernt eine Indexzeile nach ausdrücklicher Bestätigung; zugeordnete Einträge behalten die ID als verwaiste Referenz (Scope-Vertrag §7 Nr. 5). */
+  removeScopeEvidence(scopeId: ScopeId, expectedSavedAt: string, evidenceId: string, confirmation: 'remove-evidence'): Promise<WorkspaceResult<WorkspaceScope>> {
+    if (confirmation !== 'remove-evidence') return Promise.resolve(failure(new StorageFailure('WORKSPACE_CONFIRMATION_REQUIRED')));
+    return this.write(async stamp => {
+      const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
+      const evidence = scope.evidence.filter(row => uuidKey(row.evidenceId) !== uuidKey(evidenceId));
+      if (evidence.length === scope.evidence.length) reject('WORKSPACE_EVIDENCE_INVALID');
+      return this.putScopeItems(scope, scope.items, stamp, evidence);
+    });
+  }
+
+  /** Bindet einen lokalen Beleg bewusst an den aktuellen Stand seines Zieldokuments; Vergleichswerte wie bei der Neuanlage. */
+  async refreshScopeEvidence(scopeId: ScopeId, expected: ScopeEvidenceExpectation, evidenceId: string): Promise<WorkspaceResult<WorkspaceScope>> {
+    try {
+      const listed = await this.read(['methodikScopes'], () => this.scopes.get(scopeId));
+      if (!listed.ok) return listed;
+      const row = listed.value?.evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
+      if (row?.target.kind !== 'local-document') return failure(new StorageFailure('WORKSPACE_EVIDENCE_INVALID'));
+      const { localId, resourceUuid } = row.target;
+      const stand = await this.evidenceStand(scopeId, expected, localId, resourceUuid);
+      if (!stand.ok) return stand;
+      return await this.write(async stamp => {
+        const scope = await this.expectedScope({ scopeId, savedAt: expected.savedAt });
+        await this.evidenceTarget(scopeId, expected, localId, resourceUuid);
+        const evidence = scope.evidence.map(entry => entry.evidenceId === row.evidenceId && entry.target.kind === 'local-document'
+          ? { ...entry, target: { ...entry.target, stand: stand.value } } : entry);
+        return this.putScopeItems(scope, scope.items, stamp, evidence);
+      });
+    } catch (error) { return failure(error); }
   }
 
   private async expectedScope(expected: ScopeSnapshot): Promise<WorkspaceScope> {
