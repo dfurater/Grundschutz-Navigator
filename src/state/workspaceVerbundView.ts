@@ -21,7 +21,8 @@ export type WorkspacePort = Pick<WorkspaceStore,
   | 'exportVerbundBackup' | 'previewRestore' | 'restoreBackup' | 'restoreVerbundBackup'
   | 'addDocument' | 'saveDocument' | 'saveProcessDecision' | 'autosaveDraft' | 'setBinding' | 'removeBinding' | 'deleteDocument'
   | 'listReviewTrail' | 'appendCheckpoint' | 'appendDecision'
-  | 'listRequirementPackages' | 'setRequirementPackage' | 'clearRequirementPackage'>;
+  | 'listRequirementPackages' | 'setRequirementPackage' | 'clearRequirementPackage'
+  | 'listScopeEvidence' | 'listEvidenceCandidates' | 'addScopeEvidence' | 'assignScopeEvidence' | 'removeScopeEvidence' | 'refreshScopeEvidence'>;
 
 export interface WorkspaceDocumentView {
   readonly localId: LocalId;

@@ -7,6 +7,8 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel,
 } from '@/features/workspace/ScopeFoundationsSummary';
+import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
+import { EvidenceSection, useEvidencePick } from '@/features/workspace/ScopeEvidence';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -90,6 +92,8 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     if (drafts?.size === 0) foundationDrafts.delete(scope.scopeId);
   };
   const [busy, setBusy] = useState(false);
+  // Formular- und Belegschreiben schließen einander aus; beide schreiben denselben Bereich unter CAS.
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
   const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed' }>();
   const conflict = failure?.kind === 'conflict';
   const latest = conflict && scope.savedAt !== comparison.base
@@ -104,7 +108,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
 
   async function save(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!writable || busy || conflict) return;
+    if (!writable || busy || evidenceBusy || conflict) return;
     const draft = remember(event.currentTarget);
     setBusy(true);
     const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
@@ -122,9 +126,26 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     setFailure(undefined);
     heading.current?.focus();
   };
+  // Belege gehören zum gespeicherten Eintrag. Ein Belegschreibvorgang schreibt den Bereich fort; war er auf dem Vergleichsstand, rückt dieser nach.
+  const stored = item && scope.items.find(row => uuidKey(row.itemId) === uuidKey(item.itemId));
+  const pick = useEvidencePick();
+  const rebase = (expected: string, written: WorkspaceScope) => {
+    if (comparison.base !== expected) return;
+    // Ohne erneutes Lesen des Formulars: Ein gesperrtes Feld fehlt in `FormData`.
+    const drafts = foundationDrafts.get(scope.scopeId);
+    const current = drafts?.get(key);
+    if (drafts && current) drafts.set(key, { ...current, base: written.savedAt });
+    setComparison({ ...comparison, base: written.savedAt });
+  };
+  const closePick = (expected?: string, written?: WorkspaceScope) => {
+    if (expected !== undefined && written) rebase(expected, written);
+    pick.close();
+  };
   const initial = opened.input;
   const details: Readonly<Record<string, unknown>> = initial?.details ?? {};
   return <>
+    {pick.picking && stored && <EvidencePickPage scope={scope} item={stored} label={FOUNDATION_LABELS[category]} onClose={() => closePick()} onSaved={closePick} />}
+    <div hidden={pick.picking} className="space-y-4">
     <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">
       {FOUNDATION_LABELS[category]} {item ? 'bearbeiten' : 'erfassen'}
     </h1>
@@ -153,6 +174,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
           <Field name="responsibleParty" label="Zuständige Stelle" value={initial?.responsibility?.party} />
         </section>
       </fieldset>
+      {stored && <EvidenceSection scope={scope} item={stored} label={FOUNDATION_LABELS[category]} onPick={pick.open} onWritten={rebase} locked={busy} onBusy={setEvidenceBusy} />}
       {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
         {failure.kind === 'conflict'
           ? 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'
@@ -160,7 +182,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
       </p>}
       {conflict && <section aria-labelledby="foundation-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
         <h2 id="foundation-current" className="text-base font-semibold">Aktueller Speicherstand</h2>
-        {latest && <FoundationEntry item={latest.item} missing={latest.missing} />}
+        {latest && <FoundationEntry scope={scope} item={latest.item} missing={latest.missing} />}
         {!latest && canCompare && <p>Der neue Eintrag ist noch offen.</p>}
         {!canCompare && <p>Ein neuerer aktiver Stand ist für diesen Eintrag noch nicht verfügbar.</p>}
         {canCompare && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={acceptComparison}>
@@ -168,9 +190,10 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
         </Button>}
       </section>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || conflict}>Speichern</Button>
+        <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || evidenceBusy || conflict}>Speichern</Button>
         <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
       </div>
     </form>
+    </div>
   </>;
 }

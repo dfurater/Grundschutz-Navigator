@@ -11,7 +11,7 @@ it('requires exactly one valid metadata row during incremental validation', () =
   const validate = createWorkspaceStructureValidator(1);
   const metadata = { id: 'workspace' as const, storageSchemaVersion: 1, createdAt: '2026-10-16T12:00:00.000Z', savedAt: '2026-10-16T12:00:00.000Z' };
   expect(validate.hasWorkspaceMeta).toBe(false);
-  expect(validate.workspaceMeta({ ...metadata, storageSchemaVersion: 9 })).toBe(false);
+  expect(validate.workspaceMeta({ ...metadata, storageSchemaVersion: 10 })).toBe(false);
   expect(validate.hasWorkspaceMeta).toBe(false);
   expect(validate.workspaceMeta(metadata)).toBe(true);
   expect(validate.hasWorkspaceMeta).toBe(true);

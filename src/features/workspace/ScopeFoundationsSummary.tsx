@@ -3,10 +3,12 @@ import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationState } from '@/domain/scopeFoundations';
-import type { ScopeContextItem, ScopeItemCategory } from '@/domain/scopeItems';
+import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
-import { ScopeStatusChip } from '@/features/workspace/ScopeBoundary';
+import { evidenceStateKey } from '@/domain/scopeEvidence';
+import { useWorkspace } from '@/hooks/useWorkspace';
+import { EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 
 export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
   context: 'Kontext',
@@ -56,7 +58,8 @@ export function foundationOptionLabel(key: string, value: string): string {
   return Object.hasOwn(OPTIONS, value) ? OPTIONS[value] : value;
 }
 
-export function FoundationEntry({ item, missing }: Readonly<{ item: ScopeContextItem; missing: readonly string[] }>) {
+export function FoundationEntry({ scope, item, missing }: Readonly<{ scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[] }>) {
+  const findings = useEvidenceFindings(scope, item);
   const fields = Object.entries(item.details).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
     .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
   const source = scopeBoundarySourceText(item.source);
@@ -64,7 +67,7 @@ export function FoundationEntry({ item, missing }: Readonly<{ item: ScopeContext
   if (source) fields.push(['Quelle und Stand', source]);
   if (responsibility) fields.push(['Zuständigkeit', responsibility]);
   return <div className="min-w-0 space-y-1">
-    <ScopeStatusChip kind={missing.length > 0 ? 'open' : 'complete'} />
+    <ItemStateChip findings={findings} missing={missing.length} />
     {item.content && <p className="whitespace-pre-line font-medium wrap-anywhere">{item.content}</p>}
     {fields.length > 0 && <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
       {fields.map(([label, value]) => <div key={label} className="contents">
@@ -73,24 +76,40 @@ export function FoundationEntry({ item, missing }: Readonly<{ item: ScopeContext
       </div>)}
     </dl>}
     {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
+    <EvidenceSummary findings={findings} />
   </div>;
+}
+
+/** Zugeordnete Belege eines Eintrags ohne Editor; ohne Zuordnung nichts. */
+export function EntryEvidence({ scope, item }: Readonly<{ scope: WorkspaceScope; item: ScopeItem }>) {
+  const findings = useEvidenceFindings(scope, item);
+  return findings.length > 0 ? <EvidenceSummary findings={findings} /> : null;
 }
 
 export const FOUNDATION_PANEL = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-4';
 export const FOUNDATION_LINK = `inline-flex min-h-touch items-center rounded text-sm font-semibold catalog-prose-link desktop:min-h-0 ${FOCUS_RING}`;
 
-function FoundationCount({ states }: Readonly<{ states: readonly FoundationState[] }>) {
+function FoundationCount({ scope, states }: Readonly<{ scope: WorkspaceScope; states: readonly FoundationState[] }>) {
+  const labels = useFoundationLabels(scope, states);
+  const { evidenceStates } = useWorkspace();
+  // Ohne gelesenen Stand eines zugeordneten lokalen Belegs ist die Zählbasis unbekannt.
+  const local = new Map(scope.evidence.filter(row => row.target.kind === 'local-document').map(row => [uuidKey(row.evidenceId), row]));
+  const unread = scope.items.some(item => item.evidenceIds.some(id => {
+    const row = local.get(uuidKey(id));
+    return row !== undefined && !evidenceStates?.has(evidenceStateKey(scope.scopeId, row));
+  }));
+  if (unread) return null;
   return <span className="text-sm tabular-nums text-[var(--color-text-secondary)]">
-    {states.filter(state => state.status === 'complete').length} von {states.length} erfasst
+    {labels.filter(label => label === 'complete').length} von {states.length} erfasst
   </span>;
 }
 
-export function FoundationSectionHead({ id, title, states }: Readonly<{
-  id: string; title: string; states: readonly FoundationState[];
+export function FoundationSectionHead({ id, title, scope, states }: Readonly<{
+  id: string; title: string; scope: WorkspaceScope; states: readonly FoundationState[];
 }>) {
   return <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
     <h2 id={id} className="text-base font-semibold leading-snug">{title}</h2>
-    <FoundationCount states={states} />
+    <FoundationCount scope={scope} states={states} />
   </div>;
 }
 
@@ -111,13 +130,14 @@ function foundationSourceSummaries(entries: FoundationState['entries']) {
   }));
 }
 
-export function FoundationSummary({ state, showFields = true, showSources = false }: Readonly<{
-  state: FoundationState; showFields?: boolean; showSources?: boolean;
+export function FoundationSummary({ scope, state, showFields = true, showSources = false }: Readonly<{
+  scope: WorkspaceScope; state: FoundationState; showFields?: boolean; showSources?: boolean;
 }>) {
+  const [label] = useFoundationLabels(scope, [state]);
   const missing: string[] = [...new Set<string>(state.entries.flatMap(entry => entry.missing.map(path => foundationFieldLabel(path))))];
   const sides = state.missingSides.map(side => side === 'internal' ? 'innere Faktoren fehlen' : 'äußere Faktoren fehlen');
   return <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-    <ScopeStatusChip kind={state.status} />
+    {label === 'missing' ? <ScopeStatusChip kind="missing" /> : <EvidenceStateChip label={label} />}
     {showSources && foundationSourceSummaries(state.entries).map(({ source, text }) =>
       <span key={source} className="min-w-0 wrap-anywhere text-xs text-[var(--color-text-secondary)]">{text}</span>)}
     {state.status === 'missing' && <span className="text-[var(--color-text-secondary)]">Nicht erfasst</span>}
@@ -141,12 +161,12 @@ export function ScopeFoundationsLink({ scopeId, verbundId }: Readonly<{ scopeId:
 export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const states = deriveScopeFoundations(scope.items);
   return <section aria-labelledby="scope-grundlagen" className={`${FOUNDATION_PANEL} space-y-3`}>
-    <FoundationSectionHead id="scope-grundlagen" title="Gemeinsame Grundlagen" states={states} />
+    <FoundationSectionHead id="scope-grundlagen" title="Gemeinsame Grundlagen" scope={scope} states={states} />
     <dl className="grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2">
       {states.map(state => (
         <div key={state.category} className="contents">
           <dt className="text-[var(--color-text-secondary)]">{FOUNDATION_LABELS[state.category]}</dt>
-          <dd className="mb-2 min-w-0 sm:mb-0"><FoundationSummary state={state} showSources /></dd>
+          <dd className="mb-2 min-w-0 sm:mb-0"><FoundationSummary scope={scope} state={state} showSources /></dd>
         </div>
       ))}
     </dl>
