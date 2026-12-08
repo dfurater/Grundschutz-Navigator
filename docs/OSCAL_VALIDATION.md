@@ -1152,8 +1152,10 @@ werden.
   bleiben), das BSI-Werkzeug entfernt sie (#SENS.8.6 u. a.). Kein
   Regelwerk erfüllt beide; der Resolver folgt NIST/ADR-2, die BSI-
   Differenzen stehen im Korpus-Harniss in einer festen, reviewbaren Registry:
-  46 konkrete Linkentfernungen und eine Positionsabweichung für Lieferkettensicherheit
-  am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
+  46 konkrete Linkentfernungen für Lieferkettensicherheit (15), DIVA (27) und
+  WLAN-Einzelplatz und Gastnetze (4). Diese Linkregeln gelten für beide
+  geprüften BSI-Snapshots. Die Positionsregel für `KONF.2.4.2` gilt
+  ausschließlich am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
 - Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich am
   Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` je ein fest registriertes
   SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem BSI-Katalog. Beide
@@ -1203,7 +1205,8 @@ Der Wartungssync `scripts/sync-oscal-content-oracle.mjs` begrenzt jeden Download
 | --- | --- |
 | reales `catalog-gspp`, OSCAL 1.1.3 | Root-/Versionswahl und Schema-Prüfung bestehen. Eine abgeleitete Variante ohne Pflichtfeld `metadata.title` scheitert an der Schema-Stufe. |
 | reales ISO→Grundschutz++-Mapping, OSCAL 1.2.2 | Das unveränderte Artefakt bleibt schema-invalid und ist als `blocked-by-upstream` ein erwarteter Sperrbefund. |
-| reales ITGS→Grundschutz++-Mapping, OSCAL 1.2.1 | Das Artefakt ist schema-valide. Die temporäre Entfernung seiner zulässigen `$schema`-Direktive umgeht ausschließlich den Modelldetektor-Defekt von go-oscal 0.7.2; die gepinnten Quellbytes bleiben unverändert. |
+| ITGS→Grundschutz++-Mapping am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35` | Das Artefakt deklariert OSCAL 1.2.1. go-oscal 0.7.2 meldet `schema=passed`. Der Manifest-Lifecycle ist `preview`. |
+| ITGS→Grundschutz++-Mapping am Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` | Das Artefakt deklariert OSCAL 1.2.3. go-oscal 0.7.2 meldet `schema=passed`. Der Manifest-Lifecycle ist `blocked-by-upstream`, weil die App-Versionsmatrix für dieses Format kein gepinntes Schema enthält. Die Korpusprüfung weist dies als `companion-validator-disagreement` aus. |
 | aus dem realen Mapping abgeleitet, `relationship: "maps-to"` | JSON-Schema besteht; die nicht verfügbare allgemeine Constraint-Stufe bleibt als Lücke sichtbar. |
 | aus dem realen Mapping abgeleitet, `status: "veröffentlicht"` | JSON-Schema scheitert. |
 | aus dem realen `catalog-gspp` abgeleitet, `metadata.props` um `{ "name": "erfundener-name" }` **ohne** `ns` ergänzt | JSON-Schema besteht, weil `prop/name` kein Enum trägt. Der Name verletzt den geschlossenen OSCAL-Wertebereich; die nicht verfügbare Constraint-Stufe bleibt als Lücke sichtbar. |
