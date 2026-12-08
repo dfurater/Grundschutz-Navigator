@@ -1027,12 +1027,10 @@ schlägt fehl.
 
 Ein Begleitartefakt, das die Wurzel-, Versions- oder Schemaprüfung von
 `scripts/companion-artifacts.mjs` nicht besteht, steht als
-`blocked-by-upstream` im Manifest. Die Sperrung ist keine Validatorausnahme:
-Das Artefakt wird weiter geprüft und sein Schema-Status bleibt sichtbar
-`failed`. Besteht es die Prüfung in einem späteren Snapshot, steht es dort
-wieder als `preview`.
+`blocked-by-upstream` im Manifest. Ein Begleitartefakt, das die
+Fetch-Prüfung besteht, steht als `preview` im Manifest.
 
-Der Korpuslauf erwartet für jedes nicht gesperrte Artefakt `schema=passed` und für jedes gesperrte Artefakt `schema=failed`. Bei einem Produktartefakt lässt ein Fehler im nicht gesperrten oder ein Bestehen im gesperrten Zustand den Lauf fehlschlagen; letzteres wird als Entsperrungskandidat ausgewiesen. Bei einem Begleitartefakt weist der Lauf ein abweichendes go-oscal-Urteil als `companion-validator-disagreement` und eine nicht vorbereitbare Eingabe als `companion-not-checked` aus, ohne fehlzuschlagen. Sein Lifecycle folgt aus der gepinnten Ajv-Prüfung des Fetch, und es wird nie ausgeliefert. Fehlende oder nicht auswertbare Werkzeugergebnisse sowie Ausführungsfehler brechen den Lauf für alle Artefakte ab. Es existiert keine Diagnosesignatur-Liste und keine Aggregat-Zerlegung.
+Der Korpuslauf erwartet für jedes nicht gesperrte Artefakt `schema=passed` und für jedes gesperrte Artefakt `schema=failed`. Bei einem Produktartefakt lässt ein Fehler im nicht gesperrten oder ein Bestehen im gesperrten Zustand den Lauf fehlschlagen; letzteres wird als Entsperrungskandidat ausgewiesen. Bei einem Begleitartefakt weist der Lauf ein abweichendes go-oscal-Urteil als `companion-validator-disagreement` und eine nicht vorbereitbare Eingabe als `companion-not-checked` aus. Ein gesperrtes Begleitartefakt kann daher gleichzeitig `expected=failed` und `schema=passed` aufweisen. Beide Abweichungsklassen lassen den Lauf für Begleitartefakte bestehen. Sein Lifecycle folgt aus der gepinnten Ajv-Prüfung des Fetch, und es wird nie ausgeliefert. Fehlende oder nicht auswertbare Werkzeugergebnisse sowie Ausführungsfehler brechen den Lauf für alle Artefakte ab. Es existiert keine Diagnosesignatur-Liste und keine Aggregat-Zerlegung.
 
 **Tree-Abwesenheit:** Verschwindet der
 registrierte Pfad eines gesperrten Artefakts vollständig aus dem gepinnten
