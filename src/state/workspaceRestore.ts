@@ -5,6 +5,8 @@ import type {
 } from '@/domain/workspaceModel';
 import { boundaryDraftBase, boundaryItem, sameBoundaryInput, scopeBoundaryInput, type ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import type { FoundationDraft, FoundationDrafts } from '@/domain/scopeFoundations';
+import type { EvidencePickDraft, EvidencePickDrafts } from '@/domain/scopeEvidence';
+import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { WorkspaceContextValue } from '@/state/WorkspaceContext';
 import { discardDecisionDrafts, retainDecisionDrafts } from '@/state/processDecisionDrafts';
 
@@ -38,7 +40,9 @@ export type RestoreInput =
   | { readonly kind: 'scope'; readonly scope: ScopeName; readonly draft: string; readonly newVerbund: true }
   /** Offener Abgrenzungsentwurf eines Anwendungsbereichs; `base` ist der Vergleichsstand, mit dem die Klärung ihn speichert. */
   | { readonly kind: 'boundary'; readonly scope: ScopeName; readonly draft: ScopeBoundaryDraft; readonly base: string }
-  | { readonly kind: 'foundation'; readonly scope: ScopeName; readonly key: string; readonly position: number; readonly draft: FoundationDraft };
+  | { readonly kind: 'foundation'; readonly scope: ScopeName; readonly key: string; readonly position: number; readonly draft: FoundationDraft }
+  /** Offene Eingabe der Ansicht „Beleg zuordnen“; die Klärung kann sie nur verwerfen. */
+  | { readonly kind: 'evidence'; readonly scope: ScopeName; readonly itemId: string; readonly category?: ScopeItem['category']; readonly position?: number; readonly draft: EvidencePickDraft };
 
 /** Schlüssel eines Scope-Eintrags unter den Namensentwürfen. */
 export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): string {
@@ -51,7 +55,7 @@ export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): 
  * ändert nichts; Eingaben unbeteiligter Verbünde gehören beim Verbund-Restore nicht dazu. Der Gesamt-Restore
  * ersetzt alle Importziele, auch solche, deren Dokument weder der Speicher noch die Sicherung kennt.
  */
-export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(), scopeDrafts = new Map(), boundaryDrafts = new Map(), foundationDrafts = new Map(), scopes = [], importTargets, verbuende, documents }: Readonly<{
+export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(), scopeDrafts = new Map(), boundaryDrafts = new Map(), foundationDrafts = new Map(), evidencePickDrafts = new Map(), scopes = [], importTargets, verbuende, documents }: Readonly<{
   scope: RestoreScope;
   renameDrafts: ReadonlyMap<string, string>;
   /** Offene Namen zu Anwendungsbereichen; nur der Gesamt-Restore ersetzt Anwendungsbereiche. */
@@ -59,6 +63,7 @@ export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(
   /** Offene Abgrenzungsentwürfe je `scopeId`; ebenfalls nur vom Gesamt-Restore ersetzt. */
   boundaryDrafts?: ReadonlyMap<string, ScopeBoundaryDraft>;
   foundationDrafts?: Readonly<FoundationDrafts>;
+  evidencePickDrafts?: Readonly<EvidencePickDrafts>;
   scopes?: readonly WorkspaceScope[];
   /** Offene Umbenennungen in den Zeilen der Übersicht, getrennt von `renameDrafts` geführt. */
   rowDrafts?: ReadonlyMap<string, string>;
@@ -77,7 +82,7 @@ export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(
   };
   renames(renameDrafts, false);
   renames(rowDrafts, true);
-  if (scope.kind === 'workspace') inputs.push(...scopeInputs(scopeDrafts, scopes), ...boundaryInputs(boundaryDrafts, scopes), ...foundationInputs(foundationDrafts, scopes));
+  if (scope.kind === 'workspace') inputs.push(...scopeInputs(scopeDrafts, scopes), ...boundaryInputs(boundaryDrafts, scopes), ...foundationInputs(foundationDrafts, scopes), ...evidenceInputs(evidencePickDrafts, scopes));
   // Gespeicherte Dokumente gehen vor; aus der Sicherung kommen nur die, die der Speicher nicht mehr kennt.
   const candidates = new Map<LocalId, ScopeDocument>(scope.documents.map((document) => [document.localId, document]));
   for (const document of documents) candidates.set(document.localId, document);
@@ -137,6 +142,23 @@ function foundationInputs(drafts: Readonly<FoundationDrafts>, scopes: readonly W
     position: index + 1,
     draft,
   })));
+}
+
+/** Belegauswahlen gespeicherter Bereiche mit Auswahl oder Text. */
+function evidenceInputs(drafts: Readonly<EvidencePickDrafts>, scopes: readonly WorkspaceScope[]): RestoreInput[] {
+  return scopes.flatMap(({ scopeId, name, savedAt, items }) => {
+    // Position wie in der Grundlagenliste: ersetzte Einträge zählen nicht mit.
+    const replaced = new Set(items.flatMap(item => item.category === 'scope' ? [] : item.supersedes.map(uuidKey)));
+    const active = items.filter(item => !replaced.has(uuidKey(item.itemId)));
+    return [...(drafts.get(scopeId) ?? [])]
+      .filter(([, draft]) => draft.choice !== undefined || [draft.title, draft.version, draft.issuedAt, draft.locator].some(text => text.trim() !== ''))
+      .map(([itemId, draft]): RestoreInput => {
+        // Kategorie und Position in der Kategorie unterscheiden Auswahlen verschiedener Einträge desselben Bereichs.
+        const category = items.find(item => uuidKey(item.itemId) === uuidKey(itemId))?.category;
+        const position = active.filter(item => item.category === category).findIndex(item => uuidKey(item.itemId) === uuidKey(itemId)) + 1;
+        return { kind: 'evidence', scope: { scopeId, name, savedAt }, itemId, ...(category ? { category } : {}), ...(position > 0 ? { position } : {}), draft };
+      });
+  });
 }
 
 /**

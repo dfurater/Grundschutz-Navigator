@@ -130,3 +130,52 @@ it('klärt Grundlagenentwürfe beim Gesamt-Restore mit dem Vergleichsstand des E
   })).toBe(true);
   expect(saveScopeItem).toHaveBeenCalledExactlyOnceWith(scope.scopeId, 's1', draft.input);
 });
+
+it('führt begonnene Belegauswahlen nur beim Gesamt-Restore und nur mit Eingabe', () => {
+  const scope: WorkspaceScope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', items: [], evidence: [],
+  };
+  const begun = { choice: { kind: 'external' as const, expected: { savedAt: scope.savedAt } }, title: '', version: '', issuedAt: '', locator: 'DMS' };
+  const empty = { title: ' ', version: '', issuedAt: '', locator: '' };
+  const options = {
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope],
+    evidencePickDrafts: new Map([[scope.scopeId, new Map([['item-a', begun], ['item-b', empty]])]]),
+  };
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toEqual([
+    { kind: 'evidence', scope: { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' }, itemId: 'item-a', draft: begun },
+  ]);
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'verbund', verbundId: target.verbundId, documents: [] } })).toEqual([]);
+});
+
+it('benennt Belegauswahlen verschiedener Einträge einer Kategorie mit ihrer Position', () => {
+  const item = (itemId: string) => ({ itemId, category: 'compliance', details: {}, evidenceIds: [], conflictsWith: [], supersedes: [] });
+  const scope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', evidence: [],
+    items: [item('a'), item('b')],
+  } as unknown as WorkspaceScope;
+  const draft = { choice: { kind: 'external' as const, expected: { savedAt: scope.savedAt } }, title: '', version: '', issuedAt: '', locator: '' };
+  const inputs = collectRestoreInputs({
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope], scope: { kind: 'workspace', documents: [] },
+    evidencePickDrafts: new Map([[scope.scopeId, new Map([['a', draft], ['b', draft]])]]),
+  });
+  expect(inputs).toMatchObject([{ category: 'compliance', position: 1 }, { category: 'compliance', position: 2 }]);
+});
+
+it('zählt ersetzte Einträge bei der Position nicht mit, wie die Grundlagenliste', () => {
+  const item = (itemId: string, supersedes: string[] = []) => ({ itemId, category: 'compliance', details: {}, evidenceIds: [], conflictsWith: [], supersedes });
+  const scope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', evidence: [],
+    items: [item('a'), item('b', ['a']), item('c')],
+  } as unknown as WorkspaceScope;
+  const draft = { choice: { kind: 'external' as const, expected: { savedAt: scope.savedAt } }, title: '', version: '', issuedAt: '', locator: '' };
+  const inputs = collectRestoreInputs({
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope], scope: { kind: 'workspace', documents: [] },
+    evidencePickDrafts: new Map([[scope.scopeId, new Map([['a', draft], ['b', draft], ['c', draft]])]]),
+  });
+  expect(inputs).toEqual([
+    expect.objectContaining({ itemId: 'a', category: 'compliance' }),
+    expect.objectContaining({ itemId: 'b', category: 'compliance', position: 1 }),
+    expect.objectContaining({ itemId: 'c', category: 'compliance', position: 2 }),
+  ]);
+  expect(inputs[0]).not.toHaveProperty('position');
+});

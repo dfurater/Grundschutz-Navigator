@@ -203,6 +203,17 @@ async function readRestoreScope(db: Dexie, fileScope: WorkspaceScope | null, exi
   return { scope: { kind: 'created', file: fileScope }, targetScope };
 }
 
+/** A scope the restore creates must not bind evidence to a target document of another Verbund; a missing document stays allowed. */
+async function foreignEvidenceTarget(db: Dexie, scope: WorkspaceScope, verbundId: VerbundId): Promise<boolean> {
+  const documents = db.table<WorkspaceEnvelope, LocalId>('documents');
+  for (const { target } of scope.evidence) {
+    if (target.kind !== 'local-document') continue;
+    const document = await documents.get(target.localId);
+    if (document && document.verbundId !== verbundId) return true;
+  }
+  return false;
+}
+
 /** Caller owns one transaction covering all workspace stores, in preview and before replacement. */
 export async function readVerbundRestorePreviewSnapshot(db: Dexie, backup: WorkspaceVerbundBackup): Promise<WorkspaceVerbundRestorePreview> {
   if (db.backendDB().version > STORAGE_SCHEMA_VERSION * 10) reject('WORKSPACE_SCHEMA_NEWER');
@@ -217,6 +228,7 @@ export async function readVerbundRestorePreviewSnapshot(db: Dexie, backup: Works
   const existingVerbund = await db.table<WorkspaceVerbund>('verbuende').get(verbundId) ?? null;
   if (requirementPackageConflict(backup.verbuende[0], existingVerbund) || await foreignPackageReference(db, backup)) reject('WORKSPACE_BACKUP_CONFLICT');
   const { scope, targetScope } = await readRestoreScope(db, backup.methodikScopes?.[0] ?? null, existingVerbund);
+  if (scope.kind === 'created' && await foreignEvidenceTarget(db, scope.file, verbundId)) reject('WORKSPACE_BACKUP_CONFLICT');
   const members: Pick<WorkspaceEnvelope, 'localId' | 'savedAt'>[] = [];
   await documents.where('verbundId').equals(verbundId).each(row => { members.push({ localId: row.localId, savedAt: row.savedAt }); });
   members.sort((a, b) => a.localId < b.localId ? -1 : 1);
