@@ -142,7 +142,7 @@ jobs:
       - name: Verify upstream OSCAL schemas with go-oscal
         if: steps.scope.outputs.scope != 'docs_only'
         env:
-          GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.1_Linux_amd64.sbom
+          GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.2_Linux_amd64.sbom
         run: npm run verify-upstream-oscal
 
       # An den go-oscal-Lauf gebunden: Ohne ihn entstünde keine SBOM, und
@@ -152,8 +152,8 @@ jobs:
         if: steps.scope.outputs.scope != 'docs_only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: go-oscal-v0.7.1-sbom-linux-amd64
-          path: ${{ runner.temp }}/sbom_go-oscal_v0.7.1_Linux_amd64.sbom
+          name: go-oscal-v0.7.2-sbom-linux-amd64
+          path: ${{ runner.temp }}/sbom_go-oscal_v0.7.2_Linux_amd64.sbom
           if-no-files-found: error
           # Kurzfristige CI-/PR-Analyse-Evidenz, keine SBOM des veröffentlichten
           # Produkts (GSPP-426): 14 Tage genügen; 30 oder 90 Tage bräuchten eine

@@ -17,6 +17,7 @@
 import { compareStringsByCodeUnit } from '../src/domain/codeUnitOrder.mjs';
 import {
   BSI_PROFILE_RESOLUTION_DIFFERENCES,
+  BSI_PROFILE_RESOLUTION_DIGESTS,
   type BsiCorpusDifference,
 } from '../src/test/fixtures/bsiProfileResolutionDifferences';
 
@@ -388,6 +389,7 @@ export function reconcileBsiDifferences(
 
 /** Wendet ausschließlich die für den Korpus fest registrierten Abweichungen an. */
 export function reconcileBsiKnownDifferences(
+  snapshotCommitSha: string,
   corpusKey: string,
   strippedActual: unknown,
 ): {
@@ -396,7 +398,30 @@ export function reconcileBsiKnownDifferences(
   readonly missing: readonly string[];
 } {
   const differences = BSI_PROFILE_RESOLUTION_DIFFERENCES.filter(
-    (difference) => difference.corpusKey === corpusKey,
+    (difference) => difference.corpusKey === corpusKey && (
+      difference.member === 'links'
+      || difference.snapshotCommitSha === undefined
+      || difference.snapshotCommitSha === snapshotCommitSha
+    ),
   );
   return reconcileBsiDifferences(differences, strippedActual);
+}
+
+/** Registrierte Differenzen müssen auf beiden Seiten exakt wiederkehren. */
+export function compareBsiCorpusDigests(
+  snapshotCommitSha: string,
+  corpusKey: string,
+  actualSha256: string,
+  expectedSha256: string,
+): 'equal' | 'registered' | 'different' {
+  const registered = BSI_PROFILE_RESOLUTION_DIGESTS.find((entry) =>
+    entry.snapshotCommitSha === snapshotCommitSha && entry.corpusKey === corpusKey,
+  );
+  if (registered === undefined) {
+    return actualSha256 === expectedSha256 ? 'equal' : 'different';
+  }
+
+  return actualSha256 === registered.actualSha256 && expectedSha256 === registered.expectedSha256
+    ? 'registered'
+    : 'different';
 }

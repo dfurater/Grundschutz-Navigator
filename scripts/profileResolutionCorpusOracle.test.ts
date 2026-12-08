@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import {
+  compareBsiCorpusDigests,
   normalizeProseLeadingSpace,
   reconcileBsiDifferences,
   reconcileBsiKnownDifferences,
 } from './profileResolutionCorpusOracle';
 
+const PREVIOUS_SNAPSHOT = 'dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35';
+
 describe('Profile-Resolution-Korpusorakel', () => {
+  it('akzeptiert nur die registrierten Vergleichshashes am zugehörigen Snapshot', () => {
+    const snapshot = '685defc38c3ecbe5534bee922244c4b105c7d218';
+    const actual = 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7';
+    const expected = 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5';
+
+    expect(compareBsiCorpusDigests(snapshot, 'diva', actual, expected)).toBe('registered');
+    expect(compareBsiCorpusDigests(snapshot, 'diva', '0'.repeat(64), expected)).toBe('different');
+    expect(compareBsiCorpusDigests(snapshot, 'diva', actual, '0'.repeat(64))).toBe('different');
+    expect(compareBsiCorpusDigests(snapshot, 'diva', expected, expected)).toBe('different');
+    expect(compareBsiCorpusDigests(snapshot, 'gspp', actual, expected)).toBe('different');
+    expect(compareBsiCorpusDigests('0'.repeat(40), 'diva', actual, expected)).toBe('different');
+    expect(compareBsiCorpusDigests('0'.repeat(40), 'diva', expected, expected)).toBe('equal');
+  });
+
   it('normalisiert nur die dokumentierten NIST-Whitespace-Mitglieder', () => {
     const normalized = normalizeProseLeadingSpace({
       catalog: {
@@ -40,7 +57,7 @@ describe('Profile-Resolution-Korpusorakel', () => {
   });
 
   it('reconciliert registrierte Positionsabweichungen auch für Root-Controls', () => {
-    const { cleaned, applied, missing } = reconcileBsiKnownDifferences('lieferkette', {
+    const { cleaned, applied, missing } = reconcileBsiKnownDifferences(PREVIOUS_SNAPSHOT, 'lieferkette', {
       catalog: {
         controls: [
           { id: 'vorher' },
@@ -60,8 +77,21 @@ describe('Profile-Resolution-Korpusorakel', () => {
     expect(missing).not.toContain('lieferkette:KONF.2.4.2:controls:end');
   });
 
+  it('beschränkt die registrierte Lieferketten-Position auf den früheren Snapshot', () => {
+    const input = { catalog: { controls: [{ id: 'KONF.2.4.2' }, { id: 'nachher' }] } };
+    const result = reconcileBsiKnownDifferences(
+      '685defc38c3ecbe5534bee922244c4b105c7d218',
+      'lieferkette',
+      input,
+    );
+
+    expect(result.cleaned).toEqual(input);
+    expect(result.applied).toEqual([]);
+    expect(result.missing).not.toContain('lieferkette:KONF.2.4.2:controls:end');
+  });
+
   it('meldet eine wirkungslose registrierte Positionsabweichung als fehlend', () => {
-    const { cleaned, applied, missing } = reconcileBsiKnownDifferences('lieferkette', {
+    const { cleaned, applied, missing } = reconcileBsiKnownDifferences(PREVIOUS_SNAPSHOT, 'lieferkette', {
       catalog: {
         controls: [
           { id: 'vorher' },

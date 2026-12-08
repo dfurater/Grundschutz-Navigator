@@ -25,9 +25,11 @@ import { resolveProfile } from '../src/domain/profileResolutionEngine';
 import { parseProfileDocument } from '../src/adapters/oscalProfileDocument';
 import { projectCatalogLineage } from '../src/domain/catalogLineage.mjs';
 import { SUPPORTED_CATALOGS } from '../src/domain/sourceRegistry.mjs';
+import { sha256Hex } from './contentHashes.mjs';
 import { corpusArtifactKeys } from './upstream-corpus-cache.mjs';
 import {
   canonicalJson,
+  compareBsiCorpusDigests,
   firstDivergence,
   nodesAtDivergence,
   reconcileBsiKnownDifferences,
@@ -236,6 +238,7 @@ describe('verpflichtende Auflösung aller ausgelieferten BSI-Profile', () => {
       // Korpus-Politik (siehe Oracle-Kopf): ausschließlich die namentlich
       // registrierten, erwartungsunabhängigen Differenzen werden angewandt.
       const { cleaned, applied, missing } = reconcileBsiKnownDifferences(
+        corpusSnapshotSha,
         lineage.catalogKey,
         strippedActual,
       );
@@ -245,15 +248,28 @@ describe('verpflichtende Auflösung aller ausgelieferten BSI-Profile', () => {
       }
 
       const actualCanonical = canonicalJson(cleaned);
-      const expectedCanonical = canonicalJson(stripVolatileFields(expectedCatalog));
-      if (actualCanonical !== expectedCanonical) {
-        const divergence = firstDivergence(cleaned, stripVolatileFields(expectedCatalog));
-        const nodes = divergence !== null ? nodesAtDivergence(cleaned, stripVolatileFields(expectedCatalog), divergence) : null;
+      const strippedExpected = stripVolatileFields(expectedCatalog);
+      const expectedCanonical = canonicalJson(strippedExpected);
+      const comparison = compareBsiCorpusDigests(
+        corpusSnapshotSha,
+        lineage.catalogKey,
+        sha256Hex(actualCanonical),
+        sha256Hex(expectedCanonical),
+      );
+      if (comparison === 'registered') {
+        console.error(`Korpus ${lineage.catalogKey}: registriertes SHA-256-Paar für ${corpusSnapshotSha} bestätigt`);
+      }
+      if (comparison === 'different') {
+        if (actualCanonical === expectedCanonical) {
+          throw new Error(`Registrierte BSI-Differenz fehlt für ${lineage.catalogKey} bei ${corpusSnapshotSha}`);
+        }
+        const divergence = firstDivergence(cleaned, strippedExpected);
+        const nodes = divergence !== null ? nodesAtDivergence(cleaned, strippedExpected, divergence) : null;
         // Vorschlagszeilen für unregistrierte Link-Differenzen ausgeben,
         // damit die Registrierung exakt nachgeführt werden kann.
         if (divergence?.endsWith('/links')) {
           const parentPath = divergence.slice(0, -'/links'.length);
-          const parentNode = nodesAtDivergence(cleaned, stripVolatileFields(expectedCatalog), parentPath).actual;
+          const parentNode = nodesAtDivergence(cleaned, strippedExpected, parentPath).actual;
           const links = (parentNode as Record<string, unknown> | undefined)?.['links'];
           if (Array.isArray(links)) {
             const controlId = (parentNode as Record<string, unknown>)['id'];
