@@ -83,20 +83,22 @@ export const BSI_PROFILE_RESOLUTION_DIFFERENCES: readonly BsiCorpusDifference[] 
   { corpusKey: 'wlan-gastnetze', controlId: 'SENS.7.14', member: 'links', href: '#ASST.4.1', reason: LINK_REASON },
 ]);
 
-// SHA-256 der kanonischen Vergleichswerte nach Volatil-Strip und Rekonziliation.
-// Quelle: BSI-Changelog-Kommentar github.com/BSI-Bund/Stand-der-Technik-Bibliothek/issues/73#issuecomment-7517978085
+// Im Korpuslauf berechnete SHA-256-Werte der kanonischen Vergleichsformen
+// nach Entfernung volatiler Felder und Anwendung der registrierten Rekonziliation.
 export const BSI_PROFILE_RESOLUTION_DIGESTS = [
   {
     snapshotCommitSha: '685defc38c3ecbe5534bee922244c4b105c7d218',
     corpusKey: 'diva',
-    // Der BSI-Katalog trägt zusätzliche Labels und BES.5.10.3.1.
+    // Zusätzliche oder geänderte Labels und BES.5.10.3.1 im veröffentlichten DIVA-Katalog.
+    // DIVA-Differenz: https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek/issues/73#issuecomment-7517978085
     actualSha256: 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7',
     expectedSha256: 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5',
   },
   {
     snapshotCommitSha: '685defc38c3ecbe5534bee922244c4b105c7d218',
     corpusKey: 'wlan-gastnetze',
-    // Der BSI-Katalog leitet 37 Control-Labels vom WLAN-Gruppenlabel ab.
+    // Basis für 37 Positionslabels: UUID-basierte Gruppen-ID im Resolver,
+    // Gruppenlabel WLAN.n im veröffentlichten Katalog.
     actualSha256: '287730abb925073683410ca28ab69bb07b9aea314a18393a63a767642dd34d03',
     expectedSha256: '006ad4135782fb01a3562ad722ba84ce03a4b89a39e14de87ab2ff3c91b8ca6b',
   },

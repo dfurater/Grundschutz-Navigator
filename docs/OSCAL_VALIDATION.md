@@ -1158,8 +1158,12 @@ werden.
   Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` je ein fest registriertes
   SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem BSI-Katalog. Beide
   Hashes beziehen sich auf die kanonische Vergleichsform nach Entfernung der
-  volatilen Felder und Anwendung der registrierten Rekonziliation. DIVA umfasst
-  abweichende Labels und `BES.5.10.3.1`, WLAN abweichende Control-Labels.
+  volatilen Felder und Anwendung der registrierten Rekonziliation. Der
+  veröffentlichte DIVA-Katalog enthält zusätzliche oder geänderte Labels und
+  das vom Profil nicht ausgewählte Control `BES.5.10.3.1`. Bei WLAN-Einzelplatz
+  und Gastnetze bildet der Resolver 37 Positionslabels aus UUID-basierten
+  Gruppen-IDs. Der veröffentlichte BSI-Katalog verwendet das Gruppenlabel
+  `WLAN.n` als Basis für diese Control-Labels.
   Ein abweichender Hash oder der Wegfall der registrierten Differenz lässt den
   Korpuslauf fehlschlagen.
 - NIST-Whitespace-Artefakte (XML-Rest) werden ausschließlich in `prose`,
