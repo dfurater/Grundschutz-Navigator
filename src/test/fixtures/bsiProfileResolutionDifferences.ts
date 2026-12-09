@@ -83,8 +83,9 @@ export const BSI_PROFILE_RESOLUTION_DIFFERENCES: readonly BsiCorpusDifference[] 
   { corpusKey: 'wlan-gastnetze', controlId: 'SENS.7.14', member: 'links', href: '#ASST.4.1', reason: LINK_REASON },
 ]);
 
-// Im Korpuslauf berechnete SHA-256-Werte der kanonischen Vergleichsformen
-// nach Entfernung volatiler Felder und Anwendung der registrierten Rekonziliation.
+// Der Korpuslauf entfernt auf beiden Seiten volatile Felder und wendet die
+// registrierte Rekonziliation auf das Resolver-Ergebnis an. Er berechnet je
+// einen SHA-256-Wert aus der kanonischen Form des Resolver-Ergebnisses und des Katalogs.
 export const BSI_PROFILE_RESOLUTION_DIGESTS = [
   {
     snapshotCommitSha: '685defc38c3ecbe5534bee922244c4b105c7d218',
