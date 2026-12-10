@@ -23,8 +23,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** Gepinntes Image; die Version muss der `playwright`-Version in `package-lock.json` entsprechen. */
 export const PLAYWRIGHT_IMAGE = {
-  version: '1.65.1',
-  digest: 'sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579',
+  version: '1.65.2',
+  digest: 'sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5',
 };
 
 const TEST_FILE = 'src/test/browser/visualRegression.browser.test.ts';
