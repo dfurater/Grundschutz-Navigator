@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, sep } from 'node:path';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { Catalog } from './src/domain/models.ts';
 import {
   STATIC_CONTENT_TITLES, listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries,
@@ -14,7 +14,7 @@ import { LAZY_ROUTE_MODULES } from './src/app/lazyRouteModules.mjs';
 import { catalogFreshnessPlugin } from './scripts/check-catalog-freshness.mjs';
 import { checkBuiltSeoTitles } from './scripts/check-seo-titles.mjs';
 import { writeChecksumsManifestFile } from './scripts/deployChecksums.mjs';
-import { renderStartPageMarkup, writeStartPageMarkup } from './scripts/startPagePrerender.ts';
+import { renderStartPageMarkup } from './scripts/startPagePrerender.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -52,25 +52,15 @@ function listSupportedCatalogKeys(): string[] {
   );
 }
 
-export function writeSpaFallbackFile(outDir: string) {
-  const indexHtmlPath = resolve(outDir, 'index.html');
-  const fallbackHtmlPath = resolve(outDir, '404.html');
-
-  if (!existsSync(indexHtmlPath)) {
-    throw new Error(`Cannot create SPA fallback without build output at ${indexHtmlPath}`);
-  }
-
-  copyFileSync(indexHtmlPath, fallbackHtmlPath);
-}
-
 /**
- * Statische HTTP-200-Einstiege mit aufgelösten OG-Titeln für feste Seiten,
+ * Statische HTTP-200-Einstiege mit Metadaten und Startinhalt für feste Seiten,
  * öffentliche Kataloge und deren adressierbare Gruppen und Kontrollen (GSPP-449).
  */
 export function writeStaticRouteEntries(
   outDir: string,
   catalogs?: readonly Catalog[],
   modulePreloads?: ReadonlyMap<string, string>,
+  startPageMarkup?: string,
 ): void {
   const indexHtmlPath = resolve(outDir, 'index.html');
   if (!existsSync(indexHtmlPath)) {
@@ -81,6 +71,7 @@ export function writeStaticRouteEntries(
     outDir,
     listSeoRouteMetadata(publicCatalogs, modulePreloads),
     `${CANONICAL_ORIGIN}${resolveDeploymentBase()}`,
+    startPageMarkup,
   );
 }
 
@@ -124,10 +115,9 @@ export function pruneUndeliveredCatalogFiles(
  * Chunk seiner Seite (GSPP-506), sodass ein Direktaufruf ihn parallel zum
  * Hauptchunk lädt. Pfade tragen die aufgelöste Deployment-Basis.
  *
- * `dist/index.html` erhält zuletzt im leeren `#root` das serverseitig
- * gerenderte Markup der Startseite. Routen-Einstiege und `404.html` entstehen
- * vorher aus derselben Vorlage und bleiben ohne dieses Markup, damit kein
- * anderer Pfad kurz die Startseite zeigt.
+ * Die Startseite erhält das serverseitig gerenderte Markup und Links auf die übrigen
+ * Sitemap-Einstiege. Der SPA-Fallback übernimmt ihren HTML-Kopf und behält
+ * den leeren App-Root der Vorlage.
  */
 export function spaFallbackPlugin(
   options: {
@@ -186,15 +176,12 @@ export function spaFallbackPlugin(
       const markup = options.startPageMarkup ?? renderedStartPage;
       const indexHtmlPath = resolve(outDir, 'index.html');
       if (markup !== undefined) {
-        // Jeder Aufruf schreibt Einstiege und Fallback aus der Vorlage ohne Startseiten-Markup.
+        // Wiederholte Aufrufe verwenden die Vorlage mit leerem App-Root.
         if (startPageTemplate === undefined) startPageTemplate = readFileSync(indexHtmlPath, 'utf8');
         else writeFileSync(indexHtmlPath, startPageTemplate, 'utf8');
       }
       pruneUndeliveredCatalogFiles(outDir);
-      writeStaticRouteEntries(outDir, options.catalogs, modulePreloads);
-      writeSpaFallbackFile(outDir);
-      // Erst nach Routen-Einstiegen und Fallback: Nur `/` trägt das Markup der Startseite.
-      if (markup !== undefined) writeStartPageMarkup(outDir, markup);
+      writeStaticRouteEntries(outDir, options.catalogs, modulePreloads, markup);
       writeSitemapFile(outDir);
       writeFileSync(resolve(outDir, 'robots.txt'), [
         'User-agent: *',
