@@ -37,20 +37,20 @@ function gitBlobSha(bytes: Buffer) {
 describe('go-oscal Release-Pin', () => {
   it('wählt für Linux amd64 ausschließlich das im Issue gepinnte Artefakt', () => {
     expect(resolveGoOscalPlatform({ platform: 'linux', arch: 'x64' })).toEqual({
-      binaryName: 'go-oscal_v0.7.1_Linux_amd64',
-      binarySha256: 'e55007ee53fa11ea9830c8bc4ef7a6d2b81929983f525037c1e0b7aee5c9a6f1',
-      sbomName: 'sbom_go-oscal_v0.7.1_Linux_amd64.sbom',
-      sbomSha256: '7d6bc16934ae597ab7bcd8f484ea9eb55fcf341a2e1ea2b53cc2242ec43179e7',
+      binaryName: 'go-oscal_v0.7.2_Linux_amd64',
+      binarySha256: 'bad929e9a8c4581489dc2d29aac5d2af736555753d00b005bc7027128ec78025',
+      sbomName: 'sbom_go-oscal_v0.7.2_Linux_amd64.sbom',
+      sbomSha256: 'aa389e7ef1ed7c17ffe35dbade715d101572880cb4f96aae21f75929b47a3724',
     });
-    expect(GO_OSCAL_RELEASE.tag).toBe('v0.7.1');
+    expect(GO_OSCAL_RELEASE.tag).toBe('v0.7.2');
   });
 
   it('lehnt Windows und nicht bekannte Plattform-Architekturpaare fail-closed ab', () => {
     expect(() => resolveGoOscalPlatform({ platform: 'win32', arch: 'x64' })).toThrow(
-      'go-oscal v0.7.1 unterstützt diese Plattform/Architektur nicht: win32/x64',
+      'go-oscal v0.7.2 unterstützt diese Plattform/Architektur nicht: win32/x64',
     );
     expect(() => resolveGoOscalPlatform({ platform: 'linux', arch: 'ia32' })).toThrow(
-      'go-oscal v0.7.1 unterstützt diese Plattform/Architektur nicht: linux/ia32',
+      'go-oscal v0.7.2 unterstützt diese Plattform/Architektur nicht: linux/ia32',
     );
   });
 });
@@ -106,13 +106,13 @@ describe('GitHub-Release-Metadaten', () => {
       name,
       digest: `sha256:${digest}`,
       browser_download_url:
-        `https://github.com/defenseunicorns/go-oscal/releases/download/v0.7.1/${name}`,
+        `https://github.com/defenseunicorns/go-oscal/releases/download/v0.7.2/${name}`,
     };
   }
 
   function release(binaryDigest = linux.binarySha256) {
     return {
-      tag_name: 'v0.7.1',
+      tag_name: 'v0.7.2',
       assets: [
         asset(GO_OSCAL_RELEASE.checksumsName, GO_OSCAL_RELEASE.checksumsSha256),
         asset(linux.binaryName, binaryDigest),
@@ -167,14 +167,14 @@ describe('CI-Integration', () => {
       'node scripts/verify-upstream-oscal.mjs',
     );
     expect(workflow).toContain('run: npm run verify-upstream-oscal');
-    expect(workflow).toContain('GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.1_Linux_amd64.sbom');
+    expect(workflow).toContain('GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.2_Linux_amd64.sbom');
     const sbomUploadStep = workflow.match(
       /^ {6}- name: Archive go-oscal SBOM\n((?: {8}.*\n)*)/m,
     )?.[1];
     expect(sbomUploadStep).toBeDefined();
-    expect(sbomUploadStep).toContain('name: go-oscal-v0.7.1-sbom-linux-amd64');
+    expect(sbomUploadStep).toContain('name: go-oscal-v0.7.2-sbom-linux-amd64');
     expect(sbomUploadStep).toContain(
-      'path: ${{ runner.temp }}/sbom_go-oscal_v0.7.1_Linux_amd64.sbom',
+      'path: ${{ runner.temp }}/sbom_go-oscal_v0.7.2_Linux_amd64.sbom',
     );
     expect(sbomUploadStep).toContain('if-no-files-found: error');
     expect(gitignore).toContain('/go-oscal/');
