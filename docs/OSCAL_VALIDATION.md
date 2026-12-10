@@ -42,7 +42,7 @@ das CI-Gate `npm run verify-oscal-schemas` und die Tests. Einzelheiten unter
 [Umgesetzte Stufe 3](#umgesetzte-stufe-3-ajv-konfiguration-schemazugriff-und-codes).
 
 **Unabhängige CI-Schema-Stufe.**
-[`npm run verify-upstream-oscal`](../package.json) verwendet `go-oscal` 0.7.1 aus
+[`npm run verify-upstream-oscal`](../package.json) verwendet `go-oscal` 0.7.2 aus
 der statisch gepinnten Release-Tabelle, verifiziert Release-Metadaten,
 API-Digests, `checksums.txt` und berechnete SHA-256-Werte und
 prüft den vollständigen im gepinnten `upstream-manifest.json` geführten
@@ -112,7 +112,7 @@ nur referenziert wird.
 | 1. Größenlimit und JSON-Syntax | **Für Klasse 2 umgesetzt:** Plattformfunktionen (`Uint8Array`, fataler UTF-8-Decoder), projekteigener Token-Scanner und danach `JSON.parse` im isolierten Modul-Worker | Das Bytelimit von 10 MiB greift vor Worker-Erzeugung, Kopie, Decoder, Scanner und Parser. Nach erfolgreicher fataler Dekodierung lehnt der Scanner doppelte Member auf jeder erlaubten Objekttiefe ab und begrenzt seinen eigenen Abstieg auf Tiefe 64; nur dann wird `JSON.parse` aufgerufen. Ein vom Scanner als ungültig bewerteter Text endet ebenfalls vor `JSON.parse` fail-closed. Stufe 1 endet mit dem unmittelbaren `JSON.parse`-Ergebnis; die iterative Grenzprüfung (Tiefe 64, Knotenzahl 1 000 000, Base64-Summe 4 MiB ohne Dekodierung) gehört zur objektorientierten Kette (Stufe 2a). Der Adapter beendet einen antwortlosen Worker nach 30 Sekunden mit einer redigierten Fehlerdiagnose. Node-Tests verwenden dieselbe Worker-Logik; der Browsernachweis läuft in Chromium. |
 | 2a. Objektgraph-Invariante | **Für Klasse 2 umgesetzt:** gemeinsame objektorientierte Prüfkette in [`oscalObjectGraph.ts`](../src/domain/oscalObjectGraph.ts) und [`oscalObjectPipeline.ts`](../src/domain/oscalObjectPipeline.ts); setzt keine Bytes voraus | Zwei bewusst getrennte terminierende Durchläufe: Der erste prüft vor jeder Wertreflexion die Herkunft aller Container sowie serialisierte Byte- und Knotenuntergrenze. Erst danach prüft der zweite Strukturform, Tiefe, exakte Knotenzahl und eingebettete Base64-Summe mit einer Identitätsmenge über seinen ganzen Lauf (Zyklen und geteilte Containeridentität fail-closed). Positivdefinition: null, Boolean, String, Number außer NaN (±Infinity zulässig), Arrays exakt `Array.prototype` mit dichten Indizes plus `length`, Objekte exakt `Object.prototype`; keine Symbol-Schlüssel; nur voll schreibbare, aufzählbare, konfigurierbare Data-Properties. Kein Serialisieren, kein Klonen; keine Proxy-Erkennungsbehauptung — der Ausschluss entsteht durch den Herkunftsnachweis (unmittelbares `JSON.parse`-Ergebnis oder Builder-Handle). Diagnosen tragen stabile Codes auf der eigenen Stufe `object-structure` und nennen weder Werte noch Property-Namen. Details unter [Die gemeinsame objektorientierte Prüfkette](#die-gemeinsame-objektorientierte-prüfkette). |
 | 2. Root-Erkennung | **Umgesetzt:** `dispatchOscalDocument()` in [`oscalRootDispatch.ts`](../src/domain/oscalRootDispatch.ts), projekteigen und ohne externes Werkzeug | Das Top-Level-Objekt muss genau einen der acht bekannten Root-Keys besitzen. Null, Arrays, mehrere Root-Keys und unbekannte Keys werden abgelehnt. Die optionale Schema-Direktive `$schema` ist die einzige zusätzlich zulässige Top-Level-Property; sie ist kein zweiter Root und **niemals** Versionsautorität. Eine Katalog-Interpretation als Fallback ist verboten. |
-| 3. JSON-Schema | **Für Klasse 2 umgesetzt:** `ajv` 8.20.0 im Modul-Worker, gegen die eingecheckten NIST-Schemas unter `schemas/oscal/`. **CI umgesetzt:** [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) nutzt `go-oscal` 0.7.1 als unabhängiges Schema- und Upgrade-Orakel | Auswahl über die [Versionsbindung der Matrix](OSCAL_VERSION_MATRIX.md#führendes-v-in-metadataoscal-version). Die Schemabytes kommen aus dem eigenen Bundle; der Chunk der ausgewählten Zelle wird zur Laufzeit von derselben Origin nachgeladen, nie von einer fremden. Ihre Integrität trägt der Bauzeitschritt `npm run verify-oscal-schemas`. Ist die Zelle nicht im Bundle oder lässt sich ihr Validator nicht bauen, endet der Import fail-closed mit `OSCAL_SCHEMA_UNAVAILABLE` — Stufe 3 wird weder übersprungen noch als bestanden ausgewiesen. Der CI-Korpuslauf bezieht Dokumente nur aus dem gepinnten BSI-Snapshot und führt weder Schema- noch Dokumentreferenz-Anfragen aus. Jedes nicht gesperrte Artefakt muss bestehen; ein gesperrtes Artefakt muss fehlschlagen. Fehlende oder nicht auswertbare Werkzeugergebnisse bleiben ein eigener fail-closed Werkzeugfehler. |
+| 3. JSON-Schema | **Für Klasse 2 umgesetzt:** `ajv` 8.20.0 im Modul-Worker, gegen die eingecheckten NIST-Schemas unter `schemas/oscal/`. **CI umgesetzt:** [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) nutzt `go-oscal` 0.7.2 als unabhängiges Schema- und Upgrade-Orakel | Auswahl über die [Versionsbindung der Matrix](OSCAL_VERSION_MATRIX.md#führendes-v-in-metadataoscal-version). Die Schemabytes kommen aus dem eigenen Bundle; der Chunk der ausgewählten Zelle wird zur Laufzeit von derselben Origin nachgeladen, nie von einer fremden. Ihre Integrität trägt der Bauzeitschritt `npm run verify-oscal-schemas`. Ist die Zelle nicht im Bundle oder lässt sich ihr Validator nicht bauen, endet der Import fail-closed mit `OSCAL_SCHEMA_UNAVAILABLE` — Stufe 3 wird weder übersprungen noch als bestanden ausgewiesen. Der CI-Korpuslauf bezieht Dokumente nur aus dem gepinnten BSI-Snapshot und führt weder Schema- noch Dokumentreferenz-Anfragen aus. Für Produktartefakte mit Lifecycle `blocked-by-upstream` erwartet die CI ein negatives Schemaurteil. Produktartefakte mit anderem Lifecycle müssen die Schemaprüfung bestehen. Bei Begleitartefakten meldet die CI ein abweichendes go-oscal-Urteil als `companion-validator-disagreement` und eine nicht vorbereitbare Eingabe als `companion-not-checked`. Bei beiden Befunden läuft die Prüfung weiter. Fehlende oder nicht auswertbare Werkzeugergebnisse bleiben ein eigener fail-closed Werkzeugfehler. |
 | 4. zusätzliche OSCAL-Constraints | **Kein zugelassener Validator** für OSCAL 1.2.2; im Browser und in CI als `not-checked` ausgewiesen | Diese Stufe darf weder übersprungen noch als bestanden dargestellt werden. Die zulässige Konformitätsaussage wird deshalb begrenzt. Das konkrete Mapping-Orakel ist als bekannte Lücke registriert. |
 | 5. Referenzen und Projektregeln | **Umgesetzt:** [`referenceResolution.ts`](../src/domain/referenceResolution.ts) ist der gemeinsame, fail-closed Klassifikator; der Referenzgraph darüber steht in [`referenceGraph.ts`](../src/domain/referenceGraph.ts) mit der CI-Politik in [`referenceGraphPolicy.ts`](../src/domain/referenceGraphPolicy.ts) ([GSPP-251](https://linear.app/grundschutz-plus-plus/issue/GSPP-251)) | Prüft UUID-/ID-Eindeutigkeit, interne und dokumentübergreifende Referenzen, URI- und Medientypregeln sowie ausdrücklich benannte GRC-Regeln. Die Schicht klassifiziert externe `https:`-Ziele, relative Ziele und abgelehnte Protokolle ohne sie abzurufen; der Graph konsumiert sie und führt keine zweite Klassifikation ein. Unbekannte Regeln gelten nicht als bestanden. Details unter [Stufe 5 — Referenzgraph](#stufe-5--referenzgraph). |
 
@@ -640,12 +640,12 @@ Vertrags.
 | --- | --- | --- |
 | NIST-JSON-Schemas, eingecheckt | Offizielle Releases `v1.1.2`, `v1.1.3`, `v1.2.1` und `v1.2.2`; root-spezifische JSON-Schemadatei, abgelegt unter `schemas/oscal/v<VERSION>/<ASSET>`. CC0 1.0 / Public Domain | Eine maschinenlesbare Allowlist bindet Release, Root, Version, Dateiname und SHA-256. Download ist nur im expliziten Wartungslauf `npm run sync-oscal-schemas` erlaubt. Das netzfreie CI-Gate `npm run verify-oscal-schemas` prüft jede eingecheckte Datei gegen SHA-256, `$id` und draft-07 und lehnt jede Datei ohne Pin ab. Fehlender oder abweichender Hash blockiert den Build. |
 | Ajv, aktiviert | npm-Paket `ajv` exakt 8.20.0, MIT | Der `package-lock.json` bindet Tarball und SRI-Integrität. Transitiv: `fast-deep-equal`, `fast-uri`, `json-schema-traverse`, `require-from-string`. Konfiguration und Begründung stehen unter [Umgesetzte Stufe 3](#umgesetzte-stufe-3-ajv-konfiguration-schemazugriff-und-codes). |
-| go-oscal, CI aktiviert | Offizielles GitHub-Release `v0.7.1`, Apache-2.0; Namen und SHA-256 aller unterstützten Plattformartefakte sind statisch in [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) gepinnt | Vor der Ausführung müssen Tag, direkter Release-URL und GitHub-API-Digest zum statischen Pin passen. Das geladene Binary und die SBOM müssen zusätzlich ihren statischen SHA-256 und den zugehörigen Eintrag aus `checksums.txt` erfüllen. Ausschließlich geworfene Transportfehler und HTTP-5xx erhalten pro HTTP-Aufruf höchstens zwei Wiederholungen; alle Pin- und sonstigen Prüffehler bleiben sofort fail-closed. CI nutzt Linux amd64 und archiviert die verifizierte SBOM aus `$RUNNER_TEMP` via SHA-gepinntem `actions/upload-artifact`. Das Skript führt die verifizierte Binärdatei aus einem separaten, temporären Verzeichnis aus. |
+| go-oscal, CI aktiviert | Offizielles GitHub-Release `v0.7.2`, Apache-2.0; Namen und SHA-256 aller unterstützten Plattformartefakte sind statisch in [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) gepinnt | Vor der Ausführung müssen Tag, direkter Release-URL und GitHub-API-Digest zum statischen Pin passen. Das geladene Binary und die SBOM müssen zusätzlich ihren statischen SHA-256 und den zugehörigen Eintrag aus `checksums.txt` erfüllen. Ausschließlich geworfene Transportfehler und HTTP-5xx erhalten pro HTTP-Aufruf höchstens zwei Wiederholungen; alle Pin- und sonstigen Prüffehler bleiben sofort fail-closed. CI nutzt Linux amd64 und archiviert die verifizierte SBOM aus `$RUNNER_TEMP` via SHA-gepinntem `actions/upload-artifact`. Das Skript führt die verifizierte Binärdatei aus einem separaten, temporären Verzeichnis aus. |
 | Eigene Regeln | App-Quellcode und Tests | Pinning durch Commit-SHA; jede Regel nennt betroffene Root×Version-Paare und stabile Diagnostic-Codes. |
 
 Der Metadatenabruf an `api.github.com` verwendet `GH_TOKEN ?? GITHUB_TOKEN` als Bearer-Token, sofern ein Token gesetzt ist. CI übergibt dafür `github.token` als `GH_TOKEN`. Asset-Abrufe einschließlich Weiterleitungen sowie lokale Metadatenabrufe ohne Token erfolgen anonym.
 
-In CI stellt `actions/cache` unter dem Schlüssel `go-oscal-v0.7.1-linux-amd64` das über `GO_OSCAL_CACHE_DIR` konfigurierte Verzeichnis `$RUNNER_TEMP/go-oscal-release` wieder her. Es enthält `release.json` mit Tag, Asset-Namen, Download-URLs und API-Digests im kanonischen JSON-Format, `checksums.txt`, die Binärdatei und die SBOM. Sind alle vier Dateien vorhanden, prüft das Skript Metadaten und Bytes gegen dieselben statischen Pins und Digests wie beim Download. Fehler beenden den Lauf ohne erneuten Release-Abruf. Fehlt eine Datei, lädt das Skript alle vier neu und schreibt erst nach vollständiger Prüfung in den Cache. Die verifizierte SBOM wird auf beiden Pfaden für die Archivierung ausgegeben.
+In CI stellt `actions/cache` unter dem Schlüssel `go-oscal-v0.7.2-linux-amd64` das über `GO_OSCAL_CACHE_DIR` konfigurierte Verzeichnis `$RUNNER_TEMP/go-oscal-release` wieder her. Es enthält `release.json` mit Tag, Asset-Namen, Download-URLs und API-Digests im kanonischen JSON-Format, `checksums.txt`, die Binärdatei und die SBOM. Sind alle vier Dateien vorhanden, prüft das Skript Metadaten und Bytes gegen dieselben statischen Pins und Digests wie beim Download. Fehler beenden den Lauf ohne erneuten Release-Abruf. Fehlt eine Datei, lädt das Skript alle vier neu und schreibt erst nach vollständiger Prüfung in den Cache. Die verifizierte SBOM wird auf beiden Pfaden für die Archivierung ausgegeben.
 
 GitHub Actions kann PR-Caches auf derselben Merge-Ref wiederherstellen. Ein erfolgreicher manueller Lauf auf `develop` kann den Cache im Default-Branch-Scope bereitstellen. Das Skript meldet `release-cache=hit`, `release-cache=miss` oder ohne Cache-Verzeichnis `release-cache=off` auf einer eigenen Zeile vor der deterministischen Zusammenfassung.
 
@@ -664,7 +664,7 @@ geeigneter, reproduzierbar gepinnter Constraint-Validator gefunden:
 
 | Kandidat | Belegter Befund | Entscheidung |
 | --- | --- | --- |
-| go-oscal 0.7.1 | Unterstützt die relevanten JSON-Schemas bis 1.2.2 und ist das primäre CI-Schema-/Upgrade-Orakel. Das Constraint-Orakel `relationship: "maps-to"` wird akzeptiert. | Beibehalten für Schema und Upgrade, nicht als vollständiger Constraint-Validator ausgeben. |
+| go-oscal 0.7.2 | Unterstützt die relevanten JSON-Schemas bis 1.2.3 und ist das primäre CI-Schema-/Upgrade-Orakel. Das Constraint-Orakel `relationship: "maps-to"` wird akzeptiert. | Beibehalten für Schema und Upgrade, nicht als vollständiger Constraint-Validator ausgeben. |
 | Metaschema OSCAL CLI 3.2.0 | Release bindet liboscal-java 7.2.0 und OSCAL 1.2.1. Ein isolierter Constraint-Lauf akzeptiert `maps-to`; der ungültige Status wird abgelehnt. Eine belastbare 1.2.2-Abdeckung ist nicht belegt. | Nicht in CI aufnehmen; kein zusätzlicher, versionsgerechter Bedarf gegenüber go-oscal erfüllt. |
 | Compliance Trestle 4.2.0 | Deklariert OSCAL 1.2.1. Der isolierte Mapping-Lauf akzeptiert sowohl `maps-to` als auch den schemawidrigen Status. | Nicht als Schema- oder Constraint-Orakel verwenden. |
 | Originale NIST OSCAL CLI 1.0.3 | Modellstand ist für den unterstützten Bestand zu alt. | Nicht verwenden. |
@@ -1079,12 +1079,10 @@ schlägt fehl.
 
 Ein Begleitartefakt, das die Wurzel-, Versions- oder Schemaprüfung von
 `scripts/companion-artifacts.mjs` nicht besteht, steht als
-`blocked-by-upstream` im Manifest. Die Sperrung ist keine Validatorausnahme:
-Das Artefakt wird weiter geprüft und sein Schema-Status bleibt sichtbar
-`failed`. Besteht es die Prüfung in einem späteren Snapshot, steht es dort
-wieder als `preview`.
+`blocked-by-upstream` im Manifest. Ein Begleitartefakt, das die
+Fetch-Prüfung besteht, steht als `preview` im Manifest.
 
-Der Korpuslauf erwartet für jedes nicht gesperrte Artefakt `schema=passed` und für jedes gesperrte Artefakt `schema=failed`. Bei einem Produktartefakt lässt ein Fehler im nicht gesperrten oder ein Bestehen im gesperrten Zustand den Lauf fehlschlagen; letzteres wird als Entsperrungskandidat ausgewiesen. Bei einem Begleitartefakt weist der Lauf ein abweichendes go-oscal-Urteil als `companion-validator-disagreement` und eine nicht vorbereitbare Eingabe als `companion-not-checked` aus, ohne fehlzuschlagen. Sein Lifecycle folgt aus der gepinnten Ajv-Prüfung des Fetch, und es wird nie ausgeliefert. Fehlende oder nicht auswertbare Werkzeugergebnisse sowie Ausführungsfehler brechen den Lauf für alle Artefakte ab. Es existiert keine Diagnosesignatur-Liste und keine Aggregat-Zerlegung.
+Der Korpuslauf erwartet für jedes nicht gesperrte Artefakt `schema=passed` und für jedes gesperrte Artefakt `schema=failed`. Bei einem Produktartefakt lässt ein Fehler im nicht gesperrten oder ein Bestehen im gesperrten Zustand den Lauf fehlschlagen; letzteres wird als Entsperrungskandidat ausgewiesen. Bei einem Begleitartefakt weist der Lauf ein abweichendes go-oscal-Urteil als `companion-validator-disagreement` und eine nicht vorbereitbare Eingabe als `companion-not-checked` aus. Ein gesperrtes Begleitartefakt kann daher gleichzeitig `expected=failed` und `schema=passed` aufweisen. Beide Abweichungsklassen lassen den Lauf für Begleitartefakte bestehen. Sein Lifecycle folgt aus der gepinnten Ajv-Prüfung des Fetch, und es wird nie ausgeliefert. Fehlende oder nicht auswertbare Werkzeugergebnisse sowie Ausführungsfehler brechen den Lauf für alle Artefakte ab. Es existiert keine Diagnosesignatur-Liste und keine Aggregat-Zerlegung.
 
 **Tree-Abwesenheit:** Verschwindet der
 registrierte Pfad eines gesperrten Artefakts vollständig aus dem gepinnten
@@ -1098,14 +1096,16 @@ gesperrte Artefakte (`supported`, `preview`, `draft`) bleibt ein fehlender Pfad
 ein harter, fail-closed Abbruch — keine automatische
 Pfadfreigabe.
 
-`mapping-itgs2023-zu-gspp` ist nicht gesperrt. go-oscal 0.7.1 lehnt ein
+go-oscal 0.7.2 lehnt ein
 standardkonformes Dokument mit Top-Level-`$schema` vor der Schemaauswertung ab,
 weil sein Modelldetektor genau einen Top-Level-Key verlangt. Der Korpuslauf
 entfernt deshalb ausschließlich eine stringförmige `$schema`-Direktive aus der
 temporären Werkzeugkopie. Die verifizierten Upstream-Bytes und der
 Schema-Schlüssel aus `metadata.oscal-version` bleiben unverändert. Fehlt danach
 ein auswertbares Werkzeugergebnis, endet der Lauf als redigierter Werkzeugfehler
-statt als Schemabefund.
+statt als Schemabefund. Die gepinnte CLI kann das ITGS-Mapping mit
+OSCAL 1.2.3 prüfen. Der im Manifest vermerkte Lifecycle des
+Begleitartefakts folgt der Ajv-Prüfung mit der separaten Versionsmatrix.
 
 ## Belegte Orakel
 
@@ -1202,8 +1202,23 @@ werden.
   bleiben), das BSI-Werkzeug entfernt sie (#SENS.8.6 u. a.). Kein
   Regelwerk erfüllt beide; der Resolver folgt NIST/ADR-2, die BSI-
   Differenzen stehen im Korpus-Harniss in einer festen, reviewbaren Registry:
-  46 konkrete Linkentfernungen und eine konkrete Positionsabweichung. Das
-  erwartete BSI-Dokument steuert diese Rekonziliation nicht.
+  46 konkrete Linkentfernungen für Lieferkettensicherheit (15), DIVA (27) und
+  WLAN-Einzelplatz und Gastnetze (4). Diese Linkregeln gelten für beide
+  geprüften BSI-Snapshots. Die Positionsregel für `KONF.2.4.2` gilt
+  ausschließlich am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
+- Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich am
+  Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` je ein fest registriertes
+  SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem BSI-Katalog. Der
+  Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
+  Rekonziliation ausschließlich auf das Resolver-Ergebnis an. Er
+  kanonisiert und hasht die beiden Vergleichsformen getrennt. Der
+  veröffentlichte DIVA-Katalog enthält zusätzliche oder geänderte Labels und
+  das vom Profil nicht ausgewählte Control `BES.5.10.3.1`. Bei WLAN-Einzelplatz
+  und Gastnetze bildet der Resolver 37 Positionslabels aus UUID-basierten
+  Gruppen-IDs. Der veröffentlichte BSI-Katalog verwendet das Gruppenlabel
+  `WLAN.n` als Basis für diese Control-Labels.
+  Ein abweichender Hash oder der Wegfall der registrierten Differenz lässt den
+  Korpuslauf fehlschlagen.
 - NIST-Whitespace-Artefakte (XML-Rest) werden ausschließlich in `prose`,
   `params[].select.choice[]` und `citation.text` symmetrisch normalisiert.
   Titel, Hrefs, IDs und alle übrigen Stringmitglieder bleiben Vergleichssignal.
@@ -1245,7 +1260,8 @@ Der Wartungssync `scripts/sync-oscal-content-oracle.mjs` begrenzt jeden Download
 | --- | --- |
 | reales `catalog-gspp`, OSCAL 1.1.3 | Root-/Versionswahl und Schema-Prüfung bestehen. Eine abgeleitete Variante ohne Pflichtfeld `metadata.title` scheitert an der Schema-Stufe. |
 | reales ISO→Grundschutz++-Mapping, OSCAL 1.2.2 | Das unveränderte Artefakt bleibt schema-invalid und ist als `blocked-by-upstream` ein erwarteter Sperrbefund. |
-| reales ITGS→Grundschutz++-Mapping, OSCAL 1.2.1 | Das Artefakt ist schema-valide. Die temporäre Entfernung seiner zulässigen `$schema`-Direktive umgeht ausschließlich den Modelldetektor-Defekt von go-oscal 0.7.1; die gepinnten Quellbytes bleiben unverändert. |
+| ITGS→Grundschutz++-Mapping am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35` | Das Artefakt deklariert OSCAL 1.2.1. go-oscal 0.7.2 meldet `schema=passed`. Der Manifest-Lifecycle ist `preview`. |
+| ITGS→Grundschutz++-Mapping am Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` | Das Artefakt deklariert OSCAL 1.2.3. go-oscal 0.7.2 meldet `schema=passed`. Der Manifest-Lifecycle ist `blocked-by-upstream`, weil die App-Versionsmatrix für dieses Format kein gepinntes Schema enthält. Die Korpusprüfung weist dies als `companion-validator-disagreement` aus. |
 | aus dem realen Mapping abgeleitet, `relationship: "maps-to"` | JSON-Schema besteht; die nicht verfügbare allgemeine Constraint-Stufe bleibt als Lücke sichtbar. |
 | aus dem realen Mapping abgeleitet, `status: "veröffentlicht"` | JSON-Schema scheitert. |
 | aus dem realen `catalog-gspp` abgeleitet, `metadata.props` um `{ "name": "erfundener-name" }` **ohne** `ns` ergänzt | JSON-Schema besteht, weil `prop/name` kein Enum trägt. Der Name verletzt den geschlossenen OSCAL-Wertebereich; die nicht verfügbare Constraint-Stufe bleibt als Lücke sichtbar. |
@@ -1273,6 +1289,6 @@ Der Wartungssync `scripts/sync-oscal-content-oracle.mjs` begrenzt jeden Download
 - [NIST: Property-Namespaces und Extension-Modell](https://pages.nist.gov/OSCAL/learn/tutorials/general/extension/)
 - [liboscal-java — Referenzbibliothek hinter der OSCAL CLI](https://github.com/usnistgov/liboscal-java)
 - [metaschema-java — Referenzimplementierung der Constraint-Auswertung](https://github.com/usnistgov/metaschema-java)
-- [go-oscal 0.7.1 Release](https://github.com/defenseunicorns/go-oscal/releases/tag/v0.7.1)
+- [go-oscal 0.7.2 Release](https://github.com/defenseunicorns/go-oscal/releases/tag/v0.7.2)
 - [Metaschema OSCAL CLI 3.2.0 Release](https://github.com/metaschema-framework/oscal-cli/releases/tag/v3.2.0)
 - [Compliance Trestle 4.2.0 Release](https://github.com/oscal-compass/compliance-trestle/releases/tag/v4.2.0)

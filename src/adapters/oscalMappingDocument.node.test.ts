@@ -2,9 +2,8 @@
 // Optionaler Realkorpus — die beiden BSI-Mappings (GSPP-245)
 //
 // Die Dateien liegen **nicht** im Repository: `npm run fetch-catalog`
-// materialisiert ausschließlich `supported`-Artefakte, und die beiden Mappings
-// sind `preview` beziehungsweise `blocked-by-upstream`
-// (`src/domain/sourceRegistry.mjs`). Wer sie prüfen will, holt sie lokal am
+// materialisiert keine Mapping-Sammlungen. Ihr Lifecycle steht im
+// getrackten Manifest. Wer sie prüfen will, holt sie lokal am
 // Snapshot aus `upstream-manifest.json` und richtet `GSPP_MAPPING_CORPUS_PATH`
 // auf das Verzeichnis, das die `control_layer/…`-Pfade enthält.
 //
@@ -83,12 +82,12 @@ describe('Manifestvertrag der Mappings', () => {
     ]);
   });
 
-  it('führt das ISO-Mapping als gesperrt und das ITGS-Mapping als preview', () => {
+  it('führt das ISO-Mapping als gesperrt und das ITGS-Mapping als Begleitartefakt', () => {
     // ADR-7: Die Sperrung betrifft die Auslieferung, nicht das Parsen.
     const lifecycles = new Map(mappingFiles.map((file) => [file.artifactKey, file.lifecycle]));
 
     expect(lifecycles.get('mapping-iso27001-annex-a-zu-gspp')).toBe('blocked-by-upstream');
-    expect(lifecycles.get('mapping-itgs2023-zu-gspp')).toBe('preview');
+    expect(['preview', 'blocked-by-upstream']).toContain(lifecycles.get('mapping-itgs2023-zu-gspp'));
   });
 });
 

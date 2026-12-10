@@ -27,33 +27,33 @@ import { TRANSIENT_RETRY_DELAYS_MS, fetchWithTransientRetry } from './transientR
  */
 export const GO_OSCAL_RELEASE = Object.freeze({
   repository: 'defenseunicorns/go-oscal',
-  tag: 'v0.7.1',
+  tag: 'v0.7.2',
   checksumsName: 'checksums.txt',
-  checksumsSha256: '040d0b57da2e54aeba62ab9cb3bd6bcfe01dc7f0af54895c4f58bfbd9ca5a244',
+  checksumsSha256: 'a8ba4ad5146bc0cd859d7f97e946a37bd236299be6b82a14cf077e46e03485ec',
   platforms: Object.freeze({
     'darwin-x64': Object.freeze({
-      binaryName: 'go-oscal_v0.7.1_Darwin_amd64',
-      binarySha256: 'b39169d1df68af440838be2d0875e339711a30539eaf2f0edc5bfc043f022e27',
-      sbomName: 'sbom_go-oscal_v0.7.1_Darwin_amd64.sbom',
-      sbomSha256: '705ffd39067926551fa296e0df91055f98d1c2264138b394694c142df10d9c39',
+      binaryName: 'go-oscal_v0.7.2_Darwin_amd64',
+      binarySha256: 'fad272672e432a20bdf9650bbea53e2f3d455fda28628d7f0e2f05aa1640d7a2',
+      sbomName: 'sbom_go-oscal_v0.7.2_Darwin_amd64.sbom',
+      sbomSha256: 'bf68bb50af05f1260c37ad267ea5123aea645db4a61b390c682cda7378a536ab',
     }),
     'darwin-arm64': Object.freeze({
-      binaryName: 'go-oscal_v0.7.1_Darwin_arm64',
-      binarySha256: 'e5eee6cd0533a38c676f9833239addb0749c6f8b78ebea98b17e65d2fe90f684',
-      sbomName: 'sbom_go-oscal_v0.7.1_Darwin_arm64.sbom',
-      sbomSha256: 'b6dd77f3444f9783f242018c0dfc610d38bf1fecb6db4ff196d2af746a9eac61',
+      binaryName: 'go-oscal_v0.7.2_Darwin_arm64',
+      binarySha256: '746dd9b3ff8d1b7e23256f8e9a8085b6f12f6f3523d4c8b3c7d0fd55bb9bb4e7',
+      sbomName: 'sbom_go-oscal_v0.7.2_Darwin_arm64.sbom',
+      sbomSha256: 'acc9b9a0b95012f48fdfc7039ad3065b4396ab8909334f47bfc93aab1fbf3bf4',
     }),
     'linux-x64': Object.freeze({
-      binaryName: 'go-oscal_v0.7.1_Linux_amd64',
-      binarySha256: 'e55007ee53fa11ea9830c8bc4ef7a6d2b81929983f525037c1e0b7aee5c9a6f1',
-      sbomName: 'sbom_go-oscal_v0.7.1_Linux_amd64.sbom',
-      sbomSha256: '7d6bc16934ae597ab7bcd8f484ea9eb55fcf341a2e1ea2b53cc2242ec43179e7',
+      binaryName: 'go-oscal_v0.7.2_Linux_amd64',
+      binarySha256: 'bad929e9a8c4581489dc2d29aac5d2af736555753d00b005bc7027128ec78025',
+      sbomName: 'sbom_go-oscal_v0.7.2_Linux_amd64.sbom',
+      sbomSha256: 'aa389e7ef1ed7c17ffe35dbade715d101572880cb4f96aae21f75929b47a3724',
     }),
     'linux-arm64': Object.freeze({
-      binaryName: 'go-oscal_v0.7.1_Linux_arm64',
-      binarySha256: '774e913a85d1fe4cd776144e93ed7edd06877b1a865ea528377adea1deebb563',
-      sbomName: 'sbom_go-oscal_v0.7.1_Linux_arm64.sbom',
-      sbomSha256: 'fbc2544ee841bb16d381c09442e307f4aee72d1b5ef7a639283702555bb55380',
+      binaryName: 'go-oscal_v0.7.2_Linux_arm64',
+      binarySha256: '9450d77a891600de74c2f3a743d6087e837b823805c82450f2cca8828bfee064',
+      sbomName: 'sbom_go-oscal_v0.7.2_Linux_arm64.sbom',
+      sbomSha256: '941dcaf049bbcb5e21b7ad1fb3fb9c772006db8e254bd67065b2045019e617b4',
     }),
   }),
 });
@@ -65,7 +65,7 @@ export function resolveGoOscalPlatform(
   const target = releaseConfig.platforms[`${platform}-${arch}`];
   if (!target) {
     throw new Error(
-      `go-oscal v0.7.1 unterstützt diese Plattform/Architektur nicht: ${platform}/${arch}`,
+      `go-oscal v0.7.2 unterstützt diese Plattform/Architektur nicht: ${platform}/${arch}`,
     );
   }
   return target;
@@ -330,7 +330,7 @@ export function formatVerificationFailure(error) {
 }
 
 /**
- * go-oscal 0.7.1 rejects a standard OSCAL `$schema` directive before it reaches
+ * go-oscal 0.7.2 rejects a standard OSCAL `$schema` directive before it reaches
  * its JSON-Schema validator because its model detector requires one top-level
  * key. The directive never selects a schema here; metadata.oscal-version does.
  * Remove only a string directive from the ephemeral tool input, never from the
@@ -867,7 +867,7 @@ export function formatVerifyUpstreamOscalSummary({ snapshotCommitSha, selection,
     .join('\n');
 
   return [
-    'go-oscal@0.7.1 — Upstream-OSCAL-Schemaprüfung',
+    'go-oscal@0.7.2 — Upstream-OSCAL-Schemaprüfung',
     `Snapshot: ${snapshotCommitSha}`,
     `OSCAL: ${artifactResults.length} geprüft`,
     `vocabulary: ${selection.vocabularyArtifacts.length} übersprungen (kein OSCAL-Root-Modell)`,
