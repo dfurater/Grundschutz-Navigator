@@ -1,31 +1,31 @@
 {
   "schemaVersion": 2,
   "repository": "https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek",
-  "snapshotCommitSha": "dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35",
+  "snapshotCommitSha": "685defc38c3ecbe5534bee922244c4b105c7d218",
   "files": [
     {
       "artifactKey": "catalog-diva",
       "rootType": "catalog",
       "lifecycle": "supported",
       "path": "control_layer/DIVA/DIVA-resolved_catalog.json",
-      "gitBlobSha": "a44393d958fa6a7c9f9d661a0b29493e2ec6b4bd",
-      "contentSha256": "f7165880e0fbbd4e7cee2240df87b3b458cfba504f004fe762641aaa8a66af46"
+      "gitBlobSha": "2a6f95d4ab52f4c73fe450bdb9b5971d554a0679",
+      "contentSha256": "2571a77c5e72b0b0566d84915356645e4aa6f6027362636b230792e5719ce1e6"
     },
     {
       "artifactKey": "control-layer-diva-sources-profiles-diva-profile",
       "rootType": "profile",
       "lifecycle": "preview",
       "path": "control_layer/DIVA/sources/profiles/DIVA-profile.json",
-      "gitBlobSha": "20b6de0cff7bd68010b84a185b9fe7e8a17fa02e",
-      "contentSha256": "9039ff0302010734412af697a3d384e4592e23e59bcffba5e729093d531e6ce5"
+      "gitBlobSha": "b1769ff9619e936908cd2c3c4edac5fcbf2a3380",
+      "contentSha256": "024ead22766e2e20eade5da6832a68e23526dbbc5400112561a26b0199717a1d"
     },
     {
       "artifactKey": "catalog-gspp",
       "rootType": "catalog",
       "lifecycle": "supported",
       "path": "control_layer/Grundschutz++/Grundschutz++-resolved_catalog.json",
-      "gitBlobSha": "cbeb5d57d92a063122dc1b17ef4c1d7e2d109a72",
-      "contentSha256": "9497c7a94207a2a1f3a20e00bcf72b95c062a8052c4f04a33dd5aaf79ac90d7a"
+      "gitBlobSha": "96e39d6b2d088d1e08861b216bf2b952e90f040f",
+      "contentSha256": "23a6151516247f91de77dcf679994f75f5ed892d9f378c042d5fe412193d7e95"
     },
     {
       "artifactKey": "catalog-source-gspp-methodik",
@@ -40,8 +40,8 @@
       "rootType": "profile",
       "lifecycle": "preview",
       "path": "control_layer/Grundschutz++/sources/profiles/Grundschutz++-profile.json",
-      "gitBlobSha": "bba1a9e352fa4793f211317887bc9e5ba0f8024a",
-      "contentSha256": "6e085a1ad2dbf9652c4d7e47ba3965724cd2e6d5894d6a078274a129f5d6e424"
+      "gitBlobSha": "43c3a22b9f694a34e3db0ed2d942d0daafa74514",
+      "contentSha256": "5a4293e6ccca47906d396a240dba463e146373d66c25ea997084f8e775df70ad"
     },
     {
       "artifactKey": "control-layer-kernel-bsi-stand-der-technik-kernel-catalog",
@@ -56,32 +56,32 @@
       "rootType": "catalog",
       "lifecycle": "supported",
       "path": "control_layer/Lieferkettensicherheit/Lieferkettensicherheit-resolved_catalog.json",
-      "gitBlobSha": "f0899eb906c458e7edccc28fcecec516a2fc99ca",
-      "contentSha256": "f1556508fbef938fc374bc2e013d8b6d98f1042fcebf3ab683ccfee58d9462ce"
+      "gitBlobSha": "cf6de3fe6d3fabb2eb2267cb8c4fb9c4cbd5093b",
+      "contentSha256": "8dd290d05653468284da4de78685a5bc877c5f0deaa11c06b69efa7ee11961c1"
     },
     {
       "artifactKey": "profile-lieferkette",
       "rootType": "profile",
       "lifecycle": "preview",
       "path": "control_layer/Lieferkettensicherheit/sources/profiles/Lieferkettensicherheit-profile.json",
-      "gitBlobSha": "76b3b6f70ef552966f1da6d71dc8e9203c9fd69f",
-      "contentSha256": "21e842ade15ca7dff94c5b50ae49788290849b143c607fb0317c633ef6f2b641"
+      "gitBlobSha": "e514d91aa4fe388b4e4d572742620e9bc9fcc40d",
+      "contentSha256": "99dbc36a12545e38d82c1248aa8f0db3743290f7b1e3573c1a6ab07646baf5da"
     },
     {
       "artifactKey": "mapping-iso27001-annex-a-zu-gspp",
       "rootType": "mapping-collection",
       "lifecycle": "blocked-by-upstream",
       "path": "control_layer/Mappings/ISO-27001-zu-GSpp/ISO27001-AnnexA-to-GS++-mapping_collection.json",
-      "gitBlobSha": "788429377673e1261735037c24cc82a2ab91215b",
-      "contentSha256": "ffb785b2b0026e4c95f3eaee7a59f7ca894a298fb90743b5237a348870e91662"
+      "gitBlobSha": "5a39c7137869d02e6e8c88dd9f57b8b035ead556",
+      "contentSha256": "0e1444e738df3eb30777080e977aa4034d47798c375b87a525c2663195336d4d"
     },
     {
       "artifactKey": "mapping-itgs2023-zu-gspp",
       "rootType": "mapping-collection",
-      "lifecycle": "preview",
+      "lifecycle": "blocked-by-upstream",
       "path": "control_layer/Mappings/IT-GS2023-zu-GSpp/ITGS-to-GS++-mapping_collection.json",
-      "gitBlobSha": "620e1ac84988b5915a12dc40607c0ac094a7cd80",
-      "contentSha256": "df7ea11261ace956a3ebb440f60928851a4815f5545775ac9b24e4d3d22f267f"
+      "gitBlobSha": "0a13cba67ebe5aa90d54d22696e43ed1e48805de",
+      "contentSha256": "efb7e2c082c3521fdf5e711cae3785b2108ce30c2c6b0136deb1363d8868dd58"
     },
     {
       "artifactKey": "catalog-mindeststandard-tls",
@@ -104,32 +104,48 @@
       "rootType": "catalog",
       "lifecycle": "supported",
       "path": "control_layer/WLAN-Einzelplatz-und-Gastnetze/WLAN-Einzelplatz-und-Gastnetze-resolved_catalog.json",
-      "gitBlobSha": "c0f50edcce26483b346c9a9c13d18f434458275b",
-      "contentSha256": "c927135fa6fae2e7665fd4f23fcecab21b85d63a71648addf7d6ca89d9daa358"
+      "gitBlobSha": "8a25c2f253fd4dabfe64a305ba3542a10e665637",
+      "contentSha256": "27efd35ccd7a4f0f59249313dbfaa99f256ad9387a40c0d33e19841774bd0515"
     },
     {
       "artifactKey": "control-layer-wlan-einzelplatz-und-gastnetze-sources-profiles-wlan-einzelplatz-und-gastnetze-profile",
       "rootType": "profile",
       "lifecycle": "preview",
       "path": "control_layer/WLAN-Einzelplatz-und-Gastnetze/sources/profiles/WLAN-Einzelplatz-und-Gastnetze-profile.json",
-      "gitBlobSha": "916c8f9e3219d417d92adb65a582412594f32dd3",
-      "contentSha256": "324bd03cc3552021f04d970c4f4fe3b16beb5d209ccae86e9491e55e9115672f"
+      "gitBlobSha": "a626c0c7ef15a542d1f019070fe9d7a1beeae9fa",
+      "contentSha256": "15e6de816db410cde061098b132aa6d7960cfef9aaf8db02d089a99a49b0d707"
     },
     {
       "artifactKey": "catalog-wlan",
       "rootType": "catalog",
       "lifecycle": "draft",
       "path": "control_layer/WLAN-Enterprise/WLAN-Enterprise-resolved_catalog.json",
-      "gitBlobSha": "cd989c6b7998eb61ccda8f1fb5034a6f24c4922c",
-      "contentSha256": "e10cbef12d617b01e114c7267f55e92c67e08b574a8900e262009b364c77ff1b"
+      "gitBlobSha": "4db825ea2a9045072378cb52c23683fc92e92560",
+      "contentSha256": "3ef111ab610895b8f4d3de8cc38c38cb7aa55d9360ec3f0d69f8b59b17081537"
     },
     {
       "artifactKey": "control-layer-wlan-enterprise-sources-profiles-wlan-enterprise-profile",
       "rootType": "profile",
       "lifecycle": "preview",
       "path": "control_layer/WLAN-Enterprise/sources/profiles/WLAN-Enterprise-profile.json",
-      "gitBlobSha": "57ff6296b72de7daf9d3a92ccf3549b0a5b4fa69",
-      "contentSha256": "7a68c4c4d1427c601bda31061f2382efe70355bbf02063ae009b8e3db65533c4"
+      "gitBlobSha": "6bdb7721083be29da80df6b49740b5d8cc0f1f73",
+      "contentSha256": "b6f2becc267477d4fe5a25290caf2e9c71770cce89649eb71ac42172962d156f"
+    },
+    {
+      "artifactKey": "control-layer-webserver-webserver-resolved-catalog",
+      "rootType": "catalog",
+      "lifecycle": "preview",
+      "path": "control_layer/Webserver/Webserver-resolved_catalog.json",
+      "gitBlobSha": "32dd232a3996c62cd23c512b65dbc265e6542383",
+      "contentSha256": "690d9c5b84722784bb449780ac6c88db2648644438867570caf831db047a921e"
+    },
+    {
+      "artifactKey": "control-layer-webserver-sources-profiles-webserver-profile",
+      "rootType": "profile",
+      "lifecycle": "preview",
+      "path": "control_layer/Webserver/sources/profiles/Webserver-profile.json",
+      "gitBlobSha": "6ed3d81fb073ba46e858f56d7825b9b044cdcf52",
+      "contentSha256": "44d6c6bacbc3e2f74ab997c0b81db5fbf3827d6567e9f8b4ec0a773ba588f8a3"
     },
     {
       "artifactKey": "namespaces-bsi",
@@ -284,5 +300,5 @@
       "contentSha256": "08c7ab6bb442a87eba4e407d272fecd179bc61c47c2419843d7f4cfcd4077235"
     }
   ],
-  "signatureSha256": "3e132ddeb157457bbe99731687983f3e7e3ce8c68166ad227a8d7614da7ae846"
+  "signatureSha256": "9046fb6bd55a870d039dc2b949f67a0e79724bd04f7c58ecd7053c4fb35c13e0"
 }
