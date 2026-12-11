@@ -23,12 +23,41 @@
 
 /** Risikohinweise und Warncheck für den CodeRabbit-Adapter. */
 export const codeRabbitPolicy = {
-  mergeRiskInstructions: `Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:
-- Review-Policy und Anweisungsflächen: scripts/review-policy.mjs, scripts/review-policy.rules.mjs, docs/REVIEW_INVARIANTS.md, .gitar/**, .greptile/**, .cursor/**, .coderabbit/**, .github/skills/**, .cursorrules, greptile.json, .coderabbit.yaml, .coderabbit.yml, .coderabbit.config.ts. Berücksichtige auch verschachtelte Anweisungsflächen nach dem Drift-Guard.
-- Integrität, Quellen und Schema-Pins: src/domain/integrity.ts, src/state/CatalogContext.tsx, src/domain/sourceRegistry.mjs, src/domain/oscalVersionMatrix.mjs, scripts/security-guards.mjs, scripts/fetch-catalog.mjs, scripts/companion-artifacts.mjs, scripts/oscal-schema-vendor.mjs, scripts/sync-oscal-schemas.mjs, scripts/verify-oscal-schemas.mjs, upstream-manifest.json, schemas/**
-- CI und Sync-Gates: .github/workflows/** (einschließlich sonar.yml und validate.yml), .github/zizmor.yml, sonar-project.properties, scripts/sonar-token-guard.mjs, scripts/catalog-sync-guard.mjs, scripts/catalog-sync-policy.mjs, scripts/greptile-review-nudge.mjs
-
-Reine Dokumentationsänderungen unter docs/** oder in README.md weisen auf niedriges Risiko hin. Die Einstufung für docs/REVIEW_INVARIANTS.md und für Änderungen an den beschriebenen Prüfverträgen in docs/ARCHITECTURE.md hat Vorrang.`,
+  highRiskPaths: [
+    'scripts/review-policy.mjs',
+    'scripts/review-policy.rules.mjs',
+    'docs/REVIEW_INVARIANTS.md',
+    '**/.gitar/**',
+    '**/.greptile/**',
+    '**/.cursor/**',
+    '**/.coderabbit/**',
+    '.github/skills/**',
+    '**/.cursorrules',
+    '**/greptile.json',
+    '**/.coderabbit.yaml',
+    '**/.coderabbit.yml',
+    '**/.coderabbit.config.ts',
+    'src/domain/integrity.ts',
+    'src/state/CatalogContext.tsx',
+    'src/domain/sourceRegistry.mjs',
+    'src/domain/oscalVersionMatrix.mjs',
+    'scripts/security-guards.mjs',
+    'scripts/fetch-catalog.mjs',
+    'scripts/companion-artifacts.mjs',
+    'scripts/oscal-schema-vendor.mjs',
+    'scripts/sync-oscal-schemas.mjs',
+    'scripts/verify-oscal-schemas.mjs',
+    'upstream-manifest.json',
+    'schemas/**',
+    '.github/workflows/**',
+    '.github/zizmor.yml',
+    'sonar-project.properties',
+    'scripts/sonar-token-guard.mjs',
+    'scripts/catalog-sync-guard.mjs',
+    'scripts/catalog-sync-policy.mjs',
+    'scripts/greptile-review-nudge.mjs',
+  ],
+  mergeRiskGuidance: 'Reine Dokumentationsänderungen unter docs/** oder in README.md weisen auf niedriges Risiko hin. Die Einstufung für Pfade aus der Hochrisikoliste und für Änderungen an den beschriebenen Prüfverträgen in docs/ARCHITECTURE.md hat Vorrang.',
   acceptanceCriteriaCheck: {
     name: 'Akzeptanzkriterien im PR-Body',
     mode: 'warning',

@@ -109,6 +109,11 @@ export const CODERABBIT_GLOBAL_PATH = '{**,**/.*,**/.*/**}';
 /** CodeRabbit kennt kein Regel-`id`-Feld, deshalb trägt der Text den Schlüssel. */
 const codeRabbitInstructions = (rule) => `${rule.key}: ${rule.body}`;
 
+/** Die Hochrisikopfade steuern Risikohinweis und Freigabe-Override gemeinsam. */
+function renderCodeRabbitMergeRiskInstructions({ highRiskPaths, mergeRiskGuidance }) {
+  return `Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:\n${highRiskPaths.join(', ')}\n\n${mergeRiskGuidance}`;
+}
+
 /** Datei-Kontext als Anweisung, gleichwertig zu `.greptile/files.json`. */
 const codeRabbitContextInstructions = (context) =>
   `Datei-Kontext: Ziehe \`${context.path}\` beim Review heran. ${context.description}`;
@@ -176,7 +181,8 @@ export function assertPolicyIsWellFormed({
   for (const context of files) assertCodeRabbitLength(codeRabbitContextInstructions(context), context.path);
 
   // Die Grenzen gelten für den eingecheckten Schema-Pin.
-  assertCodeRabbitLength(codeRabbit.mergeRiskInstructions, 'Merge-Risikohinweis', 3_000);
+  reject(codeRabbit.highRiskPaths.length === 0, 'CodeRabbit-Freigabe-Override ohne Hochrisikopfade');
+  assertCodeRabbitLength(renderCodeRabbitMergeRiskInstructions(codeRabbit), 'Merge-Risikohinweis', 3_000);
   assertCodeRabbitLength(codeRabbit.acceptanceCriteriaCheck.name, 'Name des Pre-merge Checks', 50);
   assertCodeRabbitLength(codeRabbit.acceptanceCriteriaCheck.instructions, 'Anweisung des Pre-merge Checks', 10_000);
 }
@@ -362,9 +368,14 @@ export function renderCodeRabbitConfig({
       review_details: true,
       high_level_summary: true,
       high_level_summary_in_walkthrough: true,
-      merge_risk_instructions: codeRabbit.mergeRiskInstructions,
+      merge_risk_instructions: renderCodeRabbitMergeRiskInstructions(codeRabbit),
       // Changes requested bei blockierenden Befunden; der PR-Autor (das Konto der Agenten) gibt nicht selbst frei.
-      auto_approvals: { enabled: true, allow_author_approval: false, max_merge_risk: 'moderate' },
+      auto_approvals: {
+        enabled: true,
+        allow_author_approval: false,
+        max_merge_risk: 'moderate',
+        overrides: [{ paths: codeRabbit.highRiskPaths, enabled: false }],
+      },
       // Die Schemakopie ist Prüfdatum mit Hash-Pin, kein reviewbarer Code.
       path_filters: ['!scripts/fixtures/coderabbit-schema.v2.json'],
       auto_review: {

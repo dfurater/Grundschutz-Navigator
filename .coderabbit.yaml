@@ -9,11 +9,50 @@
     "review_details": true,
     "high_level_summary": true,
     "high_level_summary_in_walkthrough": true,
-    "merge_risk_instructions": "Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:\n- Review-Policy und Anweisungsflächen: scripts/review-policy.mjs, scripts/review-policy.rules.mjs, docs/REVIEW_INVARIANTS.md, .gitar/**, .greptile/**, .cursor/**, .coderabbit/**, .github/skills/**, .cursorrules, greptile.json, .coderabbit.yaml, .coderabbit.yml, .coderabbit.config.ts. Berücksichtige auch verschachtelte Anweisungsflächen nach dem Drift-Guard.\n- Integrität, Quellen und Schema-Pins: src/domain/integrity.ts, src/state/CatalogContext.tsx, src/domain/sourceRegistry.mjs, src/domain/oscalVersionMatrix.mjs, scripts/security-guards.mjs, scripts/fetch-catalog.mjs, scripts/companion-artifacts.mjs, scripts/oscal-schema-vendor.mjs, scripts/sync-oscal-schemas.mjs, scripts/verify-oscal-schemas.mjs, upstream-manifest.json, schemas/**\n- CI und Sync-Gates: .github/workflows/** (einschließlich sonar.yml und validate.yml), .github/zizmor.yml, sonar-project.properties, scripts/sonar-token-guard.mjs, scripts/catalog-sync-guard.mjs, scripts/catalog-sync-policy.mjs, scripts/greptile-review-nudge.mjs\n\nReine Dokumentationsänderungen unter docs/** oder in README.md weisen auf niedriges Risiko hin. Die Einstufung für docs/REVIEW_INVARIANTS.md und für Änderungen an den beschriebenen Prüfverträgen in docs/ARCHITECTURE.md hat Vorrang.",
+    "merge_risk_instructions": "Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:\nscripts/review-policy.mjs, scripts/review-policy.rules.mjs, docs/REVIEW_INVARIANTS.md, **/.gitar/**, **/.greptile/**, **/.cursor/**, **/.coderabbit/**, .github/skills/**, **/.cursorrules, **/greptile.json, **/.coderabbit.yaml, **/.coderabbit.yml, **/.coderabbit.config.ts, src/domain/integrity.ts, src/state/CatalogContext.tsx, src/domain/sourceRegistry.mjs, src/domain/oscalVersionMatrix.mjs, scripts/security-guards.mjs, scripts/fetch-catalog.mjs, scripts/companion-artifacts.mjs, scripts/oscal-schema-vendor.mjs, scripts/sync-oscal-schemas.mjs, scripts/verify-oscal-schemas.mjs, upstream-manifest.json, schemas/**, .github/workflows/**, .github/zizmor.yml, sonar-project.properties, scripts/sonar-token-guard.mjs, scripts/catalog-sync-guard.mjs, scripts/catalog-sync-policy.mjs, scripts/greptile-review-nudge.mjs\n\nReine Dokumentationsänderungen unter docs/** oder in README.md weisen auf niedriges Risiko hin. Die Einstufung für Pfade aus der Hochrisikoliste und für Änderungen an den beschriebenen Prüfverträgen in docs/ARCHITECTURE.md hat Vorrang.",
     "auto_approvals": {
       "enabled": true,
       "allow_author_approval": false,
-      "max_merge_risk": "moderate"
+      "max_merge_risk": "moderate",
+      "overrides": [
+        {
+          "paths": [
+            "scripts/review-policy.mjs",
+            "scripts/review-policy.rules.mjs",
+            "docs/REVIEW_INVARIANTS.md",
+            "**/.gitar/**",
+            "**/.greptile/**",
+            "**/.cursor/**",
+            "**/.coderabbit/**",
+            ".github/skills/**",
+            "**/.cursorrules",
+            "**/greptile.json",
+            "**/.coderabbit.yaml",
+            "**/.coderabbit.yml",
+            "**/.coderabbit.config.ts",
+            "src/domain/integrity.ts",
+            "src/state/CatalogContext.tsx",
+            "src/domain/sourceRegistry.mjs",
+            "src/domain/oscalVersionMatrix.mjs",
+            "scripts/security-guards.mjs",
+            "scripts/fetch-catalog.mjs",
+            "scripts/companion-artifacts.mjs",
+            "scripts/oscal-schema-vendor.mjs",
+            "scripts/sync-oscal-schemas.mjs",
+            "scripts/verify-oscal-schemas.mjs",
+            "upstream-manifest.json",
+            "schemas/**",
+            ".github/workflows/**",
+            ".github/zizmor.yml",
+            "sonar-project.properties",
+            "scripts/sonar-token-guard.mjs",
+            "scripts/catalog-sync-guard.mjs",
+            "scripts/catalog-sync-policy.mjs",
+            "scripts/greptile-review-nudge.mjs"
+          ],
+          "enabled": false
+        }
+      ]
     },
     "path_filters": [
       "!scripts/fixtures/coderabbit-schema.v2.json"

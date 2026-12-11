@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Ajv2020 } from 'ajv/dist/2020';
+import { minimatch } from 'minimatch';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -24,6 +25,7 @@ import {
   fileContexts,
   globalRules,
   isReviewInstructionPath,
+  renderCodeRabbitConfig,
   renderReviewPolicy,
   scopedRules,
   writeReviewPolicy,
@@ -383,7 +385,12 @@ describe('review-policy CodeRabbit-Adapter', () => {
       linear: { usage: string };
     };
     reviews: {
-      auto_approvals: { enabled: boolean; allow_author_approval: boolean; max_merge_risk: string };
+      auto_approvals: {
+        enabled: boolean;
+        allow_author_approval: boolean;
+        max_merge_risk: string;
+        overrides: Array<{ paths: string[]; enabled: boolean }>;
+      };
       auto_review: { auto_pause_after_reviewed_commits: number };
       fail_commit_status: boolean;
       review_details: boolean;
@@ -431,6 +438,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
       enabled: true,
       allow_author_approval: false,
       max_merge_risk: 'moderate',
+      overrides: [{ paths: codeRabbitPolicy.highRiskPaths, enabled: false }],
     });
   });
 
@@ -446,18 +454,47 @@ describe('review-policy CodeRabbit-Adapter', () => {
   it('übernimmt den Risikohinweis und genau einen Warncheck aus der Autorenquelle', () => {
     const reviews = parseConfig(renderedYaml()).reviews;
 
-    expect(reviews.merge_risk_instructions).toBe(codeRabbitPolicy.mergeRiskInstructions);
+    expect(reviews.merge_risk_instructions).toContain(`\n${codeRabbitPolicy.highRiskPaths.join(', ')}\n\n`);
+    expect(reviews.merge_risk_instructions).toContain(codeRabbitPolicy.mergeRiskGuidance);
     expect(reviews.pre_merge_checks.custom_checks).toEqual([
       { ...codeRabbitPolicy.acceptanceCriteriaCheck, mode: 'warning' },
     ]);
   });
 
+  it('schließt Hochrisikopfade mit Punkt-Segmenten von automatischen Freigaben aus', () => {
+    const [{ paths }] = parseConfig(renderedYaml()).reviews.auto_approvals.overrides;
+    // Die Override-Pfade folgen path_filters und erfassen auch versteckte Dateien.
+    const matches = (file: string) => paths.some((pattern) => minimatch(file, pattern, { dot: true, nocase: true }));
+
+    expect([
+      '.coderabbit.yaml',
+      '.github/workflows/validate.yml',
+      '.github/zizmor.yml',
+      '.gitar/review/invarianten.md',
+      'src/.greptile/config.json',
+      '.github/.coderabbit/checks/review.md',
+      'scripts/review-policy.mjs',
+    ].filter((file) => !matches(file))).toEqual([]);
+    expect(['README.md', 'docs/ARCHITECTURE.md', 'src/App.tsx'].filter(matches)).toEqual([]);
+  });
+
+  it('weist einen Freigabe-Override ohne Hochrisikopfade zurück', () => {
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbitPolicy, highRiskPaths: [] } }))
+      .toThrow('CodeRabbit-Freigabe-Override ohne Hochrisikopfade');
+  });
+
+  it('prüft den gesamten Risikohinweis einschließlich Globs an der Grenze von 3.000 Unicode-Codepoints', () => {
+    const codeRabbit = { ...codeRabbitPolicy, mergeRiskGuidance: '' };
+    const { merge_risk_instructions } = parseConfig(renderCodeRabbitConfig({ codeRabbit })).reviews;
+    const atLimit = '😀'.repeat(3_000 - [...merge_risk_instructions].length);
+
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbit, mergeRiskGuidance: atLimit } }))
+      .not.toThrow();
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbit, mergeRiskGuidance: `${atLimit}😀` } }))
+      .toThrow('überschreitet die CodeRabbit-Grenze von 3000 Zeichen: Merge-Risikohinweis');
+  });
+
   it.each([
-    {
-      label: 'Merge-Risikohinweis',
-      limit: 3_000,
-      withText: (value: string) => ({ ...codeRabbitPolicy, mergeRiskInstructions: value }),
-    },
     {
       label: 'Name des Pre-merge Checks',
       limit: 50,
