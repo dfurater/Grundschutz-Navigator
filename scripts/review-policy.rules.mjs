@@ -21,6 +21,21 @@
 /** @typedef {{ key: string, scopes: string[], body: string }} ReviewRule */
 /** @typedef {{ path: string, description: string, scopes: string[] }} FileContext */
 
+/** Risikohinweise und Warncheck für den CodeRabbit-Adapter. */
+export const codeRabbitPolicy = {
+  mergeRiskInstructions: `Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:
+- Review-Policy: scripts/review-policy.mjs, scripts/review-policy.rules.mjs, docs/REVIEW_INVARIANTS.md, .gitar/**, .greptile/**, .coderabbit.yaml, sonar-project.properties, scripts/sonar-token-guard.mjs, .github/zizmor.yml
+- Integrität und Quellen: src/domain/integrity.ts, src/domain/sourceRegistry.mjs, src/domain/oscalVersionMatrix.mjs, scripts/security-guards.mjs, upstream-manifest.json, schemas/**
+- CI: .github/workflows/** (einschließlich sonar.yml und validate.yml)
+
+Reine Änderungen an docs/** oder README.md weisen auf niedriges Risiko hin. Die Einstufung für docs/REVIEW_INVARIANTS.md als Review-Policy-Pfad hat Vorrang.`,
+  acceptanceCriteriaCheck: {
+    name: 'Akzeptanzkriterien im PR-Body',
+    mode: 'warning',
+    instructions: 'Prüfe im Autorenbereich der PR-Beschreibung den Abschnitt mit der Markdown-Überschrift `## Akzeptanzkriterien` bis zur nächsten Überschrift der Ebene 1 oder 2 oder bis zum Ende der Beschreibung. Bestehe den Check genau dann, wenn dort mindestens ein Markdown-Listeneintrag mit sichtbarem Text steht. Zulässig sind Aufzählungen, nummerierte Listen und Aufgabenlisten. Ignoriere HTML-Kommentare, leere Listeneinträge und bloße Aufgabenmarker wie `[ ]` oder `[x]`. Melde bei fehlendem Abschnitt oder fehlendem Eintrag eine Warnung.',
+  },
+};
+
 /** Rahmenregeln ohne Datei-Scope — gelten für jeden Review. @type {ReviewRule[]} */
 export const globalRules = [
   {

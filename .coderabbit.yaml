@@ -5,9 +5,15 @@
   "reviews": {
     "profile": "assertive",
     "in_progress_fortune": false,
+    "fail_commit_status": true,
+    "review_details": true,
+    "high_level_summary": true,
+    "high_level_summary_in_walkthrough": true,
+    "merge_risk_instructions": "Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:\n- Review-Policy: scripts/review-policy.mjs, scripts/review-policy.rules.mjs, docs/REVIEW_INVARIANTS.md, .gitar/**, .greptile/**, .coderabbit.yaml, sonar-project.properties, scripts/sonar-token-guard.mjs, .github/zizmor.yml\n- Integrität und Quellen: src/domain/integrity.ts, src/domain/sourceRegistry.mjs, src/domain/oscalVersionMatrix.mjs, scripts/security-guards.mjs, upstream-manifest.json, schemas/**\n- CI: .github/workflows/** (einschließlich sonar.yml und validate.yml)\n\nReine Änderungen an docs/** oder README.md weisen auf niedriges Risiko hin. Die Einstufung für docs/REVIEW_INVARIANTS.md als Review-Policy-Pfad hat Vorrang.",
     "auto_approvals": {
       "enabled": true,
-      "allow_author_approval": false
+      "allow_author_approval": false,
+      "max_merge_risk": "moderate"
     },
     "path_filters": [
       "!scripts/fixtures/coderabbit-schema.v2.json"
@@ -18,6 +24,16 @@
       "base_branches": [
         "^develop$",
         "^main$"
+      ],
+      "auto_pause_after_reviewed_commits": 0
+    },
+    "pre_merge_checks": {
+      "custom_checks": [
+        {
+          "name": "Akzeptanzkriterien im PR-Body",
+          "mode": "warning",
+          "instructions": "Prüfe im Autorenbereich der PR-Beschreibung den Abschnitt mit der Markdown-Überschrift `## Akzeptanzkriterien` bis zur nächsten Überschrift der Ebene 1 oder 2 oder bis zum Ende der Beschreibung. Bestehe den Check genau dann, wenn dort mindestens ein Markdown-Listeneintrag mit sichtbarem Text steht. Zulässig sind Aufzählungen, nummerierte Listen und Aufgabenlisten. Ignoriere HTML-Kommentare, leere Listeneinträge und bloße Aufgabenmarker wie `[ ]` oder `[x]`. Melde bei fehlendem Abschnitt oder fehlendem Eintrag eine Warnung."
+        }
       ]
     },
     "path_instructions": [
@@ -788,9 +804,16 @@
     ]
   },
   "knowledge_base": {
-    "opt_out": true,
+    "opt_out": false,
     "code_guidelines": {
       "enabled": false
+    },
+    "learnings": {
+      "scope": "local",
+      "approval_delay": 7
+    },
+    "linear": {
+      "usage": "auto"
     }
   }
 }
