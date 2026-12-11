@@ -461,7 +461,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
     ]);
   });
 
-  it('schließt Hochrisikopfade mit Punkt-Segmenten von automatischen Freigaben aus', () => {
+  it('schließt CI-Prüfeinstiege und Anweisungsflächen mit Punkt-Segmenten von automatischen Freigaben aus', () => {
     const [{ paths }] = parseConfig(renderedYaml()).reviews.auto_approvals.overrides;
     // Die Override-Pfade folgen path_filters und erfassen auch versteckte Dateien.
     const matches = (file: string) => paths.some((pattern) => minimatch(file, pattern, { dot: true, nocase: true }));
@@ -469,7 +469,13 @@ describe('review-policy CodeRabbit-Adapter', () => {
     expect([
       '.coderabbit.yaml',
       '.github/workflows/validate.yml',
+      '.github/actions/fetch-pinned-catalog/action.yml',
+      '.github/actions/setup-node-env/action.yml',
       '.github/zizmor.yml',
+      'scripts/verify-documented-versions.mjs',
+      'scripts/ci-scope.mjs',
+      'scripts/verify-upstream-oscal.mjs',
+      'scripts/pr-documentation-contract.mjs',
       '.gitar/review/invarianten.md',
       'src/.greptile/config.json',
       '.github/.coderabbit/checks/review.md',
