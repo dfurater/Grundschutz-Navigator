@@ -206,8 +206,11 @@ export function useCatalogSwitchLoad({
     // Ein Klick mit Modifikator öffnet den Link wie gewohnt, etwa in einem neuen Tab, auch während eines Wechsels.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (pendingKey !== null) return event.preventDefault();
-    // Ohne Ladeschnittstelle oder bei geladenem Katalog navigiert der Link direkt.
-    if (!loadStates || !requestCatalog || loadStates.get(catalogKey)?.catalog) return;
+    // Ohne Ladeschnittstelle oder bei geladenem Katalog navigiert der Link direkt; ein wartender Wechsel der anderen Auswahl entfällt.
+    if (!loadStates || !requestCatalog || loadStates.get(catalogKey)?.catalog) {
+      for (const cancel of pendingSwitchCancels) cancel();
+      return;
+    }
     event.preventDefault();
     startLoad(item);
   };
