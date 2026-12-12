@@ -825,6 +825,52 @@ describe('parsePractice', () => {
     expect(practice.controlCount).toBe(3);
     expect(controls).toHaveLength(3);
   });
+
+  const STM_REMARKS =
+    'Die Praktik Strukturmodellierung beschreibt den Informationsverbund.\n\n  Zweiter Absatz mit führendem Leerraum.\n';
+
+  function makeStmGroup(labelProp: RawOscalGroup['props']): RawOscalGroup {
+    return makePracticeGroup({
+      id: 'STM',
+      title: 'Strukturmodellierung',
+      props: [{ name: 'alt-identifier', value: 'uuid-stm' }, ...(labelProp ?? [])],
+      groups: [makeGroup({ id: 'STM.1', controls: [makeControl({ id: 'STM.1.1' })] })],
+    });
+  }
+
+  it('projects label.remarks unchanged as description', () => {
+    const { practice, controls } = parsePractice(
+      makeStmGroup([{ name: 'label', value: 'STM', remarks: STM_REMARKS }]),
+    );
+    expect(practice.description).toBe(STM_REMARKS);
+    expect(practice.id).toBe('STM');
+    expect(practice.title).toBe('Strukturmodellierung');
+    expect(practice.label).toBe('STM');
+    expect(practice.topics.map((t) => t.id)).toEqual(['STM.1']);
+    expect(controls.map((c) => c.id)).toEqual(['STM.1.1']);
+    expect(controls[0].practiceId).toBe('STM');
+  });
+
+  it.each([
+    ['missing label prop', []],
+    ['label without remarks', [{ name: 'label', value: 'STM' }]],
+    ['whitespace-only remarks', [{ name: 'label', value: 'STM', remarks: ' \n\t ' }]],
+    ['remarks on another prop', [
+      { name: 'label', value: 'STM' },
+      { name: 'Taxonomy-L1', value: 'x', remarks: 'nicht die Praktik' },
+    ]],
+  ] as const)('omits description for %s', (_case, labelProp) => {
+    const { practice } = parsePractice(makeStmGroup([...labelProp]));
+    expect('description' in practice).toBe(false);
+  });
+
+  it('keeps topic label remarks out of the practice description', () => {
+    const { practice } = parsePractice(makePracticeGroup({
+      groups: [makeGroup({ props: [{ name: 'label', value: '1', remarks: 'Themenprosa' }] })],
+    }));
+    expect('description' in practice).toBe(false);
+    expect('description' in practice.topics[0]).toBe(false);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -926,6 +972,15 @@ describe('parseCatalog', () => {
         ],
       },
     ]);
+  });
+
+  it('exposes the practice description in catalog.practices', () => {
+    const raw = makeCatalog().catalog;
+    raw.groups = [makePracticeGroup({
+      props: [{ name: 'label', value: 'GC', remarks: 'Beschreibung GC' }],
+    })];
+    const catalog = parseCatalog(raw, GSPP);
+    expect(catalog.practices[0].description).toBe('Beschreibung GC');
   });
 
   it('builds controlsById map', () => {

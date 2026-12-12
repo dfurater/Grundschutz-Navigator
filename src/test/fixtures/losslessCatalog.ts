@@ -120,7 +120,11 @@ export const LOSSLESS_CATALOG_JSON = `{
         "title": "Governance und Compliance",
         "props": [
           { "name": "alt-identifier", "value": "alt-gc" },
-          { "name": "label", "value": "GC" }
+          {
+            "name": "label",
+            "value": "GC",
+            "remarks": "Praktikbeschreibung im Quellgraphen.\\n\\nZweiter Absatz."
+          }
         ],
         "groups": [
           {
