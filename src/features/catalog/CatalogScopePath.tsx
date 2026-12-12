@@ -1,14 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { CatalogChoiceList, OPEN_TOOLTIP, useCatalogSwitchLoad } from '@/app/CatalogSwitcher';
 import { buildCatalogUrl, buildGroupUrl } from '@/app/routes';
-import { IconCheck, IconChevronDown } from '@/components/icons';
+import { IconChevronDown } from '@/components/icons';
 import type { Catalog, Practice } from '@/domain/models';
 import { ENTRY_CATALOG_KEY } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
 import { useGlobalEventListener } from '@/hooks/useGlobalEventListener';
 import { catalogShortTitle } from './catalogShortTitle';
+import { focusRing, ScopeChoice } from './ScopeChoice';
 import { usePracticeTooltip } from './usePracticeTooltip';
 
 type PickerKind = 'catalog' | 'scope';
@@ -20,50 +21,10 @@ interface CatalogScopePathProps {
   readonly scopeId?: string;
 }
 
-const SWITCH_NAVIGATION = { fromCatalogSwitcher: true } as const;
 const EDGE_GAP = 8;
-const numberFormat = new Intl.NumberFormat('de-DE');
-const focusRing = 'kbd-focus:outline-none kbd-focus:ring-2 kbd-focus:ring-inset kbd-focus:ring-[var(--color-focus-ring)]';
-const triggerClass = `inline-flex min-h-11 max-w-full items-center gap-1 rounded-md border border-transparent px-1.5 text-left transition-colors hover:bg-primary-light hover:text-primary-main aria-expanded:border-[var(--color-border-strong)] aria-expanded:bg-primary-light aria-expanded:text-primary-main motion-reduce:transition-none md:min-h-9 ${focusRing}`;
+const triggerClass = `inline-flex min-h-11 max-w-full items-center gap-1 rounded-md border border-transparent px-1.5 text-left transition-colors hover:bg-primary-light hover:text-primary-main aria-expanded:border-[var(--color-border-strong)] aria-expanded:bg-primary-light aria-expanded:text-primary-main motion-reduce:transition-none desktop:min-h-9 ${focusRing}`;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
-
-interface ScopeChoiceProps {
-  readonly href: string;
-  readonly code?: string;
-  readonly title: string;
-  readonly count: number;
-  readonly current: boolean;
-  /** Erhält beim Öffnen den Fokus, ohne aktuelle Auswahl zu sein: die Praktik des geöffneten Themas. */
-  readonly initialFocus?: boolean;
-  /** Nur an Zeilen mit Beschreibung: Darüber findet `usePracticeTooltip` die Zeile seines Tooltips. */
-  readonly practiceId?: string;
-  readonly descriptionId?: string;
-  readonly onSelectCurrent: () => void;
-  readonly handlers?: ReturnType<ReturnType<typeof usePracticeTooltip>['rowHandlers']>;
-}
-
-function ScopeChoice({ href, code, title, count, current, initialFocus, practiceId, descriptionId, onSelectCurrent, handlers }: ScopeChoiceProps) {
-  const className = `flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm leading-snug wrap-anywhere ${current ? 'bg-primary-light font-semibold text-primary-main' : 'text-[var(--color-text-primary)] hover:bg-[var(--color-surface-subtle)]'} ${focusRing}`;
-  const content = (
-    <>
-      {code !== undefined && (
-        <span aria-hidden="true" className="min-w-10 shrink-0 whitespace-nowrap font-mono text-xs font-medium text-[var(--color-text-secondary)]">{code}</span>
-      )}
-      <span className="min-w-0 flex-1">{title}</span>
-      <span className="shrink-0 text-xs font-normal tabular-nums text-[var(--color-text-secondary)]">
-        {numberFormat.format(count)} <span className="sr-only">{count === 1 ? 'Kontrolle' : 'Kontrollen'}</span>
-      </span>
-      <span className="grid w-4 shrink-0 place-items-center">{current && <IconCheck className="size-4" />}</span>
-    </>
-  );
-  const shared = { 'data-practice-id': practiceId, 'data-initial-focus': initialFocus || undefined, 'aria-describedby': descriptionId, className, ...handlers };
-  return current ? (
-    <button type="button" aria-current="true" onClick={onSelectCurrent} {...shared}>{content}</button>
-  ) : (
-    <Link to={href} state={SWITCH_NAVIGATION} {...shared}>{content}</Link>
-  );
-}
 
 /** Auswahlzustand, Auslöser und Listen des Pfads bei geladenem Katalog. */
 function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { readonly catalog: Catalog }) {
@@ -143,6 +104,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
   useGlobalEventListener('document', 'keydown', (event) => {
     // Offen liegt der Fokus in Pfad und Auswahl oder nach einem Klick in den Tooltip auf `body`.
     if (event.defaultPrevented) return;
+    if (tooltip.scrollPage(event.key)) return event.preventDefault();
     if (event.key !== 'Escape') return moveFocus(event);
     // Ein offener Tooltip außerhalb der Auswahl schließt beim ersten Escape allein.
     if (!tooltip.practiceId && document.querySelector(OPEN_TOOLTIP)) return;
@@ -253,7 +215,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
                       title={practice.title}
                       count={practice.controlCount}
                       current={practice.id === scopeId}
-                      initialFocus={practice.id === topicPracticeId}
+                      containsTopic={practice.id === topicPracticeId ? scopeId : undefined}
                       practiceId={descriptionId && practice.id}
                       descriptionId={descriptionId}
                       onSelectCurrent={() => close(true)}
@@ -277,6 +239,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
           className="fixed z-50 max-h-[calc(100dvh-1rem)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-raised)] px-3 py-2.5 text-xs/relaxed text-[var(--color-text-primary)] shadow-[var(--shadow-overlay)] wrap-anywhere"
         >
           <strong className="mb-1 block font-semibold">{tipPractice.title}</strong>
+          {tooltip.overflowing && <span className="mb-1 block text-[var(--color-text-secondary)]">Bild ↓ / Bild ↑ blättert die Beschreibung.</span>}
           <p className="whitespace-pre-line">{tipPractice.description}</p>
         </div>
       )}

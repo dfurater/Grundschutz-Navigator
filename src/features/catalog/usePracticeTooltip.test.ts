@@ -8,10 +8,25 @@ function box(element: HTMLElement, rect: { left: number; top: number; width: num
   );
 }
 
+/** Die Höhe folgt wie im Browser der gesetzten `max-height`. */
 function tooltipOf(width: number, height: number) {
   const tooltip = document.createElement('div');
-  Object.defineProperties(tooltip, { offsetWidth: { value: width }, offsetHeight: { value: height } });
+  Object.defineProperties(tooltip, {
+    offsetWidth: { value: width },
+    offsetHeight: { get: () => Math.min(height, Number.parseFloat(tooltip.style.maxHeight) || Infinity) },
+  });
   return tooltip;
+}
+
+/** Schmaler Viewport (320 × 568 px) ohne Platz neben der Liste. */
+function narrow(rowTop: number) {
+  vi.stubGlobal('innerWidth', 320);
+  vi.stubGlobal('innerHeight', 568);
+  const panel = document.createElement('nav');
+  const row = document.createElement('a');
+  box(panel, { left: 8, top: 120, width: 304, height: 320 });
+  box(row, { left: 12, top: rowTop, width: 296, height: 44 });
+  return { panel, row };
 }
 
 afterEach(() => {
@@ -34,17 +49,41 @@ describe('placeTooltip', () => {
     expect([tooltip.style.left, tooltip.style.top]).toEqual(['850px', '200px']);
   });
 
-  it('hält den Tooltip ohne Platz neben der Liste unter der Oberkante der Liste', () => {
-    vi.stubGlobal('innerWidth', 320);
-    vi.stubGlobal('innerHeight', 700);
-    const panel = document.createElement('nav');
-    const row = document.createElement('a');
-    box(panel, { left: 8, top: 190, width: 304, height: 330 });
-    box(row, { left: 12, top: 300, width: 296, height: 44 });
-    const tooltip = tooltipOf(304, 440);
+  it('setzt den Tooltip ohne Platz neben der Liste unter die Zeile, wenn er dort ganz Platz hat', () => {
+    const { panel, row } = narrow(160);
+    const tooltip = tooltipOf(304, 300);
 
     placeTooltip(tooltip, row, panel);
 
-    expect([tooltip.style.left, tooltip.style.top, tooltip.style.maxHeight]).toEqual(['8px', '190px', '502px']);
+    expect([tooltip.style.left, tooltip.style.top]).toEqual(['8px', '204px']);
+  });
+
+  it('setzt den Tooltip über die Zeile, wenn er nur dort ganz Platz hat', () => {
+    const { panel, row } = narrow(420);
+    const tooltip = tooltipOf(304, 200);
+
+    placeTooltip(tooltip, row, panel);
+
+    expect(tooltip.style.top).toBe('220px');
+  });
+
+  it('verdeckt bei langem Text die fokussierte Zeile nicht und begrenzt die Höhe auf die größere Seite', () => {
+    const { panel, row } = narrow(200);
+    const tooltip = tooltipOf(304, 570);
+
+    placeTooltip(tooltip, row, panel);
+
+    // Unter der Zeile (244 px) bis zum unteren Rand: 568 − 8 − 244 = 316 px.
+    expect([tooltip.style.top, tooltip.style.maxHeight]).toEqual(['244px', '316px']);
+  });
+
+  it('nimmt bei langem Text den Platz über der Zeile, wenn er größer ist, und bleibt unter der Oberkante der Liste', () => {
+    const { panel, row } = narrow(400);
+    const tooltip = tooltipOf(304, 570);
+
+    placeTooltip(tooltip, row, panel);
+
+    // Über der Zeile: 400 − 120 = 280 px; darunter nur 568 − 8 − 444 = 116 px.
+    expect([tooltip.style.top, tooltip.style.maxHeight]).toEqual(['120px', '280px']);
   });
 });
