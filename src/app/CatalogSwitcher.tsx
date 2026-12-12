@@ -49,11 +49,12 @@ interface ChoiceProps {
   readonly current: boolean;
   readonly pending: boolean;
   readonly disabled: boolean;
-  readonly fullText: boolean;
+  /** Kürzung von Titel und Zweitzeile, z. B. `line-clamp-2` und `truncate`; leer für ungekürzten Umbruch. */
+  readonly clamp: { readonly title: string; readonly note: string };
   readonly onSelect: (event: MouseEvent, item: CatalogSwitcherItem) => void;
 }
 
-function CatalogChoice({ item, id, current, pending, disabled, fullText, onSelect }: Readonly<ChoiceProps>) {
+function CatalogChoice({ item, id, current, pending, disabled, clamp, onSelect }: Readonly<ChoiceProps>) {
   const facts = [
     item.implementsNorm && `Norm: ${item.implementsNorm}`,
     item.targetAudience && `Zielgruppe: ${item.targetAudience}`,
@@ -64,7 +65,7 @@ function CatalogChoice({ item, id, current, pending, disabled, fullText, onSelec
   const rowClass = `grid w-full min-h-11 grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 rounded-md px-2.5 py-2 text-left wrap-anywhere ${focusRing}`;
   const content = (
     <>
-      <span id={`${id}-title`} className={`${fullText ? '' : 'line-clamp-2 '}text-sm font-semibold leading-snug text-[var(--color-text-primary)]`}>
+      <span id={`${id}-title`} className={`${clamp.title} text-sm font-semibold leading-snug text-[var(--color-text-primary)]`}>
         {item.title}
       </span>
       <span className="text-right text-sm font-medium leading-snug tabular-nums text-[var(--color-text-primary)]">
@@ -81,7 +82,7 @@ function CatalogChoice({ item, id, current, pending, disabled, fullText, onSelec
           <span>Katalog wird geladen… · Esc bricht ab</span>
         </span>
       ) : (current || facts) && (
-        <span className={`col-span-2 ${fullText ? '' : 'truncate '}text-xs text-[var(--color-text-secondary)]`}>
+        <span className={`col-span-2 ${clamp.note} text-xs text-[var(--color-text-secondary)]`}>
           {current && <span id={`${id}-current`} className="font-semibold text-primary-main">Geöffnet</span>}
           {current && facts && ' · '}
           {facts && <span id={`${id}-facts`}>{facts}</span>}
@@ -225,9 +226,13 @@ interface CatalogChoiceListProps {
   readonly fullText?: boolean;
 }
 
+const CLAMPED_TEXT = { title: 'line-clamp-2', note: 'truncate' } as const;
+const FULL_TEXT = { title: '', note: '' } as const;
+
 /** Katalogzeilen mit Ladezustand und Fehlermeldung samt „Erneut versuchen“ unter der gescheiterten Zeile. */
 export function CatalogChoiceList({ items, activeKey, idPrefix, load, fullText = false }: CatalogChoiceListProps) {
   const { pendingKey, failedKey, failedError, activeShortTitle } = load;
+  const clamp = fullText ? FULL_TEXT : CLAMPED_TEXT;
   return (
     <ul className="space-y-0.5">
       {items.map((item) => (
@@ -238,7 +243,7 @@ export function CatalogChoiceList({ items, activeKey, idPrefix, load, fullText =
             current={item.catalogKey === activeKey}
             pending={item.catalogKey === pendingKey}
             disabled={pendingKey !== null && item.catalogKey !== pendingKey}
-            fullText={fullText}
+            clamp={clamp}
             onSelect={load.select}
           />
           {item.catalogKey === failedKey && (
