@@ -220,10 +220,12 @@ describe('CatalogSwitcher', () => {
     fireEvent.click(first.getByRole('link', { name: /^DIVA/ }));
     update([['diva', state('diva', { error: 'Netzwerkfehler' })]]);
     expect(first.getByText('DIVA konnte nicht geladen werden: Netzwerkfehler')).toBeInTheDocument();
+    expect(screen.getByText(/konnte nicht geladen werden\. /)).toBeInTheDocument();
 
     update([['diva', state('diva', { catalog: {} as Catalog })]]);
     expect(first.queryByText(/konnte nicht geladen werden/)).not.toBeInTheDocument();
     expect(first.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/konnte nicht geladen werden\. /)).not.toBeInTheDocument();
   });
 
   it('lässt nur den zuletzt angenommenen Wechsel zweier Auswahllisten navigieren', async () => {

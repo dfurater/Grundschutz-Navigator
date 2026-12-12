@@ -148,15 +148,14 @@ export function useCatalogSwitchLoad({
 }: CatalogSwitchLoadOptions) {
   const navigate = useNavigate();
   const [pendingKey, setPendingKey] = useState<CatalogKey | null>(null);
-  const [failedKeyState, setFailedKey] = useState<CatalogKey | null>(null);
-  // Die Meldung folgt dem gemeinsamen Ladezustand: Lädt die andere Auswahl den Katalog nach, verschwindet sie.
-  const failedKey = failedKeyState !== null && loadStates?.get(failedKeyState)?.error ? failedKeyState : null;
+  const [failedKey, setFailedKey] = useState<CatalogKey | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const itemOf = (catalogKey: CatalogKey) => items.find((item) => item.catalogKey === catalogKey);
   const activeShortTitle = shortTitleOf(itemOf(activeKey), activeKey);
   const pendingState = pendingKey ? loadStates?.get(pendingKey) : undefined;
 
-  if (!open && (pendingKey !== null || failedKeyState !== null || announcement !== '')) {
+  // Geschlossen, oder die andere Auswahl hat den gescheiterten Katalog nachgeladen: Meldung und Ansage entfallen.
+  if ((!open && (pendingKey !== null || failedKey !== null || announcement !== '')) || (failedKey !== null && !loadStates?.get(failedKey)?.error)) {
     setPendingKey(null);
     setFailedKey(null);
     setAnnouncement('');
