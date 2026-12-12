@@ -89,10 +89,10 @@ function getTaxonomyProps(props: RawOscalProp[] | undefined): PropValue[] {
  * (ADR-2, `docs/OSCAL_ROUND_TRIP.md`), nicht über `Control`.
  *
  * Am Snapshot gemessen trägt kein Prop eines Controls eines dieser vier Felder
- * — die Projektion verliert hier also nichts. Auf Gruppenebene sieht das
- * anders aus: Dort tragen 20 `label`-Props die Beschreibungsprosa der
- * Praktiken als `remarks`, und die geht tatsächlich verloren (GSPP-393). Die
- * Modelllücke selbst ist als GSPP-392 erfasst.
+ * — die Projektion verliert hier also nichts. Auf Gruppenebene tragen die
+ * `label`-Props oberster Gruppen die Beschreibungsprosa der Praktiken als
+ * `remarks`; `parsePractice` übernimmt sie als `Practice.description`. Die
+ * allgemeine Modelllücke für Prop-Metadaten ist als GSPP-392 erfasst.
  *
  * Die Zuordnung läuft über `name` **und** `ns`: `property` verlangt in OSCAL
  * nur `name` und `value` und führt `ns`, `class`, `group`, `uuid` und
@@ -438,7 +438,10 @@ export function parsePractice(
   raw: RawOscalGroup,
 ): { practice: Practice; controls: Control[] } {
   const altIdentifier = getPropValue(raw.props, 'alt-identifier');
-  const label = getPropValue(raw.props, 'label') ?? raw.id ?? raw.title;
+  const labelProp = findProp(raw.props, 'label');
+  const label = labelProp?.value ?? raw.id ?? raw.title;
+  // Beschreibungsprosa der Praktik: `remarks` am selben `label`-Prop, unverändert.
+  const description = labelProp?.remarks?.trim() ? labelProp.remarks : undefined;
 
   const topics: Topic[] = [];
   const allControls: Control[] = [];
@@ -460,6 +463,7 @@ export function parsePractice(
     title: raw.title,
     label,
     altIdentifier,
+    ...(description === undefined ? {} : { description }),
     topics,
     controlCount: allControls.length,
   };
