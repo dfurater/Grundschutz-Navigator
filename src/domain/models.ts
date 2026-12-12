@@ -307,6 +307,11 @@ export interface Practice {
   label: string;
   /** UUID alternate identifier */
   altIdentifier?: string;
+  /**
+   * Beschreibungsprosa der Praktik: unverändertes `remarks` des `label`-Props.
+   * Fehlt bei fehlendem `label`-Prop, fehlenden oder leeren `remarks`.
+   */
+  description?: string;
   /** Topics within this practice */
   topics: Topic[];
   /** Total number of controls across all topics */
