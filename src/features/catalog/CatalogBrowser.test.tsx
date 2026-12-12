@@ -1307,12 +1307,11 @@ describe('CatalogBrowser mobile focus restoration', () => {
     );
   });
 
-  it('uses the shared entry title and shows the example on the catalog root only', () => {
+  it('uses the shared browser title on the catalog root and the domain title on a group', () => {
     const rootView = renderCatalogBrowser('/katalog/gspp');
 
     expectSingleDocumentTitle('Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren | Grundschutz++ Navigator');
-    const example = screen.getByText('Praxisbeispiel: MUSS-Anforderungen als CSV').closest('details');
-    expect(example).toHaveTextContent('die gefilterte Liste als CSV herunterladen');
+    expect(screen.queryByText('Praxisbeispiel: MUSS-Anforderungen als CSV')).not.toBeInTheDocument();
 
     // Unmount ist zwingend: zwei gleichzeitig gemountete Titel wuerden den
     // Vergleich still gegen den falschen Knoten laufen lassen.

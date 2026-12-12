@@ -280,13 +280,6 @@ export function CatalogBrowser() {
             onSelectionExported={finishMobileSelection}
           />
 
-          {isGsppEntry && (
-            <details className="shrink-0 border-b border-[var(--color-border-default)] bg-[var(--color-surface-base)] px-3 text-sm text-[var(--color-text-secondary)]">
-              <summary className="w-fit min-h-touch cursor-pointer py-2">{GSPP_CATALOG_ENTRY.exampleLabel}</summary>
-              <p className="pb-2">{GSPP_CATALOG_ENTRY.example}</p>
-            </details>
-          )}
-
           <div className="flex-1 min-w-0 flex md:overflow-hidden">
             {isDesktop ? (
               <div className="hidden desktop:flex flex-1 flex-col overflow-hidden">

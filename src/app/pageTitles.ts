@@ -19,8 +19,6 @@ export const HOME_OG_TITLE = 'BSI-Anwenderkatalog Grundschutz++ durchsuchen, fil
 export const GSPP_CATALOG_ENTRY = {
   title: 'Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren',
   description: 'BSI-Anforderungen nach ID oder Stichwort finden, nach MUSS, SOLLTE oder KANN filtern und als CSV exportieren. Inoffizielles Community-Projekt.',
-  exampleLabel: 'Praxisbeispiel: MUSS-Anforderungen als CSV',
-  example: 'Für eine Prüfung: In den Filtern eine Zielobjekt-Kategorie und das Modalverb MUSS wählen. Danach im Exportmenü die gefilterte Liste als CSV herunterladen.',
 } as const;
 
 export const PAGE_TITLES = {
