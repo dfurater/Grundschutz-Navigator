@@ -244,6 +244,18 @@ describe('CatalogSwitcher', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/katalog/lieferkette'));
   });
 
+  it('verwirft einen wartenden Wechsel, wenn die andere Auswahl einen geladenen Katalog öffnet', async () => {
+    const { router, update } = setup([['lieferkette', state('lieferkette', { catalog: {} as Catalog })]], 2);
+    const [first, second] = screen.getAllByRole('navigation', { name: 'Verfügbare Kataloge' }).map((nav) => within(nav));
+    fireEvent.click(first.getByRole('link', { name: /^DIVA/ }));
+    fireEvent.click(second.getByRole('link', { name: 'Supply Chain Security' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/katalog/lieferkette'));
+
+    update([['diva', state('diva', { catalog: {} as Catalog })], ['lieferkette', state('lieferkette', { catalog: {} as Catalog })]]);
+    await act(async () => {});
+    expect(router.state.location.pathname).toBe('/katalog/lieferkette');
+  });
+
   it('bricht nach der Übernahme den übernehmenden Wechsel mit Escape ab', async () => {
     const { router, update } = setup([], 2);
     const [first, second] = screen.getAllByRole('navigation', { name: 'Verfügbare Kataloge' }).map((nav) => within(nav));
