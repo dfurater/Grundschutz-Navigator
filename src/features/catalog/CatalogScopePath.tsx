@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
+import type { FocusEvent } from 'react';
 import { Link, useLocation } from 'react-router';
 import { CatalogChoiceList, useCatalogSwitchLoad } from '@/app/CatalogSwitcher';
 import { buildCatalogUrl, buildGroupUrl } from '@/app/routes';
@@ -115,25 +115,45 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
     row?.scrollIntoView?.({ block: 'nearest' });
   }, [open]);
 
-  // Am Auslöser verankert und in der Breite der Werkzeugleiste gehalten.
-  useLayoutEffect(() => {
+  // Am Auslöser verankert und in der Breite der Werkzeugleiste gehalten, auch nach Größenänderungen.
+  const anchorPanel = () => {
     const panel = panelRef.current;
     const trigger = (open === 'catalog' ? catalogTriggerRef : scopeTriggerRef).current;
     const container = panel?.offsetParent;
     if (!panel || !trigger || !(container instanceof HTMLElement)) return;
     const left = trigger.getBoundingClientRect().left - container.getBoundingClientRect().left;
     panel.style.left = `${clamp(left, EDGE_GAP, container.clientWidth - panel.offsetWidth - EDGE_GAP)}px`;
-  }, [open]);
+  };
+  useLayoutEffect(anchorPanel, [open]);
+  useGlobalEventListener('window', 'resize', anchorPanel, open !== null);
+
+  const moveFocus = (event: KeyboardEvent) => {
+    const rows = [...(panelRef.current?.querySelectorAll<HTMLElement>('li > :is(a, button)') ?? [])];
+    const index = rows.indexOf(document.activeElement as HTMLElement);
+    const target = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1 }[event.key];
+    if (index < 0 || target === undefined) return;
+    event.preventDefault();
+    rows[clamp(target, 0, rows.length - 1)]?.focus();
+  };
 
   useGlobalEventListener('document', 'keydown', (event) => {
     // Offen liegt der Fokus in Pfad und Auswahl oder nach einem Klick in den Tooltip auf `body`.
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.defaultPrevented) return;
+    if (event.key !== 'Escape') {
+      moveFocus(event);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     // Erstes Escape schließt nur den Tooltip, das nächste die Auswahl.
     if (tooltip.practiceId) tooltip.hide();
     else close(true);
   }, open !== null, undefined, true);
+
+  // Während eines Wechsels behält die ladende Zeile den Fokus: WebKit fokussiert beim Zeigerklick keine Links.
+  useGlobalEventListener('document', 'mousedown', (event) => {
+    if (load.pendingKey !== null && event.target instanceof Node && panelRef.current?.contains(event.target)) event.preventDefault();
+  }, open === 'catalog');
 
   useGlobalEventListener('document', 'pointerdown', (event) => {
     if (!(event.target instanceof Node) || rootRef.current?.contains(event.target)) return;
@@ -145,26 +165,12 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
   const scopeHeading = activeKey === 'gspp' ? 'Praktiken' : 'Bereiche';
   const tipPractice = addressable.find((practice) => practice.id === tooltip.practiceId);
 
-  const moveFocus = (event: KeyboardEvent) => {
-    const rows = [...(panelRef.current?.querySelectorAll<HTMLElement>('li > :is(a, button)') ?? [])];
-    const index = rows.indexOf(document.activeElement as HTMLElement);
-    const target = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1 }[event.key];
-    if (index < 0 || target === undefined) return;
-    event.preventDefault();
-    rows[clamp(target, 0, rows.length - 1)]?.focus();
-  };
-
   // Verlässt der Fokus Pfad und Auswahl, schließt die Auswahl. Ein Vorfahre als Ziel bleibt offen: WebKit
   // fokussiert beim Zeigerklick auf einen Link den nächsten fokussierbaren Vorfahren statt des Links.
   const handleBlur = (event: FocusEvent) => {
     const next = event.relatedTarget;
     const root = rootRef.current;
     if (open && next instanceof Node && root && !root.contains(next) && !next.contains(root)) close(false);
-  };
-
-  // Während eines Wechsels behält die ladende Zeile den Fokus: WebKit fokussiert beim Zeigerklick keine Links.
-  const keepLoadingFocus = (event: MouseEvent) => {
-    if (load.pendingKey !== null) event.preventDefault();
   };
 
   return (
@@ -211,8 +217,6 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
           ref={panelRef}
           id={`${pathId}-panel`}
           aria-label={open === 'catalog' ? 'Katalogauswahl' : 'Bereichsauswahl'}
-          onKeyDown={moveFocus}
-          onMouseDown={keepLoadingFocus}
           className="absolute top-full z-30 mt-px w-md max-w-[calc(100vw-1rem)] rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-base)] shadow-[var(--shadow-overlay)]"
         >
           <div aria-hidden="true" className="flex justify-between gap-2 border-b border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] px-3 py-2 text-xs font-semibold text-[var(--color-text-secondary)]">

@@ -45,6 +45,6 @@ describe('placeTooltip', () => {
 
     placeTooltip(tooltip, row, panel);
 
-    expect([tooltip.style.left, tooltip.style.top]).toEqual(['8px', '190px']);
+    expect([tooltip.style.left, tooltip.style.top, tooltip.style.maxHeight]).toEqual(['8px', '190px', '502px']);
   });
 });

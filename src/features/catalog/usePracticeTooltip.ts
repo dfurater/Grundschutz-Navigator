@@ -11,11 +11,13 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 /**
  * Rechts neben der Liste, sonst links davon, sonst unter oder über der Zeile; immer im Viewport und nie über der
- * Oberkante der Liste, weil darüber die Kopfzeile der App liegt.
+ * Oberkante der Liste, weil darüber die Kopfzeile der App liegt. Die Höhe endet am unteren Viewportrand.
  */
 export function placeTooltip(tooltip: HTMLElement, row: HTMLElement, panel: HTMLElement): void {
   const rowBox = row.getBoundingClientRect();
   const panelBox = panel.getBoundingClientRect();
+  const minTop = Math.max(EDGE_GAP, panelBox.top);
+  tooltip.style.maxHeight = `${globalThis.innerHeight - minTop - EDGE_GAP}px`;
   const { offsetWidth: width, offsetHeight: height } = tooltip;
   const fitsRight = panelBox.right + width <= globalThis.innerWidth - EDGE_GAP;
   const fitsLeft = panelBox.left - width >= EDGE_GAP;
@@ -27,10 +29,13 @@ export function placeTooltip(tooltip: HTMLElement, row: HTMLElement, panel: HTML
     y = rowBox.bottom + height < globalThis.innerHeight - EDGE_GAP ? rowBox.bottom : rowBox.top - height;
   }
   tooltip.style.left = `${clamp(x, EDGE_GAP, globalThis.innerWidth - width - EDGE_GAP)}px`;
-  tooltip.style.top = `${clamp(y, Math.max(EDGE_GAP, panelBox.top), globalThis.innerHeight - height - EDGE_GAP)}px`;
+  tooltip.style.top = `${clamp(y, minTop, globalThis.innerHeight - height - EDGE_GAP)}px`;
 }
 
 const openedByPointer = () => document.documentElement.getAttribute(INPUT_MODALITY_ATTRIBUTE) === 'pointer';
+
+/** Ein per Tastatur geöffneter Tooltip bleibt, solange seine Zeile den Fokus hat. */
+const keyboardFocused = (row: HTMLElement | null) => row !== null && row === document.activeElement && !openedByPointer();
 
 const rowIn = (panel: HTMLElement | null, practiceId: string | null) =>
   practiceId ? panel?.querySelector<HTMLElement>(`[data-practice-id="${CSS.escape(practiceId)}"]`) ?? null : null;
@@ -81,7 +86,9 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onPointerLeave: (event: PointerEvent) => {
       if (event.relatedTarget instanceof Node && tooltipRef.current?.contains(event.relatedTarget)) return;
       clearTimer();
-      timer.current = setTimeout(() => setPracticeId(null), CLOSE_DELAY_MS);
+      timer.current = setTimeout(() => {
+        if (!keyboardFocused(rowIn(panelRef.current, id))) setPracticeId(null);
+      }, CLOSE_DELAY_MS);
     },
     // Fokus nach Zeigereingabe öffnet nichts; Tastaturfokus öffnet sofort.
     onFocus: () => {
@@ -95,9 +102,7 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onPointerLeave: (event: PointerEvent) => {
       const row = rowIn(panelRef.current, practiceId);
       if (row && event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
-      // Ein per Tastatur geöffneter Tooltip bleibt, solange seine Zeile den Fokus hat.
-      const keyboardFocused = row === document.activeElement && !openedByPointer();
-      if (!keyboardFocused) hide();
+      if (!keyboardFocused(row)) hide();
     },
   };
 

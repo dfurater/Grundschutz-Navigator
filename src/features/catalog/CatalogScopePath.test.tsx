@@ -180,6 +180,24 @@ describe('CatalogScopePath', () => {
     expect(scopeTrigger()).toHaveFocus();
   });
 
+  it('hält den per Tastatur geöffneten Tooltip, wenn der Zeiger die fokussierte Zeile überfährt und verlässt', () => {
+    vi.useFakeTimers();
+    try {
+      const { scopeTrigger } = setup();
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+      fireEvent.click(scopeTrigger());
+      const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+      expect(row).toHaveFocus();
+
+      fireEvent.pointerEnter(row, { pointerType: 'mouse' });
+      fireEvent.pointerLeave(row, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByRole('tooltip', { hidden: true })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('zeigt keinen Tooltip für Zeilen ohne Beschreibung, für „Alle Kontrollen“ und nach Zeigerfokus', () => {
     const { scopeTrigger } = setup();
     document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'pointer');
