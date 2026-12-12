@@ -55,6 +55,8 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
   const pressedInTooltip = useRef(false);
   // Per Escape geschlossen: Die fokussierte Zeile zeigt ihren Tooltip erst nach neuem Fokus oder Überfahren wieder.
   const dismissedId = useRef<string | null>(null);
+  // Zeile unter dem Zeiger; ihr Anspruch endet erst beim Verlassen, nicht beim Blur.
+  const hoveredId = useRef<string | null>(null);
   const clearTimer = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -65,8 +67,10 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
   useLayoutEffect(place);
   useGlobalEventListener('window', 'resize', place, practiceId !== null);
 
+  // Auch beim Öffnen der Auswahl: Ein Schließen ohne `pointerleave` hinterlässt keinen Zeigeranspruch.
   const hide = () => {
     clearTimer();
+    hoveredId.current = null;
     setPracticeId(null);
   };
   /** Escape: schließt den Tooltip, ohne dass ihn der Rückfall auf die fokussierte Zeile wieder öffnet. */
@@ -99,10 +103,13 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
 
   const rowHandlers = (id: string) => ({
     onPointerEnter: (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') show(id, OPEN_DELAY_MS);
+      if (event.pointerType === 'touch') return;
+      hoveredId.current = id;
+      show(id, OPEN_DELAY_MS);
     },
     onPointerLeave: (event: PointerEvent) => {
       if (event.relatedTarget instanceof Node && tooltipRef.current?.contains(event.relatedTarget)) return;
+      hoveredId.current = null;
       clearTimer();
       timer.current = setTimeout(fallBackToFocusedRow, CLOSE_DELAY_MS);
     },
@@ -110,9 +117,10 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onFocus: () => {
       if (!openedByPointer()) show(id, 0);
     },
-    // Der Blur beendet nur den Anspruch dieser Zeile; der Tooltip einer Zeile unter dem Zeiger bleibt.
+    // Der Blur beendet nur den Fokusanspruch dieser Zeile; der Tooltip einer Zeile unter dem Zeiger bleibt.
     onBlur: () => {
-      if (!pressedInTooltip.current) setPracticeId((current) => (current === id ? null : current));
+      if (pressedInTooltip.current || hoveredId.current === id) return;
+      setPracticeId((current) => (current === id ? null : current));
     },
   });
 
@@ -128,6 +136,7 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onPointerLeave: (event: PointerEvent) => {
       const row = rowIn(panelRef.current, practiceId);
       if (row && event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
+      hoveredId.current = null;
       clearTimer();
       fallBackToFocusedRow();
     },

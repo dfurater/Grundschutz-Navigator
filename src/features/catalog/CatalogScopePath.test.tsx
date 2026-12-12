@@ -264,6 +264,28 @@ describe('CatalogScopePath', () => {
     }
   });
 
+  it('behält den Tooltip, wenn die überfahrene Zeile selbst den Tastaturfokus verliert, bis der Zeiger sie verlässt', () => {
+    vi.useFakeTimers();
+    try {
+      const { scopeTrigger } = setup('/katalog/gspp/STM');
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+      fireEvent.click(scopeTrigger());
+      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      const stm = list.getByRole('button', { name: /^Strukturmodellierung/ });
+      fireEvent.pointerEnter(stm, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+
+      act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Die Praktik Strukturmodellierung bildet die Grundlage.');
+
+      fireEvent.pointerLeave(stm, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('schließt mit Escape die Liste, wenn die fokussierte Zeile keine Beschreibung hat und der Zeiger eine andere überfahren hat', () => {
     vi.useFakeTimers();
     try {
