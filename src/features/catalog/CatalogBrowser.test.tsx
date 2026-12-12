@@ -8,7 +8,7 @@ import {
 } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Catalog, Control } from '@/domain/models';
-import type { CatalogKey } from '@/domain/sourceRegistry';
+import { ENTRY_CATALOG_KEY, type CatalogKey } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
 import {
   emptyFilters,
@@ -1307,19 +1307,29 @@ describe('CatalogBrowser mobile focus restoration', () => {
     );
   });
 
-  it('uses catalog domain titles for the root and a resolved group', () => {
-    const rootView = renderCatalogBrowser('/katalog/gspp');
+  it.each<{ route: string; catalogKey: CatalogKey; title: string }>([
+    {
+      route: '/katalog/gspp',
+      catalogKey: ENTRY_CATALOG_KEY,
+      title: 'Anwenderkatalog Grundschutz++ online: suchen, filtern, exportieren',
+    },
+    {
+      route: '/katalog/gspp/TOP.1',
+      catalogKey: ENTRY_CATALOG_KEY,
+      title: 'TOP.1: Testthema | Grundschutz++-Katalog',
+    },
+    {
+      route: '/katalog/wlan',
+      catalogKey: 'wlan',
+      title: 'WLAN-Katalog',
+    },
+  ])('uses the expected document title at $route', ({ route, catalogKey, title }) => {
+    mockCatalog(makeCatalog(catalogKey));
 
-    expectSingleDocumentTitle('Grundschutz++-Katalog | Grundschutz++ Navigator');
+    renderCatalogBrowser(route);
 
-    // Unmount ist zwingend: zwei gleichzeitig gemountete Titel wuerden den
-    // Vergleich still gegen den falschen Knoten laufen lassen.
-    rootView.unmount();
-    renderCatalogBrowser('/katalog/gspp/TOP.1');
-
-    expectSingleDocumentTitle(
-      'TOP.1: Testthema | Grundschutz++-Katalog | Grundschutz++ Navigator',
-    );
+    expect(document.head.querySelectorAll('title')).toHaveLength(1);
+    expect(document.title).toBe(`${title} | Grundschutz++ Navigator`);
   });
 
   it.each([false, true])('shows only the practice or topic name as scope heading (desktop: %s)', (isDesktop) => {

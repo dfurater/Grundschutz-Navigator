@@ -15,6 +15,12 @@ export const PRODUCT_TITLE = 'Grundschutz++ Navigator';
 // `og:title` der Startseite; der Produktname steht in `og:site_name`.
 export const HOME_OG_TITLE = 'BSI-Anwenderkatalog Grundschutz++ durchsuchen, filtern und exportieren';
 
+// Nur für den öffentlichen Einstieg /katalog/gspp/, nicht für Detail-URLs.
+export const GSPP_CATALOG_ENTRY = {
+  title: 'Anwenderkatalog Grundschutz++ online: suchen, filtern, exportieren',
+  description: 'BSI-Anforderungen nach ID oder Stichwort finden, nach MUSS, SOLLTE oder KANN filtern und als CSV exportieren. Inoffizielles Community-Projekt.',
+} as const;
+
 export const PAGE_TITLES = {
   search: 'Suche',
   vocabularies: 'Vokabulare',
