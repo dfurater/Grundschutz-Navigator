@@ -281,6 +281,23 @@ describe('CatalogScopePath', () => {
     }
   });
 
+  it('zeigt wieder den Tooltip der Zeile unter dem Zeiger, wenn eine andere fokussierte Praktik den Fokus verliert', () => {
+    vi.useFakeTimers();
+    try {
+      const list = openScopeByKeyboard('/katalog/gspp/STM', WITH_GC_DESCRIPTION);
+      fireEvent.pointerEnter(list.getByRole('link', { name: /^Governance und Compliance/ }), { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+      act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
+      act(() => list.getByRole('button', { name: /^Strukturmodellierung/ }).focus());
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Die Praktik Strukturmodellierung bildet die Grundlage.');
+
+      act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Governance-Beschreibung.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('behält den Tooltip, wenn die überfahrene Zeile selbst den Tastaturfokus verliert, bis der Zeiger sie verlässt', () => {
     vi.useFakeTimers();
     try {
