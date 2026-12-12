@@ -47,6 +47,8 @@ const rowIn = (panel: HTMLElement | null, practiceId: string | null) =>
 export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tooltipRef: RefObject<HTMLElement | null>) {
   const [practiceId, setPracticeId] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Ein Klick in den Tooltip, etwa zum Markieren, verschiebt den Fokus der Zeile auf einen Vorfahren.
+  const pressedInTooltip = useRef(false);
   const clearTimer = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -94,11 +96,20 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onFocus: () => {
       if (!openedByPointer()) show(id, 0);
     },
-    onBlur: hide,
+    onBlur: () => {
+      if (!pressedInTooltip.current) hide();
+    },
   });
 
   const tooltipHandlers = {
     onPointerEnter: clearTimer,
+    onPointerDown: () => {
+      pressedInTooltip.current = true;
+      // Der Fokuswechsel des Klicks folgt in derselben Aufgabe; danach gilt ein Blur wieder als Verlassen.
+      setTimeout(() => {
+        pressedInTooltip.current = false;
+      }, 0);
+    },
     onPointerLeave: (event: PointerEvent) => {
       const row = rowIn(panelRef.current, practiceId);
       if (row && event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;

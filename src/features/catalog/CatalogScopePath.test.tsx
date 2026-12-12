@@ -35,7 +35,7 @@ const loadState = (catalogKey: CatalogKey, patch: Partial<LoadedCatalogState>): 
   catalogKey, catalogDocument: null, catalog: null, provenance: null, verification: null, loading: false, error: null, ...patch,
 });
 
-function setup(path = '/katalog/gspp/STM') {
+function setup(path = '/katalog/gspp/STM', catalog: Catalog = GSPP) {
   const scopeId = path.split('/')[3];
   const requestCatalog = vi.fn();
   let setLoadStates: (next: Map<CatalogKey, LoadedCatalogState>) => void = () => {};
@@ -45,7 +45,7 @@ function setup(path = '/katalog/gspp/STM') {
     setLoadStates = set;
     const value = {
       ...catalogCollectionDefaults(),
-      catalog: GSPP,
+      catalog,
       catalogDirectory: DIRECTORY,
       catalogs,
       requestCatalog,
@@ -61,11 +61,11 @@ function setup(path = '/katalog/gspp/STM') {
     );
   }
   const router = createMemoryRouter([{ path: '*', element: <Harness /> }], { initialEntries: [path] });
-  render(<RouterProvider router={router} />);
+  const { unmount } = render(<RouterProvider router={router} />);
   const catalogTrigger = () => screen.getByRole('button', { name: /^Grundschutz\+\+/ });
   const scopeTrigger = () => within(screen.getByRole('heading', { level: 1 })).getByRole('button');
   const update = (next: [CatalogKey, LoadedCatalogState][]) => act(() => setLoadStates(new Map(next)));
-  return { router, requestCatalog, retryCatalog, catalogTrigger, scopeTrigger, update };
+  return { router, requestCatalog, retryCatalog, catalogTrigger, scopeTrigger, update, unmount };
 }
 
 afterEach(() => {
@@ -98,6 +98,25 @@ describe('CatalogScopePath', () => {
     expect(current).toHaveFocus();
     expect(list.queryByText('Gruppe ohne ID')).not.toBeInTheDocument();
     expect(list.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('nennt die obersten Gruppen im Einstiegskatalog „Praktiken“, in anderen Katalogen „Bereiche“', () => {
+    const { scopeTrigger, unmount } = setup();
+    fireEvent.click(scopeTrigger());
+    expect(within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByText('Praktiken')).toBeInTheDocument();
+    unmount();
+
+    const other = setup('/katalog/diva', { ...GSPP, catalogKey: 'diva' } as Catalog);
+    fireEvent.click(other.scopeTrigger());
+    expect(within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByText('Bereiche')).toBeInTheDocument();
+  });
+
+  it('zeigt Katalogtitel in der Katalogauswahl ungekürzt', () => {
+    const { catalogTrigger } = setup();
+    fireEvent.click(catalogTrigger());
+    const title = screen.getByText(/^DIVA - Durchgängige Identitätsprüfung/);
+    expect(title).not.toHaveClass('line-clamp-2');
+    expect(title.parentElement?.querySelector('.truncate')).toBeNull();
   });
 
   it('markiert auf der Katalogstartseite „Alle Kontrollen“ als aktuelle Auswahl', () => {
@@ -193,6 +212,28 @@ describe('CatalogScopePath', () => {
       fireEvent.pointerLeave(row, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
       act(() => vi.advanceTimersByTime(500));
       expect(screen.getByRole('tooltip', { hidden: true })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hält den Tooltip offen, wenn ein Klick in seinen Text den Fokus der Zeile auf einen Vorfahren verschiebt', () => {
+    vi.useFakeTimers();
+    try {
+      const { scopeTrigger } = setup();
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+      fireEvent.click(scopeTrigger());
+      const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+      const tooltip = screen.getByRole('tooltip', { hidden: true });
+
+      fireEvent.pointerDown(tooltip);
+      fireEvent.blur(row, { relatedTarget: screen.getByRole('main') });
+      expect(screen.getByRole('tooltip', { hidden: true })).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(1));
+      act(() => row.focus());
+      fireEvent.blur(row, { relatedTarget: screen.getByRole('button', { name: 'Außerhalb' }) });
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

@@ -5,6 +5,7 @@ import { CatalogChoiceList, useCatalogSwitchLoad } from '@/app/CatalogSwitcher';
 import { buildCatalogUrl, buildGroupUrl } from '@/app/routes';
 import { IconCheck, IconChevronDown } from '@/components/icons';
 import type { Catalog, Practice } from '@/domain/models';
+import { ENTRY_CATALOG_KEY } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
 import { useGlobalEventListener } from '@/hooks/useGlobalEventListener';
 import { catalogShortTitle } from './catalogShortTitle';
@@ -162,7 +163,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
 
   const catalogLabel = catalogShortTitle(activeKey, catalog.metadata.title);
   const addressable = catalog.practices.filter((practice): practice is Practice & { id: string } => practice.id !== undefined);
-  const scopeHeading = activeKey === 'gspp' ? 'Praktiken' : 'Bereiche';
+  const scopeHeading = activeKey === ENTRY_CATALOG_KEY ? 'Praktiken' : 'Bereiche';
   const tipPractice = addressable.find((practice) => practice.id === tooltip.practiceId);
 
   // Verlässt der Fokus Pfad und Auswahl, schließt die Auswahl. Ein Vorfahre als Ziel bleibt offen: WebKit
@@ -226,7 +227,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
           {open === 'catalog' ? (
             <div className="max-h-[48dvh] overflow-y-auto overscroll-contain p-1">
               <output className="sr-only">{load.announcement}</output>
-              <CatalogChoiceList items={items} activeKey={activeKey} idPrefix={`${pathId}-catalog`} load={load} />
+              <CatalogChoiceList items={items} activeKey={activeKey} idPrefix={`${pathId}-catalog`} load={load} fullText />
             </div>
           ) : (
             <ul onScroll={tooltip.onListScroll} className="max-h-[48dvh] space-y-0.5 overflow-y-auto overscroll-contain p-1">

@@ -23,7 +23,7 @@
  * Die Schlüsselreihenfolge ist Teil des Vertrags (§0): Sie muss den
  * No-op-Round-Trip überleben.
  */
-export const LOSSLESS_CATALOG_JSON = `{
+export const LOSSLESS_CATALOG_JSON = String.raw`{
   "catalog": {
     "uuid": "11111111-2222-3333-4444-555555555555",
     "metadata": {
@@ -123,7 +123,7 @@ export const LOSSLESS_CATALOG_JSON = `{
           {
             "name": "label",
             "value": "GC",
-            "remarks": "Praktikbeschreibung im Quellgraphen.\\n\\nZweiter Absatz."
+            "remarks": "Praktikbeschreibung im Quellgraphen.\n\nZweiter Absatz."
           }
         ],
         "groups": [
