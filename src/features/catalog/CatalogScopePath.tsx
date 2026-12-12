@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
 import { Link, useLocation } from 'react-router';
-import { CatalogChoiceList, useCatalogSwitchLoad } from '@/app/CatalogSwitcher';
+import { CatalogChoiceList, OPEN_TOOLTIP, useCatalogSwitchLoad } from '@/app/CatalogSwitcher';
 import { buildCatalogUrl, buildGroupUrl } from '@/app/routes';
 import { IconCheck, IconChevronDown } from '@/components/icons';
 import type { Catalog, Practice } from '@/domain/models';
@@ -34,6 +34,8 @@ interface ScopeChoiceProps {
   readonly title: string;
   readonly count: number;
   readonly current: boolean;
+  /** Erhält beim Öffnen den Fokus, ohne aktuelle Auswahl zu sein: die Praktik des geöffneten Themas. */
+  readonly initialFocus?: boolean;
   /** Nur an Zeilen mit Beschreibung: Darüber findet `usePracticeTooltip` die Zeile seines Tooltips. */
   readonly practiceId?: string;
   readonly descriptionId?: string;
@@ -41,7 +43,7 @@ interface ScopeChoiceProps {
   readonly handlers?: ReturnType<ReturnType<typeof usePracticeTooltip>['rowHandlers']>;
 }
 
-function ScopeChoice({ href, code, title, count, current, practiceId, descriptionId, onSelectCurrent, handlers }: ScopeChoiceProps) {
+function ScopeChoice({ href, code, title, count, current, initialFocus, practiceId, descriptionId, onSelectCurrent, handlers }: ScopeChoiceProps) {
   const className = `flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm leading-snug wrap-anywhere ${current ? 'bg-primary-light font-semibold text-primary-main' : 'text-[var(--color-text-primary)] hover:bg-[var(--color-surface-subtle)]'} ${focusRing}`;
   const content = (
     <>
@@ -55,7 +57,7 @@ function ScopeChoice({ href, code, title, count, current, practiceId, descriptio
       <span className="grid w-4 shrink-0 place-items-center">{current && <IconCheck className="size-4" />}</span>
     </>
   );
-  const shared = { 'data-practice-id': practiceId, 'aria-describedby': descriptionId, className, ...handlers };
+  const shared = { 'data-practice-id': practiceId, 'data-initial-focus': initialFocus || undefined, 'aria-describedby': descriptionId, className, ...handlers };
   return current ? (
     <button type="button" aria-current="true" onClick={onSelectCurrent} {...shared}>{content}</button>
   ) : (
@@ -110,9 +112,9 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
     onSelectCurrent: () => close(true),
   });
 
-  // Geöffnet erhält die aktuelle Zeile den Fokus.
+  // Geöffnet erhält die aktuelle Zeile den Fokus, auf einer Themenroute die Zeile seiner Praktik.
   useEffect(() => {
-    const row = open ? panelRef.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? panelRef.current?.querySelector<HTMLElement>('li > :is(a, button)') : null;
+    const row = open ? panelRef.current?.querySelector<HTMLElement>('[aria-current="true"], [data-initial-focus]') ?? panelRef.current?.querySelector<HTMLElement>('li > :is(a, button)') : null;
     row?.focus({ preventScroll: true });
     row?.scrollIntoView?.({ block: 'nearest' });
   }, [open]);
@@ -141,14 +143,13 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
   useGlobalEventListener('document', 'keydown', (event) => {
     // Offen liegt der Fokus in Pfad und Auswahl oder nach einem Klick in den Tooltip auf `body`.
     if (event.defaultPrevented) return;
-    if (event.key !== 'Escape') {
-      moveFocus(event);
-      return;
-    }
+    if (event.key !== 'Escape') return moveFocus(event);
+    // Ein offener Tooltip außerhalb der Auswahl schließt beim ersten Escape allein.
+    if (!tooltip.practiceId && document.querySelector(OPEN_TOOLTIP)) return;
     event.preventDefault();
     event.stopPropagation();
-    // Erstes Escape schließt nur den Tooltip, das nächste die Auswahl.
-    if (tooltip.practiceId) tooltip.hide();
+    // Erstes Escape schließt nur den eigenen Tooltip, das nächste die Auswahl.
+    if (tooltip.practiceId) tooltip.dismiss();
     else close(true);
   }, open !== null, undefined, true);
 
@@ -166,6 +167,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
   const addressable = catalog.practices.filter((practice): practice is Practice & { id: string } => practice.id !== undefined);
   const scopeHeading = activeKey === ENTRY_CATALOG_KEY ? 'Praktiken' : 'Bereiche';
   const tipPractice = addressable.find((practice) => practice.id === tooltip.practiceId);
+  const topicPracticeId = scopeId && addressable.find((practice) => practice.topics.some((topic) => topic.id === scopeId))?.id;
 
   // Verlässt der Fokus Pfad und Auswahl, schließt die Auswahl. Ein Vorfahre als Ziel bleibt offen: WebKit
   // fokussiert beim Zeigerklick auf einen Link den nächsten fokussierbaren Vorfahren statt des Links.
@@ -251,6 +253,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
                       title={practice.title}
                       count={practice.controlCount}
                       current={practice.id === scopeId}
+                      initialFocus={practice.id === topicPracticeId}
                       practiceId={descriptionId && practice.id}
                       descriptionId={descriptionId}
                       onSelectCurrent={() => close(true)}

@@ -36,7 +36,7 @@ export function isCatalogSwitchNavigation(state: unknown): boolean {
 }
 
 // Ein offener Tooltip schließt beim ersten Escape allein; sein `stopPropagation()` hält andere Listener am `document` nicht auf.
-const OPEN_TOOLTIP = '[role="tooltip"]:not([hidden])';
+export const OPEN_TOOLTIP = '[role="tooltip"]:not([hidden])';
 
 const focusRing = 'kbd-focus:outline-none kbd-focus:ring-2 kbd-focus:ring-inset kbd-focus:ring-[var(--color-focus-ring)]';
 
@@ -148,13 +148,15 @@ export function useCatalogSwitchLoad({
 }: CatalogSwitchLoadOptions) {
   const navigate = useNavigate();
   const [pendingKey, setPendingKey] = useState<CatalogKey | null>(null);
-  const [failedKey, setFailedKey] = useState<CatalogKey | null>(null);
+  const [failedKeyState, setFailedKey] = useState<CatalogKey | null>(null);
+  // Die Meldung folgt dem gemeinsamen Ladezustand: Lädt die andere Auswahl den Katalog nach, verschwindet sie.
+  const failedKey = failedKeyState !== null && loadStates?.get(failedKeyState)?.error ? failedKeyState : null;
   const [announcement, setAnnouncement] = useState('');
   const itemOf = (catalogKey: CatalogKey) => items.find((item) => item.catalogKey === catalogKey);
   const activeShortTitle = shortTitleOf(itemOf(activeKey), activeKey);
   const pendingState = pendingKey ? loadStates?.get(pendingKey) : undefined;
 
-  if (!open && (pendingKey !== null || failedKey !== null || announcement !== '')) {
+  if (!open && (pendingKey !== null || failedKeyState !== null || announcement !== '')) {
     setPendingKey(null);
     setFailedKey(null);
     setAnnouncement('');

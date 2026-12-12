@@ -267,6 +267,50 @@ describe('CatalogScopePath', () => {
     }
   });
 
+  it('fokussiert auf einer Themenroute die Praktik des Themas, ohne sie als aktuelle Auswahl zu markieren', () => {
+    const withTopic = {
+      ...GSPP,
+      practices: GSPP.practices.map((entry) => (entry.id === 'STM' ? { ...entry, topics: [{ id: 'STM.1', title: 'Thema', label: '1', controlCount: 1 }] } : entry)),
+    } as Catalog;
+    const { scopeTrigger } = setup('/katalog/gspp/STM.1', withTopic);
+    fireEvent.click(scopeTrigger());
+    const stm = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('link', { name: /^Strukturmodellierung/ });
+    expect(stm).toHaveFocus();
+    expect(stm).not.toHaveAttribute('aria-current');
+  });
+
+  it('überlässt das erste Escape einem offenen Tooltip außerhalb der Auswahl', () => {
+    const { scopeTrigger } = setup('/katalog/gspp/GC');
+    fireEvent.click(scopeTrigger());
+    const foreign = document.createElement('div');
+    foreign.setAttribute('role', 'tooltip');
+    screen.getByRole('main').append(foreign);
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Governance und Compliance/ }), { key: 'Escape' });
+    expect(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).toBeInTheDocument();
+    foreign.remove();
+  });
+
+  it('öffnet einen per Escape geschlossenen Tooltip der fokussierten Zeile nicht wieder, wenn der Zeiger sie verlässt', () => {
+    vi.useFakeTimers();
+    try {
+      const { scopeTrigger } = setup();
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+      fireEvent.click(scopeTrigger());
+      const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+      fireEvent.pointerEnter(row, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+      fireEvent.keyDown(row, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+
+      fireEvent.pointerLeave(row, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+      expect(row).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('hält den Tooltip offen, wenn ein Klick in seinen Text den Fokus der Zeile auf einen Vorfahren verschiebt', () => {
     vi.useFakeTimers();
     try {

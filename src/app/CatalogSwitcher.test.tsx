@@ -214,6 +214,18 @@ describe('CatalogSwitcher', () => {
     expect(router.state.location.state).toEqual({ fromCatalogSwitcher: true });
   });
 
+  it('entfernt die Fehlermeldung, sobald die andere Auswahl den Katalog geladen hat', () => {
+    const { update } = setup([], 2);
+    const [first] = screen.getAllByRole('navigation', { name: 'Verfügbare Kataloge' }).map((nav) => within(nav));
+    fireEvent.click(first.getByRole('link', { name: /^DIVA/ }));
+    update([['diva', state('diva', { error: 'Netzwerkfehler' })]]);
+    expect(first.getByText('DIVA konnte nicht geladen werden: Netzwerkfehler')).toBeInTheDocument();
+
+    update([['diva', state('diva', { catalog: {} as Catalog })]]);
+    expect(first.queryByText(/konnte nicht geladen werden/)).not.toBeInTheDocument();
+    expect(first.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
+  });
+
   it('lässt nur den zuletzt angenommenen Wechsel zweier Auswahllisten navigieren', async () => {
     const { router, update } = setup([], 2);
     const [first, second] = screen.getAllByRole('navigation', { name: 'Verfügbare Kataloge' }).map((nav) => within(nav));
@@ -225,6 +237,16 @@ describe('CatalogSwitcher', () => {
     update([['diva', state('diva', { catalog: {} as Catalog })]]);
     await act(async () => {});
     expect(router.state.location.pathname).toBe('/katalog/gspp');
+
+    update([['diva', state('diva', { catalog: {} as Catalog })], ['lieferkette', state('lieferkette', { catalog: {} as Catalog })]]);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/katalog/lieferkette'));
+  });
+
+  it('bricht nach der Übernahme den übernehmenden Wechsel mit Escape ab', async () => {
+    const { router, update } = setup([], 2);
+    const [first, second] = screen.getAllByRole('navigation', { name: 'Verfügbare Kataloge' }).map((nav) => within(nav));
+    fireEvent.click(first.getByRole('link', { name: /^DIVA/ }));
+    fireEvent.click(second.getByRole('link', { name: 'Supply Chain Security' }));
 
     fireEvent.keyDown(second.getByRole('link', { name: 'Supply Chain Security' }), { key: 'Escape' });
     update([['diva', state('diva', { catalog: {} as Catalog })], ['lieferkette', state('lieferkette', { catalog: {} as Catalog })]]);

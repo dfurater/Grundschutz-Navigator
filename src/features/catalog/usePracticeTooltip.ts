@@ -53,6 +53,8 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Ein Klick in den Tooltip, etwa zum Markieren, verschiebt den Fokus der Zeile auf einen Vorfahren.
   const pressedInTooltip = useRef(false);
+  // Per Escape geschlossen: Die fokussierte Zeile zeigt ihren Tooltip erst nach neuem Fokus oder Überfahren wieder.
+  const dismissedId = useRef<string | null>(null);
   const clearTimer = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -67,8 +69,18 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     clearTimer();
     setPracticeId(null);
   };
+  /** Escape: schließt den Tooltip, ohne dass ihn der Rückfall auf die fokussierte Zeile wieder öffnet. */
+  const dismiss = () => {
+    dismissedId.current = keyboardFocusedPracticeId(panelRef.current);
+    hide();
+  };
+  const fallBackToFocusedRow = () => {
+    const focusedId = keyboardFocusedPracticeId(panelRef.current);
+    setPracticeId(focusedId === dismissedId.current ? null : focusedId);
+  };
   const show = (id: string, delay: number) => {
     clearTimer();
+    dismissedId.current = null;
     // Kein Vergleich mit `practiceId`: Ein Blur derselben Runde hat ihn womöglich schon geleert.
     if (delay === 0) setPracticeId(id);
     else timer.current = setTimeout(() => setPracticeId(id), delay);
@@ -92,7 +104,7 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onPointerLeave: (event: PointerEvent) => {
       if (event.relatedTarget instanceof Node && tooltipRef.current?.contains(event.relatedTarget)) return;
       clearTimer();
-      timer.current = setTimeout(() => setPracticeId(keyboardFocusedPracticeId(panelRef.current)), CLOSE_DELAY_MS);
+      timer.current = setTimeout(fallBackToFocusedRow, CLOSE_DELAY_MS);
     },
     // Fokus nach Zeigereingabe öffnet nichts; Tastaturfokus öffnet sofort.
     onFocus: () => {
@@ -116,9 +128,9 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
       const row = rowIn(panelRef.current, practiceId);
       if (row && event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
       clearTimer();
-      setPracticeId(keyboardFocusedPracticeId(panelRef.current));
+      fallBackToFocusedRow();
     },
   };
 
-  return { practiceId, hide, onListScroll, rowHandlers, tooltipHandlers };
+  return { practiceId, hide, dismiss, onListScroll, rowHandlers, tooltipHandlers };
 }
