@@ -481,6 +481,12 @@ describe('review-policy CodeRabbit-Adapter', () => {
       'scripts/pr-documentation-contract.mjs',
       'scripts/contentHashes.mjs',
       'scripts/upstream-artifacts.mjs',
+      'src/adapters/oscalRootAdapters.ts',
+      'src/domain/referenceGraph.ts',
+      'src/domain/referenceGraphPolicy.ts',
+      'src/domain/referenceResolution.ts',
+      'src/domain/oscalRootDispatch.ts',
+      'src/adapters/oscalAssessmentPlanTasks.ts',
       'src/domain/sha1.mjs',
       'src/test/browser/browserEgressGuard.ts',
       'src/test/browser/egressOracleContract.mjs',
@@ -489,7 +495,13 @@ describe('review-policy CodeRabbit-Adapter', () => {
       '.github/.coderabbit/checks/review.md',
       'scripts/review-policy.mjs',
     ].filter((file) => !matches(file))).toEqual([]);
-    expect(['README.md', 'docs/ARCHITECTURE.md', 'src/App.tsx'].filter(matches)).toEqual([]);
+    expect([
+      'README.md',
+      'docs/ARCHITECTURE.md',
+      'src/App.tsx',
+      'src/adapters/oscalProfileAdapter.test.ts',
+      'src/domain/referenceGraph.test.ts',
+    ].filter(matches)).toEqual([]);
   });
 
   it('weist einen Freigabe-Override ohne Hochrisikopfade zurück', () => {
