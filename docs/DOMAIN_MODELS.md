@@ -63,7 +63,7 @@ Reguläre OSCAL-Strukturen ohne Entsprechung im Domänenmodell:
 
 | Struktur | Warum verlustkritisch |
 | --- | --- |
-| `prop.remarks`, `prop.class`, `prop.group`, `prop.uuid` | reguläre Felder ohne Entsprechung im Domänenmodell; `remarks` kommt im BSI-Katalog real vor |
+| `prop.remarks`, `prop.class`, `prop.group`, `prop.uuid` | reguläre Felder ohne Entsprechung im Domänenmodell; einzige Ausnahme ist `remarks` am `label`-Prop einer obersten Gruppe, das als `Practice.description` erscheint |
 | `link.resource-fragment`, `link.media-type` | `ControlLink` führt nur `targetId` und `relation` |
 | `back-matter`-Ressourcen ohne Inhalt | `resource` verlangt nur `uuid`; Fragment-Referenzen lösen ausschließlich hierhin auf |
 | `metadata.revisions`, `metadata.document-ids`, `metadata.locations` | Revisionshistorie und Dokument-IDs sind Teil des Dokuments; `document-ids` existiert im Katalog real |
@@ -1373,6 +1373,7 @@ interface Practice {
   title: string;
   label: string;           // e.g. "GC"
   altIdentifier?: string;
+  description?: string;    // unverändertes remarks des label-Props; fehlt ohne nichtleeren Text
   topics: Topic[];
   controlCount: number;
 }

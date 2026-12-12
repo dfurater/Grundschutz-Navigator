@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, describe, expect, inject, test } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { AppShell } from '@/app/AppShell';
 import { createAppRoutes } from '@/app/appRoutes';
 import { buildCatalogUrl, buildControlUrl, buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/routes';
@@ -69,6 +69,8 @@ async function renderAt(path: string, width: number, height: number) {
 }
 
 async function expectScreen(name: string) {
+  // Ein Klick des vorigen Tests ließe den Zeiger sonst als Hover über einem Bedienelement stehen.
+  await userEvent.hover(document.body, { position: { x: 0, y: 0 } });
   await document.fonts.ready;
   await expect.element(page.elementLocator(document.body)).toMatchScreenshot(name, {
     screenshotOptions: { animations: 'disabled', caret: 'hide' },
