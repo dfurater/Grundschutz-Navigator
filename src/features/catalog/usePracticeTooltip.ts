@@ -34,8 +34,12 @@ export function placeTooltip(tooltip: HTMLElement, row: HTMLElement, panel: HTML
 
 const openedByPointer = () => document.documentElement.getAttribute(INPUT_MODALITY_ATTRIBUTE) === 'pointer';
 
-/** Ein per Tastatur geöffneter Tooltip bleibt, solange seine Zeile den Fokus hat. */
-const keyboardFocused = (row: HTMLElement | null) => row !== null && row === document.activeElement && !openedByPointer();
+/** Praktik der Zeile mit Tastaturfokus: Ihr Tooltip bleibt, solange sie fokussiert ist, auch nach Überfahren anderer Zeilen. */
+const keyboardFocusedPracticeId = (panel: HTMLElement | null) => {
+  const focused = document.activeElement;
+  if (openedByPointer() || !(focused instanceof HTMLElement) || !panel?.contains(focused)) return null;
+  return focused.dataset.practiceId ?? null;
+};
 
 const rowIn = (panel: HTMLElement | null, practiceId: string | null) =>
   practiceId ? panel?.querySelector<HTMLElement>(`[data-practice-id="${CSS.escape(practiceId)}"]`) ?? null : null;
@@ -88,9 +92,7 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onPointerLeave: (event: PointerEvent) => {
       if (event.relatedTarget instanceof Node && tooltipRef.current?.contains(event.relatedTarget)) return;
       clearTimer();
-      timer.current = setTimeout(() => {
-        if (!keyboardFocused(rowIn(panelRef.current, id))) setPracticeId(null);
-      }, CLOSE_DELAY_MS);
+      timer.current = setTimeout(() => setPracticeId(keyboardFocusedPracticeId(panelRef.current)), CLOSE_DELAY_MS);
     },
     // Fokus nach Zeigereingabe öffnet nichts; Tastaturfokus öffnet sofort.
     onFocus: () => {
@@ -113,7 +115,8 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onPointerLeave: (event: PointerEvent) => {
       const row = rowIn(panelRef.current, practiceId);
       if (row && event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
-      if (!keyboardFocused(row)) hide();
+      clearTimer();
+      setPracticeId(keyboardFocusedPracticeId(panelRef.current));
     },
   };
 

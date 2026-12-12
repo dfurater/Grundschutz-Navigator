@@ -136,6 +136,9 @@ interface CatalogSwitchLoadOptions {
   readonly onSelectCurrent: () => void;
 }
 
+/** Abbruch der wartenden Wechsel aller Auswahllisten; nur der zuletzt angenommene Wechsel darf navigieren. */
+const pendingSwitchCancels = new Set<() => void>();
+
 /**
  * Katalogwechsel aus einer Auswahlliste: lädt einen noch nicht geladenen Katalog nach, navigiert erst nach
  * erfolgreichem Laden, hält bei einem Fehler den geöffneten Katalog und bricht per Escape ab.
@@ -163,6 +166,18 @@ export function useCatalogSwitchLoad({
     setAnnouncement(`${shortTitleOf(itemOf(pendingKey), pendingKey)} konnte nicht geladen werden. ${activeShortTitle} bleibt geöffnet.`);
   }
 
+  useEffect(() => {
+    if (pendingKey === null) return;
+    const cancel = () => {
+      setPendingKey(null);
+      setAnnouncement('');
+    };
+    pendingSwitchCancels.add(cancel);
+    return () => {
+      pendingSwitchCancels.delete(cancel);
+    };
+  }, [pendingKey]);
+
   const pendingHref = pendingKey !== null && pendingState?.catalog ? itemOf(pendingKey)?.href : undefined;
   useEffect(() => {
     if (pendingHref) void navigate(pendingHref, { state: SWITCH_NAVIGATION });
@@ -174,6 +189,8 @@ export function useCatalogSwitchLoad({
     // und der Knopf „Erneut versuchen“ verschwindet mit der Meldung.
     const titleId = CSS.escape(`${idPrefix}-${catalogKey}-title`);
     containerRef.current?.querySelector<HTMLElement>(`[aria-labelledby="${titleId}"]`)?.focus();
+    // Vor dem eigenen Auftrag: Ein Wechsel der anderen Auswahl navigiert danach nicht mehr.
+    for (const cancel of [...pendingSwitchCancels]) cancel();
     setFailedKey(null);
     setPendingKey(catalogKey);
     setAnnouncement(`${shortTitleOf(item, catalogKey)} wird geladen. Escape bricht ab.`);

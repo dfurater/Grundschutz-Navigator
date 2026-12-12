@@ -217,6 +217,32 @@ describe('CatalogScopePath', () => {
     }
   });
 
+  it('zeigt wieder die Beschreibung der fokussierten Zeile, nachdem der Zeiger eine andere Zeile überfahren und verlassen hat', () => {
+    vi.useFakeTimers();
+    try {
+      const withGcDescription = {
+        ...GSPP,
+        practices: GSPP.practices.map((entry) => (entry.id === 'GC' ? { ...entry, description: 'Governance-Beschreibung.' } : entry)),
+      } as Catalog;
+      const { scopeTrigger } = setup('/katalog/gspp/STM', withGcDescription);
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+      fireEvent.click(scopeTrigger());
+      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      expect(list.getByRole('button', { name: /^Strukturmodellierung/ })).toHaveFocus();
+      const gc = list.getByRole('link', { name: /^Governance und Compliance/ });
+
+      fireEvent.pointerEnter(gc, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Governance-Beschreibung.');
+
+      fireEvent.pointerLeave(gc, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Die Praktik Strukturmodellierung bildet die Grundlage.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('hält den Tooltip offen, wenn ein Klick in seinen Text den Fokus der Zeile auf einen Vorfahren verschiebt', () => {
     vi.useFakeTimers();
     try {

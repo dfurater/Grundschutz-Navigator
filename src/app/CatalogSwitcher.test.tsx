@@ -17,7 +17,7 @@ const state = (catalogKey: CatalogKey, patch: Partial<LoadedCatalogState>): Load
   catalogKey, catalogDocument: null, catalog: null, provenance: null, verification: null, loading: false, error: null, ...patch,
 });
 
-function setup(initialStates: [CatalogKey, LoadedCatalogState][]) {
+function setup(initialStates: [CatalogKey, LoadedCatalogState][], instances = 1) {
   const requestCatalog = vi.fn();
   const onToggle = vi.fn();
   let setLoadStates: (next: Map<CatalogKey, LoadedCatalogState>) => void = () => {};
@@ -26,8 +26,9 @@ function setup(initialStates: [CatalogKey, LoadedCatalogState][]) {
   function Harness() {
     const [loadStates, set] = useState(() => new Map(initialStates));
     setLoadStates = set;
-    return (
+    return Array.from({ length: instances }, (_, index) => (
       <CatalogSwitcher
+        key={index}
         items={ITEMS}
         activeKey="gspp"
         open
@@ -36,7 +37,7 @@ function setup(initialStates: [CatalogKey, LoadedCatalogState][]) {
         requestCatalog={requestCatalog}
         retryCatalog={retryCatalog}
       />
-    );
+    ));
   }
   const router = createMemoryRouter([{ path: '*', element: <Harness /> }], { initialEntries: ['/katalog/gspp'] });
   render(<RouterProvider router={router} />);
@@ -211,5 +212,23 @@ describe('CatalogSwitcher', () => {
     update([['diva', state('diva', { catalog: {} as Catalog })]]);
     await waitFor(() => expect(router.state.location.pathname).toBe('/katalog/diva'));
     expect(router.state.location.state).toEqual({ fromCatalogSwitcher: true });
+  });
+
+  it('lässt nur den zuletzt angenommenen Wechsel zweier Auswahllisten navigieren', async () => {
+    const { router, update } = setup([], 2);
+    const [first, second] = screen.getAllByRole('navigation', { name: 'Verfügbare Kataloge' }).map((nav) => within(nav));
+
+    fireEvent.click(first.getByRole('link', { name: /^DIVA/ }));
+    fireEvent.click(second.getByRole('link', { name: 'Supply Chain Security' }));
+    expect(first.getByRole('link', { name: /^DIVA/ })).not.toHaveAttribute('aria-busy');
+
+    update([['diva', state('diva', { catalog: {} as Catalog })]]);
+    await act(async () => {});
+    expect(router.state.location.pathname).toBe('/katalog/gspp');
+
+    fireEvent.keyDown(second.getByRole('link', { name: 'Supply Chain Security' }), { key: 'Escape' });
+    update([['diva', state('diva', { catalog: {} as Catalog })], ['lieferkette', state('lieferkette', { catalog: {} as Catalog })]]);
+    await act(async () => {});
+    expect(router.state.location.pathname).toBe('/katalog/gspp');
   });
 });
