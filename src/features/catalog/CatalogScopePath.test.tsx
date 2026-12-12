@@ -70,6 +70,7 @@ function setup(path = '/katalog/gspp/STM', catalog: Catalog = GSPP) {
 
 afterEach(() => {
   document.documentElement.removeAttribute(INPUT_MODALITY_ATTRIBUTE);
+  vi.restoreAllMocks();
 });
 
 const WITH_GC_DESCRIPTION = {
@@ -299,16 +300,62 @@ describe('CatalogScopePath', () => {
     }
   });
 
-  it('fokussiert auf einer Themenroute die Praktik des Themas, ohne sie als aktuelle Auswahl zu markieren', () => {
+  it('fokussiert auf einer Themenroute die Praktik des Themas und kennzeichnet sie als Kontext, ohne sie als aktuelle Auswahl zu markieren', () => {
     const withTopic = {
       ...GSPP,
       practices: GSPP.practices.map((entry) => (entry.id === 'STM' ? { ...entry, topics: [{ id: 'STM.1', title: 'Thema', label: '1', controlCount: 1 }] } : entry)),
     } as Catalog;
     const { scopeTrigger } = setup('/katalog/gspp/STM.1', withTopic);
     fireEvent.click(scopeTrigger());
-    const stm = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('link', { name: /^Strukturmodellierung/ });
+    const panel = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+    const stm = panel.getByRole('link', { name: /^Strukturmodellierung/ });
     expect(stm).toHaveFocus();
     expect(stm).not.toHaveAttribute('aria-current');
+    expect(stm).toHaveAccessibleName(/Enthält das geöffnete Thema STM\.1/);
+
+    // Der Kontext hängt nicht am Fokus: Nach einem Wechsel zur nächsten Zeile bleibt er sichtbar.
+    fireEvent.keyDown(stm, { key: 'ArrowUp' });
+    expect(stm).not.toHaveFocus();
+    expect(stm).toHaveTextContent('Enthält das geöffnete Thema STM.1');
+    expect(panel.getByRole('link', { name: /^Governance/ })).not.toHaveTextContent('Enthält');
+  });
+
+  it('blättert einen langen Tooltip mit Bild ab/auf, ohne Fokus und Tooltip der Zeile zu verlieren', () => {
+    const heights = { scrollHeight: 570, clientHeight: 316 };
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'tooltip' ? heights.scrollHeight : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('role') === 'tooltip' ? heights.clientHeight : 0;
+    });
+    const panel = openScopeByKeyboard();
+    const row = panel.getByRole('button', { name: /^Strukturmodellierung/ });
+    const tooltip = screen.getByRole('tooltip', { hidden: true });
+    expect(tooltip).toHaveTextContent('Bild ↓ / Bild ↑ blättert die Beschreibung.');
+
+    expect(fireEvent.keyDown(row, { key: 'PageDown' })).toBe(false);
+    expect(tooltip.scrollTop).toBe(292);
+    expect(row).toHaveFocus();
+    expect(screen.getByRole('tooltip', { hidden: true })).toBe(tooltip);
+
+    expect(fireEvent.keyDown(row, { key: 'PageUp' })).toBe(false);
+    expect(tooltip.scrollTop).toBe(0);
+  });
+
+  it('überlässt Bild ab der Liste, wenn der Tooltip ganz sichtbar ist', () => {
+    const panel = openScopeByKeyboard();
+    const row = panel.getByRole('button', { name: /^Strukturmodellierung/ });
+    expect(screen.getByRole('tooltip', { hidden: true })).not.toHaveTextContent('Bild ↓');
+
+    expect(fireEvent.keyDown(row, { key: 'PageDown' })).toBe(true);
+  });
+
+  it('hält die Pfadauslöser außerhalb der Desktop-Ansicht, auch auf Touch-Tablets, mindestens 44 px hoch', () => {
+    const { catalogTrigger, scopeTrigger } = setup();
+    for (const trigger of [catalogTrigger(), scopeTrigger()]) {
+      expect(trigger).toHaveClass('min-h-11', 'desktop:min-h-9');
+      expect(trigger.className).not.toMatch(/(^|\s)md:min-h-/);
+    }
   });
 
   it('überlässt das erste Escape einem offenen Tooltip außerhalb der Auswahl', () => {
