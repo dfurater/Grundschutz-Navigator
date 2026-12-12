@@ -34,6 +34,7 @@ interface ScopeChoiceProps {
   readonly title: string;
   readonly count: number;
   readonly current: boolean;
+  /** Nur an Zeilen mit Beschreibung: Darüber findet `usePracticeTooltip` die Zeile seines Tooltips. */
   readonly practiceId?: string;
   readonly descriptionId?: string;
   readonly onSelectCurrent: () => void;
@@ -250,7 +251,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
                       title={practice.title}
                       count={practice.controlCount}
                       current={practice.id === scopeId}
-                      practiceId={practice.id}
+                      practiceId={descriptionId && practice.id}
                       descriptionId={descriptionId}
                       onSelectCurrent={() => close(true)}
                       handlers={descriptionId ? tooltip.rowHandlers(practice.id) : undefined}

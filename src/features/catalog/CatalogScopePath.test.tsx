@@ -243,6 +243,30 @@ describe('CatalogScopePath', () => {
     }
   });
 
+  it('schließt mit Escape die Liste, wenn die fokussierte Zeile keine Beschreibung hat und der Zeiger eine andere überfahren hat', () => {
+    vi.useFakeTimers();
+    try {
+      const { scopeTrigger } = setup('/katalog/gspp/GC');
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+      fireEvent.click(scopeTrigger());
+      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      const gc = list.getByRole('button', { name: /^Governance und Compliance/ });
+      expect(gc).toHaveFocus();
+      const stm = list.getByRole('link', { name: /^Strukturmodellierung/ });
+
+      fireEvent.pointerEnter(stm, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+      fireEvent.pointerLeave(stm, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+
+      fireEvent.keyDown(gc, { key: 'Escape' });
+      expect(screen.queryByRole('navigation', { name: 'Bereichsauswahl' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('hält den Tooltip offen, wenn ein Klick in seinen Text den Fokus der Zeile auf einen Vorfahren verschiebt', () => {
     vi.useFakeTimers();
     try {

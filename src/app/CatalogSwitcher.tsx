@@ -190,7 +190,7 @@ export function useCatalogSwitchLoad({
     const titleId = CSS.escape(`${idPrefix}-${catalogKey}-title`);
     containerRef.current?.querySelector<HTMLElement>(`[aria-labelledby="${titleId}"]`)?.focus();
     // Vor dem eigenen Auftrag: Ein Wechsel der anderen Auswahl navigiert danach nicht mehr.
-    for (const cancel of [...pendingSwitchCancels]) cancel();
+    for (const cancel of pendingSwitchCancels) cancel();
     setFailedKey(null);
     setPendingKey(catalogKey);
     setAnnouncement(`${shortTitleOf(item, catalogKey)} wird geladen. Escape bricht ab.`);
