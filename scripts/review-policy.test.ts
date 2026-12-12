@@ -520,6 +520,26 @@ describe('review-policy CodeRabbit-Adapter', () => {
       .toThrow('CodeRabbit-Freigabe-Override ohne Hochrisikopfade');
   });
 
+  it('weist eine Hochrisikogruppe ohne Dateinamen zurück', () => {
+    const highRiskFileGroups = [{ directory: 'scripts', extension: '.mjs', basenames: [] }];
+
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbitPolicy, highRiskFileGroups } }))
+      .toThrow('CodeRabbit-Hochrisikogruppe ohne Dateinamen: scripts');
+  });
+
+  it('gibt eine Hochrisikogruppe mit genau einer Datei als Einzelpfad aus', () => {
+    const codeRabbit = {
+      ...codeRabbitPolicy,
+      highRiskPaths: [],
+      highRiskFileGroups: [{ directory: 'scripts', extension: '.mjs', basenames: ['ci-scope'] }],
+    };
+
+    expect(() => assertPolicyIsWellFormed({ codeRabbit })).not.toThrow();
+    const { auto_approvals, merge_risk_instructions } = parseConfig(renderedYaml({ codeRabbit })).reviews;
+    expect(merge_risk_instructions.split('\n')[1]).toBe('scripts/ci-scope.mjs');
+    expect(auto_approvals.overrides).toEqual([{ paths: ['scripts/ci-scope.mjs'], enabled: false }]);
+  });
+
   it('prüft den gesamten Risikohinweis einschließlich Globs an der Grenze von 3.000 Unicode-Codepoints', () => {
     const codeRabbit = { ...codeRabbitPolicy, mergeRiskGuidance: '' };
     const { merge_risk_instructions } = parseConfig(renderCodeRabbitConfig({ codeRabbit })).reviews;
