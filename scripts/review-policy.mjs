@@ -109,9 +109,16 @@ export const CODERABBIT_GLOBAL_PATH = '{**,**/.*,**/.*/**}';
 /** CodeRabbit kennt kein Regel-`id`-Feld, deshalb trägt der Text den Schlüssel. */
 const codeRabbitInstructions = (rule) => `${rule.key}: ${rule.body}`;
 
-/** Die Hochrisikopfade steuern Risikohinweis und Freigabe-Override gemeinsam. */
-function renderCodeRabbitMergeRiskInstructions({ highRiskPaths, mergeRiskGuidance }) {
-  return `Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:\n${highRiskPaths.join(', ')}\n\n${mergeRiskGuidance}`;
+/** Gruppen mit mehreren Dateien halten den Risikohinweis unter dem Schema-Limit. */
+function renderCodeRabbitMergeRiskInstructions({ highRiskPaths, highRiskFileGroups, mergeRiskGuidance }) {
+  const pathPatterns = [
+    ...highRiskPaths,
+    ...highRiskFileGroups.map(({ directory, extension, basenames }) => {
+      const names = basenames.length === 1 ? basenames[0] : `{${basenames.join(',')}}`;
+      return `${directory}/${names}${extension}`;
+    }),
+  ];
+  return `Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:\n${pathPatterns.join(', ')}\n\n${mergeRiskGuidance}`;
 }
 
 /** Datei-Kontext als Anweisung, gleichwertig zu `.greptile/files.json`. */
@@ -181,7 +188,13 @@ export function assertPolicyIsWellFormed({
   for (const context of files) assertCodeRabbitLength(codeRabbitContextInstructions(context), context.path);
 
   // Die Grenzen gelten für den eingecheckten Schema-Pin.
-  reject(codeRabbit.highRiskPaths.length === 0, 'CodeRabbit-Freigabe-Override ohne Hochrisikopfade');
+  reject(
+    codeRabbit.highRiskPaths.length === 0 && codeRabbit.highRiskFileGroups.length === 0,
+    'CodeRabbit-Freigabe-Override ohne Hochrisikopfade',
+  );
+  for (const { directory, basenames } of codeRabbit.highRiskFileGroups) {
+    reject(basenames.length === 0, `CodeRabbit-Hochrisikogruppe ohne Dateinamen: ${directory}`);
+  }
   assertCodeRabbitLength(renderCodeRabbitMergeRiskInstructions(codeRabbit), 'Merge-Risikohinweis', 3_000);
   assertCodeRabbitLength(codeRabbit.acceptanceCriteriaCheck.name, 'Name des Pre-merge Checks', 50);
   assertCodeRabbitLength(codeRabbit.acceptanceCriteriaCheck.instructions, 'Anweisung des Pre-merge Checks', 10_000);
@@ -358,6 +371,11 @@ export function renderCodeRabbitConfig({
     ...files.flatMap((context) =>
       scopesOrGlobal(context.scopes).map((scope) => ({ path: scope, instructions: codeRabbitContextInstructions(context) }))),
   ];
+  const approvalOverridePaths = [
+    ...codeRabbit.highRiskPaths,
+    ...codeRabbit.highRiskFileGroups.flatMap(({ directory, extension, basenames }) =>
+      basenames.map((basename) => `${directory}/${basename}${extension}`)),
+  ];
   const config = {
     language: 'de-DE',
     inheritance: false,
@@ -374,7 +392,7 @@ export function renderCodeRabbitConfig({
         enabled: true,
         allow_author_approval: false,
         max_merge_risk: 'moderate',
-        overrides: [{ paths: codeRabbit.highRiskPaths, enabled: false }],
+        overrides: [{ paths: approvalOverridePaths, enabled: false }],
       },
       // Die Schemakopie ist Prüfdatum mit Hash-Pin, kein reviewbarer Code.
       path_filters: ['!scripts/fixtures/coderabbit-schema.v2.json'],

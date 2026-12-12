@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Ajv2020 } from 'ajv/dist/2020';
-import { minimatch } from 'minimatch';
+import { braceExpand, minimatch } from 'minimatch';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -434,11 +434,11 @@ describe('review-policy CodeRabbit-Adapter', () => {
       high_level_summary_in_walkthrough: true,
     });
     expect(config.reviews.path_filters).toEqual(['!scripts/fixtures/coderabbit-schema.v2.json']);
-    expect(config.reviews.auto_approvals).toEqual({
+    expect(config.reviews.auto_approvals).toMatchObject({
       enabled: true,
       allow_author_approval: false,
       max_merge_risk: 'moderate',
-      overrides: [{ paths: codeRabbitPolicy.highRiskPaths, enabled: false }],
+      overrides: [{ enabled: false }],
     });
   });
 
@@ -454,11 +454,19 @@ describe('review-policy CodeRabbit-Adapter', () => {
   it('übernimmt den Risikohinweis und genau einen Warncheck aus der Autorenquelle', () => {
     const reviews = parseConfig(renderedYaml()).reviews;
 
-    expect(reviews.merge_risk_instructions).toContain(`\n${codeRabbitPolicy.highRiskPaths.join(', ')}\n\n`);
     expect(reviews.merge_risk_instructions).toContain(codeRabbitPolicy.mergeRiskGuidance);
     expect(reviews.pre_merge_checks.custom_checks).toEqual([
       { ...codeRabbitPolicy.acceptanceCriteriaCheck, mode: 'warning' },
     ]);
+  });
+
+  it('gibt im Freigabe-Override dieselben Hochrisikopfade wie im Risikohinweis ohne Braces aus', () => {
+    const { auto_approvals, merge_risk_instructions } = parseConfig(renderedYaml()).reviews;
+    const [{ paths }] = auto_approvals.overrides;
+    const riskPatterns = merge_risk_instructions.split('\n')[1].split(', ');
+
+    expect(paths.filter((pattern) => /[{}]/.test(pattern))).toEqual([]);
+    expect(paths).toEqual(riskPatterns.flatMap((pattern) => braceExpand(pattern)));
   });
 
   it('schließt CI-Prüfeinstiege und Anweisungsflächen mit Punkt-Segmenten von automatischen Freigaben aus', () => {
@@ -472,6 +480,9 @@ describe('review-policy CodeRabbit-Adapter', () => {
       '.github/actions/fetch-pinned-catalog/action.yml',
       '.github/actions/setup-node-env/action.yml',
       '.github/zizmor.yml',
+      'vite.config.ts',
+      'package.json',
+      'index.html',
       'scripts/verify-documented-versions.mjs',
       'scripts/ci-scope.mjs',
       'scripts/verify-upstream-oscal.mjs',
@@ -505,7 +516,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
   });
 
   it('weist einen Freigabe-Override ohne Hochrisikopfade zurück', () => {
-    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbitPolicy, highRiskPaths: [] } }))
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbitPolicy, highRiskPaths: [], highRiskFileGroups: [] } }))
       .toThrow('CodeRabbit-Freigabe-Override ohne Hochrisikopfade');
   });
 
