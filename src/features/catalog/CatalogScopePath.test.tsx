@@ -123,6 +123,17 @@ describe('CatalogScopePath', () => {
     expect(list.getAllByRole('listitem')).toHaveLength(3);
   });
 
+  it('begrenzt die Liste auf den Platz bis zur Unterkante des Hauptbereichs', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { top: this.tagName === 'UL' ? 200 : 0, bottom: this.tagName === 'MAIN' ? 320 : 0 } as DOMRect;
+    });
+    const { scopeTrigger } = setup();
+
+    fireEvent.click(scopeTrigger());
+    const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getAllByRole('list')[0];
+    expect(list.style.maxHeight).toBe('min(48dvh, 112px)');
+  });
+
   it('nennt die obersten Gruppen im Einstiegskatalog „Praktiken“, in anderen Katalogen „Bereiche“', () => {
     const { scopeTrigger, unmount } = setup();
     fireEvent.click(scopeTrigger());
