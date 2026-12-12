@@ -4,7 +4,7 @@ Der Grundschutz++-Anwenderkatalog des BSI zum Durchsuchen, Filtern und Exportier
 
 Inoffizielles Community-Projekt, kein Angebot des BSI. Keine Rechtsberatung, keine Gewähr. Die offiziellen Daten veröffentlicht das BSI in der [Stand-der-Technik-Bibliothek](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek).
 
-**Live-Demo:** [gspp-navigator.furater.com](https://gspp-navigator.furater.com/)
+**Direkt zum [Grundschutz++-Anwenderkatalog](https://gspp-navigator.furater.com/katalog/gspp/)** · [Startseite mit allen Katalogen](https://gspp-navigator.furater.com/)
 
 <img src="docs/assets/katalog-mit-filtern.png" width="1040" alt="Katalogansicht des Grundschutz++ Navigators: links der Katalog-Explorer mit der Katalogwahl „Anwenderkatalog Grundschutz++“ im Kopf und den Praktiken darunter, die geöffnete Praktik „Berechtigung“ zeigt ihre Themen, in der Mitte die Kontrollen der Praktik „Berechtigung“, rechts die Filterleiste mit ausgewähltem Sicherheitsniveau „normal-SdT“ und den Modalverben MUSS und SOLLTE">
 

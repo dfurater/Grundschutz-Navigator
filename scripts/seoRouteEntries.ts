@@ -4,10 +4,10 @@ import { dirname, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Catalog } from '../src/domain/models.ts';
 import {
-  catalogDataFileName, catalogMetadataFileName, listSupportedCatalogs,
+  catalogDataFileName, catalogMetadataFileName, ENTRY_CATALOG_KEY, listSupportedCatalogs,
 } from '../src/domain/sourceRegistry.mjs';
 import {
-  HOME_OG_TITLE, PAGE_TITLES, PRODUCT_TITLE, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR,
+  GSPP_CATALOG_ENTRY, HOME_OG_TITLE, PAGE_TITLES, PRODUCT_TITLE, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR,
 } from '../src/app/pageTitles.ts';
 import { extractSeoTitleFields } from './check-seo-titles.mjs';
 import { injectStartPageMarkup } from './startPagePrerender.ts';
@@ -133,8 +133,13 @@ export function listSeoRouteMetadata(
 
 function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
   const catalogTitle = catalog.metadata.title;
-  const entries: SeoRouteMetadata[] = [{
-    path: buildCatalogUrl(catalog.catalogKey),
+  const path = buildCatalogUrl(catalog.catalogKey);
+  const entries: SeoRouteMetadata[] = [catalog.catalogKey === ENTRY_CATALOG_KEY ? {
+    path,
+    title: GSPP_CATALOG_ENTRY.title,
+    description: GSPP_CATALOG_ENTRY.description,
+  } : {
+    path,
     title: catalogTitle,
     description: catalogTitle + ': Anforderungen nach Praktiken und Themen durchsuchen, filtern und exportieren. Kein Angebot des BSI.',
   }];
