@@ -43,15 +43,11 @@ function resolveCatalogPageTitle({
   selectedControl,
   scopeId,
   scopeDocumentTitle,
-  groupId,
-  altIdentifier,
 }: {
   catalog: Catalog;
   selectedControl: Control | null;
   scopeId: string | undefined;
   scopeDocumentTitle: string;
-  groupId: string | undefined;
-  altIdentifier: string | undefined;
 }): string {
   const catalogTitle = catalog.metadata.title;
   if (selectedControl) {
@@ -61,8 +57,7 @@ function resolveCatalogPageTitle({
     return `${scopeDocumentTitle}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
   }
 
-  const isGsppEntry = catalog.catalogKey === 'gspp' && !groupId && !altIdentifier;
-  return isGsppEntry ? GSPP_CATALOG_ENTRY.title : catalogTitle;
+  return catalog.catalogKey === GSPP_CATALOG_ENTRY.catalogKey ? GSPP_CATALOG_ENTRY.title : catalogTitle;
 }
 
 export function CatalogBrowser() {
@@ -258,8 +253,6 @@ export function CatalogBrowser() {
     selectedControl,
     scopeId,
     scopeDocumentTitle: scopeTitle.documentTitle,
-    groupId,
-    altIdentifier,
   });
 
   const controlsById = contentCatalog.controlsById ?? EMPTY_CONTROLS_BY_ID;

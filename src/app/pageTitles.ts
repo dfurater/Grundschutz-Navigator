@@ -17,7 +17,8 @@ export const HOME_OG_TITLE = 'BSI-Anwenderkatalog Grundschutz++ durchsuchen, fil
 
 // Nur für den öffentlichen Einstieg /katalog/gspp/, nicht für Detail-URLs.
 export const GSPP_CATALOG_ENTRY = {
-  title: 'Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren',
+  catalogKey: 'gspp',
+  title: 'Anwenderkatalog Grundschutz++ online: suchen, filtern, exportieren',
   description: 'BSI-Anforderungen nach ID oder Stichwort finden, nach MUSS, SOLLTE oder KANN filtern und als CSV exportieren. Inoffizielles Community-Projekt.',
 } as const;
 

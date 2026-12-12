@@ -134,7 +134,7 @@ export function listSeoRouteMetadata(
 function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
   const catalogTitle = catalog.metadata.title;
   const path = buildCatalogUrl(catalog.catalogKey);
-  const entries: SeoRouteMetadata[] = [catalog.catalogKey === 'gspp' ? {
+  const entries: SeoRouteMetadata[] = [catalog.catalogKey === GSPP_CATALOG_ENTRY.catalogKey ? {
     path,
     title: GSPP_CATALOG_ENTRY.title,
     description: GSPP_CATALOG_ENTRY.description,

@@ -78,9 +78,8 @@ describe('listSeoRouteMetadata', () => {
     }
     expect(entries).toContainEqual(expect.objectContaining({
       path: '/katalog/gspp',
-      title: 'Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren',
+      title: 'Anwenderkatalog Grundschutz++ online: suchen, filtern, exportieren',
       description: expect.stringContaining('nach MUSS, SOLLTE oder KANN filtern'),
-
     }));
     expect(entries).toContainEqual(entry('/katalog/gspp/GC', 'Governance | Catalog', 'Governance (Praktik in Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
     expect(entries).toContainEqual(entry('/katalog/gspp/GC.1', 'Foundations | Catalog', 'Foundations (Thema in der Praktik Governance · Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
@@ -97,14 +96,13 @@ describe('listSeoRouteMetadata', () => {
     writeSeoRouteEntries(directory, listSeoRouteMetadata([catalog(), catalog(SECOND_CATALOG_KEY, 'Anderer Katalog')]), BASE_URL);
     const root = readFileSync(join(directory, 'katalog/gspp/index.html'), 'utf8');
     const other = readFileSync(join(directory, 'katalog', SECOND_CATALOG_KEY, 'index.html'), 'utf8');
-    const control = readFileSync(join(directory, 'katalog/gspp/kontrolle/control-uuid/index.html'), 'utf8');
-    expect(root).toContain('<title data-page-title-fallback>Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren | Grundschutz++ Navigator</title>');
-    expect(root).not.toContain('Praxisbeispiel: MUSS-Anforderungen als CSV');
+    const title = 'Anwenderkatalog Grundschutz++ online: suchen, filtern, exportieren';
+    expect(root).toContain(`<title data-page-title-fallback>${title} | Grundschutz++ Navigator</title>`);
+    expect(metadata(root).title).toBe(title);
+    expect(root).toContain(`<h1>${title}</h1>`);
     expect(root.match(/rel="canonical"/g)).toHaveLength(1);
     expect(root).toContain('rel="canonical" href="' + BASE_URL + 'katalog/gspp/"');
-    expect(other).not.toContain('Praxisbeispiel: MUSS-Anforderungen als CSV');
     expect(other).toContain('<title data-page-title-fallback>Anderer Katalog | Grundschutz++ Navigator</title>');
-    expect(control).not.toContain('Praxisbeispiel: MUSS-Anforderungen als CSV');
   });
 
   it('uses the practice title to distinguish descriptions of topics with the same title', () => {

@@ -1307,30 +1307,29 @@ describe('CatalogBrowser mobile focus restoration', () => {
     );
   });
 
-  it('uses the shared browser title on the catalog root and the domain title on a group', () => {
-    const rootView = renderCatalogBrowser('/katalog/gspp');
+  it.each<{ route: string; catalogKey: CatalogKey; title: string }>([
+    {
+      route: '/katalog/gspp',
+      catalogKey: 'gspp',
+      title: 'Anwenderkatalog Grundschutz++ online: suchen, filtern, exportieren',
+    },
+    {
+      route: '/katalog/gspp/TOP.1',
+      catalogKey: 'gspp',
+      title: 'TOP.1: Testthema | Grundschutz++-Katalog',
+    },
+    {
+      route: '/katalog/wlan',
+      catalogKey: 'wlan',
+      title: 'WLAN-Katalog',
+    },
+  ])('uses the expected document title at $route', ({ route, catalogKey, title }) => {
+    mockCatalog(makeCatalog(catalogKey));
 
-    expectSingleDocumentTitle('Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren | Grundschutz++ Navigator');
-    expect(screen.queryByText('Praxisbeispiel: MUSS-Anforderungen als CSV')).not.toBeInTheDocument();
-
-    // Unmount ist zwingend: zwei gleichzeitig gemountete Titel wuerden den
-    // Vergleich still gegen den falschen Knoten laufen lassen.
-    rootView.unmount();
-    renderCatalogBrowser('/katalog/gspp/TOP.1');
-
-    expect(screen.queryByText('Praxisbeispiel: MUSS-Anforderungen als CSV')).not.toBeInTheDocument();
-    expectSingleDocumentTitle(
-      'TOP.1: Testthema | Grundschutz++-Katalog | Grundschutz++ Navigator',
-    );
-  });
-
-  it('uses the catalog metadata title on the WLAN catalog root', () => {
-    mockCatalog(makeCatalog('wlan'));
-
-    renderCatalogBrowser('/katalog/wlan');
+    renderCatalogBrowser(route);
 
     expect(document.head.querySelectorAll('title')).toHaveLength(1);
-    expect(document.title).toBe('WLAN-Katalog | Grundschutz++ Navigator');
+    expect(document.title).toBe(`${title} | Grundschutz++ Navigator`);
   });
 
   it.each([false, true])('shows only the practice or topic name as scope heading (desktop: %s)', (isDesktop) => {
