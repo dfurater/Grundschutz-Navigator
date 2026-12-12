@@ -84,8 +84,15 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
   const anchorPanel = () => {
     const panel = panelRef.current;
     const trigger = (open === 'catalog' ? catalogTriggerRef : scopeTriggerRef).current;
-    const container = panel?.offsetParent;
-    if (!panel || !trigger || !(container instanceof HTMLElement)) return;
+    if (!panel) return;
+    // Ab `md` schneidet `main` den Überhang ab; die Liste endet deshalb über seiner Unterkante.
+    const list = panel.lastElementChild;
+    if (list instanceof HTMLElement) {
+      const bottom = Math.min(window.innerHeight, panel.closest('main')?.getBoundingClientRect().bottom ?? window.innerHeight);
+      list.style.maxHeight = `min(48dvh, ${Math.max(0, Math.floor(bottom - list.getBoundingClientRect().top - EDGE_GAP))}px)`;
+    }
+    const container = panel.offsetParent;
+    if (!trigger || !(container instanceof HTMLElement)) return;
     const left = trigger.getBoundingClientRect().left - container.getBoundingClientRect().left;
     panel.style.left = `${clamp(left, EDGE_GAP, container.clientWidth - panel.offsetWidth - EDGE_GAP)}px`;
   };
