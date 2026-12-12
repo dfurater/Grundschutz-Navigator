@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Ajv2020 } from 'ajv/dist/2020';
+import { braceExpand, minimatch } from 'minimatch';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -20,9 +21,11 @@ import {
   allRules,
   assertPolicyIsWellFormed,
   checkReviewPolicy,
+  codeRabbitPolicy,
   fileContexts,
   globalRules,
   isReviewInstructionPath,
+  renderCodeRabbitConfig,
   renderReviewPolicy,
   scopedRules,
   writeReviewPolicy,
@@ -375,9 +378,26 @@ describe('review-policy CodeRabbit-Adapter', () => {
   const SCHEMA_SHA256 = '27b618b678e8f77378fe7dcde89e198f45c0a6b60c8aaf4b8bcd99c9e4340163';
 
   type CodeRabbitConfig = {
-    knowledge_base: { opt_out: boolean; code_guidelines: { enabled: boolean } };
+    knowledge_base: {
+      opt_out: boolean;
+      code_guidelines: { enabled: boolean };
+      learnings: { scope: string; approval_delay: number };
+      linear: { usage: string };
+    };
     reviews: {
-      auto_approvals: { enabled: boolean; allow_author_approval: boolean };
+      auto_approvals: {
+        enabled: boolean;
+        allow_author_approval: boolean;
+        max_merge_risk: string;
+        overrides: Array<{ paths: string[]; enabled: boolean }>;
+      };
+      auto_review: { auto_pause_after_reviewed_commits: number };
+      fail_commit_status: boolean;
+      review_details: boolean;
+      high_level_summary: boolean;
+      high_level_summary_in_walkthrough: boolean;
+      merge_risk_instructions: string;
+      pre_merge_checks: { custom_checks: typeof codeRabbitPolicy.acceptanceCriteriaCheck[] };
       path_filters: string[];
       path_instructions: Array<{ path: string; instructions: string }>;
     };
@@ -401,9 +421,159 @@ describe('review-policy CodeRabbit-Adapter', () => {
     const config = parseConfig(renderedYaml());
 
     expect(validate(config), JSON.stringify(validate.errors)).toBe(true);
-    expect(config.knowledge_base).toEqual({ opt_out: true, code_guidelines: { enabled: false } });
+  });
+
+  it('erzeugt die Review-Einstellungen für Fehlerstatus, Walkthrough und Freigabe', () => {
+    const config = parseConfig(renderedYaml());
+
+    expect(config.reviews).toMatchObject({
+      auto_review: { auto_pause_after_reviewed_commits: 0 },
+      fail_commit_status: true,
+      review_details: true,
+      high_level_summary: true,
+      high_level_summary_in_walkthrough: true,
+    });
     expect(config.reviews.path_filters).toEqual(['!scripts/fixtures/coderabbit-schema.v2.json']);
-    expect(config.reviews.auto_approvals).toEqual({ enabled: true, allow_author_approval: false });
+    expect(config.reviews.auto_approvals).toMatchObject({
+      enabled: true,
+      allow_author_approval: false,
+      max_merge_risk: 'moderate',
+      overrides: [{ enabled: false }],
+    });
+  });
+
+  it('aktiviert lokale Learnings mit siebentägiger Frist und belässt Linear-Kontext auf auto', () => {
+    expect(parseConfig(renderedYaml()).knowledge_base).toEqual({
+      opt_out: false,
+      code_guidelines: { enabled: false },
+      learnings: { scope: 'local', approval_delay: 7 },
+      linear: { usage: 'auto' },
+    });
+  });
+
+  it('übernimmt den Risikohinweis und genau einen Warncheck aus der Autorenquelle', () => {
+    const reviews = parseConfig(renderedYaml()).reviews;
+
+    expect(reviews.merge_risk_instructions).toContain(codeRabbitPolicy.mergeRiskGuidance);
+    expect(reviews.pre_merge_checks.custom_checks).toEqual([
+      { ...codeRabbitPolicy.acceptanceCriteriaCheck, mode: 'warning' },
+    ]);
+  });
+
+  it('gibt im Freigabe-Override dieselben Hochrisikopfade wie im Risikohinweis ohne Braces aus', () => {
+    const { auto_approvals, merge_risk_instructions } = parseConfig(renderedYaml()).reviews;
+    const [{ paths }] = auto_approvals.overrides;
+    const riskPatterns = merge_risk_instructions.split('\n')[1].split(', ');
+
+    expect(paths.filter((pattern) => /[{}]/.test(pattern))).toEqual([]);
+    expect(paths).toEqual(riskPatterns.flatMap((pattern) => braceExpand(pattern)));
+  });
+
+  it('schließt CI-Prüfeinstiege und Anweisungsflächen mit Punkt-Segmenten von automatischen Freigaben aus', () => {
+    const [{ paths }] = parseConfig(renderedYaml()).reviews.auto_approvals.overrides;
+    // Die Override-Pfade folgen path_filters und erfassen auch versteckte Dateien.
+    const matches = (file: string) => paths.some((pattern) => minimatch(file, pattern, { dot: true, nocase: true }));
+
+    expect([
+      '.coderabbit.yaml',
+      '.github/workflows/validate.yml',
+      '.github/actions/fetch-pinned-catalog/action.yml',
+      '.github/actions/setup-node-env/action.yml',
+      '.github/zizmor.yml',
+      'vite.config.ts',
+      'package.json',
+      'index.html',
+      'scripts/verify-documented-versions.mjs',
+      'scripts/ci-scope.mjs',
+      'scripts/verify-upstream-oscal.mjs',
+      'scripts/verify-browser-egress.mjs',
+      'scripts/visual-regression.mjs',
+      'scripts/verify-catalog-deploy.mjs',
+      'scripts/pr-documentation-contract.mjs',
+      'scripts/contentHashes.mjs',
+      'scripts/upstream-artifacts.mjs',
+      'src/adapters/oscalRootAdapters.ts',
+      'src/domain/referenceGraph.ts',
+      'src/domain/referenceGraphPolicy.ts',
+      'src/domain/referenceResolution.ts',
+      'src/domain/oscalRootDispatch.ts',
+      'src/adapters/oscalAssessmentPlanTasks.ts',
+      'src/domain/sha1.mjs',
+      'src/test/browser/browserEgressGuard.ts',
+      'src/test/browser/egressOracleContract.mjs',
+      '.gitar/review/invarianten.md',
+      'src/.greptile/config.json',
+      '.github/.coderabbit/checks/review.md',
+      'scripts/review-policy.mjs',
+    ].filter((file) => !matches(file))).toEqual([]);
+    expect([
+      'README.md',
+      'docs/ARCHITECTURE.md',
+      'src/App.tsx',
+      'src/adapters/oscalProfileAdapter.test.ts',
+      'src/domain/referenceGraph.test.ts',
+    ].filter(matches)).toEqual([]);
+  });
+
+  it('weist einen Freigabe-Override ohne Hochrisikopfade zurück', () => {
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbitPolicy, highRiskPaths: [], highRiskFileGroups: [] } }))
+      .toThrow('CodeRabbit-Freigabe-Override ohne Hochrisikopfade');
+  });
+
+  it('weist eine Hochrisikogruppe ohne Dateinamen zurück', () => {
+    const highRiskFileGroups = [{ directory: 'scripts', extension: '.mjs', basenames: [] }];
+
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbitPolicy, highRiskFileGroups } }))
+      .toThrow('CodeRabbit-Hochrisikogruppe ohne Dateinamen: scripts');
+  });
+
+  it('gibt eine Hochrisikogruppe mit genau einer Datei als Einzelpfad aus', () => {
+    const codeRabbit = {
+      ...codeRabbitPolicy,
+      highRiskPaths: [],
+      highRiskFileGroups: [{ directory: 'scripts', extension: '.mjs', basenames: ['ci-scope'] }],
+    };
+
+    expect(() => assertPolicyIsWellFormed({ codeRabbit })).not.toThrow();
+    const { auto_approvals, merge_risk_instructions } = parseConfig(renderedYaml({ codeRabbit })).reviews;
+    expect(merge_risk_instructions.split('\n')[1]).toBe('scripts/ci-scope.mjs');
+    expect(auto_approvals.overrides).toEqual([{ paths: ['scripts/ci-scope.mjs'], enabled: false }]);
+  });
+
+  it('prüft den gesamten Risikohinweis einschließlich Globs an der Grenze von 3.000 Unicode-Codepoints', () => {
+    const codeRabbit = { ...codeRabbitPolicy, mergeRiskGuidance: '' };
+    const { merge_risk_instructions } = parseConfig(renderCodeRabbitConfig({ codeRabbit })).reviews;
+    const atLimit = '😀'.repeat(3_000 - [...merge_risk_instructions].length);
+
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbit, mergeRiskGuidance: atLimit } }))
+      .not.toThrow();
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbit, mergeRiskGuidance: `${atLimit}😀` } }))
+      .toThrow('überschreitet die CodeRabbit-Grenze von 3000 Zeichen: Merge-Risikohinweis');
+  });
+
+  it.each([
+    {
+      label: 'Name des Pre-merge Checks',
+      limit: 50,
+      withText: (value: string) => ({
+        ...codeRabbitPolicy,
+        acceptanceCriteriaCheck: { ...codeRabbitPolicy.acceptanceCriteriaCheck, name: value },
+      }),
+    },
+    {
+      label: 'Anweisung des Pre-merge Checks',
+      limit: 10_000,
+      withText: (value: string) => ({
+        ...codeRabbitPolicy,
+        acceptanceCriteriaCheck: { ...codeRabbitPolicy.acceptanceCriteriaCheck, instructions: value },
+      }),
+    },
+  ])('prüft $label an der Grenze von $limit Unicode-Codepoints', ({ label, limit, withText }) => {
+    const atLimit = '😀'.repeat(limit);
+
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: withText(atLimit) })).not.toThrow();
+    expect(() => assertPolicyIsWellFormed({ codeRabbit: withText(`${atLimit}😀`) }))
+      .toThrow(`überschreitet die CodeRabbit-Grenze von ${limit} Zeichen: ${label}`);
   });
 
   it('führt jede globale Regel global, jede gescopte Regel und jeden Datei-Kontext einmal je Scope', () => {
@@ -447,7 +617,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
   it('schlägt bei einer von Hand veränderten .coderabbit.yaml fehl', async () => {
     const root = await createGeneratedFixtureRoot();
     const file = path.join(root, '.coderabbit.yaml');
-    await writeFile(file, (await readFile(file, 'utf8')).replace('"opt_out": true', '"opt_out": false'), 'utf8');
+    await writeFile(file, (await readFile(file, 'utf8')).replace('"opt_out": false', '"opt_out": true'), 'utf8');
 
     await expect(checkFixture(root)).rejects.toThrow(/weicht von der Autorenquelle ab: \.coderabbit\.yaml/);
   });

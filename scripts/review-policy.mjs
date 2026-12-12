@@ -59,7 +59,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { globalRules, scopedRules, fileContexts } from './review-policy.rules.mjs';
+import { codeRabbitPolicy, globalRules, scopedRules, fileContexts } from './review-policy.rules.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -73,7 +73,7 @@ export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 // CPD-Ausnahme in `sonar-project.properties` ausschließlich Daten erfasst und die
 // Logik dieser Datei unter voller Duplikatsprüfung bleibt. Der Re-Export hält
 // `scripts/review-policy.mjs` als einzigen Einstiegspunkt für alle Verbraucher.
-export { globalRules, scopedRules, fileContexts };
+export { codeRabbitPolicy, globalRules, scopedRules, fileContexts };
 
 /** Globale und gescopte Regeln in stabiler Reihenfolge. @type {ReviewRule[]} */
 export const allRules = [...globalRules, ...scopedRules];
@@ -109,6 +109,18 @@ export const CODERABBIT_GLOBAL_PATH = '{**,**/.*,**/.*/**}';
 /** CodeRabbit kennt kein Regel-`id`-Feld, deshalb trägt der Text den Schlüssel. */
 const codeRabbitInstructions = (rule) => `${rule.key}: ${rule.body}`;
 
+/** Gruppen mit mehreren Dateien halten den Risikohinweis unter dem Schema-Limit. */
+function renderCodeRabbitMergeRiskInstructions({ highRiskPaths, highRiskFileGroups, mergeRiskGuidance }) {
+  const pathPatterns = [
+    ...highRiskPaths,
+    ...highRiskFileGroups.map(({ directory, extension, basenames }) => {
+      const names = basenames.length === 1 ? basenames[0] : `{${basenames.join(',')}}`;
+      return `${directory}/${names}${extension}`;
+    }),
+  ];
+  return `Bewerte Änderungen an diesen Pfaden als hohes Merge-Risiko:\n${pathPatterns.join(', ')}\n\n${mergeRiskGuidance}`;
+}
+
 /** Datei-Kontext als Anweisung, gleichwertig zu `.greptile/files.json`. */
 const codeRabbitContextInstructions = (context) =>
   `Datei-Kontext: Ziehe \`${context.path}\` beim Review heran. ${context.description}`;
@@ -117,10 +129,10 @@ const codeRabbitContextInstructions = (context) =>
  * Das Schema zählt `maxLength` in Unicode-Codepoints, nicht in UTF-16-Einheiten.
  * CodeRabbit ignoriert eine nicht schemagültige Datei still; zu lang ist deshalb ein Fehler.
  */
-function assertCodeRabbitLength(instructions, label) {
+function assertCodeRabbitLength(value, label, maxLength = CODERABBIT_INSTRUCTIONS_MAX_LENGTH) {
   reject(
-    [...instructions].length > CODERABBIT_INSTRUCTIONS_MAX_LENGTH,
-    `Anweisung überschreitet die CodeRabbit-Grenze von ${CODERABBIT_INSTRUCTIONS_MAX_LENGTH} Zeichen: ${label}`,
+    [...value].length > maxLength,
+    `Text überschreitet die CodeRabbit-Grenze von ${maxLength} Zeichen: ${label}`,
   );
 }
 
@@ -156,7 +168,12 @@ function assertIdentifiersAreUnique(values, label) {
  * Fail-closed: ein doppelter Schlüssel oder eine gescopte Regel ohne Scope
  * würde sonst als still fehlerhafte Regel in beide Adapter wandern.
  */
-export function assertPolicyIsWellFormed({ global = globalRules, scoped = scopedRules, files = fileContexts } = {}) {
+export function assertPolicyIsWellFormed({
+  global = globalRules,
+  scoped = scopedRules,
+  files = fileContexts,
+  codeRabbit = codeRabbitPolicy,
+} = {}) {
   for (const rule of [...global, ...scoped]) assertRuleIsWellFormed(rule);
   assertIdentifiersAreUnique([...global, ...scoped].map((rule) => rule.key), 'Doppelter Regelschlüssel');
 
@@ -169,6 +186,18 @@ export function assertPolicyIsWellFormed({ global = globalRules, scoped = scoped
 
   assertIdentifiersAreUnique(files.map((context) => context.path), 'Doppelter Datei-Kontext');
   for (const context of files) assertCodeRabbitLength(codeRabbitContextInstructions(context), context.path);
+
+  // Die Grenzen gelten für den eingecheckten Schema-Pin.
+  reject(
+    codeRabbit.highRiskPaths.length === 0 && codeRabbit.highRiskFileGroups.length === 0,
+    'CodeRabbit-Freigabe-Override ohne Hochrisikopfade',
+  );
+  for (const { directory, basenames } of codeRabbit.highRiskFileGroups) {
+    reject(basenames.length === 0, `CodeRabbit-Hochrisikogruppe ohne Dateinamen: ${directory}`);
+  }
+  assertCodeRabbitLength(renderCodeRabbitMergeRiskInstructions(codeRabbit), 'Merge-Risikohinweis', 3_000);
+  assertCodeRabbitLength(codeRabbit.acceptanceCriteriaCheck.name, 'Name des Pre-merge Checks', 50);
+  assertCodeRabbitLength(codeRabbit.acceptanceCriteriaCheck.instructions, 'Anweisung des Pre-merge Checks', 10_000);
 }
 
 /** Kopfzeile jeder erzeugten Datei — sie sagt, wo bearbeitet wird. */
@@ -321,12 +350,19 @@ export function renderGreptileFiles({ files = fileContexts } = {}) {
  * globale Regel gilt für `CODERABBIT_GLOBAL_PATH`, jede gescopte einmal je
  * Scope-Glob; Datei-Kontexte folgen derselben Zuordnung.
  *
- * `knowledge_base.code_guidelines.enabled: false` und `knowledge_base.opt_out:
- * true` halten Guideline-Dateien (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, …)
- * und gespeicherte Learnings aus dem Review heraus; Regeln kommen dann allein
- * aus der Autorenquelle. `inheritance: false` schließt Organisationsvorgaben aus.
+ * Die versionierten Reviewregeln stammen aus der Autorenquelle.
+ * `code_guidelines.enabled: false` deaktiviert Guideline-Dateien als Regelquelle.
+ * Die Knowledge Base ergänzt die Regeln um repository-lokale Learnings.
+ * Chatbasierte Learnings haben ein siebentägiges Admin-Prüffenster.
+ * `linear.usage: auto` deaktiviert Linear-Kontext für öffentliche Repositories.
+ * `inheritance: false` schließt die Vererbung der Organisationskonfiguration aus.
  */
-export function renderCodeRabbitConfig({ global = globalRules, scoped = scopedRules, files = fileContexts } = {}) {
+export function renderCodeRabbitConfig({
+  global = globalRules,
+  scoped = scopedRules,
+  files = fileContexts,
+  codeRabbit = codeRabbitPolicy,
+} = {}) {
   const scopesOrGlobal = (scopes) => (scopes.length > 0 ? scopes : [CODERABBIT_GLOBAL_PATH]);
   const pathInstructions = [
     ...global.map((rule) => ({ path: CODERABBIT_GLOBAL_PATH, instructions: codeRabbitInstructions(rule) })),
@@ -335,20 +371,46 @@ export function renderCodeRabbitConfig({ global = globalRules, scoped = scopedRu
     ...files.flatMap((context) =>
       scopesOrGlobal(context.scopes).map((scope) => ({ path: scope, instructions: codeRabbitContextInstructions(context) }))),
   ];
+  const approvalOverridePaths = [
+    ...codeRabbit.highRiskPaths,
+    ...codeRabbit.highRiskFileGroups.flatMap(({ directory, extension, basenames }) =>
+      basenames.map((basename) => `${directory}/${basename}${extension}`)),
+  ];
   const config = {
     language: 'de-DE',
     inheritance: false,
     reviews: {
       profile: 'assertive',
       in_progress_fortune: false,
+      fail_commit_status: true,
+      review_details: true,
+      high_level_summary: true,
+      high_level_summary_in_walkthrough: true,
+      merge_risk_instructions: renderCodeRabbitMergeRiskInstructions(codeRabbit),
       // Changes requested bei blockierenden Befunden; der PR-Autor (das Konto der Agenten) gibt nicht selbst frei.
-      auto_approvals: { enabled: true, allow_author_approval: false },
+      auto_approvals: {
+        enabled: true,
+        allow_author_approval: false,
+        max_merge_risk: 'moderate',
+        overrides: [{ paths: approvalOverridePaths, enabled: false }],
+      },
       // Die Schemakopie ist Prüfdatum mit Hash-Pin, kein reviewbarer Code.
       path_filters: ['!scripts/fixtures/coderabbit-schema.v2.json'],
-      auto_review: { enabled: true, drafts: false, base_branches: ['^develop$', '^main$'] },
+      auto_review: {
+        enabled: true,
+        drafts: false,
+        base_branches: ['^develop$', '^main$'],
+        auto_pause_after_reviewed_commits: 0,
+      },
+      pre_merge_checks: { custom_checks: [codeRabbit.acceptanceCriteriaCheck] },
       path_instructions: pathInstructions,
     },
-    knowledge_base: { opt_out: true, code_guidelines: { enabled: false } },
+    knowledge_base: {
+      opt_out: false,
+      code_guidelines: { enabled: false },
+      learnings: { scope: 'local', approval_delay: 7 },
+      linear: { usage: 'auto' },
+    },
   };
   return `# yaml-language-server: $schema=${CODERABBIT_SCHEMA_URL}\n${JSON.stringify(config, null, 2)}\n`;
 }
