@@ -1,0 +1,105 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PointerEvent, RefObject } from 'react';
+import { useGlobalEventListener } from '@/hooks/useGlobalEventListener';
+import { INPUT_MODALITY_ATTRIBUTE } from '@/hooks/useInputModality';
+
+const OPEN_DELAY_MS = 220;
+const CLOSE_DELAY_MS = 180;
+const EDGE_GAP = 8;
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+
+/**
+ * Rechts neben der Liste, sonst links davon, sonst unter oder über der Zeile; immer im Viewport und nie über der
+ * Oberkante der Liste, weil darüber die Kopfzeile der App liegt.
+ */
+export function placeTooltip(tooltip: HTMLElement, row: HTMLElement, panel: HTMLElement): void {
+  const rowBox = row.getBoundingClientRect();
+  const panelBox = panel.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = tooltip;
+  const fitsRight = panelBox.right + width <= globalThis.innerWidth - EDGE_GAP;
+  const fitsLeft = panelBox.left - width >= EDGE_GAP;
+  let x = rowBox.left;
+  if (fitsRight) x = panelBox.right;
+  else if (fitsLeft) x = panelBox.left - width;
+  let y = rowBox.top;
+  if (!fitsRight && !fitsLeft) {
+    y = rowBox.bottom + height < globalThis.innerHeight - EDGE_GAP ? rowBox.bottom : rowBox.top - height;
+  }
+  tooltip.style.left = `${clamp(x, EDGE_GAP, globalThis.innerWidth - width - EDGE_GAP)}px`;
+  tooltip.style.top = `${clamp(y, Math.max(EDGE_GAP, panelBox.top), globalThis.innerHeight - height - EDGE_GAP)}px`;
+}
+
+const openedByPointer = () => document.documentElement.getAttribute(INPUT_MODALITY_ATTRIBUTE) === 'pointer';
+
+const rowIn = (panel: HTMLElement | null, practiceId: string | null) =>
+  practiceId ? panel?.querySelector<HTMLElement>(`[data-practice-id="${CSS.escape(practiceId)}"]`) ?? null : null;
+
+/**
+ * Quellbeschreibung einer Praktik neben der Bereichsliste (WCAG 2.2, 1.4.13): öffnet beim Überfahren nach kurzer
+ * Verzögerung oder bei Tastaturfokus, lässt sich mit dem Zeiger erreichen und schließt mit Escape, ohne die Liste.
+ */
+export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tooltipRef: RefObject<HTMLElement | null>) {
+  const [practiceId, setPracticeId] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearTimer = () => clearTimeout(timer.current);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const place = () => {
+    const row = rowIn(panelRef.current, practiceId);
+    if (tooltipRef.current && row && panelRef.current) placeTooltip(tooltipRef.current, row, panelRef.current);
+  };
+  useLayoutEffect(place);
+  useGlobalEventListener('window', 'resize', place, practiceId !== null);
+
+  const hide = () => {
+    clearTimer();
+    setPracticeId(null);
+  };
+  const show = (id: string, delay: number) => {
+    clearTimer();
+    // Kein Vergleich mit `practiceId`: Ein Blur derselben Runde hat ihn womöglich schon geleert.
+    if (delay === 0) setPracticeId(id);
+    else timer.current = setTimeout(() => setPracticeId(id), delay);
+  };
+
+  /** Beim Scrollen der Liste folgt der Tooltip seiner Zeile; eine hinausgescrollte Zeile behält keinen. */
+  const onListScroll = () => {
+    const row = rowIn(panelRef.current, practiceId);
+    const list = row?.closest('ul');
+    if (!row || !list) return;
+    const rowBox = row.getBoundingClientRect();
+    const listBox = list.getBoundingClientRect();
+    if (rowBox.bottom <= listBox.top || rowBox.top >= listBox.bottom) hide();
+    else place();
+  };
+
+  const rowHandlers = (id: string) => ({
+    onPointerEnter: (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') show(id, OPEN_DELAY_MS);
+    },
+    onPointerLeave: (event: PointerEvent) => {
+      if (event.relatedTarget instanceof Node && tooltipRef.current?.contains(event.relatedTarget)) return;
+      clearTimer();
+      timer.current = setTimeout(() => setPracticeId(null), CLOSE_DELAY_MS);
+    },
+    // Fokus nach Zeigereingabe öffnet nichts; Tastaturfokus öffnet sofort.
+    onFocus: () => {
+      if (!openedByPointer()) show(id, 0);
+    },
+    onBlur: hide,
+  });
+
+  const tooltipHandlers = {
+    onPointerEnter: clearTimer,
+    onPointerLeave: (event: PointerEvent) => {
+      const row = rowIn(panelRef.current, practiceId);
+      if (row && event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
+      // Ein per Tastatur geöffneter Tooltip bleibt, solange seine Zeile den Fokus hat.
+      const keyboardFocused = row === document.activeElement && !openedByPointer();
+      if (!keyboardFocused) hide();
+    },
+  };
+
+  return { practiceId, hide, onListScroll, rowHandlers, tooltipHandlers };
+}

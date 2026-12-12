@@ -1,0 +1,224 @@
+import { useState } from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Catalog, CatalogState, LoadedCatalogState, Practice } from '@/domain/models';
+import type { CatalogKey } from '@/domain/sourceRegistry';
+import { INPUT_MODALITY_ATTRIBUTE } from '@/hooks/useInputModality';
+import { CatalogContext } from '@/state/CatalogContext';
+import { catalogCollectionDefaults } from '@/test/catalogState';
+import { CatalogScopePath } from './CatalogScopePath';
+
+const STM_DESCRIPTION = 'Die Praktik Strukturmodellierung bildet die Grundlage.\n\nZweiter Absatz <b>ohne Markup</b>.';
+
+const practice = (id: string | undefined, title: string, extra: Partial<Practice> = {}): Practice => ({
+  id, title, label: id ?? title, topics: [], controlCount: 3, ...extra,
+});
+
+const GSPP = {
+  catalogKey: 'gspp',
+  metadata: { title: 'Anwenderkatalog Grundschutz++' },
+  totalControls: 1001,
+  practices: [
+    practice('GC', 'Governance und Compliance'),
+    practice('STM', 'Strukturmodellierung', { description: STM_DESCRIPTION }),
+    practice(undefined, 'Gruppe ohne ID'),
+  ],
+} as unknown as Catalog;
+
+const DIRECTORY = [
+  { catalogKey: 'gspp', title: 'Anwenderkatalog Grundschutz++', controlCount: 1001 },
+  { catalogKey: 'diva', title: 'DIVA - Durchgängige Identitätsprüfung, Verifikation und Absicherung', controlCount: 168 },
+] as CatalogState['catalogDirectory'];
+
+const loadState = (catalogKey: CatalogKey, patch: Partial<LoadedCatalogState>): LoadedCatalogState => ({
+  catalogKey, catalogDocument: null, catalog: null, provenance: null, verification: null, loading: false, error: null, ...patch,
+});
+
+function setup(path = '/katalog/gspp/STM') {
+  const scopeId = path.split('/')[3];
+  const requestCatalog = vi.fn();
+  let setLoadStates: (next: Map<CatalogKey, LoadedCatalogState>) => void = () => {};
+  const retryCatalog = vi.fn((catalogKey: CatalogKey) => setLoadStates(new Map([[catalogKey, loadState(catalogKey, { loading: true })]])));
+  function Harness() {
+    const [catalogs, set] = useState(() => new Map<CatalogKey, LoadedCatalogState>([['gspp', loadState('gspp', { catalog: GSPP })]]));
+    setLoadStates = set;
+    const value = {
+      ...catalogCollectionDefaults(),
+      catalog: GSPP,
+      catalogDirectory: DIRECTORY,
+      catalogs,
+      requestCatalog,
+      retryCatalog,
+    } as unknown as CatalogState;
+    return (
+      <CatalogContext.Provider value={value}>
+        <main tabIndex={-1}>
+          <CatalogScopePath title={scopeId ? 'Strukturmodellierung' : 'Alle Kontrollen'} scopeId={scopeId} />
+        </main>
+        <button type="button">Außerhalb</button>
+      </CatalogContext.Provider>
+    );
+  }
+  const router = createMemoryRouter([{ path: '*', element: <Harness /> }], { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  const catalogTrigger = () => screen.getByRole('button', { name: /^Grundschutz\+\+/ });
+  const scopeTrigger = () => within(screen.getByRole('heading', { level: 1 })).getByRole('button');
+  const update = (next: [CatalogKey, LoadedCatalogState][]) => act(() => setLoadStates(new Map(next)));
+  return { router, requestCatalog, retryCatalog, catalogTrigger, scopeTrigger, update };
+}
+
+afterEach(() => {
+  document.documentElement.removeAttribute(INPUT_MODALITY_ATTRIBUTE);
+});
+
+describe('CatalogScopePath', () => {
+  it('zeigt beide Pfadglieder als Auslöser, die Überschrift bleibt Fokusziel', () => {
+    const { catalogTrigger, scopeTrigger } = setup();
+
+    const heading = screen.getByRole('heading', { level: 1, name: 'Strukturmodellierung' });
+    expect(heading).toHaveAttribute('data-catalog-scope-heading');
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(heading).toHaveAccessibleDescription('Grundschutz++');
+    expect(catalogTrigger()).toHaveAttribute('aria-expanded', 'false');
+    expect(catalogTrigger()).toHaveAccessibleDescription('Anwenderkatalog Grundschutz++ – Katalog wechseln');
+    expect(scopeTrigger()).toHaveAccessibleDescription('Bereich wechseln');
+  });
+
+  it('listet „Alle Kontrollen“ und nur adressierbare Praktiken mit kanonischen Zielen', () => {
+    const { scopeTrigger } = setup();
+
+    fireEvent.click(scopeTrigger());
+    const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+    expect(scopeTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(list.getByRole('link', { name: /^Alle Kontrollen/ })).toHaveAttribute('href', '/katalog/gspp');
+    expect(list.getByRole('link', { name: /^Governance und Compliance/ })).toHaveAttribute('href', '/katalog/gspp/GC');
+    const current = list.getByRole('button', { name: /^Strukturmodellierung/ });
+    expect(current).toHaveAttribute('aria-current', 'true');
+    expect(current).toHaveFocus();
+    expect(list.queryByText('Gruppe ohne ID')).not.toBeInTheDocument();
+    expect(list.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('markiert auf der Katalogstartseite „Alle Kontrollen“ als aktuelle Auswahl', () => {
+    const { scopeTrigger } = setup('/katalog/gspp');
+
+    fireEvent.click(scopeTrigger());
+    expect(within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Alle Kontrollen/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('wechselt die Praktik, schließt die Auswahl und meldet den Wechsel für den Überschriftenfokus', () => {
+    const { router, scopeTrigger } = setup();
+
+    fireEvent.click(scopeTrigger());
+    fireEvent.click(screen.getByRole('link', { name: /^Governance und Compliance/ }));
+    expect(router.state.location.pathname).toBe('/katalog/gspp/GC');
+    expect(router.state.location.state).toEqual({ fromCatalogSwitcher: true });
+    expect(screen.queryByRole('navigation', { name: 'Bereichsauswahl' })).not.toBeInTheDocument();
+  });
+
+  it('bleibt offen, wenn der Fokus beim Zeigerklick an einen Vorfahren fällt, und schließt bei Fokus außerhalb', () => {
+    const { scopeTrigger } = setup();
+
+    fireEvent.click(scopeTrigger());
+    const row = screen.getByRole('link', { name: /^Governance und Compliance/ });
+    fireEvent.blur(row, { relatedTarget: screen.getByRole('main') });
+    expect(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).toBeInTheDocument();
+    fireEvent.blur(row, { relatedTarget: screen.getByRole('button', { name: 'Außerhalb' }) });
+    expect(screen.queryByRole('navigation', { name: 'Bereichsauswahl' })).not.toBeInTheDocument();
+  });
+
+  it('schließt mit Escape und gibt den Fokus an den Auslöser zurück', () => {
+    const { catalogTrigger } = setup();
+
+    fireEvent.click(catalogTrigger());
+    const current = screen.getByRole('button', { name: /^Anwenderkatalog Grundschutz\+\+/ });
+    expect(current).toHaveFocus();
+    fireEvent.keyDown(current, { key: 'Escape' });
+    expect(screen.queryByRole('navigation', { name: 'Katalogauswahl' })).not.toBeInTheDocument();
+    expect(catalogTrigger()).toHaveFocus();
+  });
+
+  it('lädt einen Katalog nach, hält ihn bei Fehler geöffnet, wiederholt und bricht mit Escape ab', () => {
+    const { router, requestCatalog, retryCatalog, catalogTrigger, update } = setup();
+
+    fireEvent.click(catalogTrigger());
+    const nav = within(screen.getByRole('navigation', { name: 'Katalogauswahl' }));
+    fireEvent.click(nav.getByRole('link', { name: /^DIVA/ }));
+    expect(requestCatalog).toHaveBeenCalledWith('diva');
+    expect(nav.getByText('Katalog wird geladen… · Esc bricht ab')).toBeInTheDocument();
+
+    update([['diva', loadState('diva', { error: 'Netzfehler' })]]);
+    expect(nav.getByText(/^DIVA konnte nicht geladen werden: Netzfehler/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/katalog/gspp/STM');
+
+    fireEvent.click(nav.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(retryCatalog).toHaveBeenCalledWith('diva');
+    fireEvent.keyDown(globalThis.window, { key: 'Escape' });
+    expect(nav.getByText('Wechsel abgebrochen. Grundschutz++ bleibt geöffnet.')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Katalogauswahl' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/katalog/gspp/STM');
+  });
+
+  it('zeigt die Quellbeschreibung bei Tastaturfokus als Text; Escape schließt erst den Tooltip, dann die Liste', () => {
+    const { scopeTrigger } = setup();
+    document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+
+    fireEvent.click(scopeTrigger());
+    const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+    expect(row).toHaveAccessibleDescription(STM_DESCRIPTION.replace(/\s+/g, ' '));
+    const tooltip = screen.getByRole('tooltip', { hidden: true });
+    expect(tooltip.querySelector('p')?.textContent).toBe(STM_DESCRIPTION);
+    expect(tooltip.querySelector('b')).toBeNull();
+
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).toBeInTheDocument();
+
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(screen.queryByRole('navigation', { name: 'Bereichsauswahl' })).not.toBeInTheDocument();
+    expect(scopeTrigger()).toHaveFocus();
+  });
+
+  it('zeigt keinen Tooltip für Zeilen ohne Beschreibung, für „Alle Kontrollen“ und nach Zeigerfokus', () => {
+    const { scopeTrigger } = setup();
+    document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'pointer');
+
+    fireEvent.click(scopeTrigger());
+    expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+    const gc = screen.getByRole('link', { name: /^Governance und Compliance/ });
+    const all = screen.getByRole('link', { name: /^Alle Kontrollen/ });
+    expect(gc).not.toHaveAttribute('aria-describedby');
+    expect(all).not.toHaveAttribute('aria-describedby');
+
+    document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+    fireEvent.keyDown(within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ }), { key: 'ArrowUp' });
+    expect(gc).toHaveFocus();
+    expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+  });
+
+  it('öffnet den Tooltip beim Überfahren nach kurzer Verzögerung und hält ihn über dem Tooltip offen', () => {
+    vi.useFakeTimers();
+    try {
+      const { scopeTrigger } = setup();
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'pointer');
+      fireEvent.click(scopeTrigger());
+      const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+
+      fireEvent.pointerEnter(row, { pointerType: 'mouse' });
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(250));
+      const tooltip = screen.getByRole('tooltip', { hidden: true });
+
+      fireEvent.pointerLeave(row, { pointerType: 'mouse', relatedTarget: tooltip });
+      fireEvent.pointerEnter(tooltip, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByRole('tooltip', { hidden: true })).toBeInTheDocument();
+
+      fireEvent.pointerLeave(tooltip, { pointerType: 'mouse', relatedTarget: screen.getByRole('heading', { level: 1 }) });
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

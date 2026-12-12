@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { MouseEvent, ReactNode, RefCallback } from 'react';
+import type { MouseEvent, ReactNode, RefCallback, RefObject } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { IconChevronDown } from '@/components/icons';
 import type { CatalogDirectoryEntry, LoadedCatalogState } from '@/domain/models';
@@ -119,24 +119,36 @@ function CatalogChoice({ item, id, current, pending, disabled, onSelect }: Reado
   );
 }
 
-export function CatalogSwitcher({
-  items, activeKey, open, onToggle, trailing, loadStates, requestCatalog, retryCatalog, scrollRef, children,
-}: CatalogSwitcherProps) {
-  const panelId = useId();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const headRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLElement>(null);
+interface CatalogSwitchLoadOptions {
+  readonly items: readonly CatalogSwitcherItem[];
+  readonly activeKey: CatalogKey;
+  /** Eine geschlossene Liste hält keinen Wechsel und keine Fehlermeldung offen. */
+  readonly open: boolean;
+  readonly loadStates?: ReadonlyMap<CatalogKey, LoadedCatalogState>;
+  readonly requestCatalog?: (catalogKey: CatalogKey) => void;
+  readonly retryCatalog?: (catalogKey: CatalogKey) => void;
+  /** ID-Präfix der `CatalogChoiceList`; darüber erhält die ladende Zeile den Fokus. */
+  readonly idPrefix: string;
+  readonly containerRef: RefObject<HTMLElement | null>;
+  /** Auswahl der Zeile des geöffneten Katalogs, solange kein Wechsel läuft. */
+  readonly onSelectCurrent: () => void;
+}
+
+/**
+ * Katalogwechsel aus einer Auswahlliste: lädt einen noch nicht geladenen Katalog nach, navigiert erst nach
+ * erfolgreichem Laden, hält bei einem Fehler den geöffneten Katalog und bricht per Escape ab.
+ */
+export function useCatalogSwitchLoad({
+  items, activeKey, open, loadStates, requestCatalog, retryCatalog, idPrefix, containerRef, onSelectCurrent,
+}: CatalogSwitchLoadOptions) {
   const navigate = useNavigate();
   const [pendingKey, setPendingKey] = useState<CatalogKey | null>(null);
   const [failedKey, setFailedKey] = useState<CatalogKey | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const active = items.find(({ catalogKey }) => catalogKey === activeKey);
-  const activeShortTitle = shortTitleOf(active, activeKey);
   const itemOf = (catalogKey: CatalogKey) => items.find((item) => item.catalogKey === catalogKey);
+  const activeShortTitle = shortTitleOf(itemOf(activeKey), activeKey);
   const pendingState = pendingKey ? loadStates?.get(pendingKey) : undefined;
 
-  // Eine geschlossene Liste hält keinen Wechsel und keine Fehlermeldung offen.
   if (!open && (pendingKey !== null || failedKey !== null || announcement !== '')) {
     setPendingKey(null);
     setFailedKey(null);
@@ -154,6 +166,106 @@ export function CatalogSwitcher({
     if (pendingHref) void navigate(pendingHref, { state: SWITCH_NAVIGATION });
   }, [navigate, pendingHref]);
 
+  const startLoad = (item: CatalogSwitcherItem) => {
+    const { catalogKey } = item;
+    // Die gewählte Zeile erhält den Fokus: WebKit fokussiert Links beim Klick nicht,
+    // und der Knopf „Erneut versuchen“ verschwindet mit der Meldung.
+    const titleId = CSS.escape(`${idPrefix}-${catalogKey}-title`);
+    containerRef.current?.querySelector<HTMLElement>(`[aria-labelledby="${titleId}"]`)?.focus();
+    setFailedKey(null);
+    setPendingKey(catalogKey);
+    setAnnouncement(`${shortTitleOf(item, catalogKey)} wird geladen. Escape bricht ab.`);
+    if (loadStates?.get(catalogKey)?.error) retryCatalog?.(catalogKey);
+    else requestCatalog?.(catalogKey);
+  };
+
+  const select = (event: MouseEvent, item: CatalogSwitcherItem) => {
+    const { catalogKey } = item;
+    // Während eines Wechsels ist auch die Zeile des geöffneten Katalogs gesperrt.
+    if (catalogKey === activeKey) return pendingKey === null ? onSelectCurrent() : undefined;
+    // Ein Klick mit Modifikator öffnet den Link wie gewohnt, etwa in einem neuen Tab, auch während eines Wechsels.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (pendingKey !== null) return event.preventDefault();
+    // Ohne Ladeschnittstelle oder bei geladenem Katalog navigiert der Link direkt.
+    if (!loadStates || !requestCatalog || loadStates.get(catalogKey)?.catalog) return;
+    event.preventDefault();
+    startLoad(item);
+  };
+
+  // Während eines Wechsels bricht Escape ihn unabhängig vom Fokus ab, auch nach einem Klick in Baum oder Hauptbereich.
+  // Der Capture am Fenster läuft vor den Escape-Handlern von Schublade und Detailansicht am Dokument;
+  // ein offener modaler Dialog, ein Menü oder ein offener Tooltip behält Escape.
+  useGlobalEventListener('window', 'keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(`[aria-modal="true"], ${OPEN_TOOLTIP}`)) return;
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setPendingKey(null);
+    setAnnouncement(`Wechsel abgebrochen. ${activeShortTitle} bleibt geöffnet.`);
+  }, pendingKey !== null, undefined, true);
+
+  return {
+    pendingKey,
+    failedKey,
+    failedError: failedKey ? loadStates?.get(failedKey)?.error : undefined,
+    announcement,
+    activeShortTitle,
+    startLoad,
+    select,
+  };
+}
+
+interface CatalogChoiceListProps {
+  readonly items: readonly CatalogSwitcherItem[];
+  readonly activeKey: CatalogKey;
+  readonly idPrefix: string;
+  readonly load: ReturnType<typeof useCatalogSwitchLoad>;
+}
+
+/** Katalogzeilen mit Ladezustand und Fehlermeldung samt „Erneut versuchen“ unter der gescheiterten Zeile. */
+export function CatalogChoiceList({ items, activeKey, idPrefix, load }: CatalogChoiceListProps) {
+  const { pendingKey, failedKey, failedError, activeShortTitle } = load;
+  return (
+    <ul className="space-y-0.5">
+      {items.map((item) => (
+        <li key={item.catalogKey}>
+          <CatalogChoice
+            item={item}
+            id={`${idPrefix}-${item.catalogKey}`}
+            current={item.catalogKey === activeKey}
+            pending={item.catalogKey === pendingKey}
+            disabled={pendingKey !== null && item.catalogKey !== pendingKey}
+            onSelect={load.select}
+          />
+          {item.catalogKey === failedKey && (
+            <div className="mt-1 mb-1.5 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] px-2.5 py-2 text-xs text-[var(--color-danger-text)]">
+              <p>{shortTitleOf(item, item.catalogKey)} konnte nicht geladen werden{failedError ? `: ${failedError}` : '.'}</p>
+              <p className="mt-0.5">{activeShortTitle} bleibt geöffnet.</p>
+              <button
+                type="button"
+                onClick={() => load.startLoad(item)}
+                className={`mt-2 min-h-11 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-base)] px-2.5 text-xs font-medium text-[var(--color-text-secondary)] shadow-sm hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)] ${focusRing}`}
+              >
+                Erneut versuchen
+              </button>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function CatalogSwitcher({
+  items, activeKey, open, onToggle, trailing, loadStates, requestCatalog, retryCatalog, scrollRef, children,
+}: CatalogSwitcherProps) {
+  const panelId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const active = items.find(({ catalogKey }) => catalogKey === activeKey);
+
   // Geöffnet beginnt der gemeinsame Scrollbereich oben, damit die Liste über dem Baum sichtbar ist.
   const scrollElement = useRef<HTMLDivElement | null>(null);
   const setScrollElement = useCallback((element: HTMLDivElement | null) => {
@@ -169,31 +281,10 @@ export function CatalogSwitcher({
     triggerRef.current?.focus({ preventScroll: true });
   };
 
-  const startLoad = (item: CatalogSwitcherItem) => {
-    const { catalogKey } = item;
-    // Die gewählte Zeile erhält den Fokus: WebKit fokussiert Links beim Klick nicht,
-    // und der Knopf „Erneut versuchen“ verschwindet mit der Meldung.
-    const titleId = CSS.escape(`${panelId}-${catalogKey}-title`);
-    rootRef.current?.querySelector<HTMLElement>(`[aria-labelledby="${titleId}"]`)?.focus();
-    setFailedKey(null);
-    setPendingKey(catalogKey);
-    setAnnouncement(`${shortTitleOf(item, catalogKey)} wird geladen. Escape bricht ab.`);
-    if (loadStates?.get(catalogKey)?.error) retryCatalog?.(catalogKey);
-    else requestCatalog?.(catalogKey);
-  };
-
-  const select = (event: MouseEvent, item: CatalogSwitcherItem) => {
-    const { catalogKey } = item;
-    // Während eines Wechsels ist auch die Zeile des geöffneten Katalogs gesperrt.
-    if (catalogKey === activeKey) return pendingKey === null ? toggle() : undefined;
-    // Ein Klick mit Modifikator öffnet den Link wie gewohnt, etwa in einem neuen Tab, auch während eines Wechsels.
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (pendingKey !== null) return event.preventDefault();
-    // Ohne Ladeschnittstelle oder bei geladenem Katalog navigiert der Link direkt.
-    if (!loadStates || !requestCatalog || loadStates.get(catalogKey)?.catalog) return;
-    event.preventDefault();
-    startLoad(item);
-  };
+  const load = useCatalogSwitchLoad({
+    items, activeKey, open, loadStates, requestCatalog, retryCatalog, idPrefix: panelId, containerRef: rootRef, onSelectCurrent: toggle,
+  });
+  const { pendingKey, announcement, activeShortTitle } = load;
 
   const moveFocus = (event: globalThis.KeyboardEvent) => {
     const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>(`#${CSS.escape(panelId)} li > :is(a, button)`) ?? [])];
@@ -213,19 +304,6 @@ export function CatalogSwitcher({
     toggle();
   }, open, undefined, true);
 
-  // Während eines Wechsels bricht Escape ihn unabhängig vom Fokus ab, auch nach einem Klick in Baum oder Hauptbereich.
-  // Der Capture am Fenster läuft vor den Escape-Handlern von Schublade und Detailansicht am Dokument;
-  // ein offener modaler Dialog, ein Menü oder ein offener Tooltip behält Escape.
-  useGlobalEventListener('window', 'keydown', (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(`[aria-modal="true"], ${OPEN_TOOLTIP}`)) return;
-    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setPendingKey(null);
-    setAnnouncement(`Wechsel abgebrochen. ${activeShortTitle} bleibt geöffnet.`);
-  }, pendingKey !== null, undefined, true);
-
-  const failed = failedKey ? loadStates?.get(failedKey) : undefined;
   // Während eines Wechsels behält die ladende Zeile den Fokus: WebKit fokussiert beim Zeigerklick weder Links
   // noch Schaltflächen und schöbe ihn sonst von Zeilen, Listenkopf oder Rändern auf `body`.
   useGlobalEventListener('document', 'mousedown', (event) => {
@@ -281,33 +359,7 @@ export function CatalogSwitcher({
                 <span className="tabular-nums">{items.length} {items.length === 1 ? 'Katalog' : 'Kataloge'}</span>
                 <span>Kontrollen</span>
               </div>
-              <ul className="space-y-0.5">
-                {items.map((item) => (
-                  <li key={item.catalogKey}>
-                    <CatalogChoice
-                      item={item}
-                      id={`${panelId}-${item.catalogKey}`}
-                      current={item.catalogKey === activeKey}
-                      pending={item.catalogKey === pendingKey}
-                      disabled={pendingKey !== null && item.catalogKey !== pendingKey}
-                      onSelect={select}
-                    />
-                    {item.catalogKey === failedKey && (
-                      <div className="mt-1 mb-1.5 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] px-2.5 py-2 text-xs text-[var(--color-danger-text)]">
-                        <p>{shortTitleOf(item, item.catalogKey)} konnte nicht geladen werden{failed?.error ? `: ${failed.error}` : '.'}</p>
-                        <p className="mt-0.5">{activeShortTitle} bleibt geöffnet.</p>
-                        <button
-                          type="button"
-                          onClick={() => startLoad(item)}
-                          className={`mt-2 min-h-11 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-base)] px-2.5 text-xs font-medium text-[var(--color-text-secondary)] shadow-sm hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-text-primary)] ${focusRing}`}
-                        >
-                          Erneut versuchen
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <CatalogChoiceList items={items} activeKey={activeKey} idPrefix={panelId} load={load} />
             </>
           )}
         </nav>
