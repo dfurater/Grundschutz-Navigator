@@ -72,6 +72,18 @@ afterEach(() => {
   document.documentElement.removeAttribute(INPUT_MODALITY_ATTRIBUTE);
 });
 
+const WITH_GC_DESCRIPTION = {
+  ...GSPP,
+  practices: GSPP.practices.map((entry) => (entry.id === 'GC' ? { ...entry, description: 'Governance-Beschreibung.' } : entry)),
+} as Catalog;
+
+/** Öffnet die Bereichsauswahl nach Tastatureingabe; liefert Abfragen innerhalb der Auswahl. */
+function openScopeByKeyboard(path?: string, catalog?: Catalog) {
+  const { scopeTrigger } = setup(path, catalog);
+  document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+  fireEvent.click(scopeTrigger());
+  return within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+}
 describe('CatalogScopePath', () => {
   it('zeigt beide Pfadglieder als Auslöser, die Überschrift bleibt Fokusziel', () => {
     const { catalogTrigger, scopeTrigger } = setup();
@@ -202,10 +214,7 @@ describe('CatalogScopePath', () => {
   it('hält den per Tastatur geöffneten Tooltip, wenn der Zeiger die fokussierte Zeile überfährt und verlässt', () => {
     vi.useFakeTimers();
     try {
-      const { scopeTrigger } = setup();
-      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
-      fireEvent.click(scopeTrigger());
-      const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+      const row = openScopeByKeyboard().getByRole('button', { name: /^Strukturmodellierung/ });
       expect(row).toHaveFocus();
 
       fireEvent.pointerEnter(row, { pointerType: 'mouse' });
@@ -220,14 +229,7 @@ describe('CatalogScopePath', () => {
   it('zeigt wieder die Beschreibung der fokussierten Zeile, nachdem der Zeiger eine andere Zeile überfahren und verlassen hat', () => {
     vi.useFakeTimers();
     try {
-      const withGcDescription = {
-        ...GSPP,
-        practices: GSPP.practices.map((entry) => (entry.id === 'GC' ? { ...entry, description: 'Governance-Beschreibung.' } : entry)),
-      } as Catalog;
-      const { scopeTrigger } = setup('/katalog/gspp/STM', withGcDescription);
-      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
-      fireEvent.click(scopeTrigger());
-      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      const list = openScopeByKeyboard('/katalog/gspp/STM', WITH_GC_DESCRIPTION);
       expect(list.getByRole('button', { name: /^Strukturmodellierung/ })).toHaveFocus();
       const gc = list.getByRole('link', { name: /^Governance und Compliance/ });
 
@@ -246,14 +248,7 @@ describe('CatalogScopePath', () => {
   it('behält den Tooltip der Zeile unter dem Zeiger, wenn eine andere Zeile den Tastaturfokus verliert', () => {
     vi.useFakeTimers();
     try {
-      const withGcDescription = {
-        ...GSPP,
-        practices: GSPP.practices.map((entry) => (entry.id === 'GC' ? { ...entry, description: 'Governance-Beschreibung.' } : entry)),
-      } as Catalog;
-      const { scopeTrigger } = setup('/katalog/gspp/STM', withGcDescription);
-      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
-      fireEvent.click(scopeTrigger());
-      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      const list = openScopeByKeyboard('/katalog/gspp/STM', WITH_GC_DESCRIPTION);
       fireEvent.pointerEnter(list.getByRole('link', { name: /^Governance und Compliance/ }), { pointerType: 'mouse' });
       act(() => vi.advanceTimersByTime(300));
 
@@ -267,10 +262,7 @@ describe('CatalogScopePath', () => {
   it('behält den Tooltip, wenn die überfahrene Zeile selbst den Tastaturfokus verliert, bis der Zeiger sie verlässt', () => {
     vi.useFakeTimers();
     try {
-      const { scopeTrigger } = setup('/katalog/gspp/STM');
-      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
-      fireEvent.click(scopeTrigger());
-      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      const list = openScopeByKeyboard('/katalog/gspp/STM');
       const stm = list.getByRole('button', { name: /^Strukturmodellierung/ });
       fireEvent.pointerEnter(stm, { pointerType: 'mouse' });
       act(() => vi.advanceTimersByTime(300));
@@ -289,10 +281,7 @@ describe('CatalogScopePath', () => {
   it('schließt mit Escape die Liste, wenn die fokussierte Zeile keine Beschreibung hat und der Zeiger eine andere überfahren hat', () => {
     vi.useFakeTimers();
     try {
-      const { scopeTrigger } = setup('/katalog/gspp/GC');
-      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
-      fireEvent.click(scopeTrigger());
-      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      const list = openScopeByKeyboard('/katalog/gspp/GC');
       const gc = list.getByRole('button', { name: /^Governance und Compliance/ });
       expect(gc).toHaveFocus();
       const stm = list.getByRole('link', { name: /^Strukturmodellierung/ });
@@ -336,10 +325,7 @@ describe('CatalogScopePath', () => {
   it('öffnet einen per Escape geschlossenen Tooltip der fokussierten Zeile nicht wieder, wenn der Zeiger sie verlässt', () => {
     vi.useFakeTimers();
     try {
-      const { scopeTrigger } = setup();
-      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
-      fireEvent.click(scopeTrigger());
-      const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+      const row = openScopeByKeyboard().getByRole('button', { name: /^Strukturmodellierung/ });
       fireEvent.pointerEnter(row, { pointerType: 'mouse' });
       act(() => vi.advanceTimersByTime(300));
       fireEvent.keyDown(row, { key: 'Escape' });
@@ -357,10 +343,7 @@ describe('CatalogScopePath', () => {
   it('hält den Tooltip offen, wenn ein Klick in seinen Text den Fokus der Zeile auf einen Vorfahren verschiebt', () => {
     vi.useFakeTimers();
     try {
-      const { scopeTrigger } = setup();
-      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
-      fireEvent.click(scopeTrigger());
-      const row = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getByRole('button', { name: /^Strukturmodellierung/ });
+      const row = openScopeByKeyboard().getByRole('button', { name: /^Strukturmodellierung/ });
       const tooltip = screen.getByRole('tooltip', { hidden: true });
 
       fireEvent.pointerDown(tooltip);
