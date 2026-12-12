@@ -1307,16 +1307,19 @@ describe('CatalogBrowser mobile focus restoration', () => {
     );
   });
 
-  it('uses catalog domain titles for the root and a resolved group', () => {
+  it('uses the shared entry title and shows the example on the catalog root only', () => {
     const rootView = renderCatalogBrowser('/katalog/gspp');
 
-    expectSingleDocumentTitle('Grundschutz++-Katalog | Grundschutz++ Navigator');
+    expectSingleDocumentTitle('Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren | Grundschutz++ Navigator');
+    const example = screen.getByText('Praxisbeispiel: MUSS-Anforderungen als CSV').closest('details');
+    expect(example).toHaveTextContent('die gefilterte Liste als CSV herunterladen');
 
     // Unmount ist zwingend: zwei gleichzeitig gemountete Titel wuerden den
     // Vergleich still gegen den falschen Knoten laufen lassen.
     rootView.unmount();
     renderCatalogBrowser('/katalog/gspp/TOP.1');
 
+    expect(screen.queryByText('Praxisbeispiel: MUSS-Anforderungen als CSV')).not.toBeInTheDocument();
     expectSingleDocumentTitle(
       'TOP.1: Testthema | Grundschutz++-Katalog | Grundschutz++ Navigator',
     );

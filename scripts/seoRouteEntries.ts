@@ -7,7 +7,7 @@ import {
   catalogDataFileName, catalogMetadataFileName, listSupportedCatalogs,
 } from '../src/domain/sourceRegistry.mjs';
 import {
-  HOME_OG_TITLE, PAGE_TITLES, PRODUCT_TITLE, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR,
+  GSPP_CATALOG_ENTRY, HOME_OG_TITLE, PAGE_TITLES, PRODUCT_TITLE, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR,
 } from '../src/app/pageTitles.ts';
 import { extractSeoTitleFields } from './check-seo-titles.mjs';
 import { injectStartPageMarkup } from './startPagePrerender.ts';
@@ -70,6 +70,7 @@ export interface SeoRouteMetadata {
   readonly title: string;
   /** Meta-Description und Einleitungstext; ohne Angabe bleibt die Beschreibung der Vorlage. */
   readonly description?: string;
+  readonly example?: Readonly<{ label: string; text: string }>;
   /** Normale HTML-Links im statischen Inhalt, damit Crawler die Einstiege ohne JavaScript finden. */
   readonly links?: readonly SeoRouteLink[];
   /**
@@ -133,8 +134,14 @@ export function listSeoRouteMetadata(
 
 function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
   const catalogTitle = catalog.metadata.title;
-  const entries: SeoRouteMetadata[] = [{
-    path: buildCatalogUrl(catalog.catalogKey),
+  const path = buildCatalogUrl(catalog.catalogKey);
+  const entries: SeoRouteMetadata[] = [catalog.catalogKey === 'gspp' ? {
+    path,
+    title: GSPP_CATALOG_ENTRY.title,
+    description: GSPP_CATALOG_ENTRY.description,
+    example: { label: GSPP_CATALOG_ENTRY.exampleLabel, text: GSPP_CATALOG_ENTRY.example },
+  } : {
+    path,
     title: catalogTitle,
     description: catalogTitle + ': Anforderungen nach Praktiken und Themen durchsuchen, filtern und exportieren. Kein Angebot des BSI.',
   }];
@@ -216,6 +223,7 @@ function renderStaticContent(
   const description = isHome ? extractSeoTitleFields(html).description : entry.description;
   const content = '<main><h1>' + escapeAttribute(heading) + '</h1>'
     + (description === undefined ? '' : '<p>' + escapeAttribute(description) + '</p>')
+    + (entry.example === undefined ? '' : '<h2>' + escapeAttribute(entry.example.label) + '</h2><p>' + escapeAttribute(entry.example.text) + '</p>')
     + linkList + '</main>';
   return injectStartPageMarkup(html, content);
 }

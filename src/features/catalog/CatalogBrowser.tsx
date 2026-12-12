@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { PageTitle } from '@/app/PageTitle';
-import { PAGE_TITLES, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR } from '@/app/pageTitles';
+import { GSPP_CATALOG_ENTRY, PAGE_TITLES, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR } from '@/app/pageTitles';
 import { Button } from '@/components/Button';
 import type { Catalog, Control } from '@/domain/models';
 import { useCatalog } from '@/hooks/useCatalog';
@@ -226,6 +226,7 @@ export function CatalogBrowser() {
   }
 
   const contentCatalog = displayState.catalog;
+  const isGsppEntry = contentCatalog.catalogKey === 'gspp' && !groupId && !altIdentifier;
   // Titelpriorität: Kontrolle vor Gruppe vor Katalogwurzel. Alle Bestandteile
   // stammen aus aufgelösten Domain-Daten, nie aus rohen URL-Segmenten.
   let pageTitle: string;
@@ -234,7 +235,7 @@ export function CatalogBrowser() {
   } else if (scopeId) {
     pageTitle = `${scopeTitle.documentTitle}${TITLE_PARENT_SEPARATOR}${contentCatalog.metadata.title}`;
   } else {
-    pageTitle = contentCatalog.metadata.title;
+    pageTitle = isGsppEntry ? GSPP_CATALOG_ENTRY.title : contentCatalog.metadata.title;
   }
 
   const controlsById = contentCatalog.controlsById ?? EMPTY_CONTROLS_BY_ID;
@@ -278,6 +279,13 @@ export function CatalogBrowser() {
             mobileSheetsSuspended={showDetailAsPage}
             onSelectionExported={finishMobileSelection}
           />
+
+          {isGsppEntry && (
+            <details className="shrink-0 border-b border-[var(--color-border-default)] bg-[var(--color-surface-base)] px-3 text-sm text-[var(--color-text-secondary)]">
+              <summary className="w-fit min-h-touch cursor-pointer py-2">{GSPP_CATALOG_ENTRY.exampleLabel}</summary>
+              <p className="pb-2">{GSPP_CATALOG_ENTRY.example}</p>
+            </details>
+          )}
 
           <div className="flex-1 min-w-0 flex md:overflow-hidden">
             {isDesktop ? (

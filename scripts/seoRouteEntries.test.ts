@@ -76,7 +76,12 @@ describe('listSeoRouteMetadata', () => {
     for (const [path, title] of Object.entries(STATIC_CONTENT_TITLES)) {
       expect(entries).toContainEqual(entry(path, title));
     }
-    expect(entries).toContainEqual(entry('/katalog/gspp', 'Catalog', 'Catalog: Anforderungen nach Praktiken und Themen durchsuchen, filtern und exportieren. Kein Angebot des BSI.'));
+    expect(entries).toContainEqual(expect.objectContaining({
+      path: '/katalog/gspp',
+      title: 'Grundschutz++ Anwenderkatalog online: suchen, filtern, exportieren',
+      description: expect.stringContaining('nach MUSS, SOLLTE oder KANN filtern'),
+      example: expect.objectContaining({ text: expect.stringContaining('als CSV herunterladen') }),
+    }));
     expect(entries).toContainEqual(entry('/katalog/gspp/GC', 'Governance | Catalog', 'Governance (Praktik in Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
     expect(entries).toContainEqual(entry('/katalog/gspp/GC.1', 'Foundations | Catalog', 'Foundations (Thema in der Praktik Governance · Catalog): Anforderungen durchsuchen, filtern und exportieren.'));
     expect(entries).toContainEqual(entry('/katalog/gspp/kontrolle/control-uuid', 'GC.1.1: ISMS | Catalog', 'GC.1.1: ISMS (Catalog)'));
@@ -85,6 +90,21 @@ describe('listSeoRouteMetadata', () => {
       { path: '/katalog/gspp', label: 'Catalog' },
       ...Object.entries(STATIC_CONTENT_TITLES).map(([path, label]) => ({ path, label })),
     ]);
+  });
+
+  it('includes the CSV example and self-canonical only on the Grundschutz++ catalog entry', () => {
+    const directory = tempDir();
+    writeSeoRouteEntries(directory, listSeoRouteMetadata([catalog(), catalog(SECOND_CATALOG_KEY, 'Anderer Katalog')]), BASE_URL);
+    const root = readFileSync(join(directory, 'katalog/gspp/index.html'), 'utf8');
+    const other = readFileSync(join(directory, 'katalog', SECOND_CATALOG_KEY, 'index.html'), 'utf8');
+    const control = readFileSync(join(directory, 'katalog/gspp/kontrolle/control-uuid/index.html'), 'utf8');
+    expect(root).toContain('Praxisbeispiel: MUSS-Anforderungen als CSV');
+    expect(root).toContain('die gefilterte Liste als CSV herunterladen');
+    expect(root.match(/rel="canonical"/g)).toHaveLength(1);
+    expect(root).toContain('rel="canonical" href="' + BASE_URL + 'katalog/gspp/"');
+    expect(other).not.toContain('Praxisbeispiel: MUSS-Anforderungen als CSV');
+    expect(other).toContain('<title data-page-title-fallback>Anderer Katalog | Grundschutz++ Navigator</title>');
+    expect(control).not.toContain('Praxisbeispiel: MUSS-Anforderungen als CSV');
   });
 
   it('uses the practice title to distinguish descriptions of topics with the same title', () => {
@@ -273,8 +293,8 @@ describe('writeSeoRouteEntries', () => {
   it('escapes all attribute delimiters and preserves literal replacement-pattern characters', () => {
     const title = `&<>"' $& $1 </head><script>bad()</script>`;
     const directory = tempDir();
-    writeSeoRouteEntries(directory, listSeoRouteMetadata([catalog('gspp', title)]), BASE_URL);
-    const html = readFileSync(join(directory, 'katalog/gspp/index.html'), 'utf8');
+    writeSeoRouteEntries(directory, listSeoRouteMetadata([catalog(SECOND_CATALOG_KEY, title)]), BASE_URL);
+    const html = readFileSync(join(directory, 'katalog', SECOND_CATALOG_KEY, 'index.html'), 'utf8');
     expect(metadata(html).title).toBe(title);
     const { window } = new JSDOM(html);
     expect(window.document.querySelectorAll('script')).toHaveLength(1);
