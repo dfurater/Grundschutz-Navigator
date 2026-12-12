@@ -243,6 +243,27 @@ describe('CatalogScopePath', () => {
     }
   });
 
+  it('behält den Tooltip der Zeile unter dem Zeiger, wenn eine andere Zeile den Tastaturfokus verliert', () => {
+    vi.useFakeTimers();
+    try {
+      const withGcDescription = {
+        ...GSPP,
+        practices: GSPP.practices.map((entry) => (entry.id === 'GC' ? { ...entry, description: 'Governance-Beschreibung.' } : entry)),
+      } as Catalog;
+      const { scopeTrigger } = setup('/katalog/gspp/STM', withGcDescription);
+      document.documentElement.setAttribute(INPUT_MODALITY_ATTRIBUTE, 'keyboard');
+      fireEvent.click(scopeTrigger());
+      const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' }));
+      fireEvent.pointerEnter(list.getByRole('link', { name: /^Governance und Compliance/ }), { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+
+      act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Governance-Beschreibung.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('schließt mit Escape die Liste, wenn die fokussierte Zeile keine Beschreibung hat und der Zeiger eine andere überfahren hat', () => {
     vi.useFakeTimers();
     try {

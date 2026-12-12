@@ -110,8 +110,9 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onFocus: () => {
       if (!openedByPointer()) show(id, 0);
     },
+    // Der Blur beendet nur den Anspruch dieser Zeile; der Tooltip einer Zeile unter dem Zeiger bleibt.
     onBlur: () => {
-      if (!pressedInTooltip.current) hide();
+      if (!pressedInTooltip.current) setPracticeId((current) => (current === id ? null : current));
     },
   });
 
