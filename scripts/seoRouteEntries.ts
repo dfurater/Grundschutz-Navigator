@@ -4,7 +4,7 @@ import { dirname, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Catalog } from '../src/domain/models.ts';
 import {
-  catalogDataFileName, catalogMetadataFileName, listSupportedCatalogs,
+  catalogDataFileName, catalogMetadataFileName, ENTRY_CATALOG_KEY, listSupportedCatalogs,
 } from '../src/domain/sourceRegistry.mjs';
 import {
   GSPP_CATALOG_ENTRY, HOME_OG_TITLE, PAGE_TITLES, PRODUCT_TITLE, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR,
@@ -134,7 +134,7 @@ export function listSeoRouteMetadata(
 function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
   const catalogTitle = catalog.metadata.title;
   const path = buildCatalogUrl(catalog.catalogKey);
-  const entries: SeoRouteMetadata[] = [catalog.catalogKey === GSPP_CATALOG_ENTRY.catalogKey ? {
+  const entries: SeoRouteMetadata[] = [catalog.catalogKey === ENTRY_CATALOG_KEY ? {
     path,
     title: GSPP_CATALOG_ENTRY.title,
     description: GSPP_CATALOG_ENTRY.description,

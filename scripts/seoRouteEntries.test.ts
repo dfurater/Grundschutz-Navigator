@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseCatalog } from '../src/adapters/oscalAdapter';
 import { HOME_OG_TITLE } from '../src/app/pageTitles';
 import type { CatalogKey } from '../src/domain/sourceRegistry';
-import { catalogDataFileName, catalogMetadataFileName, listSupportedCatalogs } from '../src/domain/sourceRegistry.mjs';
+import { catalogDataFileName, catalogMetadataFileName, ENTRY_CATALOG_KEY, listSupportedCatalogs } from '../src/domain/sourceRegistry.mjs';
 import {
   STATIC_CONTENT_TITLES, listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries,
 } from './seoRouteEntries';
@@ -46,7 +46,7 @@ function rawCatalog(title = 'Catalog', groupId: string | undefined = 'GC') {
     }],
   };
 }
-function catalog(catalogKey: CatalogKey = 'gspp', title = 'Catalog') {
+function catalog(catalogKey: CatalogKey = ENTRY_CATALOG_KEY, title = 'Catalog') {
   return parseCatalog(rawCatalog(title), { catalogKey });
 }
 function routeHtmlFile(route: string): string {
@@ -113,7 +113,7 @@ describe('listSeoRouteMetadata', () => {
     secondPractice.groups[0].id = 'BC.1';
     secondPractice.groups[0].controls = [];
     raw.groups.push(secondPractice);
-    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: 'gspp' })]);
+    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY })]);
     const first = entries.find(entry => entry.path === '/katalog/gspp/GC.1')?.description;
     const second = entries.find(entry => entry.path === '/katalog/gspp/BC.1')?.description;
 
@@ -127,7 +127,7 @@ describe('listSeoRouteMetadata', () => {
     const statement = (text: string) => [{ id: 'GC.1.1_smt', name: 'statement', prose: text }];
     Object.assign(raw.groups[0].groups[0].controls[0], { parts: statement('Die  Institution\nMUSS ein ISMS \u2014 betreiben.') });
     Object.assign(raw.controls[0], { parts: statement('Wort '.repeat(60)) });
-    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: 'gspp' })]);
+    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY })]);
     const description = (path: string) => entries.find(entry => entry.path === path)?.description;
     expect(description('/katalog/gspp/kontrolle/control-uuid')).toBe('Die Institution MUSS ein ISMS \u2013 betreiben.');
     const long = description('/katalog/gspp/kontrolle/root-control')!;
@@ -144,7 +144,7 @@ describe('listSeoRouteMetadata', () => {
   it('skips unaddressable groups while preserving their addressable topics and controls', () => {
     const raw = rawCatalog();
     delete raw.groups[0].id;
-    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: 'gspp' })]);
+    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY })]);
     expect(entries.some(entry => entry.path === '/katalog/gspp/undefined')).toBe(false);
     expect(entries.some(entry => entry.path === '/katalog/gspp/GC.1')).toBe(true);
     expect(entries.some(entry => entry.path.endsWith('/kontrolle/control-uuid'))).toBe(true);
@@ -251,7 +251,7 @@ describe('writeSeoRouteEntries', () => {
     const raw = rawCatalog();
     raw.controls[0].props[0].value = 'ctl 1';
     raw.groups[0].groups[0].controls[0].props[0].value = 'Kontrolle ü';
-    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: 'gspp' }), catalog(SECOND_CATALOG_KEY)]);
+    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY }), catalog(SECOND_CATALOG_KEY)]);
     writeSeoRouteEntries(directory, entries, BASE_URL);
     for (const entry of entries) {
       const file = routeHtmlFile(entry.path);

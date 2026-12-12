@@ -4,6 +4,7 @@ import { PageTitle } from '@/app/PageTitle';
 import { GSPP_CATALOG_ENTRY, PAGE_TITLES, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR } from '@/app/pageTitles';
 import { Button } from '@/components/Button';
 import type { Catalog, Control } from '@/domain/models';
+import { ENTRY_CATALOG_KEY } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
 import { useControlNavigation } from '@/hooks/useControlNavigation';
 import { useControlSelection } from '@/hooks/useControlSelection';
@@ -57,7 +58,7 @@ function resolveCatalogPageTitle({
     return `${scopeDocumentTitle}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
   }
 
-  return catalog.catalogKey === GSPP_CATALOG_ENTRY.catalogKey ? GSPP_CATALOG_ENTRY.title : catalogTitle;
+  return catalog.catalogKey === ENTRY_CATALOG_KEY ? GSPP_CATALOG_ENTRY.title : catalogTitle;
 }
 
 export function CatalogBrowser() {

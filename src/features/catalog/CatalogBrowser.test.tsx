@@ -8,7 +8,7 @@ import {
 } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Catalog, Control } from '@/domain/models';
-import type { CatalogKey } from '@/domain/sourceRegistry';
+import { ENTRY_CATALOG_KEY, type CatalogKey } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
 import {
   emptyFilters,
@@ -1310,12 +1310,12 @@ describe('CatalogBrowser mobile focus restoration', () => {
   it.each<{ route: string; catalogKey: CatalogKey; title: string }>([
     {
       route: '/katalog/gspp',
-      catalogKey: 'gspp',
+      catalogKey: ENTRY_CATALOG_KEY,
       title: 'Anwenderkatalog Grundschutz++ online: suchen, filtern, exportieren',
     },
     {
       route: '/katalog/gspp/TOP.1',
-      catalogKey: 'gspp',
+      catalogKey: ENTRY_CATALOG_KEY,
       title: 'TOP.1: Testthema | Grundschutz++-Katalog',
     },
     {
