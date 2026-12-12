@@ -38,6 +38,33 @@ type CatalogDisplayState =
   | { kind: 'notFound' }
   | { kind: 'content'; catalog: Catalog };
 
+function resolveCatalogPageTitle({
+  catalog,
+  selectedControl,
+  scopeId,
+  scopeDocumentTitle,
+  groupId,
+  altIdentifier,
+}: {
+  catalog: Catalog;
+  selectedControl: Control | null;
+  scopeId: string | undefined;
+  scopeDocumentTitle: string;
+  groupId: string | undefined;
+  altIdentifier: string | undefined;
+}): string {
+  const catalogTitle = catalog.metadata.title;
+  if (selectedControl) {
+    return `${selectedControl.id}${TITLE_ID_SEPARATOR}${selectedControl.title}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
+  }
+  if (scopeId) {
+    return `${scopeDocumentTitle}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
+  }
+
+  const isGsppEntry = catalog.catalogKey === 'gspp' && !groupId && !altIdentifier;
+  return isGsppEntry ? GSPP_CATALOG_ENTRY.title : catalogTitle;
+}
+
 export function CatalogBrowser() {
   const { catalogKey, groupId, altIdentifier } = useParams<{
     catalogKey?: string;
@@ -226,17 +253,14 @@ export function CatalogBrowser() {
   }
 
   const contentCatalog = displayState.catalog;
-  const isGsppEntry = contentCatalog.catalogKey === 'gspp' && !groupId && !altIdentifier;
-  // Titelpriorität: Kontrolle vor Gruppe vor Katalogwurzel. Alle Bestandteile
-  // stammen aus aufgelösten Domain-Daten, nie aus rohen URL-Segmenten.
-  let pageTitle: string;
-  if (selectedControl) {
-    pageTitle = `${selectedControl.id}${TITLE_ID_SEPARATOR}${selectedControl.title}${TITLE_PARENT_SEPARATOR}${contentCatalog.metadata.title}`;
-  } else if (scopeId) {
-    pageTitle = `${scopeTitle.documentTitle}${TITLE_PARENT_SEPARATOR}${contentCatalog.metadata.title}`;
-  } else {
-    pageTitle = isGsppEntry ? GSPP_CATALOG_ENTRY.title : contentCatalog.metadata.title;
-  }
+  const pageTitle = resolveCatalogPageTitle({
+    catalog: contentCatalog,
+    selectedControl,
+    scopeId,
+    scopeDocumentTitle: scopeTitle.documentTitle,
+    groupId,
+    altIdentifier,
+  });
 
   const controlsById = contentCatalog.controlsById ?? EMPTY_CONTROLS_BY_ID;
   const filterPanelProps: FilterPanelProps = {

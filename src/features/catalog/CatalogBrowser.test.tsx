@@ -1324,6 +1324,15 @@ describe('CatalogBrowser mobile focus restoration', () => {
     );
   });
 
+  it('uses the catalog metadata title on the WLAN catalog root', () => {
+    mockCatalog(makeCatalog('wlan'));
+
+    renderCatalogBrowser('/katalog/wlan');
+
+    expect(document.head.querySelectorAll('title')).toHaveLength(1);
+    expect(document.title).toBe('WLAN-Katalog | Grundschutz++ Navigator');
+  });
+
   it.each([false, true])('shows only the practice or topic name as scope heading (desktop: %s)', (isDesktop) => {
     mockedUseMediaQuery.mockReturnValue(isDesktop);
     const practiceView = renderCatalogBrowser('/katalog/gspp/TOP');
