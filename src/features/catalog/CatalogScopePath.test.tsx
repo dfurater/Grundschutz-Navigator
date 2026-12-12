@@ -128,10 +128,16 @@ describe('CatalogScopePath', () => {
       return { top: this.tagName === 'UL' ? 200 : 0, bottom: this.tagName === 'MAIN' ? 320 : 0 } as DOMRect;
     });
     const { scopeTrigger } = setup();
+    screen.getByRole('main').style.overflowY = 'hidden';
 
     fireEvent.click(scopeTrigger());
     const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getAllByRole('list')[0];
     expect(list.style.maxHeight).toBe('min(48dvh, 112px)');
+
+    // Schneidet `main` nicht ab (unter `md`), begrenzt nur der Viewport.
+    screen.getByRole('main').style.overflowY = 'visible';
+    act(() => { globalThis.dispatchEvent(new Event('resize')); });
+    expect(list.style.maxHeight).toBe(`min(48dvh, ${window.innerHeight - 208}px)`);
   });
 
   it('nennt die obersten Gruppen im Einstiegskatalog „Praktiken“, in anderen Katalogen „Bereiche“', () => {
@@ -276,21 +282,10 @@ describe('CatalogScopePath', () => {
 
       act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
       expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Governance-Beschreibung.');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 
-  it('zeigt wieder den Tooltip der Zeile unter dem Zeiger, wenn eine andere fokussierte Praktik den Fokus verliert', () => {
-    vi.useFakeTimers();
-    try {
-      const list = openScopeByKeyboard('/katalog/gspp/STM', WITH_GC_DESCRIPTION);
-      fireEvent.pointerEnter(list.getByRole('link', { name: /^Governance und Compliance/ }), { pointerType: 'mouse' });
-      act(() => vi.advanceTimersByTime(300));
-      act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
+      // Verliert eine andere fokussierte Praktik den Fokus, kehrt der Tooltip der überfahrenen Zeile zurück.
       act(() => list.getByRole('button', { name: /^Strukturmodellierung/ }).focus());
       expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Die Praktik Strukturmodellierung bildet die Grundlage.');
-
       act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
       expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Governance-Beschreibung.');
     } finally {
