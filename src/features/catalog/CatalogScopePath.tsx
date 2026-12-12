@@ -232,6 +232,8 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
 
       {open === 'scope' && tipPractice?.description && (
         <div
+          // Je Beschreibung ein neues Element: Die Scrollposition der vorigen Beschreibung bleibt nicht stehen.
+          key={tipPractice.id}
           ref={tooltipRef}
           role="tooltip"
           aria-hidden="true"

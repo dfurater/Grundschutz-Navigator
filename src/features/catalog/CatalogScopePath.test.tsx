@@ -78,6 +78,16 @@ const WITH_GC_DESCRIPTION = {
   practices: GSPP.practices.map((entry) => (entry.id === 'GC' ? { ...entry, description: 'Governance-Beschreibung.' } : entry)),
 } as Catalog;
 
+/** Gibt dem Tooltip eine Inhalts- und Sichthöhe; jsdom berechnet kein Layout. */
+function mockTooltipHeights(scrollHeight: number, clientHeight: number) {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.getAttribute('role') === 'tooltip' ? scrollHeight : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.getAttribute('role') === 'tooltip' ? clientHeight : 0;
+  });
+}
+
 /** Öffnet die Bereichsauswahl nach Tastatureingabe; liefert Abfragen innerhalb der Auswahl. */
 function openScopeByKeyboard(path?: string, catalog?: Catalog) {
   const { scopeTrigger } = setup(path, catalog);
@@ -321,13 +331,7 @@ describe('CatalogScopePath', () => {
   });
 
   it('blättert einen langen Tooltip mit Bild ab/auf, ohne Fokus und Tooltip der Zeile zu verlieren', () => {
-    const heights = { scrollHeight: 570, clientHeight: 316 };
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.getAttribute('role') === 'tooltip' ? heights.scrollHeight : 0;
-    });
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.getAttribute('role') === 'tooltip' ? heights.clientHeight : 0;
-    });
+    mockTooltipHeights(570, 316);
     const panel = openScopeByKeyboard();
     const row = panel.getByRole('button', { name: /^Strukturmodellierung/ });
     const tooltip = screen.getByRole('tooltip', { hidden: true });
@@ -340,6 +344,24 @@ describe('CatalogScopePath', () => {
 
     expect(fireEvent.keyDown(row, { key: 'PageUp' })).toBe(false);
     expect(tooltip.scrollTop).toBe(0);
+  });
+
+  it('beginnt die Beschreibung der nächsten Zeile oben, wenn der Zeiger nach dem Blättern auf sie wechselt', () => {
+    vi.useFakeTimers();
+    try {
+      mockTooltipHeights(570, 316);
+      const list = openScopeByKeyboard('/katalog/gspp/STM', WITH_GC_DESCRIPTION);
+      fireEvent.keyDown(list.getByRole('button', { name: /^Strukturmodellierung/ }), { key: 'PageDown' });
+      expect(screen.getByRole('tooltip', { hidden: true }).scrollTop).toBe(292);
+
+      fireEvent.pointerEnter(list.getByRole('link', { name: /^Governance und Compliance/ }), { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+      const tooltip = screen.getByRole('tooltip', { hidden: true });
+      expect(tooltip).toHaveTextContent('Governance-Beschreibung.');
+      expect(tooltip.scrollTop).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('überlässt Bild ab der Liste, wenn der Tooltip ganz sichtbar ist', () => {
