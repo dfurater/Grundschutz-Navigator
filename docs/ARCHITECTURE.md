@@ -1247,7 +1247,7 @@ Das Build-Skript `scripts/startPageStyles.mjs` versieht ausschließlich `dist/in
 
 `tsconfig.json` referenziert `tsconfig.app.json` und `tsconfig.node.json`. Alle drei Dateien sind striktes JSON ohne Kommentare, weil die JSON-Analyse von SonarQube Kommentare in JSON-Dateien nicht parsen kann.
 
-`tsconfig.app.json` prüft den Browser-Typraum unter `src/` ohne Node-Typen und schließt die Node-Tests (`src/**/*.node.test.ts`) aus. Diese Tests brauchen Node-Module wie `node:fs` und `node:v8` und werden von `tsconfig.node.json` geprüft, zusammen mit `vite.config.ts` und `vitest.browser.config.ts` und mit `types: ["node"]`.
+`tsconfig.app.json` prüft `src/` mit den DOM-Bibliotheken und schließt die Node-Tests (`src/**/*.node.test.ts`) aus. Sie setzt keine `types`-Option, daher bindet TypeScript alle installierten `@types/*`-Pakete ein, auch `@types/node`. `tsconfig.node.json` prüft die Node-Tests zusammen mit `vite.config.ts` und `vitest.browser.config.ts`, ohne DOM-Bibliotheken und mit `types: ["node"]`.
 
 Beide referenzierten Konfigurationen setzen `erasableSyntaxOnly`. TypeScript meldet damit TypeScript-eigene Syntax mit Laufzeitsemantik als Fehler, etwa `enum`, `namespace` mit Laufzeitcode und Parameter-Properties im Konstruktor; diese Konstrukte lassen sich nicht durch bloßes Entfernen der Typen in JavaScript überführen. Die CI-Lane `scripts/verify-upstream-oscal.mjs` und der Build-Helfer `scripts/seoRouteEntries.ts` laden TypeScript-Module aus `src/` über die Node-Brücke `scripts/oscal-domain-bridge.mjs` und Nodes eingebautes Typ-Stripping; solche Syntax würde dort zur Laufzeit scheitern.
 
