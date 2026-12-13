@@ -53,8 +53,8 @@ function withRequirement(source: unknown, path: SspPath, replacement: JsonObject
 }
 
 /**
- * Wendet `edit` auf genau ein `implemented-requirement` an. `edit` erhält die
- * Quelle und den Pfad des Datensatzes und liefert die geänderte Quelle,
+ * Wendet `edit` auf genau ein `implemented-requirement` an. `edit` erhält eine
+ * private Kopie der Quelle und den Pfad des Datensatzes und liefert die geänderte Quelle,
  * üblicherweise über `setSspValue`, `addSspItem`, `removeSspItem` oder
  * `moveSspItem` mit einem Pfad unterhalb dieses Pfads.
  *
@@ -70,12 +70,14 @@ export function patchImplementedRequirement(
   edit: (source: unknown, requirementPath: SspPath) => unknown,
 ): unknown {
   const path = implementedRequirementPath(source, requirementUuid);
-  const before = requirementAt(source, path)!;
-  const next = edit(source, path);
+  const before = structuredClone(requirementAt(source, path)!);
+  const original = JSON.stringify(source);
+  // `edit` erhält eine private Kopie: Eine In-place-Änderung oder ein Wurf nach einer Änderung erreicht die Quelle nie.
+  const next = edit(structuredClone(source), path);
   const after = requirementAt(next, path);
   if (!after) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
   if (IDENTITY_FIELDS.some((field) => after[field] !== before[field])) throw new SspPatchError('SSP_REQUIREMENT_IDENTITY');
   // Außerhalb des Datensatzes muss die Quelle Wert für Wert und in derselben Reihenfolge gleich bleiben.
-  if (withRequirement(next, path, before) !== JSON.stringify(source)) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
+  if (withRequirement(next, path, before) !== original) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
   return next;
 }

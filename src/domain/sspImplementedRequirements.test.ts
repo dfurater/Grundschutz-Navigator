@@ -97,6 +97,27 @@ describe('patchImplementedRequirement', () => {
     expect(source).toEqual(before);
   });
 
+  it('schützt die Quelle vor In-place-Änderungen des Callbacks', () => {
+    const source = makeFullSsp();
+    const before = structuredClone(source);
+    const inPlaceTitle = (current: unknown) => {
+      (current as { 'system-security-plan': { metadata: { title: string } } })['system-security-plan'].metadata.title = 'Fremd';
+      return current;
+    };
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithComponents, inPlaceTitle))).toBe('SSP_REQUIREMENT_PATCH_OUTSIDE');
+    const inPlaceUuid = (current: unknown, path: SspPath) => {
+      (readSspValue(current, path) as Record<string, unknown>).uuid = 'aaaaaaaa-0000-4000-8000-000000000001';
+      return current;
+    };
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithComponents, inPlaceUuid))).toBe('SSP_REQUIREMENT_IDENTITY');
+    const changeThenThrow = (current: unknown, path: SspPath) => {
+      (readSspValue(current, path) as Record<string, unknown>).remarks = 'Halb geschrieben';
+      throw new SspPatchError('SSP_PATH_INVALID');
+    };
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithComponents, changeThenThrow))).toBe('SSP_PATH_INVALID');
+    expect(source).toEqual(before);
+  });
+
   it('weist das Entfernen des letzten Datensatzes als Änderung außerhalb ab', () => {
     const source = makeFullSsp();
     expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, (current, path) =>
