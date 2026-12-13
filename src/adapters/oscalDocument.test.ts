@@ -61,6 +61,9 @@ describe('parseCatalogDocument — Quellgraph (§1)', () => {
     expect(document.view.totalControls).toBe(4);
     expect(document.view.controlsById.has('GC.1.1.1')).toBe(true);
     expect(document.view.controlsByAltIdentifier.has('alt-orp-1')).toBe(true);
+    expect(document.view.practices[0].description).toBe(
+      'Praktikbeschreibung im Quellgraphen.\n\nZweiter Absatz.',
+    );
   });
 
   it('weist einen Katalog ohne oscal-version schon im Dispatch ab', () => {
@@ -198,7 +201,7 @@ describe('parseCatalogDocument — Strukturerhalt', () => {
     expect(prop.class).toBe('informational');
     expect(prop.group).toBe('publication');
     expect(prop.uuid).toBe('aaaaaaaa-0000-0000-0000-000000000001');
-    expect(countPropRemarks(source)).toBe(3);
+    expect(countPropRemarks(source)).toBe(4);
   });
 
   it('erhält link.resource-fragment und link.media-type', () => {

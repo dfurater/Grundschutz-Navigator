@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { PageTitle } from '@/app/PageTitle';
-import { PAGE_TITLES, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR } from '@/app/pageTitles';
+import { GSPP_CATALOG_ENTRY, PAGE_TITLES, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR } from '@/app/pageTitles';
 import type { Catalog, Control } from '@/domain/models';
+import { ENTRY_CATALOG_KEY } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
 import { useControlNavigation } from '@/hooks/useControlNavigation';
 import { useControlSelection } from '@/hooks/useControlSelection';
@@ -22,7 +23,6 @@ import { CatalogTargetNotFound } from './CatalogTargetNotFound';
 import { CatalogDetailPage, CatalogDetailPanel } from './CatalogDetailPanel';
 import { CatalogMobileList } from './CatalogMobileList';
 import { CatalogToolbar } from './CatalogToolbar';
-import { catalogLabelOf } from './catalogShortTitle';
 import { ControlTable } from './ControlTable';
 import type { FilterPanelProps } from './FilterPanel';
 
@@ -36,6 +36,28 @@ type CatalogDisplayState =
   | { kind: 'error'; error: string }
   | { kind: 'notFound' }
   | { kind: 'content'; catalog: Catalog };
+
+function resolveCatalogPageTitle({
+  catalog,
+  selectedControl,
+  scopeId,
+  scopeDocumentTitle,
+}: {
+  catalog: Catalog;
+  selectedControl: Control | null;
+  scopeId: string | undefined;
+  scopeDocumentTitle: string;
+}): string {
+  const catalogTitle = catalog.metadata.title;
+  if (selectedControl) {
+    return `${selectedControl.id}${TITLE_ID_SEPARATOR}${selectedControl.title}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
+  }
+  if (scopeId) {
+    return `${scopeDocumentTitle}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
+  }
+
+  return catalog.catalogKey === ENTRY_CATALOG_KEY ? GSPP_CATALOG_ENTRY.title : catalogTitle;
+}
 
 export function CatalogBrowser() {
   const { catalogKey, groupId, altIdentifier } = useParams<{
@@ -215,16 +237,12 @@ export function CatalogBrowser() {
   }
 
   const contentCatalog = displayState.catalog;
-  // Titelpriorität: Kontrolle vor Gruppe vor Katalogwurzel. Alle Bestandteile
-  // stammen aus aufgelösten Domain-Daten, nie aus rohen URL-Segmenten.
-  let pageTitle: string;
-  if (selectedControl) {
-    pageTitle = `${selectedControl.id}${TITLE_ID_SEPARATOR}${selectedControl.title}${TITLE_PARENT_SEPARATOR}${contentCatalog.metadata.title}`;
-  } else if (scopeId) {
-    pageTitle = `${scopeTitle.documentTitle}${TITLE_PARENT_SEPARATOR}${contentCatalog.metadata.title}`;
-  } else {
-    pageTitle = contentCatalog.metadata.title;
-  }
+  const pageTitle = resolveCatalogPageTitle({
+    catalog: contentCatalog,
+    selectedControl,
+    scopeId,
+    scopeDocumentTitle: scopeTitle.documentTitle,
+  });
 
   const controlsById = contentCatalog.controlsById ?? EMPTY_CONTROLS_BY_ID;
   const filterPanelProps: FilterPanelProps = {
@@ -250,7 +268,7 @@ export function CatalogBrowser() {
         <div hidden={showDetailAsPage} className="flex-1 min-w-0 flex flex-col md:overflow-hidden">
           <CatalogToolbar
             title={scopeTitle.heading}
-            catalogLabel={catalogLabelOf(catalog)}
+            scopeId={scopeId}
             filteredCount={filtered.length}
             totalCount={totalCount}
             hasActiveFilters={hasActiveFilters}
