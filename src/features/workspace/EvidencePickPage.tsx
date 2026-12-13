@@ -71,10 +71,12 @@ function ResourceField({ resources, value, onChange }: Readonly<{ resources: Evi
  * ab, ist sie aufgehoben und muss erneut getroffen werden. Die Eingabe überdauert einen Routenwechsel in
  * `evidencePickDrafts`; Abbrechen und erfolgreiches Zuordnen verwerfen sie.
  */
-export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Readonly<{
+export function EvidencePickPage({ scope, item, label, onClose, onSaved, replaces = [] }: Readonly<{
   scope: WorkspaceScope;
   item: ScopeItem;
   label: string;
+  /** Bisherige Zuordnungen, die eine neue Zuordnung in derselben Transaktion ersetzt. */
+  replaces?: readonly string[];
   onClose: () => void;
   onSaved: (expected: string, written: WorkspaceScope) => void;
 }>) {
@@ -168,11 +170,11 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved }: Reado
     const expected = pinned.savedAt;
     const stand = { title, ...(version ? { sourceVersion: version } : {}), ...(issuedAt ? { issuedAt } : {}) };
     let result: WorkspaceResult<WorkspaceScope>;
-    if (choice.kind === 'existing') result = await assignScopeEvidence(scope.scopeId, expected, item.itemId, choice.evidenceId, true, pinned.target);
-    else if (choice.kind === 'external') result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, { ...stand, target: { kind: 'external', locator } });
+    if (choice.kind === 'existing') result = await assignScopeEvidence(scope.scopeId, expected, item.itemId, choice.evidenceId, true, pinned.target, replaces);
+    else if (choice.kind === 'external') result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, { ...stand, target: { kind: 'external', locator } }, replaces);
     else {
       const input: ScopeEvidenceInput = { ...stand, target: { kind: 'local-document', localId: choice.localId as LocalId, ...(choice.resourceUuid ? { resourceUuid: choice.resourceUuid } : {}) } };
-      result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, input);
+      result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, input, replaces);
     }
     setBusy(false);
     if (result.ok) {
