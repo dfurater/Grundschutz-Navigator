@@ -1,11 +1,12 @@
-import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
 import { normalizeText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationDraft } from '@/domain/scopeFoundations';
-import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
+import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { processKey, scopeProcessOptions, type ScopeProcessExpectation, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
-  FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel,
+  FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel, processReferenceText,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, useEvidencePick } from '@/features/workspace/ScopeEvidence';
@@ -13,18 +14,19 @@ import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
-export const EDITABLE_FOUNDATIONS = ['context', 'compliance', 'stakeholder'] as const;
+export const EDITABLE_FOUNDATIONS = ['context', 'compliance', 'stakeholder', 'leadership-input'] as const;
 export type EditableCategory = typeof EDITABLE_FOUNDATIONS[number];
 export type EditableFoundation = Extract<ScopeContextItem, { category: EditableCategory }>;
 
-function Field({ name, label, value = '', type = 'text', options }: Readonly<{
+function Field({ name, label, value = '', type = 'text', options, onValueChange }: Readonly<{
   name: string; label: string; value?: string; type?: 'text' | 'date' | 'multiline'; options?: readonly string[];
+  onValueChange?: (value: string) => void;
 }>) {
   const id = useId();
   const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}` };
   let control;
   if (options) {
-    control = <select {...common}>
+    control = <select {...common} onChange={event => onValueChange?.(event.currentTarget.value)}>
       <option value="">Bitte auswählen</option>
       {options.map(option => <option key={option} value={option}>{foundationOptionLabel(name, option)}</option>)}
     </select>;
@@ -39,12 +41,41 @@ function Field({ name, label, value = '', type = 'text', options }: Readonly<{
   </div>;
 }
 
-function draftItem(category: EditableCategory, item: ScopeContextItem | undefined, itemId: string, form: FormData): EditableFoundation {
+/** Wählbarer Prozessbezug im Formular; `expected` fehlt beim gespeicherten Bezug, den der Writer unverändert übernimmt. */
+interface ProcessChoice { readonly process: ScopeItemProcess; readonly expected?: ScopeProcessExpectation }
+
+function ProcessField({ value, onChange, options, ssps, initial }: Readonly<{
+  value: string; onChange: (value: string) => void; options: ReturnType<typeof scopeProcessOptions>; ssps: readonly ScopeProcessSsp[] | null; initial?: ScopeItemProcess;
+}>) {
+  const id = useId();
+  const hint = useId();
+  const listed = initial && options.some(option => option.key === processKey(initial));
+  let note = 'Wählbar sind die Geschäftsprozesse der gespeicherten SSPs aller Verbünde dieses Anwendungsbereichs; Entwürfe zählen nicht.';
+  if (ssps === null) note = 'Die Geschäftsprozesse des Anwendungsbereichs werden gelesen.';
+  else if (options.length === 0) note = 'In den gespeicherten SSPs der Verbünde dieses Anwendungsbereichs ist kein Geschäftsprozess erfasst.';
+  return <div className="min-w-0">
+    <label htmlFor={id} className="text-xs font-medium text-[var(--color-text-secondary)]">{foundationFieldLabel('details.process')}</label>
+    {/* Gesteuert: Die Prozessliste kommt nach dem Öffnen an, die Auswahl bleibt dabei stehen. */}
+    <select id={id} name="process" value={value} onChange={event => onChange(event.currentTarget.value)} aria-describedby={hint} className={`mt-1 ${INPUT}`}>
+      <option value="">Bitte auswählen</option>
+      {initial && !listed && <option value={processKey(initial)}>Bisheriger Bezug: {processReferenceText(initial, ssps)}</option>}
+      {options.map(option => <option key={option.key} value={option.key}>
+        {[option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel'].join(' · ')}
+      </option>)}
+    </select>
+    <p id={hint} className="mt-1 text-xs text-[var(--color-text-secondary)]">{note}</p>
+  </div>;
+}
+
+function draftItem(category: EditableCategory, item: ScopeContextItem | undefined, itemId: string, form: FormData, process?: ScopeItemProcess): EditableFoundation {
   const read = (field: string) => {
     const value = form.get(field);
     return typeof value === 'string' ? normalizeText(value) : '';
   };
-  const details = Object.fromEntries(Object.keys(SCOPE_ITEM_DETAILS[category]).map(key => [key, read(key)]).filter(([, value]) => value));
+  const details = {
+    ...Object.fromEntries(Object.keys(SCOPE_ITEM_DETAILS[category]).map(key => [key, read(key)]).filter(([, value]) => value)),
+    ...(process ? { process } : {}),
+  };
   const content = read('content');
   const label = read('sourceLabel');
   const version = read('sourceVersion');
@@ -65,21 +96,38 @@ function draftItem(category: EditableCategory, item: ScopeContextItem | undefine
   };
 }
 
-export function ScopeFoundationEditor({ scope, category, item, onClose }: Readonly<{
-  scope: WorkspaceScope; category: EditableCategory; item?: EditableFoundation; onClose: () => void;
+export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: Readonly<{
+  scope: WorkspaceScope; category: EditableCategory; item?: EditableFoundation; ssps: readonly ScopeProcessSsp[] | null; onClose: () => void;
 }>) {
   const { writable, saveScopeItem, foundationDrafts } = useWorkspace();
   const key = item?.itemId ?? category;
   const [opened] = useState(() => {
     const draft = foundationDrafts.get(scope.scopeId)?.get(key);
     const input = draft?.input ?? item;
-    return { base: draft?.base ?? scope.savedAt, input, itemId: input?.itemId ?? crypto.randomUUID() };
+    return { base: draft?.base ?? scope.savedAt, input, itemId: input?.itemId ?? crypto.randomUUID(), process: draft?.process };
   });
+  const options = useMemo(() => scopeProcessOptions(ssps ?? []), [ssps]);
+  const initialProcess = opened.input?.category === 'leadership-input' ? opened.input.details.process : undefined;
+  const savedProcess = item?.category === 'leadership-input' ? item.details.process : undefined;
+  // Der gespeicherte Bezug bleibt ohne Vergleichswerte; ein neu gewählter trägt die gelesenen Stempel von SSP und Verbund.
+  const choices = useMemo(() => {
+    const map = new Map<string, ProcessChoice>();
+    if (initialProcess) map.set(processKey(initialProcess), { process: initialProcess, expected: opened.process });
+    for (const option of options) map.set(option.key, { process: option.process, expected: { savedAt: option.ssp.savedAt, verbundSavedAt: option.ssp.verbundSavedAt } });
+    if (savedProcess) map.set(processKey(savedProcess), { process: savedProcess });
+    return map;
+  }, [initialProcess, savedProcess, options, opened.process]);
+  const [processValue, setProcessValue] = useState(initialProcess ? processKey(initialProcess) : '');
+  const [purpose, setPurpose] = useState(() => opened.input?.category === 'leadership-input' ? opened.input.details.purpose : undefined);
   const [comparison, setComparison] = useState({ base: opened.base, input: opened.input });
   const remember = (form: HTMLFormElement, compared = comparison): FoundationDraft => {
+    const data = new FormData(form);
+    const selected = data.get('process');
+    const choice = typeof selected === 'string' ? choices.get(selected) : undefined;
     const draft = {
       base: compared.base,
-      input: draftItem(category, compared.input, opened.itemId, new FormData(form)),
+      input: draftItem(category, compared.input, opened.itemId, data, choice?.process),
+      ...(choice?.expected ? { process: choice.expected } : {}),
     };
     const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
     drafts.set(key, draft);
@@ -97,7 +145,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
   const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed' }>();
   const conflict = failure?.kind === 'conflict';
   const latest = conflict && scope.savedAt !== comparison.base
-    ? deriveScopeFoundations(scope.items).find(state => state.category === category)?.entries
+    ? deriveScopeFoundations(scope.items, ssps).find(state => state.category === category)?.entries
       .find(entry => uuidKey(entry.item.itemId) === uuidKey(opened.itemId))
     : undefined;
   const canCompare = conflict && scope.savedAt !== comparison.base && (!item || latest !== undefined);
@@ -111,7 +159,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     if (!writable || busy || evidenceBusy || conflict) return;
     const draft = remember(event.currentTarget);
     setBusy(true);
-    const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
+    const result = await saveScopeItem(scope.scopeId, draft.base, draft.input, ...(draft.process ? [draft.process] : []));
     setBusy(false);
     if (result.ok) onClose();
     else setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed' });
@@ -156,10 +204,16 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="foundation-content">
           <h2 id="foundation-content" className="text-base font-semibold">Eintrag</h2>
           <Field name="content" label="Zusammenfassung" value={initial?.content} type="multiline" />
-          {Object.entries(SCOPE_ITEM_DETAILS[category]).map(([key, options]) => {
+          {Object.entries(SCOPE_ITEM_DETAILS[category]).map(([key, values]) => {
+            // Formular je Anlass: Entscheidungsgegenstand nur bei „Weiterer ISMS-Gegenstand“, Geschäftsprozess nur beim Prozessschutzbedarf.
+            if (key === 'subjectTitle' && purpose !== 'other') return null;
             const value = details[key];
-            return <Field key={key} name={key} label={foundationFieldLabel(`details.${key}`)}
-              value={typeof value === 'string' ? value : undefined} type="multiline" options={options ?? undefined} />;
+            return <Fragment key={key}>
+              <Field name={key} label={foundationFieldLabel(`details.${key}`)} value={typeof value === 'string' ? value : undefined}
+                type="multiline" options={values ?? undefined} onValueChange={key === 'purpose' ? next => setPurpose(next as typeof purpose) : undefined} />
+              {key === 'purpose' && purpose === 'process-protection'
+                && <ProcessField value={processValue} onChange={setProcessValue} options={options} ssps={ssps} initial={initialProcess} />}
+            </Fragment>;
           })}
         </section>
         <section className={`${FOUNDATION_PANEL} grid gap-3 sm:grid-cols-3`} aria-labelledby="foundation-source">
@@ -182,7 +236,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
       </p>}
       {conflict && <section aria-labelledby="foundation-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
         <h2 id="foundation-current" className="text-base font-semibold">Aktueller Speicherstand</h2>
-        {latest && <FoundationEntry scope={scope} item={latest.item} missing={latest.missing} />}
+        {latest && <FoundationEntry scope={scope} item={latest.item} missing={latest.missing} ssps={ssps} />}
         {!latest && canCompare && <p>Der neue Eintrag ist noch offen.</p>}
         {!canCompare && <p>Ein neuerer aktiver Stand ist für diesen Eintrag noch nicht verfügbar.</p>}
         {canCompare && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={acceptComparison}>

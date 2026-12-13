@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { deriveScopeFoundations, PROCESS_CAUSES } from '@/domain/scopeFoundations';
+import type { ScopeContextItem } from '@/domain/scopeItems';
+import { processKey, resolveScopeProcess, scopeProcessOptions, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import type { LocalId, VerbundId } from '@/domain/workspaceModel';
+
+const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ssp = (n: number, overrides: Partial<ScopeProcessSsp> = {}): ScopeProcessSsp => ({
+  verbundId: ID(n) as VerbundId, verbundName: `Verbund ${n}`, verbundSavedAt: '2026-11-01T00:00:00.000Z',
+  localId: ID(n + 100) as LocalId, savedAt: '2026-11-02T00:00:00.000Z', title: `SSP ${n}`, rootUuid: ID(n + 200),
+  processes: [{ uuid: ID(n + 300), title: `Prozess ${n}` }], ...overrides,
+});
+const address = (row: ScopeProcessSsp, uuid = row.processes[0].uuid) => ({ verbundId: row.verbundId, sspLocalId: row.localId, processUuid: uuid });
+
+describe('resolveScopeProcess', () => {
+  it('löst über die Adresse ohne Rücksicht auf die Schreibweise auf', () => {
+    const rows = [ssp(1), ssp(2)];
+    const upper = Object.fromEntries(Object.entries(address(rows[1])).map(([key, value]) => [key, value.toUpperCase()])) as ReturnType<typeof address>;
+    expect(resolveScopeProcess(upper, rows)).toMatchObject({ kind: 'resolved', ssp: rows[1], process: rows[1].processes[0] });
+  });
+
+  it('meldet fehlenden Verbund, fehlende SSP und fehlende Component als nicht auflösbar', () => {
+    const rows = [ssp(1)];
+    expect(resolveScopeProcess({ ...address(rows[0]), verbundId: ID(9) }, rows)).toEqual({ kind: 'missing' });
+    expect(resolveScopeProcess({ ...address(rows[0]), sspLocalId: ID(9) }, rows)).toEqual({ kind: 'missing' });
+    expect(resolveScopeProcess(address(rows[0], ID(9)), rows)).toEqual({ kind: 'missing' });
+    expect(resolveScopeProcess(address(rows[0]), [])).toEqual({ kind: 'missing' });
+  });
+
+  it('macht einen Bezug mehrdeutig, wenn ein weiteres Dokument dieselbe SSP-Root-UUID trägt', () => {
+    const first = ssp(1);
+    const twin = ssp(2, { rootUuid: first.rootUuid?.toUpperCase() });
+    expect(resolveScopeProcess(address(first), [first, twin])).toEqual({ kind: 'ambiguous' });
+    expect(resolveScopeProcess(address(first), [first, ssp(2, { rootUuid: undefined })])).toMatchObject({ kind: 'resolved' });
+    // Ohne Rücksicht auf die Schreibweise zweifach getroffene Adresse ohne exakten Schlüssel bleibt nicht auflösbar.
+    const lower = ssp(3, { localId: 'abcdef01-0000-4000-8000-000000000001' as LocalId, rootUuid: undefined });
+    const upper = { ...lower, localId: lower.localId.toUpperCase() as LocalId };
+    expect(resolveScopeProcess({ ...address(lower), sspLocalId: 'Abcdef01-0000-4000-8000-000000000001' }, [lower, upper])).toEqual({ kind: 'missing' });
+    expect(resolveScopeProcess(address(upper), [lower, upper])).toMatchObject({ kind: 'resolved', ssp: upper });
+  });
+});
+
+describe('scopeProcessOptions', () => {
+  it('listet Prozesse nach Verbund, SSP und Prozess und lässt mehrdeutige SSPs aus', () => {
+    const b = ssp(2, { verbundName: 'B', processes: [{ uuid: ID(5) }, { uuid: ID(4), title: 'Antrag' }] });
+    const a = ssp(1, { verbundName: 'A' });
+    const twin = ssp(3, { rootUuid: ssp(4).rootUuid });
+    const other = ssp(4);
+    const options = scopeProcessOptions([b, a, twin, other]);
+    expect(options.map(option => option.entry.uuid)).toEqual([ID(301), ID(5), ID(4)]);
+    expect(options[0]).toMatchObject({ key: processKey(address(a)), ssp: a });
+  });
+});
+
+describe('deriveScopeFoundations mit Prozessbezug', () => {
+  const complete = {
+    itemId: ID(900), category: 'leadership-input', content: 'Vorlage',
+    details: { purpose: 'process-protection', request: 'Schutzbedarf festlegen', constraints: 'Keine', validity: '2027' },
+    source: { label: 'Prozessliste', issuedAt: '2026-11-01' }, responsibility: { role: 'ISB', party: 'Sicherheitsorganisation' },
+    evidenceIds: [], conflictsWith: [], supersedes: [],
+  } satisfies ScopeContextItem;
+
+  it('hält eine Vorlage mit nicht auflösbarem, mehrdeutigem oder ungeprüftem Bezug offen und nennt die Ursache', () => {
+    const row = ssp(1);
+    const item = { ...complete, details: { ...complete.details, process: address(row) } } satisfies ScopeContextItem;
+    const leadership = (ssps: readonly ScopeProcessSsp[] | null) => deriveScopeFoundations([item], ssps)[7];
+    expect(leadership([row])).toMatchObject({ status: 'complete', entries: [{ missing: [] }] });
+    expect(leadership([])).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.unresolved] }] });
+    expect(leadership([row, ssp(2, { rootUuid: row.rootUuid })])).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.ambiguous] }] });
+    expect(leadership(null)).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.unchecked] }] });
+    // Andere Anlässe tragen keinen Prozessbezug und hängen nicht vom Lesen der SSPs ab.
+    expect(deriveScopeFoundations([{ ...complete, details: { ...complete.details, purpose: 'resources' } }], null)[7].status).toBe('complete');
+  });
+});

@@ -183,7 +183,7 @@ export type NamedInput = Extract<RestoreInput, { kind: 'rename' | 'scope' | 'bou
 
 /** Speichert eine offene Eingabe aus der Klärung; `true` erst nach bestätigtem Schreiben. */
 export async function saveNamedInput(entry: NamedInput, writers: Pick<WorkspaceContextValue, 'renameVerbund' | 'renameScope' | 'createScope' | 'createVerbund' | 'saveScopeBoundary' | 'saveScopeItem'>): Promise<boolean> {
-  if (entry.kind === 'foundation') return (await writers.saveScopeItem(entry.scope.scopeId, entry.draft.base, entry.draft.input)).ok;
+  if (entry.kind === 'foundation') return (await writers.saveScopeItem(entry.scope.scopeId, entry.draft.base, entry.draft.input, ...(entry.draft.process ? [entry.draft.process] : []))).ok;
   if (entry.kind === 'boundary') return (await writers.saveScopeBoundary(entry.scope.scopeId, entry.base, entry.draft.input)).ok;
   const name = entry.draft.trim();
   if (entry.kind === 'rename') return (await writers.renameVerbund(entry.verbundId, name)).ok;

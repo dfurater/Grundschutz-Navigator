@@ -2,13 +2,15 @@ import { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
-import { deriveScopeFoundations, type FoundationState } from '@/domain/scopeFoundations';
-import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
+import { deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
+import { resolveScopeProcess, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
+import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
 
 export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
   context: 'Kontext',
@@ -42,6 +44,9 @@ const COMMON_LABELS: Record<string, string> = {
   'source.stand': 'Version oder Datum',
   'responsibility.role': 'Rolle',
   'responsibility.party': 'Zuständige Stelle',
+  [PROCESS_CAUSES.unresolved]: 'Prozess nicht auflösbar',
+  [PROCESS_CAUSES.ambiguous]: 'Prozess mehrdeutig: mehrere SSPs mit derselben Root-UUID',
+  [PROCESS_CAUSES.unchecked]: 'Prozessbezug wird geprüft',
 };
 
 export function foundationFieldLabel(path: string): string {
@@ -52,16 +57,36 @@ const OPTIONS: Readonly<Record<string, string>> = {
   internal: 'Intern', external: 'Extern', legal: 'Gesetzlich', regulatory: 'Regulatorisch', contractual: 'Vertraglich',
 };
 
+/** Anlässe einer Leitungsvorgabe nach BSI-Standard 300-1 § 2.10; `other` ist ein weiterer benannter ISMS-Gegenstand. */
+const PURPOSES: Readonly<Record<string, string>> = {
+  scope: 'Anwendungsbereich', 'process-protection': 'Schutzbedarf eines Geschäftsprozesses', 'process-order': 'Reihenfolge der Prozesse',
+  resources: 'Ressourcen', policy: 'Leitlinie', other: 'Weiterer ISMS-Gegenstand',
+};
+
 export function foundationOptionLabel(key: string, value: string): string {
+  if (key === 'purpose') return Object.hasOwn(PURPOSES, value) ? PURPOSES[value] : value;
   if (key !== 'side' && key !== 'kind') return value;
   if (key === 'kind' && value === 'internal') return 'Internes Regelwerk';
   return Object.hasOwn(OPTIONS, value) ? OPTIONS[value] : value;
 }
 
-export function FoundationEntry({ scope, item, missing }: Readonly<{ scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[] }>) {
+/** Anzeige eines Prozessbezugs: Prozess, SSP und Verbund, sonst die Ursache; der gespeicherte Bezug bleibt in jedem Fall erhalten. */
+export function processReferenceText(process: ScopeItemProcess, ssps: readonly ScopeProcessSsp[] | null): string {
+  if (ssps === null) return 'Wird geprüft';
+  const resolution = resolveScopeProcess(process, ssps);
+  if (resolution.kind === 'missing') return 'Nicht auflösbar · Bezug bleibt gespeichert';
+  if (resolution.kind === 'ambiguous') return 'Mehrdeutig · Bezug bleibt gespeichert';
+  return [resolution.process.title ?? 'Prozess ohne Titel', resolution.ssp.title ?? 'SSP ohne Titel', resolution.ssp.verbundName].join(' · ');
+}
+
+export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
+  scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[]; ssps: readonly ScopeProcessSsp[] | null;
+}>) {
   const findings = useEvidenceFindings(scope, item);
   const fields = Object.entries(item.details).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
     .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
+  const leadership = item.category === 'leadership-input';
+  if (leadership && item.details.process) fields.push([foundationFieldLabel('details.process'), processReferenceText(item.details.process, ssps)]);
   const source = scopeBoundarySourceText(item.source);
   const responsibility = [item.responsibility?.role, item.responsibility?.party].filter(Boolean).join(' · ');
   if (source) fields.push(['Quelle und Stand', source]);
@@ -76,6 +101,7 @@ export function FoundationEntry({ scope, item, missing }: Readonly<{ scope: Work
       </div>)}
     </dl>}
     {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
+    {leadership && <p className="text-[var(--color-text-secondary)]">Leitungsentscheidung: nicht nachgewiesen</p>}
     <EvidenceSummary findings={findings} />
   </div>;
 }
@@ -159,7 +185,8 @@ export function ScopeFoundationsLink({ scopeId, verbundId }: Readonly<{ scopeId:
 }
 
 export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope }>) {
-  const states = deriveScopeFoundations(scope.items);
+  const ssps = useScopeProcesses(scope);
+  const states = deriveScopeFoundations(scope.items, ssps);
   return <section aria-labelledby="scope-grundlagen" className={`${FOUNDATION_PANEL} space-y-3`}>
     <FoundationSectionHead id="scope-grundlagen" title="Gemeinsame Grundlagen" scope={scope} states={states} />
     <dl className="grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2">

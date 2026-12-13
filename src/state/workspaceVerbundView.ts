@@ -22,7 +22,7 @@ export type WorkspacePort = Pick<WorkspaceStore,
   | 'addDocument' | 'saveDocument' | 'saveProcessDecision' | 'autosaveDraft' | 'setBinding' | 'removeBinding' | 'deleteDocument'
   | 'listReviewTrail' | 'appendCheckpoint' | 'appendDecision'
   | 'listRequirementPackages' | 'setRequirementPackage' | 'clearRequirementPackage'
-  | 'listScopeEvidence' | 'listEvidenceCandidates' | 'addScopeEvidence' | 'assignScopeEvidence' | 'removeScopeEvidence' | 'refreshScopeEvidence'>;
+  | 'listScopeEvidence' | 'listEvidenceCandidates' | 'listScopeProcesses' | 'addScopeEvidence' | 'assignScopeEvidence' | 'removeScopeEvidence' | 'refreshScopeEvidence'>;
 
 export interface WorkspaceDocumentView {
   readonly localId: LocalId;

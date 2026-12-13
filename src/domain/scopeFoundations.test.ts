@@ -17,10 +17,10 @@ const internal = {
 
 describe('deriveScopeFoundations', () => {
   it('unterscheidet fehlende Kategorien und verlangt einen erfassten Kontextfaktor je Seite', () => {
-    expect(deriveScopeFoundations([])).toHaveLength(8);
-    expect(deriveScopeFoundations([]).every(entry => entry.status === 'missing')).toBe(true);
-    expect(deriveScopeFoundations([external])[0]).toMatchObject({ status: 'open', missingSides: ['internal'] });
-    expect(deriveScopeFoundations([external, internal])[0]).toMatchObject({ status: 'complete', missingSides: [] });
+    expect(deriveScopeFoundations([], [])).toHaveLength(8);
+    expect(deriveScopeFoundations([], []).every(entry => entry.status === 'missing')).toBe(true);
+    expect(deriveScopeFoundations([external], [])[0]).toMatchObject({ status: 'open', missingSides: ['internal'] });
+    expect(deriveScopeFoundations([external, internal], [])[0]).toMatchObject({ status: 'complete', missingSides: [] });
   });
 
   it('wertet jede aktive Zeile aus und liefert konkrete Feldpfade', () => {
@@ -31,10 +31,10 @@ describe('deriveScopeFoundations', () => {
     const complete = {
       ...compliance, itemId: 'two', details: { ...compliance.details, consultedFunction: 'Recht' },
     } satisfies ScopeContextItem;
-    expect(deriveScopeFoundations([compliance, complete])[1]).toMatchObject({
+    expect(deriveScopeFoundations([compliance, complete], [])[1]).toMatchObject({
       status: 'open', entries: [{ missing: ['details.consultedFunction'] }, { missing: [] }],
     });
-    expect(deriveScopeFoundations([compliance, { ...complete, supersedes: ['ONE'] }])[1]).toMatchObject({
+    expect(deriveScopeFoundations([compliance, { ...complete, supersedes: ['ONE'] }], [])[1]).toMatchObject({
       status: 'complete', entries: [{ item: { itemId: 'two' } }],
     });
   });
@@ -50,7 +50,7 @@ describe('deriveScopeFoundations', () => {
       { ...stakeholder, source: { label: ' ' }, responsibility: undefined },
       leadership,
       { ...leadership, itemId: 'process', details: { ...leadership.details, purpose: 'process-protection' } },
-    ]);
+    ], []);
     expect(states[2].entries[0].missing).toEqual([
       'details.bindingDisposition', 'source.label', 'source.stand', 'responsibility.role', 'responsibility.party',
     ]);
