@@ -206,7 +206,7 @@ it('lässt nach einem Konflikt nur am Prozessziel eine neue Auswahl mit frischen
 
 it('behält eine neue Prozesswahl, während die SSPs neu gelesen werden oder das Lesen scheitert', async () => {
   let listing: () => ReturnType<typeof ok> = () => ok([NORD]);
-  const saveScopeItem = vi.fn(async (_scopeId: string, _expected: string, input: ScopeContextItem) => ok({ ...SCOPE, items: [input] } as WorkspaceScope));
+  const saveScopeItem = vi.fn(async (...args: [string, string, ScopeContextItem, unknown?]) => ok({ ...SCOPE, items: [args[2]] } as WorkspaceScope));
   renderWorkspaceWithPort(fakePort({
     listScopes: () => ok([SCOPE]), listScopeProcesses: (() => listing()) as never, saveScopeItem: saveScopeItem as never,
   }), buildScopeFoundationsUrl(SCOPE.scopeId));
