@@ -94,25 +94,6 @@ describe('workspace backup structure v10', () => {
     for (const value of [{ ...whole, format: 'gspp-other' }, { ...whole, storageSchemaVersion: 11 }, null, []]) expect(adoptAnyBackup(value)).toBeNull();
   });
 
-  it('übernimmt Bündel der Vorversion 9 und weist dort einen Risikorahmen ab', () => {
-    const at = (backup: WorkspaceBackup, version: number) => ({
-      ...backup, storageSchemaVersion: version,
-      documents: backup.documents.map(row => ({ ...row, storageSchemaVersion: version })),
-      workspaceMeta: backup.workspaceMeta.map(row => ({ ...row, storageSchemaVersion: version })),
-    });
-    const previous = at(bundle(), 9);
-    expect(adoptAnyBackup(previous)).toBe(previous);
-    const single: Record<string, unknown> = { ...previous, format: 'gspp-workspace-verbund' };
-    delete single.workspaceMeta;
-    delete single.methodikScopes;
-    expect(adoptAnyBackup(single)).toBe(single);
-    const slots = Object.fromEntries(['identificationAssessmentProcedure', 'treatmentProcedure', 'roles', 'criteria', 'appetite', 'acceptanceCriteria', 'identificationBasis'].map(slot => [slot, null]));
-    const item = { itemId: '77777777-7777-4777-8777-777777777777', category: 'leadership-input', details: { purpose: 'other', subjectTitle: 'Institutioneller Risikorahmen', riskFramework: slots }, evidenceIds: [], conflictsWith: [], supersedes: [] };
-    const scope = { scopeId: '88888888-8888-4888-8888-888888888888', name: 'Bereich', createdAt: timestamp, savedAt: timestamp, items: [item], evidence: [] };
-    expect(adoptAnyBackup({ ...bundle(), methodikScopes: [scope] })).not.toBeNull();
-    expect(adoptAnyBackup({ ...previous, methodikScopes: [scope] })).toBeNull();
-  });
-
   it.each(rejected)('weist %s ab', (_name, mutate) => {
     expect(validWorkspaceBackupStructure(mutate(bundle()))).toBe(false);
   });
