@@ -97,6 +97,23 @@ it('weist Konflikt, unbekannten Bereich, ungültige Einträge und Quota-Fehler o
   if (typeof globalThis.document !== 'undefined') expect(`${globalThis.document.title} ${globalThis.location.href}`).not.toContain(SECRET);
 });
 
+it('speichert die Kennzeichnung als Institutionsleitung an mehreren Rollen und weist fremde Werte ohne Änderung ab', async () => {
+  const { store, scope } = await seeded();
+  const lead = entry('roles', { details: { role: 'Behördenleitung', designation: 'institution-management' } });
+  const deputy = entry('roles', { details: { role: 'Ständige Vertretung', designation: 'institution-management' } });
+  const first = value(await store.saveScopeItem(scope.scopeId, scope.savedAt, lead));
+  const both = value(await store.saveScopeItem(scope.scopeId, first.savedAt, deputy));
+  expect(both.items).toEqual([lead, deputy]);
+  const before = value(await store.exportBackup());
+  for (const details of [{ role: 'ISB', designation: 'institution' }, { role: 'ISB', designation: 'institution-management', extra: 'x' }]) {
+    expect(await store.saveScopeItem(scope.scopeId, both.savedAt, entry('roles', { details }))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  }
+  expect(value(await store.exportBackup())).toBe(before);
+  store.close();
+  const reopened = await open();
+  expect(value(await reopened.listScopes())[0].items).toEqual([lead, deputy]);
+});
+
 it('ersetzt Singleton-Einträge über supersedes und lehnt fehlerhafte Verweise ab', async () => {
   const { store, scope } = await seeded();
   let current = scope;

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
+import { CheckboxLabel } from '@/components/CheckboxLabel';
 import { normalizeText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationDraft } from '@/domain/scopeFoundations';
 import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
@@ -144,6 +145,8 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
   };
   const initial = opened.input;
   const details: Readonly<Record<string, unknown>> = initial?.details ?? {};
+  // Gesteuert, damit der Haken über einen erneuten Render erhalten bleibt; `FormData` liest ihn über `name`.
+  const [designated, setDesignated] = useState(details.designation === 'institution-management');
   return <>
     {pick.picking && stored && <EvidencePickPage scope={scope} item={stored} label={FOUNDATION_LABELS[category]} onClose={() => closePick()} onSaved={closePick} />}
     <div hidden={pick.picking} className="space-y-4">
@@ -158,6 +161,10 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
           <h2 id="foundation-content" className="text-base font-semibold">Eintrag</h2>
           <Field name="content" label="Zusammenfassung" value={initial?.content} type="multiline" />
           {Object.entries(SCOPE_ITEM_DETAILS[category]).map(([key, options]) => {
+            if (key === 'designation') {
+              return <CheckboxLabel key={key} name={key} value="institution-management" label="Gehört zur Institutionsleitung"
+                checked={designated} onChange={setDesignated} />;
+            }
             const value = details[key];
             return <Field key={key} name={key} label={foundationFieldLabel(`details.${key}`)}
               value={typeof value === 'string' ? value : undefined} type="multiline" options={options ?? undefined} />;
