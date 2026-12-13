@@ -22,6 +22,8 @@ interface CatalogScopePathProps {
 }
 
 const EDGE_GAP = 8;
+// Mindestens eine 44 px hohe Zeile bleibt sichtbar, auch wenn unter dem Auslöser kaum Platz ist.
+const MIN_LIST_HEIGHT = 44;
 const triggerClass = `inline-flex min-h-11 max-w-full items-center gap-1 rounded-md border border-transparent px-1.5 text-left transition-colors hover:bg-primary-light hover:text-primary-main aria-expanded:border-[var(--color-border-strong)] aria-expanded:bg-primary-light aria-expanded:text-primary-main motion-reduce:transition-none desktop:min-h-9 ${focusRing}`;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
@@ -91,7 +93,7 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
       const main = panel.closest('main');
       const clips = main !== null && getComputedStyle(main).overflowY !== 'visible';
       const bottom = clips ? Math.min(window.innerHeight, main.getBoundingClientRect().bottom) : window.innerHeight;
-      list.style.maxHeight = `min(48dvh, ${Math.max(0, Math.floor(bottom - list.getBoundingClientRect().top - EDGE_GAP))}px)`;
+      list.style.maxHeight = `min(48dvh, ${Math.max(MIN_LIST_HEIGHT, Math.floor(bottom - list.getBoundingClientRect().top - EDGE_GAP))}px)`;
     }
     const container = panel.offsetParent;
     if (!trigger || !(container instanceof HTMLElement)) return;
@@ -100,6 +102,8 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
   };
   useLayoutEffect(anchorPanel, [open]);
   useGlobalEventListener('window', 'resize', anchorPanel, open !== null);
+  // Unter `md` scrollt das Dokument und verschiebt die Liste gegenüber dem Viewport.
+  useGlobalEventListener('window', 'scroll', anchorPanel, open !== null);
 
   const moveFocus = (event: KeyboardEvent) => {
     const rows = [...(panelRef.current?.querySelectorAll<HTMLElement>('li > :is(a, button)') ?? [])];

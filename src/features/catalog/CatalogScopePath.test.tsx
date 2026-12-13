@@ -138,6 +138,12 @@ describe('CatalogScopePath', () => {
     screen.getByRole('main').style.overflowY = 'visible';
     act(() => { globalThis.dispatchEvent(new Event('resize')); });
     expect(list.style.maxHeight).toBe(`min(48dvh, ${window.innerHeight - 208}px)`);
+
+    // Auch ohne Platz unter dem Auslöser bleibt eine ganze Zeile sichtbar; Dokument-Scrollen rechnet neu.
+    screen.getByRole('main').style.overflowY = 'hidden';
+    vi.spyOn(globalThis, 'innerHeight', 'get').mockReturnValue(210);
+    act(() => { globalThis.dispatchEvent(new Event('scroll')); });
+    expect(list.style.maxHeight).toBe('min(48dvh, 44px)');
   });
 
   it('nennt die obersten Gruppen im Einstiegskatalog „Praktiken“, in anderen Katalogen „Bereiche“', () => {
