@@ -126,6 +126,10 @@ describe('riskFrameworkMissing', () => {
     expect(isBareFileName('Die Leitung bewertet Risiken jährlich nach Richtlinie v2.1.pdf')).toBe(false);
     expect(isBareFileName('Bewertung nach Schadenshöhe und Eintrittshäufigkeit, festgelegt in der Richtlinie.pdf')).toBe(false);
     expect(isBareFileName('DMS\\ISMS/Richtlinie.pdf')).toBe(true);
+    expect(isBareFileName('Richtlinie_v1.2.pdf')).toBe(true);
+    expect(isBareFileName('Schaden über 100.000')).toBe(false);
+    expect(isBareFileName('Gilt ab Version 2.0')).toBe(false);
+    expect(isBareFileName('Siehe oben. Richtlinie.pdf')).toBe(false);
   });
 });
 
