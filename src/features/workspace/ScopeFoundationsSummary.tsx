@@ -47,7 +47,7 @@ const COMMON_LABELS: Record<string, string> = {
   [PROCESS_CAUSES.unresolved]: 'Prozess nicht auflösbar',
   [PROCESS_CAUSES.sharedRoot]: 'Prozess mehrdeutig: mehrere SSPs mit derselben Root-UUID',
   [PROCESS_CAUSES.duplicateProcess]: 'Prozess mehrdeutig: Prozess-UUID in der SSP mehrfach geführt',
-  [PROCESS_CAUSES.unchecked]: 'Prozessbezug wird geprüft',
+  [PROCESS_CAUSES.unchecked]: 'Prozessbezug ungeprüft: Geschäftsprozesse nicht gelesen',
 };
 
 export function foundationFieldLabel(path: string): string {
@@ -73,7 +73,8 @@ export function foundationOptionLabel(key: string, value: string): string {
 
 /** Anzeige eines Prozessbezugs: Prozess, SSP und Verbund, sonst die Ursache; der gespeicherte Bezug bleibt in jedem Fall erhalten. */
 export function processReferenceText(process: ScopeItemProcess, ssps: readonly ScopeProcessSsp[] | null): string {
-  if (ssps === null) return 'Wird geprüft';
+  // `null` heißt laufendes oder gescheitertes Lesen; die Anzeige gilt für beide.
+  if (ssps === null) return 'Ungeprüft · Bezug bleibt gespeichert';
   const resolution = resolveScopeProcess(process, ssps);
   if (resolution.kind === 'missing') return 'Nicht auflösbar · Bezug bleibt gespeichert';
   if (resolution.kind === 'ambiguous') return 'Mehrdeutig · Bezug bleibt gespeichert';
