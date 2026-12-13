@@ -25,7 +25,7 @@ describe('resolveScopeProcess', () => {
 
   it('macht einen Bezug auf eine doppelt geführte Prozess-UUID mehrdeutig', () => {
     const row = ssp(1, { processes: [{ uuid: ID(7), title: 'A' }, { uuid: ID(7), title: 'B' }, { uuid: ID(8) }] });
-    expect(resolveScopeProcess(address(row, ID(7)), [row])).toEqual({ kind: 'ambiguous' });
+    expect(resolveScopeProcess(address(row, ID(7)), [row])).toEqual({ kind: 'ambiguous', reason: 'duplicate-process' });
     expect(resolveScopeProcess(address(row, ID(8)), [row])).toMatchObject({ kind: 'resolved' });
     expect(scopeProcessOptions([row]).map(option => option.entry.uuid)).toEqual([ID(8)]);
   });
@@ -41,7 +41,7 @@ describe('resolveScopeProcess', () => {
   it('macht einen Bezug mehrdeutig, wenn ein weiteres Dokument dieselbe SSP-Root-UUID trägt', () => {
     const first = ssp(1);
     const twin = ssp(2, { rootUuid: first.rootUuid?.toUpperCase() });
-    expect(resolveScopeProcess(address(first), [first, twin])).toEqual({ kind: 'ambiguous' });
+    expect(resolveScopeProcess(address(first), [first, twin])).toEqual({ kind: 'ambiguous', reason: 'shared-root' });
     expect(resolveScopeProcess(address(first), [first, ssp(2, { rootUuid: undefined })])).toMatchObject({ kind: 'resolved' });
     // Schreibungsverschiedene SSPs bleiben getrennte Ziele: Fehlt die benannte, löst der Bezug nicht auf die andere auf.
     const lower = ssp(3, { localId: 'abcdef01-0000-4000-8000-000000000001' as LocalId, rootUuid: undefined });
@@ -78,7 +78,9 @@ describe('deriveScopeFoundations mit Prozessbezug', () => {
     const leadership = (ssps: readonly ScopeProcessSsp[] | null) => deriveScopeFoundations([item], ssps)[7];
     expect(leadership([row])).toMatchObject({ status: 'complete', entries: [{ missing: [] }] });
     expect(leadership([])).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.unresolved] }] });
-    expect(leadership([row, ssp(2, { rootUuid: row.rootUuid })])).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.ambiguous] }] });
+    expect(leadership([row, ssp(2, { rootUuid: row.rootUuid })])).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.sharedRoot] }] });
+    const doubled = { ...row, processes: [...row.processes, { uuid: row.processes[0].uuid.toUpperCase() }] };
+    expect(leadership([doubled])).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.duplicateProcess] }] });
     expect(leadership(null)).toMatchObject({ status: 'open', entries: [{ missing: [PROCESS_CAUSES.unchecked] }] });
     // Andere Anlässe tragen keinen Prozessbezug und hängen nicht vom Lesen der SSPs ab.
     expect(deriveScopeFoundations([{ ...complete, details: { ...complete.details, purpose: 'resources' } }], null)[7].status).toBe('complete');

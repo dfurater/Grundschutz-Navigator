@@ -28,8 +28,8 @@ export type ScopeProcessResolution =
   | { readonly kind: 'resolved'; readonly ssp: ScopeProcessSsp; readonly process: ScopeProcessEntry }
   /** Verbund nicht mehr im Bereich, SSP oder Component gelöscht. */
   | { readonly kind: 'missing' }
-  /** Ein weiteres Dokument des Bereichs trägt dieselbe SSP-Root-UUID. */
-  | { readonly kind: 'ambiguous' };
+  /** `shared-root`: Ein weiteres Dokument des Bereichs trägt dieselbe SSP-Root-UUID; `duplicate-process`: Die SSP führt die Prozess-UUID mehrfach. */
+  | { readonly kind: 'ambiguous'; readonly reason: 'shared-root' | 'duplicate-process' };
 
 /** Auswählbarer Prozess: Adresse, Anzeige und Vergleichswerte. */
 export interface ScopeProcessOption {
@@ -63,9 +63,9 @@ function sharedRoot(ssp: ScopeProcessSsp, ssps: readonly ScopeProcessSsp[]): boo
 export function resolveScopeProcess(process: ScopeItemProcess, ssps: readonly ScopeProcessSsp[]): ScopeProcessResolution {
   const ssp = ssps.find(row => row.verbundId === process.verbundId && row.localId === process.sspLocalId);
   if (!ssp) return { kind: 'missing' };
-  if (sharedRoot(ssp, ssps)) return { kind: 'ambiguous' };
+  if (sharedRoot(ssp, ssps)) return { kind: 'ambiguous', reason: 'shared-root' };
   const entries = processMatches(ssp, process.processUuid);
-  if (entries.length > 1) return { kind: 'ambiguous' };
+  if (entries.length > 1) return { kind: 'ambiguous', reason: 'duplicate-process' };
   return entries.length === 1 ? { kind: 'resolved', ssp, process: entries[0] } : { kind: 'missing' };
 }
 

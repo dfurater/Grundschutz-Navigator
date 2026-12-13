@@ -82,7 +82,7 @@ it('lehnt einen neuen Bezug auf eine SSP ab, deren Root-UUID ein weiteres Bereic
   const rows = value(await store.listScopeProcesses(scope.scopeId));
   expect(rows.map(row => row.localId).sort()).toEqual([ssp.localId, twin.localId].sort());
   const process = { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: PROCESS };
-  expect(resolveScopeProcess(process, rows)).toEqual({ kind: 'ambiguous' });
+  expect(resolveScopeProcess(process, rows)).toEqual({ kind: 'ambiguous', reason: 'shared-root' });
   const own = rows.find(row => row.localId === ssp.localId)!;
   const [current] = value(await store.listScopes()).filter(row => row.scopeId === scope.scopeId);
   expect(await store.saveScopeItem(scope.scopeId, current.savedAt, vorlage(process), { savedAt: own.savedAt, verbundSavedAt: own.verbundSavedAt }))
@@ -122,7 +122,7 @@ it('lehnt einen neuen Bezug auf eine doppelt geführte Prozess-UUID ab und löst
   const rows = value(await store.listScopeProcesses(created.scopeId));
   expect(rows[0].processes.map(row => row.uuid)).toEqual([PROCESS, PROCESS.toUpperCase()]);
   const process = { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: PROCESS };
-  expect(resolveScopeProcess(process, rows)).toEqual({ kind: 'ambiguous' });
+  expect(resolveScopeProcess(process, rows)).toEqual({ kind: 'ambiguous', reason: 'duplicate-process' });
   const [scope] = value(await store.listScopes());
   expect(await store.saveScopeItem(scope.scopeId, scope.savedAt, vorlage(process), { savedAt: rows[0].savedAt, verbundSavedAt: rows[0].verbundSavedAt }))
     .toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });

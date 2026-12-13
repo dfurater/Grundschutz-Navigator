@@ -26,7 +26,9 @@ function hasText(value: unknown): boolean {
 }
 
 /** Ursachen eines nicht auflösbaren Prozessbezugs; sie halten eine Leitungsvorgabe offen wie ein fehlendes Feld. */
-export const PROCESS_CAUSES = { unresolved: 'process.unresolved', ambiguous: 'process.ambiguous', unchecked: 'process.unchecked' } as const;
+export const PROCESS_CAUSES = {
+  unresolved: 'process.unresolved', sharedRoot: 'process.shared-root', duplicateProcess: 'process.duplicate-process', unchecked: 'process.unchecked',
+} as const;
 
 /**
  * `ssps`: gespeicherte SSPs der Bereichsverbünde; `null`, solange sie nicht gelesen sind. Dann gilt ein vorhandener Prozessbezug als
@@ -36,7 +38,7 @@ function processCause(item: ScopeContextItem, ssps: readonly ScopeProcessSsp[] |
   if (item.category !== 'leadership-input' || item.details.purpose !== 'process-protection' || !item.details.process) return undefined;
   if (ssps === null) return PROCESS_CAUSES.unchecked;
   const resolution = resolveScopeProcess(item.details.process, ssps);
-  if (resolution.kind === 'ambiguous') return PROCESS_CAUSES.ambiguous;
+  if (resolution.kind === 'ambiguous') return resolution.reason === 'shared-root' ? PROCESS_CAUSES.sharedRoot : PROCESS_CAUSES.duplicateProcess;
   return resolution.kind === 'missing' ? PROCESS_CAUSES.unresolved : undefined;
 }
 

@@ -525,7 +525,8 @@ export class WorkspaceStore {
    * liest nichts außerhalb und weder Entwürfe noch CIA-Werte.
    */
   listScopeProcesses(scopeId: ScopeId): Promise<WorkspaceResult<ScopeProcessSsp[]>> {
-    return this.read(['verbuende', 'documents'], () => this.scopeSspRows(scopeId));
+    // Dexie erkennt nur eine async-Funktion als Transaktionsrumpf mit nativen awaits; sonst endet die Lesetransaktion vorzeitig.
+    return this.read(['verbuende', 'documents'], async () => this.scopeSspRows(scopeId));
   }
 
   /** Aktueller Stand eines Dokuments gegenüber einem gebundenen: vollständig bei gleichem Stempel, sonst nur sein Stempel. */

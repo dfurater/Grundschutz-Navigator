@@ -45,7 +45,8 @@ const COMMON_LABELS: Record<string, string> = {
   'responsibility.role': 'Rolle',
   'responsibility.party': 'Zuständige Stelle',
   [PROCESS_CAUSES.unresolved]: 'Prozess nicht auflösbar',
-  [PROCESS_CAUSES.ambiguous]: 'Prozess mehrdeutig: mehrere SSPs mit derselben Root-UUID',
+  [PROCESS_CAUSES.sharedRoot]: 'Prozess mehrdeutig: mehrere SSPs mit derselben Root-UUID',
+  [PROCESS_CAUSES.duplicateProcess]: 'Prozess mehrdeutig: Prozess-UUID in der SSP mehrfach geführt',
   [PROCESS_CAUSES.unchecked]: 'Prozessbezug wird geprüft',
 };
 

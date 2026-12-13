@@ -159,30 +159,74 @@ it('erhält den Entscheidungsgegenstand beim Wechsel des Anlasses und speichert 
   expect(saveScopeItem.mock.calls[0][2].details).toEqual({ purpose: 'resources' });
 });
 
-it('lässt nach einem Konflikt nur am Prozessziel eine neue Auswahl und ein erneutes Speichern zu', async () => {
-  const verbundId = '11111111-0000-4000-8000-000000000001' as VerbundId;
-  const row = {
-    verbundId, verbundName: 'Nord', verbundSavedAt: '2026-11-01T00:00:00.000Z', localId: '22222222-0000-4000-8000-000000000001',
-    savedAt: '2026-11-02T00:00:00.000Z', title: 'SSP Nord', rootUuid: 'r', processes: [{ uuid: '33333333-0000-4000-8000-000000000001', title: 'Bürgerantrag' }],
-  };
-  const saveScopeItem = vi.fn()
-    .mockImplementationOnce(() => fail('WORKSPACE_SAVE_CONFLICT'))
-    .mockImplementation(async (_scopeId: string, _expected: string, input: ScopeContextItem) => ok({ ...SCOPE, items: [input] } as WorkspaceScope));
-  renderWorkspaceWithPort(fakePort({
-    listScopes: () => ok([SCOPE]), listScopeProcesses: () => ok([row]) as never, saveScopeItem: saveScopeItem as never,
-  }), buildScopeFoundationsUrl(SCOPE.scopeId));
-  await openAdd();
-  change('Anlass', 'process-protection');
+/** Meldet ein Schreiben aus einem anderen Tab, wie es der Speicher dort nach jedem Schreiben tut. */
+function announceFromOtherTab() { new BroadcastChannel('gspp-workspace-change').postMessage('anderer-tab'); }
+
+const VERBUND = '11111111-0000-4000-8000-000000000001' as VerbundId;
+const NORD = {
+  verbundId: VERBUND, verbundName: 'Nord', verbundSavedAt: '2026-11-01T00:00:00.000Z', localId: '22222222-0000-4000-8000-000000000001',
+  savedAt: '2026-11-02T00:00:00.000Z', title: 'SSP Nord', rootUuid: 'r', processes: [{ uuid: '33333333-0000-4000-8000-000000000001', title: 'Bürgerantrag' }],
+};
+
+async function chooseNord() {
   const select = main().getByLabelText('Geschäftsprozess');
   const choice = await within(select).findByRole('option', { name: 'Nord · SSP Nord · Bürgerantrag' }, WAIT);
   fireEvent.change(select, { target: { value: (choice as HTMLOptionElement).value } });
+  return select;
+}
+
+it('lässt nach einem Konflikt nur am Prozessziel eine neue Auswahl mit frischen Vergleichswerten zu', async () => {
+  let current = NORD;
+  // Wie der Store: nur die Vergleichswerte des aktuellen Stands werden angenommen.
+  const saveScopeItem = vi.fn(async (_scopeId: string, _expected: string, input: ScopeContextItem, process?: { savedAt: string }) => (
+    process?.savedAt === current.savedAt ? ok({ ...SCOPE, items: [input] } as WorkspaceScope) : fail('WORKSPACE_SAVE_CONFLICT')));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([SCOPE]), listScopeProcesses: () => ok([current]) as never, saveScopeItem: saveScopeItem as never,
+  }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  await openAdd();
+  change('Anlass', 'process-protection');
+  await chooseNord();
+  // Ein anderer Tab ändert die SSP nach der Wahl: Die Wahl behält ihre Vergleichswerte und führt zum Konflikt.
+  current = { ...NORD, savedAt: '2026-11-03T00:00:00.000Z' };
+  act(() => announceFromOtherTab());
+  await waitFor(() => expect(within(main().getByLabelText('Geschäftsprozess')).getByRole('option', { name: 'Nord · SSP Nord · Bürgerantrag' })).toBeInTheDocument(), WAIT);
   await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
   const alert = await main().findByText(/Wählen Sie den Geschäftsprozess erneut/);
   expect(alert).toHaveFocus();
-  expect(saveScopeItem.mock.calls[0][3]).toEqual({ savedAt: row.savedAt, verbundSavedAt: row.verbundSavedAt });
+  expect(saveScopeItem.mock.calls[0][3]).toEqual({ savedAt: NORD.savedAt, verbundSavedAt: NORD.verbundSavedAt });
+  expect(main().getByLabelText('Geschäftsprozess')).toHaveValue('');
   expect(main().getByRole('button', { name: 'Speichern' })).toBeEnabled();
   expect(main().queryByRole('button', { name: 'Als Vergleichsstand übernehmen' })).toBeNull();
+  await chooseNord();
   await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
   await waitFor(() => expect(add()).toHaveFocus(), WAIT);
   expect(saveScopeItem).toHaveBeenCalledTimes(2);
+  expect(saveScopeItem.mock.calls[1][3]).toEqual({ savedAt: current.savedAt, verbundSavedAt: NORD.verbundSavedAt });
+});
+
+it('behält eine neue Prozesswahl, während die SSPs neu gelesen werden oder das Lesen scheitert', async () => {
+  let listing: () => ReturnType<typeof ok> = () => ok([NORD]);
+  const saveScopeItem = vi.fn(async (_scopeId: string, _expected: string, input: ScopeContextItem) => ok({ ...SCOPE, items: [input] } as WorkspaceScope));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([SCOPE]), listScopeProcesses: (() => listing()) as never, saveScopeItem: saveScopeItem as never,
+  }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  await openAdd();
+  change('Anlass', 'process-protection');
+  const select = await chooseNord();
+  listing = () => fail('WORKSPACE_STORAGE_FAILED');
+  act(() => announceFromOtherTab());
+  await main().findByText('Die Geschäftsprozesse des Anwendungsbereichs werden gelesen.', {}, WAIT);
+  expect(select).toHaveDisplayValue('Gewählt: Nord · SSP Nord · Bürgerantrag');
+  await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
+  expect(saveScopeItem.mock.calls[0][2].details).toMatchObject({ process: { verbundId: VERBUND, sspLocalId: NORD.localId, processUuid: NORD.processes[0].uuid } });
+  expect(saveScopeItem.mock.calls[0][3]).toEqual({ savedAt: NORD.savedAt, verbundSavedAt: NORD.verbundSavedAt });
+});
+
+it('nennt bei ausschließlich mehrdeutigen Prozessen die Mehrdeutigkeit statt fehlender Prozesse', async () => {
+  const twin = { ...NORD, localId: '22222222-0000-4000-8000-000000000002', title: 'SSP Kopie' };
+  renderWorkspaceWithPort(fakePort({ listScopes: () => ok([SCOPE]), listScopeProcesses: () => ok([NORD, twin]) as never }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  await openAdd();
+  change('Anlass', 'process-protection');
+  expect(await main().findByText(/Kein Geschäftsprozess ist eindeutig zuordenbar/, {}, WAIT)).toBeVisible();
+  expect(within(main().getByLabelText('Geschäftsprozess')).getAllByRole('option')).toHaveLength(1);
 });
