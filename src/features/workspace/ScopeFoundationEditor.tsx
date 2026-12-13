@@ -51,7 +51,7 @@ interface ProcessChoice { readonly process: ScopeItemProcess; readonly expected?
 interface ProcessSelection { readonly key: string; readonly choice: ProcessChoice; readonly label?: string }
 
 function optionLabel(option: ScopeProcessOption): string {
-  return [option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel'].join(' · ');
+  return [option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel', option.marker].filter(Boolean).join(' · ');
 }
 
 function processNote(options: readonly ScopeProcessOption[], ssps: readonly ScopeProcessSsp[] | null): string {

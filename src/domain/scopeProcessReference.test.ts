@@ -64,6 +64,36 @@ describe('scopeProcessOptions', () => {
   });
 });
 
+describe('scopeProcessOptions bei gleicher Anzeige', () => {
+  it('unterscheidet gleichnamige Prozesse einer SSP über die Prozess-UUID und lässt eindeutige Anzeigen ohne Merkmal', () => {
+    const a = 'a1b2c3d4-0000-4000-8000-000000000001';
+    const b = 'E5F6A7B8-0000-4000-8000-000000000002';
+    const row = ssp(1, { processes: [{ uuid: a, title: 'Bürgerantrag' }, { uuid: b, title: 'Bürgerantrag' }, { uuid: ID(9), title: 'Meldung' }] });
+    expect(scopeProcessOptions([row]).map(option => [option.entry.uuid, option.marker])).toEqual([
+      [a, 'Prozess-UUID a1b2c3d4…'], [b, 'Prozess-UUID E5F6A7B8…'], [ID(9), undefined],
+    ]);
+    // Gleicher Anfang: Das Merkmal wächst bis zur ersten Abweichung, ohne an einem Bindestrich zu enden.
+    const near = ssp(2, { processes: [{ uuid: ID(7), title: 'X' }, { uuid: '00000000-1000-4000-8000-000000000007', title: 'X' }] });
+    expect(scopeProcessOptions([near]).map(option => option.marker)).toEqual(['Prozess-UUID 00000000-0…', 'Prozess-UUID 00000000-1…']);
+  });
+
+  it('ergänzt SSP-ID und Verbund-ID, wenn auch die Prozess-UUID gleich ist', () => {
+    const shared = { title: 'SSP', verbundName: 'Nord', processes: [{ uuid: ID(7), title: 'Bürgerantrag' }] };
+    const first = ssp(1, { ...shared, rootUuid: undefined });
+    const copy = ssp(2, { ...shared, verbundId: first.verbundId, rootUuid: undefined });
+    expect(scopeProcessOptions([first, copy]).map(option => option.marker)).toEqual([
+      `Prozess-UUID 00000000… · SSP-ID ${first.localId}`, `Prozess-UUID 00000000… · SSP-ID ${copy.localId}`,
+    ]);
+    const elsewhere = ssp(3, { ...shared, localId: first.localId, rootUuid: undefined });
+    expect(scopeProcessOptions([first, elsewhere]).map(option => option.marker)).toEqual([
+      `Prozess-UUID 00000000… · SSP-ID ${first.localId} · Verbund-ID ${first.verbundId}`,
+      `Prozess-UUID 00000000… · SSP-ID ${first.localId} · Verbund-ID ${elsewhere.verbundId}`,
+    ]);
+    // Fehlende Titel zählen mit ihrem Ersatztext.
+    expect(scopeProcessOptions([ssp(4, { processes: [{ uuid: ID(5) }, { uuid: ID(6), title: 'Prozess ohne Titel' }] })]).every(option => option.marker)).toBe(true);
+  });
+});
+
 describe('deriveScopeFoundations mit Prozessbezug', () => {
   const complete = {
     itemId: ID(900), category: 'leadership-input', content: 'Vorlage',

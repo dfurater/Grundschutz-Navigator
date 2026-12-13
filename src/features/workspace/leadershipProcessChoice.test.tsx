@@ -205,3 +205,29 @@ it('merkt beim Anlasswechsel einen gültigen Entwurf ohne ausgeblendeten Gegenst
   expect(draft().process).toBeUndefined();
   expect(validScopeItem(draft().input)).toBe(true);
 });
+
+it('unterscheidet gleichnamige Prozesse einer SSP in Auswahl und Übersicht über die Prozess-UUID', async () => {
+  const [first] = NORD.processes;
+  const second = { uuid: '44444444-0000-4000-8000-000000000002', title: 'Bürgerantrag' };
+  const twins = { ...NORD, processes: [first, second] };
+  let scope = SCOPE;
+  const saveScopeItem = vi.fn(async (...args: [string, string, ScopeContextItem, unknown?]) => {
+    scope = { ...SCOPE, items: [args[2]] } as WorkspaceScope;
+    return ok(scope);
+  });
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([scope]), listScopeProcesses: () => ok([twins]) as never, saveScopeItem: saveScopeItem as never,
+  }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  await openAdd();
+  change('Anlass', 'process-protection');
+  const select = main().getByLabelText('Geschäftsprozess');
+  const names = [first, second].map(entry => `Nord · SSP Nord · Bürgerantrag · Prozess-UUID ${entry.uuid.slice(0, 8)}…`);
+  await within(select).findByRole('option', { name: names[1] }, WAIT);
+  expect(within(select).getAllByRole('option').slice(1).map(option => option.textContent)).toEqual(names);
+  fireEvent.change(select, { target: { value: (within(select).getByRole('option', { name: names[1] }) as HTMLOptionElement).value } });
+  change('Entscheidungsbedarf', 'Schutzbedarf festlegen');
+  await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
+  await waitFor(() => expect(add()).toHaveFocus(), WAIT);
+  expect(saveScopeItem.mock.calls[0][2]).toMatchObject({ details: { process: { processUuid: second.uuid } } });
+  expect(await main().findByText('Bürgerantrag · SSP Nord · Nord · Prozess-UUID 44444444…', {}, WAIT)).toBeVisible();
+});
