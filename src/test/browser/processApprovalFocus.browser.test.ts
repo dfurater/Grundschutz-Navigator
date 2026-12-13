@@ -19,7 +19,7 @@ import '@/index.css';
 /**
  * Fokus im Freigabedialog der SSP-Station (GSPP-684) in Chromium: Nach einer geschriebenen Rücknahme steht er auf der
  * Prozesszeile, beim Speichern einer Partei auf der Dialogüberschrift, Tab und Shift+Tab bleiben währenddessen im Dialog,
- * und nach einem Speicherfehler steht er wieder auf der Speicheraktion.
+ * und bei Speicherkonflikt oder erfolgreichem Anlegen kehrt der Fokus mit der Änderung im Dialog zurück.
  */
 
 let root: Root | undefined;
@@ -70,13 +70,37 @@ test.each([1440, 390])('setzt den Fokus nach einer mit Enter bestätigten Rückn
   expect(document.activeElement?.tagName).toBe('SUMMARY');
 });
 
-test.each([1440, 390])('hält den Fokus beim Speichern einer Partei bei %i px im Dialog und gibt ihn nach einem Speicherkonflikt zurück', async (width) => {
+async function focusWhenShown(dialog: HTMLDialogElement, shown: () => Element | undefined, release: () => void) {
+  let snapshot: { focus: Element | null; fieldsetDisabled: boolean | undefined } | undefined;
+  const observer = new MutationObserver(() => {
+    if (!shown()) return;
+    snapshot = { focus: document.activeElement, fieldsetDisabled: dialog.querySelector('fieldset')?.disabled };
+    observer.disconnect();
+  });
+  observer.observe(dialog, { childList: true, subtree: true });
+  try {
+    release();
+    // Polling wartet auf den Messwert. Der Observer liest den Fokus bei der ersten passenden Mutation.
+    await expect.poll(() => snapshot, { timeout: 8000 }).toBeDefined();
+    return snapshot!;
+  } finally {
+    observer.disconnect();
+  }
+}
+
+function conflictAlert(dialog: HTMLDialogElement): Element | undefined {
+  return [...dialog.querySelectorAll('[role="alert"]')].find(alert => alert.textContent.includes('in einem anderen Tab geändert'));
+}
+
+async function startPartySave(width: number, conflict: boolean) {
   const stored = await open(width);
   button('+ Partei im SSP anlegen')!.click();
   await expect.poll(() => document.activeElement?.tagName).toBe('INPUT');
   await userEvent.keyboard('Behördenleitung');
-  // Ein anderer Tab speichert neu; das Speichern der Partei trifft danach auf einen Konflikt.
-  await readStore(store => store.saveDocument(stored.localId, stored.savedAt, null, { source: structuredClone(stored.source), context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  if (conflict) {
+    // Der gespeicherte Stand ändert sich außerhalb des Editors.
+    await readStore(store => store.saveDocument(stored.localId, stored.savedAt, null, { source: structuredClone(stored.source), context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  }
   let release = () => {};
   const held = new Promise<void>(done => { release = done; });
   const save = WorkspaceStore.prototype.saveDocument;
@@ -86,10 +110,15 @@ test.each([1440, 390])('hält den Fokus beim Speichern einer Partei bei %i px im
 
   await userEvent.keyboard('{Enter}');
 
-  await expect.poll(() => document.querySelector('dialog')?.getAttribute('aria-busy')).toBe('true');
-  expect(document.activeElement).toBe(document.querySelector('dialog h2'));
-  // Tab-Umlauf in beide Richtungen, während das Fieldset deaktiviert ist.
   const dialog = document.querySelector('dialog')!;
+  await expect.poll(() => dialog.getAttribute('aria-busy')).toBe('true');
+  return { dialog, saveParty, release };
+}
+
+test.each([1440, 390])('hält den Fokus beim Speichern einer Partei bei %i px im Dialog und gibt ihn nach einem Speicherkonflikt zurück', async (width) => {
+  const { dialog, saveParty, release } = await startPartySave(width, true);
+  expect(document.activeElement).toBe(dialog.querySelector('h2'));
+  // Tab-Umlauf in beide Richtungen, während das Fieldset deaktiviert ist.
   button('Abbrechen')!.focus();
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
   expect(dialog.contains(document.activeElement)).toBe(true);
@@ -98,11 +127,35 @@ test.each([1440, 390])('hält den Fokus beim Speichern einer Partei bei %i px im
   await userEvent.keyboard('{Tab}');
   expect(dialog.contains(document.activeElement)).toBe(true);
   expect(document.activeElement).not.toBe(confirm);
-  // Steht der Fokus auf einer anderen Dialogaktion, bleibt er dort; die Rückgabe greift nur von der Überschrift aus.
   dialog.querySelector('h2')!.focus();
-  release();
-  await expect.poll(() => document.querySelector('dialog [role="alert"]')?.textContent, { timeout: 8000 }).toContain('in einem anderen Tab geändert');
-  // Die Rückgabe läuft im Effekt nach dem Commit, der die Meldung zeigt; die Abfrage wartet darauf.
-  await expect.poll(() => document.activeElement).toBe(saveParty);
-  expect(saveParty.disabled).toBe(false);
+
+  const { focus, fieldsetDisabled } = await focusWhenShown(dialog, () => conflictAlert(dialog), release);
+
+  expect(focus).toBe(saveParty);
+  expect(fieldsetDisabled).toBe(false);
+  expect(saveParty).toBe(document.activeElement);
+  expect(saveParty.matches(':enabled')).toBe(true);
+});
+
+test.each([1440, 390])('gibt den Fokus nach erfolgreichem Anlegen einer Partei bei %i px an den Anlegeknopf zurück', async (width) => {
+  const { dialog, release } = await startPartySave(width, false);
+  expect(document.activeElement).toBe(dialog.querySelector('h2'));
+
+  const { focus, fieldsetDisabled } = await focusWhenShown(dialog, () => button('+ Partei im SSP anlegen'), release);
+
+  const addParty = button('+ Partei im SSP anlegen');
+  expect(addParty).toBeDefined();
+  expect(focus).toBe(addParty);
+  expect(fieldsetDisabled).toBe(false);
+});
+
+test('lässt den Fokus bei einem Speicherkonflikt auf der gewählten Dialogaktion', async () => {
+  const { dialog, release } = await startPartySave(390, true);
+  const cancel = button('Abbrechen')!;
+  cancel.focus();
+
+  const { focus } = await focusWhenShown(dialog, () => conflictAlert(dialog), release);
+
+  expect(focus).toBe(cancel);
+  expect(document.activeElement).toBe(cancel);
 });
