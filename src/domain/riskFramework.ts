@@ -90,9 +90,14 @@ function hasText(value: unknown): boolean {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-/** Ein einzelner Dateiname wie `Richtlinie.pdf` beschreibt kein Verfahren und keine Kriterien. */
+/**
+ * Ein einzelner Dateiname wie `Richtlinie.pdf` oder `Risikomanagement Richtlinie.pdf` beschreibt kein Verfahren und keine Kriterien:
+ * auch mit Pfad, eine Zeile ohne Satzzeichen vor der Endung, mit höchstens sechs Wörtern und einer Dateiendung am Ende.
+ */
 export function isBareFileName(value: string): boolean {
-  return /^[^\s/\\]+\.[a-z0-9]{1,5}$/i.test(value.trim());
+  const text = value.trim();
+  const match = /^([^\r\n.,;:!?]+)\.[a-z0-9]{1,5}$/i.exec(text);
+  return match !== null && match[1].trim().split(/\s+/).length <= 6;
 }
 
 /** Fehlende Angaben eines Slots als `riskFramework.<slot>.<feld>`; ein nicht begonnener Slot meldet sich als Ganzes. */

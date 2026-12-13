@@ -2,8 +2,9 @@ import 'fake-indexeddb/auto';
 import { fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildScopeFoundationsUrl } from '@/app/routes';
-import { RISK_FRAMEWORK_SLOTS } from '@/domain/riskFramework';
-import { hasRiskFramework } from '@/domain/scopeItems';
+import { RISK_FRAMEWORK_SLOTS, emptyRiskFramework, type RiskFramework, type RiskFrameworkSlot } from '@/domain/riskFramework';
+import { hasRiskFramework, type ScopeContextItem } from '@/domain/scopeItems';
+import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
@@ -84,12 +85,85 @@ it('meldet eine konkurrierende Änderung als Konflikt und behält die Eingabe', 
   expect(await main().findByText(/^Der Anwendungsbereich wurde zwischenzeitlich geändert\. Die Eingabe bleibt erhalten\./, {}, WAIT)).toHaveFocus();
   expect(within(slotSection('Risikoappetit')).getByLabelText('Inhalt')).toHaveValue(`Risikoappetit ${SENTINEL}`);
   expect(main().getByRole('button', { name: 'Speichern' })).toBeDisabled();
-  const accept = main().getByRole('button', { name: 'Als Vergleichsstand übernehmen' });
-  await waitFor(() => expect(accept).toBeEnabled(), WAIT);
+  const accept = await main().findByRole('button', { name: 'Als Vergleichsstand übernehmen' }, WAIT);
+  expect(main().getByText('Der neue Rahmen ist noch offen.')).toBeVisible();
   fireEvent.click(accept);
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
   const [stored] = (await readStore(store => store.listScopes()))[0].items;
   expect(hasRiskFramework(stored) && stored.details.riskFramework.appetite?.content).toBe(`Risikoappetit ${SENTINEL}`);
+  view.unmount();
+});
+
+function storedSlot(extra: Partial<RiskFrameworkSlot> = {}): RiskFrameworkSlot {
+  return { content: 'Gespeicherter Inhalt', source: { label: 'Richtlinie', issuedAt: '2026-10-01' }, responsibility: { role: 'ISB', party: 'Sicherheitsorganisation' }, evidenceIds: [], ...extra };
+}
+
+function frameworkInput(itemId: string, riskFramework: RiskFramework): ScopeContextItem {
+  return { itemId, category: 'leadership-input', details: { purpose: 'other', riskFramework }, evidenceIds: [], conflictsWith: [], supersedes: [] } as ScopeContextItem;
+}
+
+/** Bereich mit vollständigem Rahmen; beide Verfahrensslots tragen je einen externen Verfahrensbeleg. */
+async function completeStoredFramework(): Promise<{ scope: WorkspaceScope; itemId: string }> {
+  const itemId = crypto.randomUUID();
+  const created = await readStore(store => store.createScope('Netzbetrieb'));
+  let scope = await readStore(store => store.saveRiskFramework(created.scopeId, created.savedAt, frameworkInput(itemId, emptyRiskFramework())));
+  for (const title of ['Verfahren Bewertung', 'Verfahren Behandlung']) {
+    const before = scope;
+    scope = await readStore(store => store.addScopeEvidence(before.scopeId, { savedAt: before.savedAt }, itemId, {
+      title, sourceVersion: 'v2', target: { kind: 'external', locator: 'DMS / ISMS' },
+    }));
+  }
+  const [first, second] = scope.items.find(hasRiskFramework)!.evidenceIds;
+  const framework: RiskFramework = {
+    identificationAssessmentProcedure: storedSlot({ anchoring: 'Leitungsbeschluss', evidenceIds: [first] }),
+    treatmentProcedure: storedSlot({ anchoring: 'Leitungsbeschluss', evidenceIds: [second] }),
+    roles: storedSlot(), criteria: storedSlot({ referencePeriod: 'P1Y' }), appetite: storedSlot(), acceptanceCriteria: storedSlot(), identificationBasis: storedSlot(),
+  };
+  const last = scope;
+  scope = await readStore(store => store.saveRiskFramework(last.scopeId, last.savedAt, frameworkInput(itemId, framework)));
+  return { scope, itemId };
+}
+
+async function openEdit() {
+  const button = await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
+
+it('führt einen entzogenen Verfahrensbeleg sofort im Slotzustand nach, ohne andere Eingaben zu verwerfen', async () => {
+  const { scope } = await completeStoredFramework();
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  const procedure = () => within(slotSection('Verfahren zur Risikobehandlung'));
+  expect(procedure().queryByText(/^Offene Angaben/)).toBeNull();
+  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
+  const unassign = main().getByRole('button', { name: 'Verfahren Behandlung: Zuordnung aufheben' });
+  await waitFor(() => expect(unassign).toBeEnabled(), WAIT);
+  fireEvent.click(unassign);
+  expect(await procedure().findByText('Offene Angaben: Verfahrensbeleg', {}, WAIT)).toBeVisible();
+  expect(within(slotSection('Risikoappetit')).getByLabelText('Inhalt')).toHaveValue(`Neuer Appetit ${SENTINEL}`);
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
+  const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;
+  expect(stored.details.riskFramework.treatmentProcedure?.evidenceIds).toEqual([]);
+  expect(stored.details.riskFramework.appetite?.content).toBe(`Neuer Appetit ${SENTINEL}`);
+  view.unmount();
+});
+
+it('zeigt nach einem Konflikt den aktuellen Rahmen neben der eigenen Eingabe', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Eigener Appetit ${SENTINEL}` } });
+  const current = (await readStore(store => store.listScopes()))[0];
+  const framework = current.items.find(hasRiskFramework)!.details.riskFramework;
+  await readStore(store => store.saveRiskFramework(current.scopeId, current.savedAt, frameworkInput(itemId, { ...framework, roles: storedSlot({ content: 'Rollen aus anderem Tab' }) })));
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  expect(await main().findByText(/^Der Anwendungsbereich wurde zwischenzeitlich geändert\./, {}, WAIT)).toHaveFocus();
+  const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
+  expect(await within(panel).findByText(/^Rollen aus anderem Tab/, {}, WAIT)).toBeVisible();
+  expect(within(panel).getByRole('button', { name: 'Als Vergleichsstand übernehmen' })).toBeEnabled();
+  expect(within(slotSection('Risikoappetit')).getByLabelText('Inhalt')).toHaveValue(`Eigener Appetit ${SENTINEL}`);
   view.unmount();
 });

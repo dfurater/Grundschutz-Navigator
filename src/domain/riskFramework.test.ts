@@ -120,6 +120,12 @@ describe('riskFrameworkMissing', () => {
     expect(riskFrameworkMissing({ ...complete(), appetite: slot({ source: { label: 'Richtlinie', version: 'v2' } }) })).toEqual([]);
     expect(isBareFileName('Richtlinie_v2.docx')).toBe(true);
     expect(isBareFileName('Siehe Richtlinie.pdf Kapitel 3')).toBe(false);
+    expect(isBareFileName('Risikomanagement Richtlinie.pdf')).toBe(true);
+    expect(isBareFileName('  Risikomanagement-Richtlinie (Entwurf).docx ')).toBe(true);
+    expect(riskFrameworkMissing({ ...complete(), appetite: slot({ content: 'Risikomanagement Richtlinie.pdf' }) })).toEqual(['riskFramework.appetite.content']);
+    expect(isBareFileName('Die Leitung bewertet Risiken jährlich nach Richtlinie v2.1.pdf')).toBe(false);
+    expect(isBareFileName('Bewertung nach Schadenshöhe und Eintrittshäufigkeit, festgelegt in der Richtlinie.pdf')).toBe(false);
+    expect(isBareFileName('DMS\\ISMS/Richtlinie.pdf')).toBe(true);
   });
 });
 
