@@ -127,6 +127,18 @@ describe('patchImplementedRequirement', () => {
     expect(Object.is(((readSspValue(source, ['control-implementation', 'props']) as Array<Record<string, unknown>>)[0])['gspp-test'], -0)).toBe(true);
   });
 
+  it.each<[string, unknown]>([['NaN', Number.NaN], ['undefined', undefined]])('weist einen Wert ohne JSON-Darstellung außerhalb des Datensatzes ab: %s', (_case, value) => {
+    const source = makeFullSsp();
+    const before = structuredClone(source);
+    const edit = (current: unknown, path: SspPath) => {
+      const next = setSspValue(current, [...path, 'remarks'], 'Neu');
+      (readSspValue(next, ['control-implementation']) as Record<string, unknown>).description = value;
+      return next;
+    };
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithComponents, edit))).toBe('SSP_REQUIREMENT_PATCH_OUTSIDE');
+    expect(source).toEqual(before);
+  });
+
   it('weist das Entfernen des letzten Datensatzes als Änderung außerhalb ab', () => {
     const source = makeFullSsp();
     expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, (current, path) =>
