@@ -5,7 +5,7 @@ import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { deriveScopeFoundations } from '@/domain/scopeFoundations';
-import { isSingletonCategory, type ScopeContextItem } from '@/domain/scopeItems';
+import { isSingletonCategory, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
@@ -14,7 +14,6 @@ import {
   EntryEvidence, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
-import { useEvidencePick } from '@/features/workspace/ScopeEvidence';
 import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
@@ -41,14 +40,15 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const { state } = useLocation();
   const from = verbuende?.find(row => row.verbundId === state?.fromVerbund && row.scopeId === scope.scopeId);
   const [edit, setEdit] = useState<Edit>();
+  const [pick, setPick] = useState<{ readonly itemId: string; readonly trigger: HTMLButtonElement }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (edit) return;
+    if (edit || pick) return;
     if (returnTo.current?.isConnected && !returnTo.current.disabled) returnTo.current.focus();
     else heading.current?.focus();
     returnTo.current = null;
-  }, [edit]);
+  }, [edit, pick]);
   const closeEditor = () => {
     returnTo.current = edit?.trigger ?? null;
     setEdit(undefined);
@@ -57,15 +57,18 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const stateOf = (category: EditableCategory) => states.find(row => row.category === category) ?? { category, status: 'missing', entries: [], missingSides: [] } as const;
   const openEditor = (category: EditableCategory) => (trigger: HTMLButtonElement, item?: ScopeContextItem) =>
     setEdit({ category, trigger, ...(item && isEditableItem(item) ? { item } : {}) });
-  const pick = useEvidencePick();
-  const [pickItem, setPickItem] = useState<ScopeContextItem>();
-  // Der gespeicherte Stand des Eintrags; ein inzwischen entfernter Eintrag schließt die Auswahl.
-  const picked = pick.picking && pickItem ? scope.items.find((row): row is ScopeContextItem => row.itemId === pickItem.itemId && row.category !== 'scope') : undefined;
+  // Die Belegauswahl gilt dem gespeicherten Stand des Eintrags; entfällt er, etwa durch einen Restore in einem anderen Tab, endet sie.
+  const picked = pick && scope.items.find((row): row is ScopeContextItem => uuidKey(row.itemId) === uuidKey(pick.itemId) && row.category !== 'scope');
+  if (pick && !picked) setPick(undefined);
+  const closePick = () => {
+    returnTo.current = pick?.trigger ?? null;
+    setPick(undefined);
+  };
 
   return <>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
-      {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={pick.close} onSaved={pick.close} />}
+      {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={closePick} onSaved={closePick} />}
       <div hidden={Boolean(edit) || Boolean(picked)} className="space-y-4">
         <header className="space-y-1">
           <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Gemeinsame Grundlagen</h1>
@@ -79,7 +82,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
         <div className="grid gap-4 desktop:grid-cols-2">
           <PolicyPanel scope={scope} state={stateOf('policy')} onEdit={openEditor('policy')} />
           <DocumentControlPanel scope={scope} state={stateOf('document-control')} onEdit={openEditor('document-control')}
-            onPick={(trigger, item) => { setPickItem(item); pick.open(trigger); }} />
+            onPick={(trigger, item) => setPick({ itemId: item.itemId, trigger })} />
         </div>
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />

@@ -36,10 +36,6 @@ function MissingRow({ missing }: Readonly<{ missing: readonly string[] }>) {
   return <Row term="Offene Angaben">{missing.map(path => foundationFieldLabel(path)).join(', ')}</Row>;
 }
 
-function located(findings: readonly EvidenceFinding[]): EvidenceFinding[] {
-  return findings.filter(finding => finding.kind !== 'orphan');
-}
-
 interface PanelProps {
   readonly scope: WorkspaceScope;
   readonly state: FoundationState;
@@ -55,23 +51,20 @@ function EditButton({ category, item, onEdit }: Readonly<{ category: PanelCatego
     onClick={event => onEdit(event.currentTarget, item)}>{item ? 'Bearbeiten' : 'Erfassen'}</Button>;
 }
 
-/** Panel „Leitlinie“: Status, Quelle und Stand, Zuständigkeit und Fundort; ein Fundort bleibt passiver Text. */
+/** Panel „Leitlinie“: Status, Quelle und Stand, Zuständigkeit und zugeordnete Belege mit Fundort; ein Fundort bleibt passiver Text. */
 export function PolicyPanel({ scope, state, onEdit }: PanelProps) {
   const entry = state.entries[0];
   const item = entry?.item;
-  const findings = located(useEvidenceFindings(scope, item));
+  const findings = useEvidenceFindings(scope, item);
   const source = scopeBoundarySourceText(item?.source);
   const responsibility = [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
-  const locators = findings.flatMap(finding => finding.kind !== 'orphan' && finding.evidence.target.kind === 'external' ? [finding.evidence.target.locator] : []);
   return <section aria-labelledby="panel-policy" className={`${FOUNDATION_PANEL} space-y-3`}>
     <h2 id="panel-policy" className="text-base font-semibold">{FOUNDATION_LABELS.policy}</h2>
     <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[11rem_1fr]">
       <StatusRow scope={scope} state={state} />
       {source && <Row term="Quelle und Stand">{source}</Row>}
       {responsibility && <Row term="Zuständigkeit">{responsibility}</Row>}
-      {locators.length > 0 && <Row term="Fundort">
-        {locators.map(locator => <span key={locator} className="block font-mono text-xs leading-5">{locator}</span>)}
-      </Row>}
+      <Findings item={item} findings={findings} />
       {entry && <MissingRow missing={entry.missing} />}
     </dl>
     <EditButton category="policy" item={item} onEdit={onEdit} />
@@ -79,20 +72,31 @@ export function PolicyPanel({ scope, state, onEdit }: PanelProps) {
 }
 
 function AssignedEvidence({ finding }: Readonly<{ finding: EvidenceFinding }>) {
-  if (finding.kind === 'orphan') return null;
+  if (finding.kind === 'orphan') return <Row term="Verwaiste Referenz"><span className="font-mono text-xs leading-5">{finding.evidenceId}</span></Row>;
   const { evidence } = finding;
   const target = evidence.target;
+  const resource = (finding.kind === 'local' || finding.kind === 'stale') ? finding.resource : undefined;
   return <>
     <Row term="Zugeordneter Beleg">
       {evidenceText(evidence)}
       {target.kind === 'local-document' && <> · <Stand stamp={target.stand} /></>}
       {finding.kind === 'unresolved' && ' · Belegziel nicht auflösbar'}
     </Row>
+    {target.kind === 'local-document' && target.resourceUuid !== undefined && <Row term="Ressource">
+      {resource ?? <span className="font-mono text-xs leading-5">{target.resourceUuid}</span>}
+    </Row>}
     {target.kind === 'external' && <Row term="Fundort"><span className="font-mono text-xs leading-5">{target.locator}</span></Row>}
     {finding.kind === 'stale' && finding.current && <Row term="Aktuelle Quelle">
       {finding.title ? `${finding.title} · ` : ''}<Stand stamp={finding.current} />
     </Row>}
   </>;
+}
+
+/** Alle zugeordneten Belege eines Eintrags, verwaiste Referenzen eingeschlossen; ohne Zuordnung „Beleg fehlt“. */
+function Findings({ item, findings }: Readonly<{ item?: ScopeContextItem; findings: readonly EvidenceFinding[] }>) {
+  if (!item) return null;
+  if (findings.length === 0) return <Row term="Zugeordneter Beleg">Beleg fehlt</Row>;
+  return findings.map(finding => <AssignedEvidence key={finding.kind === 'orphan' ? finding.evidenceId : finding.evidence.evidenceId} finding={finding} />);
 }
 
 /** Panel „Dokumentenlenkung“: Status, zugeordneter Beleg und aktuelle Quelle, Neuzuordnung über die Belegauswahl. */
@@ -103,13 +107,12 @@ export function DocumentControlPanel({ scope, state, onEdit, onPick }: PanelProp
   const { writable } = useWorkspace();
   const entry = state.entries[0];
   const item = entry?.item;
-  const findings = located(useEvidenceFindings(scope, item));
+  const findings = useEvidenceFindings(scope, item);
   return <section aria-labelledby="panel-document-control" className={`${FOUNDATION_PANEL} space-y-3`}>
     <h2 id="panel-document-control" className="text-base font-semibold">{FOUNDATION_LABELS['document-control']}</h2>
     <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[11rem_1fr]">
       <StatusRow scope={scope} state={state} />
-      {item && findings.length === 0 && <Row term="Zugeordneter Beleg">Beleg fehlt</Row>}
-      {findings.map(finding => <AssignedEvidence key={finding.kind === 'orphan' ? finding.evidenceId : finding.evidence.evidenceId} finding={finding} />)}
+      <Findings item={item} findings={findings} />
       {entry && <MissingRow missing={entry.missing} />}
     </dl>
     <div className="flex flex-wrap gap-2">

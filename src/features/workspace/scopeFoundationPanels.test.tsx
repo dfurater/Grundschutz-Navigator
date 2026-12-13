@@ -211,3 +211,17 @@ it.each(['WORKSPACE_SAVE_CONFLICT', 'WORKSPACE_STORAGE_FAILED'] as const)('behä
   await waitFor(() => expect(main().getByRole('button', { name: 'Leitlinie bearbeiten' })).toHaveFocus());
   expect(saveScopeItem).toHaveBeenCalledTimes(1);
 });
+
+it('zeigt im Panel jeden zugeordneten Beleg und verwaiste Referenzen auch bei Schreibsperre', async () => {
+  const orphan = ids(9);
+  const evidence = { evidenceId: ids(8), title: 'Leitlinie', sourceVersion: 'v1.3', recordedAt: '2026-11-14T00:00:00.000Z', target: { kind: 'external', locator: LOCATOR } } as const;
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, evidence: [evidence], items: [{ ...POLICY, evidenceIds: [evidence.evidenceId, orphan] }] }]),
+    schemaStatus: () => ok('newer'),
+  }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  const leitlinie = within(await main().findByRole('region', { name: 'Leitlinie' }));
+  expect(leitlinie.getByText('Nicht auflösbar')).toBeVisible();
+  expect(leitlinie.getByText('Leitlinie · v1.3')).toBeVisible();
+  expect(leitlinie.getByText(LOCATOR)).toBeVisible();
+  expect(leitlinie.getByText('Verwaiste Referenz').nextElementSibling).toHaveTextContent(orphan);
+});
