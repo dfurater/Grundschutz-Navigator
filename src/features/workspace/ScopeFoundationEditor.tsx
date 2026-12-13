@@ -90,9 +90,11 @@ function draftItem(category: EditableCategory, item: ScopeContextItem | undefine
     const value = form.get(field);
     return typeof value === 'string' ? normalizeText(value) : '';
   };
+  const purpose = read('purpose'); // Bedingte Felder folgen dem Anlass: Ein Anlasswechsel merkt den Entwurf vor dem Ausblenden.
+  const shown = (key: string) => category !== 'leadership-input' || key !== 'subjectTitle' || purpose === 'other';
   const details = {
-    ...Object.fromEntries(Object.keys(SCOPE_ITEM_DETAILS[category]).map(key => [key, read(key)]).filter(([, value]) => value)),
-    ...(process ? { process } : {}),
+    ...Object.fromEntries(Object.keys(SCOPE_ITEM_DETAILS[category]).filter(shown).map(key => [key, read(key)]).filter(([, value]) => value)),
+    ...(process && purpose === 'process-protection' ? { process } : {}),
   };
   const content = read('content');
   const label = read('sourceLabel');
@@ -129,25 +131,25 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
   // `stored`: der Eintrag im Vergleichsstand. Sein Prozessbezug übernimmt der Writer ohne Vergleichswerte; er rückt mit einer Vergleichsübernahme nach.
   const [comparison, setComparison] = useState({ base: opened.base, input: opened.input, stored: item as ScopeContextItem | undefined });
   const storedProcess = comparison.stored?.category === 'leadership-input' ? comparison.stored.details.process : undefined;
-  const [selection, setSelectionState] = useState<ProcessSelection | undefined>(() => {
+  const [selection, setSelection] = useState<ProcessSelection | undefined>(() => {
     if (!initialProcess) return undefined;
     const unchanged = storedProcess && processKey(storedProcess) === processKey(initialProcess);
     return { key: processKey(initialProcess), choice: unchanged ? { process: storedProcess } : { process: initialProcess, ...(opened.process ? { expected: opened.process } : {}) } };
   });
   // Das Formular merkt sich den Entwurf im selben Änderungsereignis, in dem die Wahl fällt; der State ist dann noch nicht nachgerückt.
   const selectionRef = useRef(selection);
-  const setSelection = (next: ProcessSelection | undefined) => { selectionRef.current = next; setSelectionState(next); };
+  const choose = (next: ProcessSelection | undefined) => { selectionRef.current = next; setSelection(next); };
   // Ausdrückliche Wahl: der Bezug des Vergleichsstands ohne Vergleichswerte, sonst die aktuelle Option mit ihren Stempeln zum Zeitpunkt der Wahl;
   // nur der nicht mehr gelistete bisherige Bezug behält die Vergleichswerte seines Entwurfs.
   const select = (key: string) => {
     const option = options.find(row => row.key === key);
-    if (storedProcess && processKey(storedProcess) === key) setSelection({ key, choice: { process: storedProcess } });
+    if (storedProcess && processKey(storedProcess) === key) choose({ key, choice: { process: storedProcess } });
     else if (option) {
       const expected = { savedAt: option.ssp.savedAt, verbundSavedAt: option.ssp.verbundSavedAt };
-      setSelection({ key, choice: { process: option.process, expected }, label: optionLabel(option) });
+      choose({ key, choice: { process: option.process, expected }, label: optionLabel(option) });
     } else if (initialProcess && processKey(initialProcess) === key) {
-      setSelection({ key, choice: { process: initialProcess, ...(opened.process ? { expected: opened.process } : {}) } });
-    } else if (key !== selectionRef.current?.key) setSelection(undefined);
+      choose({ key, choice: { process: initialProcess, ...(opened.process ? { expected: opened.process } : {}) } });
+    } else if (key !== selectionRef.current?.key) choose(undefined);
   };
   // Der Entscheidungsgegenstand überdauert einen Anlasswechsel, auch wenn sein Feld ausgeblendet und nicht mitgespeichert wird.
   const [subjectDraft, setSubjectDraft] = useState(() => opened.input?.category === 'leadership-input' ? opened.input.details.subjectTitle : undefined);
@@ -157,11 +159,8 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
     // Ohne Prozessfeld (anderer Anlass) oder nach verworfener Wahl trägt das Formular keinen Bezug.
     const current = selectionRef.current;
     const choice = current?.key === data.get('process') ? current.choice : undefined;
-    const draft = {
-      base: compared.base,
-      input: draftItem(category, compared.input, opened.itemId, data, choice?.process),
-      ...(choice?.expected ? { process: choice.expected } : {}),
-    };
+    const input = draftItem(category, compared.input, opened.itemId, data, choice?.process);
+    const draft = { base: compared.base, input, ...(choice?.expected && 'process' in input.details ? { process: choice.expected } : {}) };
     const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
     drafts.set(key, draft);
     foundationDrafts.set(scope.scopeId, drafts);
