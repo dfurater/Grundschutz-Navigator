@@ -7,7 +7,6 @@
     "module": "ESNext",
     "skipLibCheck": true,
 
-    /* Bundler mode */
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
@@ -15,26 +14,17 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Linting */
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
-    /* Die CI-Lane lädt src/domain über Nodes Typ-Stripping (GSPP-251):
-       nicht löschbare TS-Syntax würde sie brechen. */
     "erasableSyntaxOnly": true,
 
-    /* Paths */
     "paths": {
       "@/*": ["./src/*"]
     }
   },
   "include": ["src"],
-  /*
-   * Node-Tests (`*.node.test.ts`) laufen bewusst außerhalb des Browser-
-   * Typraums: Sie brauchen `node:fs`/`node:v8`, die App-Quellen ausdrücklich
-   * nicht. Sie werden von tsconfig.node.json geprüft.
-   */
   "exclude": ["src/**/*.node.test.ts"]
 }

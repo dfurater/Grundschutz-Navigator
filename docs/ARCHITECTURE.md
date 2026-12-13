@@ -1243,7 +1243,13 @@ Die Policy begrenzt Skripte, Datenabrufe und Schriften auf die ausgelieferte Anw
 
 Das Build-Skript `scripts/startPageStyles.mjs` versieht ausschließlich `dist/index.html` mit Inline-CSS für die Klassen des vorgerenderten HTML und stößt den Abruf des vollständigen App-Stylesheets per Preload an. `public/start-page.js` bindet das vollständige Stylesheet ein und startet nach dessen `load`-Ereignis das von Vite unter der Deployment-Basis erzeugte App-Modul. Bei fehlendem JavaScript oder einem fehlgeschlagenen CSS-Abruf bleibt die vorgerenderte Startseite mit ihrem Inline-CSS sichtbar. Bei einem CSS-Ladefehler bietet `public/start-page.js` unter der Einleitung den Link „Erneut laden“ an, der das aktuelle Dokument neu lädt. Routen-Einstiege und `404.html` laden das vollständige Stylesheet als reguläres Stylesheet im HTML-Kopf. Der Einleitungsabsatz verwendet die Versalhöhe von Inter Regular auch für die Ersatzschrift. Beim Vorrendern initialisiert `CatalogProvider` den Katalogzustand ohne laufenden Datenabruf. Ein leerer Platzhalter reserviert die Ladefläche in `HomePage`. Im Browser zeigen Startseite und Seitenleiste ihren jeweiligen Ladestatus während des Katalogabrufs.
 
-## Import-Alias
+## TypeScript-Konfiguration und Import-Alias
+
+`tsconfig.json` referenziert `tsconfig.app.json` und `tsconfig.node.json`. Alle drei Dateien sind striktes JSON ohne Kommentare, weil die JSON-Analyse von SonarQube Kommentare in JSON-Dateien nicht parsen kann.
+
+`tsconfig.app.json` prüft den Browser-Typraum unter `src/` ohne Node-Typen und schließt die Node-Tests (`src/**/*.node.test.ts`) aus. Diese Tests brauchen Node-Module wie `node:fs` und `node:v8` und werden von `tsconfig.node.json` geprüft, zusammen mit `vite.config.ts` und `vitest.browser.config.ts` und mit `types: ["node"]`.
+
+Beide referenzierten Konfigurationen setzen `erasableSyntaxOnly`. TypeScript meldet damit jede Syntax als Fehler, die sich nicht durch bloßes Entfernen der Typen in JavaScript überführen lässt. Die CI-Lane `scripts/verify-upstream-oscal.mjs` und der Build-Helfer `scripts/seoRouteEntries.ts` laden TypeScript-Module aus `src/` über die Node-Brücke `scripts/oscal-domain-bridge.mjs` und Nodes eingebautes Typ-Stripping; solche Syntax würde dort zur Laufzeit scheitern.
 
 Das Projekt verwendet den `@/` Alias für projektinterne Importe:
 
@@ -1252,7 +1258,7 @@ import type { Control } from '@/domain/models';
 import { parseCatalog } from '@/adapters/oscalAdapter';
 ```
 
-Konfiguriert in `tsconfig.app.json` (`compilerOptions.paths`) und `vite.config.ts` (`resolve.alias`).
+Konfiguriert in `tsconfig.app.json` und `tsconfig.node.json` (`compilerOptions.paths`), in `vite.config.ts` (`resolve.alias`) und für Node-Skripte in `scripts/oscal-domain-bridge.mjs`.
 
 ## Umgebungsvariablen
 
