@@ -423,7 +423,8 @@ describe('CatalogScopePath', () => {
   it('öffnet einen per Escape geschlossenen Tooltip der fokussierten Zeile nicht wieder, wenn der Zeiger sie verlässt', () => {
     vi.useFakeTimers();
     try {
-      const row = openScopeByKeyboard().getByRole('button', { name: /^Strukturmodellierung/ });
+      const list = openScopeByKeyboard('/katalog/gspp/STM', WITH_GC_DESCRIPTION);
+      const row = list.getByRole('button', { name: /^Strukturmodellierung/ });
       fireEvent.pointerEnter(row, { pointerType: 'mouse' });
       act(() => vi.advanceTimersByTime(300));
       fireEvent.keyDown(row, { key: 'Escape' });
@@ -433,6 +434,14 @@ describe('CatalogScopePath', () => {
       act(() => vi.advanceTimersByTime(300));
       expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
       expect(row).toHaveFocus();
+
+      // Das Überfahren einer anderen Zeile hebt das Escape der fokussierten Zeile nicht auf.
+      const gc = list.getByRole('link', { name: /^Governance und Compliance/ });
+      fireEvent.pointerEnter(gc, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+      fireEvent.pointerLeave(gc, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

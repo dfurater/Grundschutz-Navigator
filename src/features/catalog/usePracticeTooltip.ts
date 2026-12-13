@@ -102,7 +102,8 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
   };
   const show = (id: string, delay: number) => {
     clearTimer();
-    dismissedId.current = null;
+    // Nur neuer Fokus oder Überfahren der geschlossenen Zeile selbst hebt ihr Escape auf.
+    if (dismissedId.current === id) dismissedId.current = null;
     // Kein Vergleich mit `practiceId`: Ein Blur derselben Runde hat ihn womöglich schon geleert.
     if (delay === 0) setPracticeId(id);
     else timer.current = setTimeout(() => setPracticeId(id), delay);
