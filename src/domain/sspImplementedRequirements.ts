@@ -1,0 +1,81 @@
+// =============================================================================
+// Gemeinsamer Schreibpfad für Umsetzungsaussagen eines SSP (GSPP-611)
+//
+// Ein `implemented-requirement` wird über seine `uuid` adressiert, nie über
+// einen gespeicherten Listenindex. Die Änderung läuft über die Patch-Primitive
+// aus `sspAuthoring.ts` auf einem Pfad unterhalb dieses Datensatzes. Danach
+// prüft der Schreibpfad, dass außerhalb des Datensatzes nichts verändert wurde
+// und seine Identität (`uuid`, `control-id`) unverändert ist; sonst wird die
+// Änderung abgewiesen und die Quelle bleibt. Referenzen werden nicht
+// aufgelöst oder repariert: Eine unauflösbare `role-id`, `party-uuid` oder
+// `component-uuid` bleibt stehen und erscheint weiter als Diagnose des
+// Read-Models (`oscalSspAdapter.ts`).
+// =============================================================================
+
+import { uuidKey } from '@/adapters/oscalSspReaders';
+import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
+import { readSspValue, SspPatchError, type SspPath } from '@/domain/sspAuthoring';
+
+/** Pfad der Umsetzungsaussagen unterhalb von `system-security-plan`. */
+export const SSP_IMPLEMENTED_REQUIREMENTS_PATH = ['control-implementation', 'implemented-requirements'] as const;
+
+/** Identitätsfelder eines `implemented-requirement`; der Schreibpfad ändert sie nie. */
+const IDENTITY_FIELDS = ['uuid', 'control-id'] as const;
+
+/**
+ * Pfad des `implemented-requirement` mit dieser `uuid` (Vergleich über
+ * `uuidKey()`). Kein Treffer meldet `SSP_ITEM_NOT_FOUND`, mehr als einer
+ * `SSP_REQUIREMENT_AMBIGUOUS`: Ein mehrdeutiges Ziel wird nicht geraten.
+ */
+export function implementedRequirementPath(source: unknown, requirementUuid: string): SspPath {
+  const key = uuidKey(requirementUuid);
+  const matches = readArray(readSspValue(source, SSP_IMPLEMENTED_REQUIREMENTS_PATH)).flatMap((item, index) => {
+    const uuid = isJsonObject(item) ? readString(item.uuid) : undefined;
+    return uuid !== undefined && uuidKey(uuid) === key ? [index] : [];
+  });
+  if (matches.length === 0) throw new SspPatchError('SSP_ITEM_NOT_FOUND');
+  if (matches.length > 1) throw new SspPatchError('SSP_REQUIREMENT_AMBIGUOUS');
+  return [...SSP_IMPLEMENTED_REQUIREMENTS_PATH, matches[0]];
+}
+
+function requirementAt(source: unknown, path: SspPath): JsonObject | undefined {
+  const item = readSspValue(source, path);
+  return isJsonObject(item) ? item : undefined;
+}
+
+/** Die Quelle mit `replacement` an der Stelle des Datensatzes; dient nur dem Vergleich. */
+function withRequirement(source: unknown, path: SspPath, replacement: JsonObject): string {
+  const copy = structuredClone(source);
+  const list = readSspValue(copy, path.slice(0, -1));
+  if (!Array.isArray(list)) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
+  list[path.at(-1) as number] = replacement;
+  return JSON.stringify(copy);
+}
+
+/**
+ * Wendet `edit` auf genau ein `implemented-requirement` an. `edit` erhält die
+ * Quelle und den Pfad des Datensatzes und liefert die geänderte Quelle,
+ * üblicherweise über `setSspValue`, `addSspItem`, `removeSspItem` oder
+ * `moveSspItem` mit einem Pfad unterhalb dieses Pfads.
+ *
+ * Abgewiesen mit `SspPatchError` (die Quelle bleibt unverändert):
+ * - `SSP_ITEM_NOT_FOUND` / `SSP_REQUIREMENT_AMBIGUOUS`: kein eindeutiges Ziel;
+ * - `SSP_REQUIREMENT_IDENTITY`: `uuid` oder `control-id` des Datensatzes geändert;
+ * - `SSP_REQUIREMENT_PATCH_OUTSIDE`: Änderung außerhalb des Datensatzes, etwa an
+ *   Nachbardatensätzen, `metadata` oder der Reihenfolge der Liste.
+ */
+export function patchImplementedRequirement(
+  source: unknown,
+  requirementUuid: string,
+  edit: (source: unknown, requirementPath: SspPath) => unknown,
+): unknown {
+  const path = implementedRequirementPath(source, requirementUuid);
+  const before = requirementAt(source, path)!;
+  const next = edit(source, path);
+  const after = requirementAt(next, path);
+  if (!after) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
+  if (IDENTITY_FIELDS.some((field) => after[field] !== before[field])) throw new SspPatchError('SSP_REQUIREMENT_IDENTITY');
+  // Außerhalb des Datensatzes muss die Quelle Wert für Wert und in derselben Reihenfolge gleich bleiben.
+  if (withRequirement(next, path, before) !== JSON.stringify(source)) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
+  return next;
+}
