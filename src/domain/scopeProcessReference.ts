@@ -37,6 +37,12 @@ export interface ScopeProcessOption {
   readonly process: ScopeItemProcess;
   readonly ssp: ScopeProcessSsp;
   readonly entry: ScopeProcessEntry;
+  /**
+   * Stabiles Unterscheidungsmerkmal, nur wenn eine weitere Option dieselbe Anzeige aus Verbund, SSP und Prozesstitel hat: der kürzeste eindeutige
+   * Anfang der Prozess-UUID (mindestens acht Zeichen),
+   * bei gleicher Prozess-UUID zusätzlich die SSP-ID, bei gleicher SSP-ID zusätzlich die Verbund-ID.
+   */
+  readonly marker?: string;
 }
 
 /** Schlüssel einer Prozessadresse aus den exakten gespeicherten Schlüsseln; schreibungsverschiedene Dokumente bleiben getrennt. */
@@ -75,7 +81,7 @@ export function resolveScopeProcess(process: ScopeItemProcess, ssps: readonly Sc
  */
 export function scopeProcessOptions(ssps: readonly ScopeProcessSsp[]): readonly ScopeProcessOption[] {
   const text = (value: string | undefined) => value ?? '';
-  return ssps.filter(ssp => !sharedRoot(ssp, ssps))
+  const options = ssps.filter(ssp => !sharedRoot(ssp, ssps))
     .flatMap(ssp => ssp.processes.filter(entry => processMatches(ssp, entry.uuid).length === 1).map(entry => {
       const process = { verbundId: ssp.verbundId, sspLocalId: ssp.localId, processUuid: entry.uuid };
       return { key: processKey(process), process, ssp, entry };
@@ -84,4 +90,38 @@ export function scopeProcessOptions(ssps: readonly ScopeProcessSsp[]): readonly 
       || text(a.ssp.title).localeCompare(text(b.ssp.title), 'de')
       || text(a.entry.title).localeCompare(text(b.entry.title), 'de')
       || a.key.localeCompare(b.key));
+  return withMarkers(options);
+}
+
+/** Anzeigetext ohne Merkmal; fehlende Titel zählen mit ihrem angezeigten Ersatztext. */
+function shownText(option: ScopeProcessOption): string {
+  return [option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel'].join('\u0000');
+}
+
+function distinct(values: readonly string[]): boolean {
+  return new Set(values).size === values.length;
+}
+
+/** Kürzester eindeutiger Anfang der UUID innerhalb der Gruppe, mindestens acht Zeichen; sonst die vollständige UUID. */
+function shortUuid(uuid: string, group: readonly string[]): string {
+  const others = group.filter(value => value !== uuidKey(uuid));
+  for (let length = 8; length < uuid.length; length++) {
+    const prefix = uuidKey(uuid).slice(0, length);
+    if (!prefix.endsWith('-') && others.every(value => !value.startsWith(prefix))) return `${uuid.slice(0, length)}…`;
+  }
+  return uuid;
+}
+
+function withMarkers(options: readonly ScopeProcessOption[]): readonly ScopeProcessOption[] {
+  return options.map(option => {
+    const group = options.filter(row => shownText(row) === shownText(option));
+    if (group.length < 2) return option;
+    const byProcess = (row: ScopeProcessOption) => uuidKey(row.entry.uuid);
+    const parts = [`Prozess-UUID ${shortUuid(option.entry.uuid, group.map(byProcess))}`];
+    if (!distinct(group.map(byProcess))) {
+      parts.push(`SSP-ID ${option.ssp.localId}`);
+      if (!distinct(group.map(row => `${byProcess(row)}/${row.ssp.localId}`))) parts.push(`Verbund-ID ${option.ssp.verbundId}`);
+    }
+    return { ...option, marker: parts.join(' · ') };
+  });
 }
