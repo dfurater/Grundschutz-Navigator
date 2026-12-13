@@ -175,3 +175,15 @@ it('behält beim Speichern der Slots die gespeicherten Eintragsfelder außerhalb
   })));
   expect(frameworkOf(changed)).toMatchObject(entry);
 });
+
+it('behält beim Speichern der Slots die übrigen gespeicherten Detailfelder', async () => {
+  const store = await open();
+  const created = value(await store.createScope('Bereich'));
+  const itemId = crypto.randomUUID();
+  const base = frameworkItem(itemId, emptyRiskFramework());
+  const extra = { request: 'Anforderung der Leitung', constraints: 'Budgetrahmen', validity: 'bis Widerruf' };
+  const scope = value(await store.saveRiskFramework(created.scopeId, created.savedAt, { ...base, details: { ...base.details, ...extra } } as ScopeContextItem));
+  expect(frameworkOf(scope).details).toMatchObject(extra);
+  const saved = value(await store.saveRiskFramework(scope.scopeId, scope.savedAt, frameworkItem(itemId, { ...emptyRiskFramework(), appetite: slot() })));
+  expect(frameworkOf(saved).details).toMatchObject({ ...extra, riskFramework: { appetite: slot() } });
+});

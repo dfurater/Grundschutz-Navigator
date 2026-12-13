@@ -413,13 +413,17 @@ export class WorkspaceStore {
       if (current && !hasRiskFramework(current)) reject('WORKSPACE_SCOPE_INVALID');
       const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(uuidKey)));
       if (!current && scope.items.some(row => hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)))) reject('WORKSPACE_RISK_FRAMEWORK_EXISTS');
-      // Der Rahmen-Writer ändert nur die Slots; Eintragsfelder außerhalb von `details` bleiben die gespeicherten.
+      // Der Rahmen-Writer ändert nur die Slots; alle übrigen Eintragsfelder bleiben die gespeicherten.
       const kept = current ? pickEntryFields(current) : pickEntryFields(normalized);
       const item = {
         ...withoutEntryFields(normalized),
         ...kept,
         itemId: current?.itemId ?? normalized.itemId,
-        details: { ...normalized.details, purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT },
+        // Nur die Slots kommen aus der Eingabe; übrige Detailfelder eines bestehenden Rahmens bleiben die gespeicherten.
+        details: {
+          ...(current?.category === 'leadership-input' ? current.details : normalized.details),
+          riskFramework: normalized.details.riskFramework, purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT,
+        },
         evidenceIds: current?.evidenceIds ?? [],
         conflictsWith: current?.conflictsWith ?? [],
         supersedes: current?.supersedes ?? [],
