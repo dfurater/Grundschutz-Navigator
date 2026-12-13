@@ -65,11 +65,13 @@ export function ItemStateChip({ findings, missing }: Readonly<{ findings: readon
   return <EvidenceStateChip label={evidenceLabel(findings, missing)} />;
 }
 
-function evidenceText(evidence: ScopeEvidence): string {
+/** Titel und erklärter Quellenstand eines Belegs. */
+export function evidenceText(evidence: ScopeEvidence): string {
   return scopeBoundarySourceText({ label: evidence.title, ...(evidence.sourceVersion ? { version: evidence.sourceVersion } : {}), ...(evidence.issuedAt ? { issuedAt: evidence.issuedAt } : {}) });
 }
 
-function Stand({ stamp }: Readonly<{ stamp: DocumentStamp }>) {
+/** Wurzeltyp, Version und Änderungsstand eines lokalen Dokuments. */
+export function Stand({ stamp }: Readonly<{ stamp: DocumentStamp }>) {
   return <><RootAndVersion stamp={stamp} /> · {standText(stamp.lastModified)}</>;
 }
 

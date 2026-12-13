@@ -5,7 +5,7 @@ import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { deriveScopeFoundations } from '@/domain/scopeFoundations';
-import type { ScopeContextItem } from '@/domain/scopeItems';
+import { isSingletonCategory, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
@@ -13,6 +13,9 @@ import {
 import {
   EntryEvidence, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
+import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
+import { useEvidencePick } from '@/features/workspace/ScopeEvidence';
+import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { WorkspaceStatePage } from '@/features/workspace/WorkspaceStatePage';
@@ -51,11 +54,19 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
     setEdit(undefined);
   };
   const states = deriveScopeFoundations(scope.items);
+  const stateOf = (category: EditableCategory) => states.find(row => row.category === category) ?? { category, status: 'missing', entries: [], missingSides: [] } as const;
+  const openEditor = (category: EditableCategory) => (trigger: HTMLButtonElement, item?: ScopeContextItem) =>
+    setEdit({ category, trigger, ...(item && isEditableItem(item) ? { item } : {}) });
+  const pick = useEvidencePick();
+  const [pickItem, setPickItem] = useState<ScopeContextItem>();
+  // Der gespeicherte Stand des Eintrags; ein inzwischen entfernter Eintrag schließt die Auswahl.
+  const picked = pick.picking && pickItem ? scope.items.find((row): row is ScopeContextItem => row.itemId === pickItem.itemId && row.category !== 'scope') : undefined;
 
   return <>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
-      <div hidden={Boolean(edit)} className="space-y-4">
+      {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={pick.close} onSaved={pick.close} />}
+      <div hidden={Boolean(edit) || Boolean(picked)} className="space-y-4">
         <header className="space-y-1">
           <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Gemeinsame Grundlagen</h1>
           <p className="text-sm wrap-anywhere text-[var(--color-text-secondary)]">{scope.name}</p>
@@ -64,19 +75,27 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
             <span aria-hidden="true">‹</span> {from ? <>Zurück zu <span className="wrap-anywhere">{from.name}</span></> : 'Zurück zum Anwendungsbereich'}
           </Link>
         </header>
-        {!edit && <WorkspaceNotices />}
+        {!edit && !picked && <WorkspaceNotices />}
+        <div className="grid gap-4 desktop:grid-cols-2">
+          <PolicyPanel scope={scope} state={stateOf('policy')} onEdit={openEditor('policy')} />
+          <DocumentControlPanel scope={scope} state={stateOf('document-control')} onEdit={openEditor('document-control')}
+            onPick={(trigger, item) => { setPickItem(item); pick.open(trigger); }} />
+        </div>
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />
           <ul className="divide-y divide-[var(--color-border-subtle)] text-sm">
             {states.map(categoryState => {
               const { category, entries } = categoryState;
               const label = FOUNDATION_LABELS[category];
+              const listed = isEditable(category) && !hasPanel(category);
+              // Bei einer Singleton-Kategorie bietet die Ansicht neben dem aktiven Eintrag keinen zweiten an.
+              const addable = writable && listed && !(isSingletonCategory(category) && entries.length > 0);
               return <li key={category} className="grid gap-2 py-3 sm:grid-cols-[11rem_1fr] sm:gap-x-5">
                 <h3 className="font-semibold">{label}</h3>
                 <div className="min-w-0 space-y-2">
-                  <FoundationSummary scope={scope} state={categoryState} showFields={!isEditable(category)} />
+                  <FoundationSummary scope={scope} state={categoryState} showFields={!listed} showSources={hasPanel(category)} />
                   {!isEditable(category) && entries.map(({ item }) => <EntryEvidence key={item.itemId} scope={scope} item={item} />)}
-                  {isEditable(category) && <>
+                  {listed && <>
                     {entries.length > 0 && <ul className="divide-y divide-[var(--color-border-subtle)]">
                       {entries.map(({ item, missing }, index) => isEditableItem(item) && (
                         <li key={item.itemId} className="flex flex-wrap items-start justify-between gap-2 py-2">
@@ -86,7 +105,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                         </li>
                       ))}
                     </ul>}
-                    {writable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag hinzufügen`}
+                    {addable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag hinzufügen`}
                       onClick={event => setEdit({ category, trigger: event.currentTarget })}>Hinzufügen</Button>}
                   </>}
                 </div>

@@ -1,0 +1,213 @@
+import 'fake-indexeddb/auto';
+import { fireEvent, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
+import type { ScopeContextItem } from '@/domain/scopeItems';
+import type { WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
+import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixtures';
+import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
+import { main, openPick } from '@/test/evidencePickFixture';
+import { renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
+import { readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
+
+vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/reviewTrailFixtures')).importGateMock());
+vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTrailFixtures')).reviewTrailWorkMock());
+vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
+
+afterEach(async () => { await resetWorkspace(); });
+
+const LOCATOR = 'DMS / ISMS / Leitlinie / v1.3';
+const ids = (n: number) => `01234567-${String(n).padStart(4, '0')}-4000-8000-0123456789ab`;
+const common = {
+  source: { label: 'Informationssicherheitsleitlinie', version: 'v1.3', issuedAt: '2026-09-15' },
+  responsibility: { role: 'ISB', party: 'Sicherheitsorganisation' },
+  evidenceIds: [], conflictsWith: [], supersedes: [],
+} as const;
+const POLICY = {
+  ...common, itemId: ids(1), category: 'policy',
+  details: { objectives: 'Ziele', strategy: 'Strategie', securityOrganization: 'Organisation', managementCommitment: 'Verpflichtung', communication: 'Intranet' },
+} satisfies ScopeContextItem;
+const ROLE = {
+  ...common, itemId: ids(2), category: 'roles',
+  details: { role: 'ISB', duties: 'Aufgaben', authority: 'Befugnisse', qualification: 'Zertifikat', substitution: 'Stellvertretung', conflictHandling: 'Trennung', interfaces: 'IT-Betrieb' },
+} satisfies ScopeContextItem;
+const COMMUNICATION = {
+  ...common, itemId: ids(3), category: 'communication',
+  details: { who: 'ISB', when: 'Quartal', withWhom: 'Leitung', channel: 'Bericht', securityProjectInvolvement: 'Projektstart' },
+} satisfies ScopeContextItem;
+const DOCUMENT_CONTROL = {
+  ...common, itemId: ids(4), category: 'document-control',
+  details: { ownership: 'ISB', classification: 'intern', versioning: 'SemVer', publication: 'Intranet', storage: 'DMS', retentionAndDisposal: '10 Jahre' },
+} satisfies ScopeContextItem;
+
+const panel = (name: string) => within(main().getByRole('region', { name }));
+const change = (label: string, value: string) => fireEvent.change(main().getByLabelText(label), { target: { value } });
+const done = <T,>(value: T): WorkspaceResult<T> => ({ ok: true, value });
+
+it('erfasst die Leitlinie mit externem Fundort, zeigt sie im Panel ohne Leitungsfreigabe und erhält sie nach Reload', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const network = vi.spyOn(globalThis, 'fetch');
+  const first = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const erfassen = await main().findByRole('button', { name: 'Leitlinie erfassen' });
+  expect(panel('Leitlinie').getByText('Fehlt')).toBeVisible();
+  await waitFor(() => expect(erfassen).toBeEnabled());
+  fireEvent.click(erfassen);
+  expect(main().getByRole('heading', { name: 'Leitlinie erfassen' })).toHaveFocus();
+  change('Ziele', 'Verfügbarkeit des Netzbetriebs');
+  change('Strategie', 'Grundschutz++');
+  change('Sicherheitsorganisation', 'ISB mit Stab');
+  change('Verpflichtung der Leitung', 'Geschäftsführung trägt die Leitlinie');
+  change('Bekanntgabe', 'Intranet und Unterweisung');
+  change('Quelle', 'Informationssicherheitsleitlinie v1.3');
+  change('Datum', '2026-09-15');
+  change('Rolle', 'ISB');
+  change('Zuständige Stelle', 'Sicherheitsorganisation');
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(main().getByRole('button', { name: 'Leitlinie bearbeiten' })).toHaveFocus());
+
+  fireEvent.click(main().getByRole('button', { name: 'Leitlinie bearbeiten' }));
+  const pick = await openPick('Leitlinie: Beleg zuordnen…');
+  fireEvent.click(pick.getByRole('radio', { name: 'Fundort als Text erfassen' }));
+  fireEvent.change(pick.getByLabelText('Titel'), { target: { value: 'Leitlinie' } });
+  fireEvent.change(pick.getByLabelText('Fundort'), { target: { value: LOCATOR } });
+  fireEvent.change(pick.getByLabelText('Version'), { target: { value: 'v1.3' } });
+  fireEvent.click(pick.getByRole('button', { name: 'Beleg zuordnen' }));
+  await waitFor(() => expect(main().getByRole('button', { name: 'Leitlinie: Beleg zuordnen…' })).toHaveFocus());
+  fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
+
+  const expectPanel = async () => {
+    const policy = within(await main().findByRole('region', { name: 'Leitlinie' }));
+    expect(await policy.findByText('Extern referenziert')).toBeVisible();
+    expect(policy.getByText('Informationssicherheitsleitlinie v1.3 · 15.09.2026')).toBeVisible();
+    expect(policy.getByText('ISB · Sicherheitsorganisation')).toBeVisible();
+    expect(policy.getByText(LOCATOR).closest('a')).toBeNull();
+    expect(main().queryByText(/Leitungsfreigabe|Freigabe/)).toBeNull();
+  };
+  await expectPanel();
+  first.unmount();
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await expectPanel();
+  expect(main().queryByRole('button', { name: 'Leitlinie erfassen' })).toBeNull();
+  expect(network).not.toHaveBeenCalled();
+});
+
+it('nennt fehlende Felder der Leitlinie und bewertet mehrere Rollenzeilen einzeln', async () => {
+  const policy = { ...POLICY, details: { ...POLICY.details, managementCommitment: undefined } } as ScopeContextItem;
+  const open = { ...ROLE, itemId: ids(5), details: { ...ROLE.details, role: 'Datenschutz', substitution: undefined } } as ScopeContextItem;
+  renderWorkspaceWithPort(fakePort({ listScopes: () => ok([{ ...SCOPE, items: [policy, ROLE, open] }]) }), buildScopeFoundationsUrl(SCOPE.scopeId));
+
+  const leitlinie = within(await main().findByRole('region', { name: 'Leitlinie' }));
+  expect(leitlinie.getByText('Offen')).toBeVisible();
+  expect(leitlinie.getByText('Verpflichtung der Leitung')).toBeVisible();
+  const list = within(main().getByRole('region', { name: /Alle Voraussetzungen/ }));
+  expect(list.getByText('Fehlt: Verpflichtung der Leitung')).toBeVisible();
+  const rows = list.getAllByRole('button', { name: /^Rollen: Eintrag \d bearbeiten$/ }).map(button => within(button.closest('li')!));
+  expect(rows).toHaveLength(2);
+  expect(rows[0].getByText('Erfasst')).toBeVisible();
+  expect(rows[0].queryByText(/Offene Angaben/)).toBeNull();
+  expect(rows[1].getByText('Offen')).toBeVisible();
+  expect(rows[1].getByText('Offene Angaben: Vertretung')).toBeVisible();
+  expect(list.getByRole('button', { name: 'Rollen: Eintrag hinzufügen' })).toBeVisible();
+});
+
+it('bietet bei vorhandener Leitlinie, Kommunikation und Dokumentenlenkung keinen zweiten Eintrag an und zählt vier Kategorien', async () => {
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [POLICY, ROLE, COMMUNICATION, DOCUMENT_CONTROL] }]),
+  }), buildScopeUrl(SCOPE.scopeId));
+  const card = within(await main().findByRole('region', { name: 'Gemeinsame Grundlagen' }));
+  expect(card.getByText('4 von 8 erfasst')).toBeVisible();
+  fireEvent.click(card.getByRole('link', { name: 'Grundlagen öffnen' }));
+
+  await main().findByRole('region', { name: 'Leitlinie' });
+  expect(main().getByText('4 von 8 erfasst')).toBeVisible();
+  for (const name of ['Leitlinie erfassen', 'Dokumentenlenkung erfassen', 'Kommunikation: Eintrag hinzufügen']) {
+    expect(main().queryByRole('button', { name })).toBeNull();
+  }
+  expect(main().getByRole('button', { name: 'Leitlinie bearbeiten' })).toBeVisible();
+  expect(main().getByRole('button', { name: 'Kommunikation: Eintrag 1 bearbeiten' })).toBeVisible();
+  expect(main().queryByText(/Leitungsfreigabe/)).toBeNull();
+});
+
+it('meldet einen abgelehnten Schreibversuch ohne Inhalte und behält die Eingabe', async () => {
+  const saveScopeItem = vi.fn(() => fail('WORKSPACE_SCOPE_INVALID'));
+  renderWorkspaceWithPort(fakePort({ listScopes: () => ok([SCOPE]), saveScopeItem }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  const add = await main().findByRole('button', { name: 'Kommunikation: Eintrag hinzufügen' });
+  await waitFor(() => expect(add).toBeEnabled());
+  fireEvent.click(add);
+  change('Wer', 'GEHEIM-WER');
+  change('Kanal', 'Rundschreiben');
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  const alert = await main().findByText('Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.');
+  expect(alert).toHaveAttribute('role', 'alert');
+  expect(alert).toHaveFocus();
+  expect(alert).not.toHaveTextContent('GEHEIM');
+  expect(main().getByLabelText('Wer')).toHaveValue('GEHEIM-WER');
+  expect(saveScopeItem).toHaveBeenCalledTimes(1);
+});
+
+it('zeigt die Dokumentenlenkung nach Änderung des Belegdokuments als überholt und öffnet die Belegauswahl', async () => {
+  const profile = (title: string, lastModified: string, version: string) => {
+    const source = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const metadata = (source.profile as { metadata: Record<string, unknown> }).metadata;
+    Object.assign(metadata, { title, version, 'last-modified': lastModified });
+    return { source, context: { trustClass: 'class-2-local-user' as const }, rootType: 'profile' as const, oscalVersion: '1.2.2' as const };
+  };
+  const seeded = await readStore(async store => {
+    const created = await store.createScope('Netzbetrieb');
+    if (!created.ok) return created;
+    const verbund = await store.createVerbund('VA', created.value);
+    if (!verbund.ok) return verbund;
+    const document = await store.addDocument(verbund.value.verbundId, profile('Verfahren', '2026-03-01T10:00:00Z', 'v1'));
+    if (!document.ok) return document;
+    const listed = await store.listScopes();
+    if (!listed.ok) return listed;
+    const scope = listed.value.find(row => row.scopeId === created.value.scopeId)!;
+    const saved = await store.saveScopeItem(scope.scopeId, scope.savedAt, DOCUMENT_CONTROL);
+    if (!saved.ok) return saved;
+    const candidates = await store.listEvidenceCandidates(scope.scopeId);
+    if (!candidates.ok) return candidates;
+    const target = candidates.value.find(row => row.localId === document.value.localId)!;
+    const assigned = await store.addScopeEvidence(scope.scopeId, { savedAt: saved.value.savedAt, target: { savedAt: target.savedAt, verbundSavedAt: target.verbundSavedAt } },
+      DOCUMENT_CONTROL.itemId, { title: 'Verfahren', sourceVersion: 'v1', target: { kind: 'local-document', localId: document.value.localId } });
+    return assigned.ok ? done<{ scope: WorkspaceScope; document: typeof document.value }>({ scope: assigned.value, document: document.value }) : assigned;
+  });
+  await readStore(store => store.saveDocument(seeded.document.localId, seeded.document.savedAt, null, profile('Verfahren', '2026-10-20T10:00:00Z', 'v2')));
+
+  renderWorkspaceArea(buildScopeFoundationsUrl(seeded.scope.scopeId));
+  const lenkung = within(await main().findByRole('region', { name: 'Dokumentenlenkung' }));
+  expect(await lenkung.findByText('Überholt')).toBeVisible();
+  expect(lenkung.getByText('Zugeordneter Beleg').nextElementSibling).toHaveTextContent(/Verfahren · v1 · profile · Version v1 · Stand/);
+  expect(lenkung.getByText('Aktuelle Quelle').nextElementSibling).toHaveTextContent(/Verfahren · profile · Version v2 · Stand/);
+  const trigger = lenkung.getByRole('button', { name: 'Beleg neu zuordnen…' });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  const pick = await openPick('Beleg neu zuordnen…');
+  expect(await pick.findByText('VA')).toBeVisible();
+  fireEvent.click(pick.getByRole('button', { name: 'Abbrechen' }));
+  await waitFor(() => expect(main().getByRole('button', { name: 'Beleg neu zuordnen…' })).toHaveFocus());
+});
+
+it('zeigt die Panels bei Schreibsperre lesbar ohne Bearbeitung', async () => {
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [POLICY, DOCUMENT_CONTROL] }]),
+    schemaStatus: () => ok('newer'),
+  }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  const leitlinie = within(await main().findByRole('region', { name: 'Leitlinie' }));
+  expect(leitlinie.getByText('Informationssicherheitsleitlinie · v1.3 · 15.09.2026')).toBeVisible();
+  expect(panel('Dokumentenlenkung').getByText('Beleg fehlt')).toBeVisible();
+  expect(main().queryByRole('button', { name: /bearbeiten|erfassen|zuordnen|hinzufügen/i })).toBeNull();
+});
+
+it.each(['WORKSPACE_SAVE_CONFLICT', 'WORKSPACE_STORAGE_FAILED'] as const)('behält den Entwurf der Leitlinie bei %s und speichert beim Abbruch nichts', async code => {
+  const saveScopeItem = vi.fn(() => fail(code));
+  renderWorkspaceWithPort(fakePort({ listScopes: () => ok([{ ...SCOPE, items: [POLICY] }]), saveScopeItem }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  const edit = await main().findByRole('button', { name: 'Leitlinie bearbeiten' });
+  await waitFor(() => expect(edit).toBeEnabled());
+  fireEvent.click(edit);
+  change('Strategie', 'Neue Strategie');
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  expect(await main().findByText(/Die Eingabe bleibt erhalten\./)).toHaveFocus();
+  expect(main().getByLabelText('Strategie')).toHaveValue('Neue Strategie');
+  fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
+  await waitFor(() => expect(main().getByRole('button', { name: 'Leitlinie bearbeiten' })).toHaveFocus());
+  expect(saveScopeItem).toHaveBeenCalledTimes(1);
+});
