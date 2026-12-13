@@ -1,0 +1,248 @@
+import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { Button } from '@/components/Button';
+import {
+  PROCEDURE_SLOTS, RISK_FRAMEWORK_SLOTS, RISK_FRAMEWORK_SUBJECT, isReferencePeriod, riskFrameworkMissing, riskFrameworkSlotMissing,
+  type RiskFramework, type RiskFrameworkSlot, type RiskFrameworkSlotName,
+} from '@/domain/riskFramework';
+import { normalizeText } from '@/domain/scopeBoundary';
+import { evidenceLabel, type EvidenceFinding, type EvidenceLabel } from '@/domain/scopeEvidence';
+import type { FoundationDraft } from '@/domain/scopeFoundations';
+import { hasRiskFramework, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
+import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
+import { EvidenceSection, EvidenceStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
+import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
+import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
+import { useWorkspace } from '@/hooks/useWorkspace';
+
+export type RiskFrameworkItem = Extract<ScopeContextItem, { category: 'leadership-input' }>;
+
+/** Schlüssel des offenen Entwurfs eines noch nicht gespeicherten Rahmens. */
+export const NEW_RISK_FRAMEWORK_KEY = 'risk-framework';
+
+type FrameworkLabel = 'missing' | EvidenceLabel;
+
+/** Zustand eines Slots oder des Rahmens: Belegbefunde vor fehlenden Angaben; ein externer Beleg hindert „Erfasst“ nicht. */
+function frameworkLabel(findings: readonly EvidenceFinding[], missing: number): EvidenceLabel {
+  const label = evidenceLabel(findings, missing);
+  return label === 'external' ? 'complete' : label;
+}
+
+function StateChip({ label }: Readonly<{ label: FrameworkLabel }>) {
+  return label === 'missing' ? <ScopeStatusChip kind="missing" /> : <EvidenceStateChip label={label} />;
+}
+
+function Field({ name, label, value = '', type = 'text', hint, invalid }: Readonly<{
+  name: string; label: string; value?: string; type?: 'text' | 'date' | 'multiline'; hint?: string; invalid?: boolean;
+}>) {
+  const id = useId();
+  const hintId = useId();
+  const common = {
+    id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`,
+    ...(hint ? { 'aria-describedby': hintId } : {}), ...(invalid ? { 'aria-invalid': true } : {}),
+  };
+  return <div className="min-w-0">
+    <label htmlFor={id} className="text-xs font-medium text-[var(--color-text-secondary)]">{label}</label>
+    {type === 'multiline' ? <textarea {...common} rows={3} /> : <input {...common} type={type} />}
+    {hint && <p id={hintId} className={`mt-1 text-xs ${invalid ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>{hint}</p>}
+  </div>;
+}
+
+/** Ein Slot aus dem Formular; ohne jede Angabe bleibt er nicht begonnen (`null`). Ein ungültiger Bezugszeitraum bleibt als Eingabe stehen. */
+function readSlot(name: RiskFrameworkSlotName, form: FormData): RiskFrameworkSlot | null {
+  const read = (field: string) => {
+    const value = form.get(`${name}.${field}`);
+    return typeof value === 'string' ? normalizeText(value) : '';
+  };
+  const [content, label, version, issuedAt, role, party, anchoring, referencePeriod] =
+    ['content', 'sourceLabel', 'sourceVersion', 'sourceIssuedAt', 'role', 'party', 'anchoring', 'referencePeriod'].map(read);
+  const evidenceIds = form.getAll(`${name}.evidence`).filter((value): value is string => typeof value === 'string');
+  if (![content, label, version, issuedAt, role, party, anchoring, referencePeriod].some(Boolean) && evidenceIds.length === 0) return null;
+  return {
+    ...(content ? { content } : {}),
+    ...(label || version || issuedAt ? { source: { label, ...(version ? { version } : {}), ...(issuedAt ? { issuedAt } : {}) } } : {}),
+    ...(role || party ? { responsibility: { role, party } } : {}),
+    evidenceIds,
+    ...(PROCEDURE_SLOTS.includes(name) && anchoring ? { anchoring } : {}),
+    ...(name === 'criteria' && referencePeriod ? { referencePeriod } : {}),
+  };
+}
+
+function draftFramework(item: RiskFrameworkItem | undefined, itemId: string, form: FormData): RiskFrameworkItem {
+  const riskFramework = Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => [name, readSlot(name, form)])) as RiskFramework;
+  return {
+    itemId,
+    category: 'leadership-input',
+    details: { purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT, riskFramework },
+    evidenceIds: item?.evidenceIds ?? [],
+    conflictsWith: item?.conflictsWith ?? [],
+    supersedes: item?.supersedes ?? [],
+  };
+}
+
+function SlotSection({ name, slot, scope, stored }: Readonly<{
+  name: RiskFrameworkSlotName; slot: RiskFrameworkSlot | null; scope: WorkspaceScope; stored?: RiskFrameworkItem;
+}>) {
+  const id = `risk-slot-${name}`;
+  const findings = useEvidenceFindings(scope, slot ?? undefined);
+  const missing = riskFrameworkSlotMissing(name, slot);
+  const label: FrameworkLabel = slot === null ? 'missing' : frameworkLabel(findings, missing.length);
+  const procedure = PROCEDURE_SLOTS.includes(name);
+  const periodInvalid = name === 'criteria' && slot?.referencePeriod !== undefined && !isReferencePeriod(slot.referencePeriod);
+  const choices = stored?.evidenceIds ?? [];
+  const chosen = new Set(slot?.evidenceIds.map(uuidKey));
+  return <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby={id}>
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id={id} className="text-base font-semibold">{RISK_FRAMEWORK_SLOT_LABELS[name]}</h2>
+      <StateChip label={label} />
+    </div>
+    {slot !== null && missing.length > 0 && <p className="text-sm text-[var(--color-text-secondary)]">
+      Offene Angaben: {missing.map(path => SLOT_FIELD_LABELS[path.split('.').slice(2).join('.')] ?? path).join(', ')}
+    </p>}
+    <Field name={`${name}.content`} label="Inhalt" type="multiline" value={slot?.content}
+      hint="Beschreibung aus der Quelle; ein bloßer Dateiname genügt nicht." />
+    {procedure && <Field name={`${name}.anchoring`} label="Verankerung" type="multiline" value={slot?.anchoring} />}
+    {name === 'criteria' && <Field name={`${name}.referencePeriod`} label="Bezugszeitraum der Eintrittshäufigkeit" value={slot?.referencePeriod}
+      invalid={periodInvalid}
+      hint={periodInvalid
+        ? 'Ungültig. Zulässig ist genau eine Einheit: P<n>Y, P<n>M, P<n>W oder P<n>D, n ab 1 ohne führende Null.'
+        : 'Eine Einheit, zum Beispiel P1Y für ein Jahr; keine Mischung, keine Umrechnung.'} />}
+    <div className="grid gap-3 sm:grid-cols-3">
+      <Field name={`${name}.sourceLabel`} label="Quelle" value={slot?.source?.label} />
+      <Field name={`${name}.sourceVersion`} label="Version" value={slot?.source?.version} />
+      <Field name={`${name}.sourceIssuedAt`} label="Datum" type="date" value={slot?.source?.issuedAt} />
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field name={`${name}.role`} label="Rolle" value={slot?.responsibility?.role} />
+      <Field name={`${name}.party`} label="Zuständige Stelle" value={slot?.responsibility?.party} />
+    </div>
+    <fieldset className="space-y-1 text-sm">
+      <legend className="text-xs font-medium text-[var(--color-text-secondary)]">{procedure ? 'Verfahrensbelege' : 'Belege'}</legend>
+      {choices.length === 0 && <p className="text-[var(--color-text-secondary)]">
+        {stored ? 'Dem Rahmen ist noch kein Beleg zugeordnet. Ordnen Sie Belege im Abschnitt „Belege“ zu.' : 'Belege sind nach dem ersten Speichern zuordenbar.'}
+      </p>}
+      {choices.map(evidenceId => {
+        const row = scope.evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
+        return <label key={evidenceId} className="flex min-h-touch items-center gap-2 desktop:min-h-0">
+          <input type="checkbox" name={`${name}.evidence`} value={evidenceId} defaultChecked={chosen.has(uuidKey(evidenceId))} />
+          <span className="wrap-anywhere">{row ? row.title : 'Verwaiste Referenz'}</span>
+        </label>;
+      })}
+    </fieldset>
+  </section>;
+}
+
+/**
+ * Editoransicht „Risikorahmen“: sieben Slots mit Inhalt, Quelle/Stand, Zuständigkeit und Belegen, die Verfahrensslots mit Verankerung
+ * und Verfahrensbeleg, die Kriterien mit Bezugszeitraum. Gespeichert wird unter CAS auf den Anwendungsbereich; der offene Entwurf
+ * überdauert einen Konflikt im Arbeitsspeicher des Tabs.
+ */
+export function RiskFrameworkEditor({ scope, item, onClose }: Readonly<{ scope: WorkspaceScope; item?: RiskFrameworkItem; onClose: () => void }>) {
+  const { writable, saveScopeItem, foundationDrafts } = useWorkspace();
+  const key = item?.itemId ?? NEW_RISK_FRAMEWORK_KEY;
+  const [opened] = useState(() => {
+    const draft = foundationDrafts.get(scope.scopeId)?.get(key);
+    const input = draft?.input ?? item;
+    return { base: draft?.base ?? scope.savedAt, input: input && hasRiskFramework(input) ? input : undefined, itemId: input?.itemId ?? crypto.randomUUID() };
+  });
+  const [base, setBase] = useState(opened.base);
+  const [framework, setFramework] = useState<RiskFramework | undefined>(opened.input?.details.riskFramework);
+  const stored = item && scope.items.find((row): row is RiskFrameworkItem => uuidKey(row.itemId) === uuidKey(item.itemId) && hasRiskFramework(row));
+  const findings = useEvidenceFindings(scope, stored);
+  const missing = framework ? riskFrameworkMissing(framework) : [];
+  const overall: FrameworkLabel = framework ? frameworkLabel(findings, missing.length) : 'missing';
+  const [busy, setBusy] = useState(false);
+  const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [failure, setFailure] = useState<'conflict' | 'failed' | 'period'>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const error = useRef<HTMLParagraphElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => { heading.current?.focus(); }, []);
+  useLayoutEffect(() => { if (failure) error.current?.focus(); }, [failure]);
+  const pick = useEvidencePick();
+
+  const remember = (form: HTMLFormElement, compared = base): FoundationDraft => {
+    const input = draftFramework(stored, opened.itemId, new FormData(form));
+    const draft = { base: compared, input };
+    const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
+    drafts.set(key, draft);
+    foundationDrafts.set(scope.scopeId, drafts);
+    setFramework(input.details.riskFramework);
+    return draft;
+  };
+  const discard = () => {
+    const drafts = foundationDrafts.get(scope.scopeId);
+    drafts?.delete(key);
+    if (drafts?.size === 0) foundationDrafts.delete(scope.scopeId);
+  };
+  const conflict = failure === 'conflict';
+
+  async function save(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!writable || busy || evidenceBusy || conflict) return;
+    const draft = remember(event.currentTarget);
+    const period = draft.input.category === 'leadership-input' ? draft.input.details.riskFramework?.criteria?.referencePeriod : undefined;
+    if (period !== undefined && !isReferencePeriod(period)) { setFailure('period'); return; }
+    setBusy(true);
+    const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
+    setBusy(false);
+    if (result.ok) onClose();
+    else setFailure(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed');
+  }
+  // Erst der nachgelesene Stand des Bereichs ist ein neuer Vergleichsstand.
+  const canCompare = conflict && scope.savedAt !== base;
+  const acceptComparison = () => {
+    if (!writable || !canCompare || !formRef.current) return;
+    remember(formRef.current, scope.savedAt);
+    setBase(scope.savedAt);
+    setFailure(undefined);
+    heading.current?.focus();
+  };
+  // Ein Belegschreibvorgang schreibt den Bereich fort; war er auf dem Vergleichsstand, rückt dieser nach.
+  const rebase = (expected: string, written: WorkspaceScope) => {
+    if (base !== expected) return;
+    const drafts = foundationDrafts.get(scope.scopeId);
+    const current = drafts?.get(key);
+    if (drafts && current) drafts.set(key, { ...current, base: written.savedAt });
+    setBase(written.savedAt);
+  };
+  const closePick = (expected?: string, written?: WorkspaceScope) => {
+    if (expected !== undefined && written) rebase(expected, written);
+    pick.close();
+  };
+  // Ein offener Slot nennt Slot und Feld; die Liste folgt der Slotreihenfolge.
+  const missingText = missing.map(path => foundationFieldLabel(path));
+  return <>
+    {pick.picking && stored && <EvidencePickPage scope={scope} item={stored} label="Risikorahmen" onClose={() => closePick()} onSaved={closePick} />}
+    <div hidden={pick.picking} className="space-y-4">
+      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Risikorahmen {item ? 'bearbeiten' : 'erfassen'}</h1>
+      <WorkspaceNotices />
+      <section className={`${FOUNDATION_PANEL} max-w-3xl space-y-2 text-sm`} aria-labelledby="risk-framework-state">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="risk-framework-state" className="text-base font-semibold">{RISK_FRAMEWORK_SUBJECT}</h2>
+          <StateChip label={overall} />
+        </div>
+        {missingText.length > 0 && <p className="wrap-anywhere text-[var(--color-text-secondary)]">Offene Angaben: {missingText.join(', ')}</p>}
+        <p className="text-[var(--color-text-secondary)]">Rahmenautorisierung: nicht nachgewiesen</p>
+      </section>
+      <form ref={formRef} className="max-w-3xl space-y-4" noValidate onSubmit={event => void save(event)}
+        onChange={event => { if (writable && !busy) remember(event.currentTarget); }}>
+        <fieldset disabled={!writable || busy} className="space-y-4">
+          {RISK_FRAMEWORK_SLOTS.map(name => <SlotSection key={name} name={name} slot={framework?.[name] ?? null} scope={scope} stored={stored} />)}
+        </fieldset>
+        {stored && <EvidenceSection scope={scope} item={stored} label="Risikorahmen" onPick={pick.open} onWritten={rebase} locked={busy} onBusy={setEvidenceBusy} />}
+        {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
+          {failure === 'period' && 'Der Bezugszeitraum ist ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
+          {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
+          {failure === 'failed' && 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
+        </p>}
+        {conflict && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable || !canCompare} onClick={acceptComparison}>Als Vergleichsstand übernehmen</Button>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || evidenceBusy || conflict}>Speichern</Button>
+          <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
+        </div>
+      </form>
+    </div>
+  </>;
+}

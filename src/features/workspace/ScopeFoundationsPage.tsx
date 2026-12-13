@@ -5,7 +5,7 @@ import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { deriveScopeFoundations } from '@/domain/scopeFoundations';
-import type { ScopeContextItem } from '@/domain/scopeItems';
+import { hasRiskFramework, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
@@ -13,6 +13,7 @@ import {
 import {
   EntryEvidence, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
+import { RiskFrameworkEditor } from '@/features/workspace/RiskFrameworkEditor';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { WorkspaceStatePage } from '@/features/workspace/WorkspaceStatePage';
@@ -23,6 +24,8 @@ interface Edit {
   readonly category: EditableCategory;
   readonly item?: EditableFoundation;
   readonly trigger: HTMLButtonElement;
+  /** Editoransicht „Risikorahmen“ statt des allgemeinen Eintragseditors. */
+  readonly riskFramework?: boolean;
 }
 
 function isEditable(category: string): category is EditableCategory {
@@ -83,13 +86,19 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                       {entries.map(({ item, missing }, index) => isEditableItem(item) && (
                         <li key={item.itemId} className="flex flex-wrap items-start justify-between gap-2 py-2">
                           <FoundationEntry scope={scope} item={item} missing={missing} ssps={ssps} />
-                          {writable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag ${index + 1} bearbeiten`}
-                            onClick={event => setEdit({ category, item: item, trigger: event.currentTarget })}>Bearbeiten</Button>}
+                          {writable && <Button variant="secondary" className={ROW_BUTTON}
+                            aria-label={hasRiskFramework(item) ? 'Risikorahmen bearbeiten' : `${label}: Eintrag ${index + 1} bearbeiten`}
+                            onClick={event => setEdit({ category, item: item, trigger: event.currentTarget, riskFramework: hasRiskFramework(item) })}>Bearbeiten</Button>}
                         </li>
                       ))}
                     </ul>}
-                    {writable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag hinzufügen`}
-                      onClick={event => setEdit({ category, trigger: event.currentTarget })}>Hinzufügen</Button>}
+                    <div className="flex flex-wrap gap-2">
+                      {writable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag hinzufügen`}
+                        onClick={event => setEdit({ category, trigger: event.currentTarget })}>Hinzufügen</Button>}
+                      {writable && category === 'leadership-input' && !entries.some(({ item }) => hasRiskFramework(item))
+                        && <Button variant="secondary" className={ROW_BUTTON}
+                          onClick={event => setEdit({ category, trigger: event.currentTarget, riskFramework: true })}>Risikorahmen erfassen</Button>}
+                    </div>
                   </>}
                 </div>
               </li>;
@@ -97,7 +106,8 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
           </ul>
         </section>
       </div>
-      {edit && <ScopeFoundationEditor scope={scope} category={edit.category} item={edit.item} ssps={ssps} onClose={closeEditor} />}
+      {edit?.riskFramework && <RiskFrameworkEditor scope={scope} item={edit.item?.category === 'leadership-input' ? edit.item : undefined} onClose={closeEditor} />}
+      {edit && !edit.riskFramework && <ScopeFoundationEditor scope={scope} category={edit.category} item={edit.item} ssps={ssps} onClose={closeEditor} />}
     </div>
   </>;
 }

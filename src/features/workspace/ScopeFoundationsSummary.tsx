@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
+import type { RiskFrameworkSlotName } from '@/domain/riskFramework';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
 import { resolveScopeProcess, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
-import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
+import { hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
@@ -50,8 +51,32 @@ const COMMON_LABELS: Record<string, string> = {
   [PROCESS_CAUSES.unchecked]: 'Prozessbezug ungeprüft: Geschäftsprozesse nicht gelesen',
 };
 
+/** Slotüberschriften nach BSI-Standard 300-1 Anhang 3 Nr. 1–8 und 10. */
+export const RISK_FRAMEWORK_SLOT_LABELS: Readonly<Record<RiskFrameworkSlotName, string>> = {
+  identificationAssessmentProcedure: 'Verfahren zur Risikoidentifikation und -bewertung',
+  treatmentProcedure: 'Verfahren zur Risikobehandlung',
+  roles: 'Rollen und Risikoeigentum',
+  criteria: 'Risikokriterien',
+  appetite: 'Risikoappetit',
+  acceptanceCriteria: 'Akzeptanzkriterien',
+  identificationBasis: 'Methodische Grundlage der Identifikation',
+};
+
+export const SLOT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  content: 'Inhalt', 'source.label': 'Quelle', 'source.stand': 'Version oder Datum', 'responsibility.role': 'Rolle',
+  'responsibility.party': 'Zuständige Stelle', anchoring: 'Verankerung', evidenceIds: 'Verfahrensbeleg', referencePeriod: 'Bezugszeitraum',
+};
+
+/** Anzeige einer fehlenden Rahmenangabe `riskFramework.<slot>[.<feld>]` als „Slot: Feld“. */
+function riskFrameworkFieldLabel(path: string): string | undefined {
+  const match = /^riskFramework\.([A-Za-z]+)(?:\.(.+))?$/.exec(path);
+  if (!match || !Object.hasOwn(RISK_FRAMEWORK_SLOT_LABELS, match[1])) return undefined;
+  const slot = RISK_FRAMEWORK_SLOT_LABELS[match[1] as RiskFrameworkSlotName];
+  return match[2] ? `${slot}: ${SLOT_FIELD_LABELS[match[2]] ?? match[2]}` : `${slot}: nicht erfasst`;
+}
+
 export function foundationFieldLabel(path: string): string {
-  return COMMON_LABELS[path] ?? DETAIL_LABELS[path.replace(/^details\./, '')] ?? path;
+  return COMMON_LABELS[path] ?? riskFrameworkFieldLabel(path) ?? DETAIL_LABELS[path.replace(/^details\./, '')] ?? path;
 }
 
 const OPTIONS: Readonly<Record<string, string>> = {
@@ -103,7 +128,7 @@ export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
       </div>)}
     </dl>}
     {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
-    {leadership && <p className="text-[var(--color-text-secondary)]">Leitungsentscheidung: nicht nachgewiesen</p>}
+    {leadership && <p className="text-[var(--color-text-secondary)]">{hasRiskFramework(item) ? 'Rahmenautorisierung' : 'Leitungsentscheidung'}: nicht nachgewiesen</p>}
     <EvidenceSummary findings={findings} />
   </div>;
 }

@@ -25,7 +25,8 @@ import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, normalizeText, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
 import { validScopeEvidence, type LocalEvidenceResolution, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput, type ScopeEvidenceTarget, type EvidenceCandidate } from '@/domain/scopeEvidence';
-import { isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { RISK_FRAMEWORK_SUBJECT, withoutSlotEvidence } from '@/domain/riskFramework';
+import { hasRiskFramework, isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import { readSspValue } from '@/domain/sspAuthoring';
@@ -55,7 +56,7 @@ export const WORKSPACE_SCHEMA_V3 = Object.freeze({
   workspaceMeta: 'id',
 });
 
-/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts` and v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds`. */
+/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts`, v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds` and v10 only the optional risk framework `details.riskFramework` of a leadership input. */
 export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
 
 export const WORKSPACE_SCHEMA_V1 = Object.freeze({
@@ -253,7 +254,7 @@ export class WorkspaceStore {
   /** Declared steps share one atomic versionchange transaction. */
   private static declareVersions(db: Dexie): void {
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
-    for (const version of [2, 3, 4, 5, 6, 7, 8, STORAGE_SCHEMA_VERSION]) {
+    for (const version of [2, 3, 4, 5, 6, 7, 8, 9, STORAGE_SCHEMA_VERSION]) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {
         try { await migrateWorkspaceStorage(transaction, version - 1, version); }
         catch { reject('WORKSPACE_MIGRATION_FAILED'); }
@@ -369,15 +370,45 @@ export class WorkspaceStore {
    * des Anwendungsbereichs. Einzelne Einträge werden nie entfernt; Korrekturen ersetzen über `supersedes`.
    */
   saveScopeItem(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem, expectedProcess?: ScopeProcessExpectation): Promise<WorkspaceResult<WorkspaceScope>> {
+    if (hasRiskFramework(input)) return this.saveRiskFramework(scopeId, expectedSavedAt, input);
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const normalized = normalizeScopeItem(input);
       if (!validScopeItem(normalized)) reject('WORKSPACE_SCOPE_INVALID');
       const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
-      if (current && current.category !== normalized.category) reject('WORKSPACE_SCOPE_INVALID');
+      // Ein Rahmeneintrag ändert sich nur über `saveRiskFramework`; ein Eintrag ohne Rahmen verlöre sonst die sieben Slots.
+      if (current && (current.category !== normalized.category || hasRiskFramework(current))) reject('WORKSPACE_SCOPE_INVALID');
       // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags; Belegzuordnungen ändern nur die Beleg-Writer.
       const stored = current ? { ...normalized, itemId: current.itemId, evidenceIds: current.evidenceIds } : { ...normalized, evidenceIds: [] };
       const item = await this.resolvedProcess(scopeId, current, stored, expectedProcess);
+      return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
+    });
+  }
+
+  /**
+   * Legt den institutionellen Risikorahmen des Anwendungsbereichs an oder überarbeitet ihn unter derselben `itemId`, unter CAS auf
+   * `savedAt` des Bereichs. Der Eintrag ist eine Leitungsvorgabe mit Anlass „Weiterer ISMS-Gegenstand“ und dem Gegenstand
+   * „Institutioneller Risikorahmen“. Die Belegzuordnung des Eintrags bleibt die gespeicherte; jede Slot-Beleg-ID muss in ihr stehen.
+   * Ein zweiter aktiver Rahmen im Bereich wird abgelehnt.
+   */
+  saveRiskFramework(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem): Promise<WorkspaceResult<WorkspaceScope>> {
+    return this.write(async stamp => {
+      const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
+      const normalized = normalizeScopeItem(input);
+      if (!hasRiskFramework(normalized)) reject('WORKSPACE_SCOPE_INVALID');
+      const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
+      if (current && !hasRiskFramework(current)) reject('WORKSPACE_SCOPE_INVALID');
+      const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(uuidKey)));
+      if (!current && scope.items.some(row => hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)))) reject('WORKSPACE_RISK_FRAMEWORK_EXISTS');
+      const item: ScopeContextItem = {
+        ...normalized,
+        itemId: current?.itemId ?? normalized.itemId,
+        details: { ...normalized.details, purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT },
+        evidenceIds: current?.evidenceIds ?? [],
+        conflictsWith: current?.conflictsWith ?? [],
+        supersedes: current?.supersedes ?? [],
+      };
+      if (!validScopeItem(item)) reject('WORKSPACE_SCOPE_INVALID');
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
     });
   }
@@ -605,13 +636,18 @@ export class WorkspaceStore {
       const present = item.evidenceIds.some(id => uuidKey(id) === key);
       if (present === assigned) return scope;
       let evidenceIds = item.evidenceIds.filter(id => uuidKey(id) !== key);
+      // Ein entzogener Beleg verlässt mit dem Eintrag auch jeden Slot des Risikorahmens (Mengeninvariante).
+      let updated: ScopeItem = item;
+      if (!assigned && hasRiskFramework(item)) {
+        updated = { ...item, details: { ...item.details, riskFramework: withoutSlotEvidence(item.details.riskFramework, evidenceId, uuidKey) } };
+      }
       if (assigned) {
         const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
         if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');
         if (evidence.target.kind === 'local-document') await this.reassignableTarget(scopeId, evidence.target, target);
         evidenceIds = [...item.evidenceIds, evidence.evidenceId];
       }
-      return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...row, evidenceIds } : row), stamp);
+      return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...updated, evidenceIds } : row), stamp);
     });
   }
 

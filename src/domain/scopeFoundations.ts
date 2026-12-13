@@ -1,5 +1,6 @@
+import { riskFrameworkMissing } from '@/domain/riskFramework';
 import { isIssuedAt } from '@/domain/scopeBoundary';
-import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
+import { SCOPE_ITEM_DETAILS, hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 import { resolveScopeProcess, type ScopeProcessExpectation, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 
 export interface FoundationDraft {
@@ -43,6 +44,8 @@ function processCause(item: ScopeContextItem, ssps: readonly ScopeProcessSsp[] |
 }
 
 function missingFields(item: ScopeContextItem, ssps: readonly ScopeProcessSsp[] | null): string[] {
+  // Der Risikorahmen trägt seine Angaben in den sieben Slots; Quelle und Zuständigkeit stehen je Slot.
+  if (hasRiskFramework(item)) return riskFrameworkMissing(item.details.riskFramework);
   const details: Readonly<Record<string, unknown>> = item.details;
   const missing = Object.keys(SCOPE_ITEM_DETAILS[item.category])
     .filter(key => key !== 'subjectTitle' || (item.category === 'leadership-input' && item.details.purpose === 'other'))

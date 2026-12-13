@@ -179,6 +179,7 @@ src/                              # Anwendungsquellcode
 │   ├── repositoryPath.mjs           # Repository-Pfadencoding mit expliziter Slash-Behandlung
 │   ├── requirementPackage.ts        # Aktives Anforderungspaket: Zustandsfunktion, Pins, Paketaufbau
 │   ├── reviewTrail.ts               # Prüfvertrag: Standvergleich, Entscheidungsfold, Freigabeaktion
+│   ├── riskFramework.ts             # Institutioneller Risikorahmen: sieben Slots, Bezugszeitraum, Validator, fehlende Angaben
 │   ├── rootUuidPolicy.ts            # Root-UUID-Erhalt je Neuanlage und Wiederverwendung
 │   ├── scopeBoundary.ts              # Abgrenzung eines Anwendungsbereichs: Eintrag, Normalisierung, Zustandsfunktion
 │   ├── scopeEvidence.ts              # Belegindex eines Anwendungsbereichs: Indexzeile, Validator, Befunde und Listenlabel je Eintrag
@@ -420,6 +421,7 @@ src/                              # Anwendungsquellcode
 │       ├── EvidencePickPage.tsx          # Ansicht „Beleg zuordnen“ der Grundlageneditoren
 │       ├── ScopeMembershipViews.tsx      # Auswahl, Wechsel, Aufheben und Neuanlage von Verbundzuordnungen
 │       ├── ScopeOverviewPage.tsx         # Anlage und Übersicht eines Anwendungsbereichs mit Umbenennen und zugeordneten Verbünden
+│       ├── RiskFrameworkEditor.tsx      # Editoransicht „Risikorahmen“ mit sieben Slots, Slotzuständen und Belegen
 │       ├── ScopeFoundationEditor.tsx    # Editor für Kontext, Compliance, interessierte Parteien und Leitungsvorgaben mit Prozessauswahl
 │       ├── ScopeFoundationsPage.tsx     # Gemeinsame Grundlagen mit acht Kategorien und ihren Einträgen
 │       ├── ScopeFoundationsSummary.tsx  # Grundlagenkarte, Link, Kategorienamen und Statusübersicht
