@@ -184,6 +184,18 @@ it('zeigt die Dokumentenlenkung nach Änderung des Belegdokuments als überholt 
   expect(await pick.findByText('VA')).toBeVisible();
   fireEvent.click(pick.getByRole('button', { name: 'Abbrechen' }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Beleg neu zuordnen…' })).toHaveFocus());
+
+  // Die Neuzuordnung ersetzt den überholten Beleg durch den aktuellen Stand.
+  const again = await openPick('Beleg neu zuordnen…');
+  fireEvent.click(await again.findByRole('radio', { name: /Verfahren/ }));
+  fireEvent.change(again.getByLabelText('Version'), { target: { value: 'v2' } });
+  fireEvent.click(again.getByRole('button', { name: 'Beleg zuordnen' }));
+  await waitFor(() => expect(within(main().getByRole('region', { name: 'Dokumentenlenkung' })).queryByText('Überholt')).toBeNull());
+  const after = within(main().getByRole('region', { name: 'Dokumentenlenkung' }));
+  expect(await after.findByText('Erfasst')).toBeVisible();
+  expect(after.getAllByText('Zugeordneter Beleg')).toHaveLength(1);
+  expect(after.getByText('Zugeordneter Beleg').nextElementSibling).toHaveTextContent(/Verfahren · v2 · profile · Version v2/);
+  expect(main().getByRole('button', { name: 'Beleg neu zuordnen…' })).toHaveFocus();
 });
 
 it('zeigt die Panels bei Schreibsperre lesbar ohne Bearbeitung', async () => {
