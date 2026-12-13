@@ -5,7 +5,13 @@ import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
-import { mainLandmark, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
+import { AppShell } from '@/app/AppShell';
+import { validScopeItem } from '@/domain/scopeItems';
+import { useWorkspace } from '@/hooks/useWorkspace';
+import { CatalogContext } from '@/state/CatalogContext';
+import { WorkspaceProvider, type WorkspaceContextValue } from '@/state/WorkspaceContext';
+import { renderAppShell } from '@/test/renderAppShell';
+import { EMPTY_CATALOG_STATE, mainLandmark, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 
@@ -169,4 +175,33 @@ it('sendet nach Übernahme eines geänderten Bezugs für die Rückkehr zum alten
   await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
   await waitFor(() => expect(saveScopeItem).toHaveBeenCalledTimes(2), WAIT);
   expect(saveScopeItem.mock.calls[1][3]).toEqual({ savedAt: NORD.savedAt, verbundSavedAt: NORD.verbundSavedAt });
+});
+
+let workspace: WorkspaceContextValue;
+function Probe({ capture }: Readonly<{ capture: (value: WorkspaceContextValue) => void }>) { capture(useWorkspace()); return null; }
+
+it('merkt beim Anlasswechsel einen gültigen Entwurf ohne ausgeblendeten Gegenstand oder Prozessbezug', async () => {
+  renderAppShell([buildScopeFoundationsUrl(SCOPE.scopeId)], {
+    shell: () => (
+      <CatalogContext.Provider value={EMPTY_CATALOG_STATE}>
+        <WorkspaceProvider open={() => ok(fakePort({ listScopes: () => ok([SCOPE]), listScopeProcesses: () => ok([NORD]) as never }))}>
+          <Probe capture={(value) => { workspace = value; }} /><AppShell />
+        </WorkspaceProvider>
+      </CatalogContext.Provider>
+    ),
+  });
+  await openAdd();
+  const draft = () => [...(workspace.foundationDrafts.get(SCOPE.scopeId)?.values() ?? [])][0];
+  change('Anlass', 'other');
+  change('Entscheidungsgegenstand', 'Beteiligung an ISMS-Projekten');
+  change('Anlass', 'resources');
+  expect(draft().input.details).toEqual({ purpose: 'resources' });
+  expect(validScopeItem(draft().input)).toBe(true);
+  change('Anlass', 'process-protection');
+  await chooseNord();
+  expect(draft().process).toEqual({ savedAt: NORD.savedAt, verbundSavedAt: NORD.verbundSavedAt });
+  change('Anlass', 'policy');
+  expect(draft().input.details).toEqual({ purpose: 'policy' });
+  expect(draft().process).toBeUndefined();
+  expect(validScopeItem(draft().input)).toBe(true);
 });
