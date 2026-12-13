@@ -102,7 +102,8 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
   };
   const show = (id: string, delay: number) => {
     clearTimer();
-    dismissedId.current = null;
+    // Nur neuer Fokus oder Überfahren der geschlossenen Zeile selbst hebt ihr Escape auf.
+    if (dismissedId.current === id) dismissedId.current = null;
     // Kein Vergleich mit `practiceId`: Ein Blur derselben Runde hat ihn womöglich schon geleert.
     if (delay === 0) setPracticeId(id);
     else timer.current = setTimeout(() => setPracticeId(id), delay);
@@ -147,10 +148,10 @@ export function usePracticeTooltip(panelRef: RefObject<HTMLElement | null>, tool
     onFocus: () => {
       if (!openedByPointer()) show(id, 0);
     },
-    // Der Blur beendet nur den Fokusanspruch dieser Zeile; der Tooltip einer Zeile unter dem Zeiger bleibt.
+    // Der Blur beendet nur den Fokusanspruch dieser Zeile; der Tooltip einer Zeile unter dem Zeiger bleibt oder kehrt zurück.
     onBlur: () => {
       if (pressedInTooltip.current || hoveredId.current === id) return;
-      setPracticeId((current) => (current === id ? null : current));
+      setPracticeId((current) => (current === id ? hoveredId.current : current));
     },
   });
 

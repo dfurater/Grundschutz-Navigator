@@ -123,6 +123,29 @@ describe('CatalogScopePath', () => {
     expect(list.getAllByRole('listitem')).toHaveLength(3);
   });
 
+  it('begrenzt die Liste auf den Platz bis zur Unterkante des Hauptbereichs', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { top: this.tagName === 'UL' ? 200 : 0, bottom: this.tagName === 'MAIN' ? 320 : 0 } as DOMRect;
+    });
+    const { scopeTrigger } = setup();
+    screen.getByRole('main').style.overflowY = 'hidden';
+
+    fireEvent.click(scopeTrigger());
+    const list = within(screen.getByRole('navigation', { name: 'Bereichsauswahl' })).getAllByRole('list')[0];
+    expect(list.style.maxHeight).toBe('min(48dvh, 112px)');
+
+    // Schneidet `main` nicht ab (unter `md`), begrenzt nur der Viewport.
+    screen.getByRole('main').style.overflowY = 'visible';
+    act(() => { globalThis.dispatchEvent(new Event('resize')); });
+    expect(list.style.maxHeight).toBe(`min(48dvh, ${window.innerHeight - 208}px)`);
+
+    // Auch ohne Platz unter dem Auslöser bleibt eine ganze Zeile sichtbar; Dokument-Scrollen rechnet neu.
+    screen.getByRole('main').style.overflowY = 'hidden';
+    vi.spyOn(globalThis, 'innerHeight', 'get').mockReturnValue(210);
+    act(() => { globalThis.dispatchEvent(new Event('scroll')); });
+    expect(list.style.maxHeight).toBe('min(48dvh, 44px)');
+  });
+
   it('nennt die obersten Gruppen im Einstiegskatalog „Praktiken“, in anderen Katalogen „Bereiche“', () => {
     const { scopeTrigger, unmount } = setup();
     fireEvent.click(scopeTrigger());
@@ -265,6 +288,12 @@ describe('CatalogScopePath', () => {
 
       act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
       expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Governance-Beschreibung.');
+
+      // Verliert eine andere fokussierte Praktik den Fokus, kehrt der Tooltip der überfahrenen Zeile zurück.
+      act(() => list.getByRole('button', { name: /^Strukturmodellierung/ }).focus());
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Die Praktik Strukturmodellierung bildet die Grundlage.');
+      act(() => list.getByRole('link', { name: /^Alle Kontrollen/ }).focus());
+      expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('Governance-Beschreibung.');
     } finally {
       vi.useRealTimers();
     }
@@ -394,7 +423,8 @@ describe('CatalogScopePath', () => {
   it('öffnet einen per Escape geschlossenen Tooltip der fokussierten Zeile nicht wieder, wenn der Zeiger sie verlässt', () => {
     vi.useFakeTimers();
     try {
-      const row = openScopeByKeyboard().getByRole('button', { name: /^Strukturmodellierung/ });
+      const list = openScopeByKeyboard('/katalog/gspp/STM', WITH_GC_DESCRIPTION);
+      const row = list.getByRole('button', { name: /^Strukturmodellierung/ });
       fireEvent.pointerEnter(row, { pointerType: 'mouse' });
       act(() => vi.advanceTimersByTime(300));
       fireEvent.keyDown(row, { key: 'Escape' });
@@ -404,6 +434,14 @@ describe('CatalogScopePath', () => {
       act(() => vi.advanceTimersByTime(300));
       expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
       expect(row).toHaveFocus();
+
+      // Das Überfahren einer anderen Zeile hebt das Escape der fokussierten Zeile nicht auf.
+      const gc = list.getByRole('link', { name: /^Governance und Compliance/ });
+      fireEvent.pointerEnter(gc, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(300));
+      fireEvent.pointerLeave(gc, { pointerType: 'mouse', relatedTarget: screen.getByRole('main') });
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
