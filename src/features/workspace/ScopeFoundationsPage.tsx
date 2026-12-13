@@ -66,18 +66,22 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
     setPick(undefined);
   };
   /**
-   * „Beleg neu zuordnen…“ ersetzt die bisherige Zuordnung: Kam ein anderer Beleg hinzu, entzieht die Seite danach die beim
-   * Öffnen zugeordneten Belege, jeden in einem eigenen Schreibvorgang unter CAS auf den jeweils geschriebenen Stand.
+   * „Beleg neu zuordnen…“ ersetzt die bisherige Zuordnung: Ob ein Beleg hinzukam, entscheidet der Stand des Eintrags unmittelbar
+   * vor dem Zuordnen (`base`). Kam einer hinzu, entzieht die Seite danach die beim Öffnen zugeordneten Belege, sofern sie noch
+   * zugeordnet und nicht der gerade gewählte sind, jeden in einem eigenen Schreibvorgang unter CAS auf den zuletzt geschriebenen Stand.
    */
-  const replaced = async (written: WorkspaceScope) => {
+  const replaced = async (base: readonly string[], written: WorkspaceScope) => {
     const target = pick;
     closePick();
     if (!target) return;
     const item = written.items.find(row => uuidKey(row.itemId) === uuidKey(target.itemId));
-    const before = new Set(target.previous.map(uuidKey));
-    if (!item || !item.evidenceIds.some(id => !before.has(uuidKey(id)))) return;
+    if (!item) return;
+    const before = new Set(base.map(uuidKey));
+    const added = new Set(item.evidenceIds.map(uuidKey).filter(id => !before.has(id)));
+    if (added.size === 0) return;
+    const assigned = new Set(item.evidenceIds.map(uuidKey));
     let current = written;
-    for (const id of target.previous) {
+    for (const id of target.previous.filter(id => assigned.has(uuidKey(id)) && !added.has(uuidKey(id)))) {
       const result = await assignScopeEvidence(current.scopeId, current.savedAt, target.itemId, id, false);
       if (!result.ok) { setReplaceFailed(true); return; }
       current = result.value;
@@ -88,7 +92,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   return <>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
-      {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={closePick} onSaved={(_, written) => void replaced(written)} />}
+      {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={closePick} onSaved={(_, written) => void replaced(picked.evidenceIds, written)} />}
       <div hidden={Boolean(edit) || Boolean(picked)} className="space-y-4">
         <header className="space-y-1">
           <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Gemeinsame Grundlagen</h1>
