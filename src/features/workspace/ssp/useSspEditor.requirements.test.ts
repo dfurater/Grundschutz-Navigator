@@ -2,7 +2,7 @@
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { setSspValue } from '@/domain/sspAuthoring';
+import { addSspItem, setSspValue } from '@/domain/sspAuthoring';
 import { SSP_IMPLEMENTED_REQUIREMENTS_PATH } from '@/domain/sspImplementedRequirements';
 import type { LocalId, WorkspaceEnvelope } from '@/domain/workspaceModel';
 import { DOCUMENT_AUTOSAVE_DELAY_MS } from '@/features/workspace/useDocumentEditor';
@@ -52,4 +52,24 @@ it('weist eine Änderung außerhalb der Umsetzungsaussage ab und lässt den Arbe
   expect(result.current.message).toBe('patch-failed');
   expect(result.current.dirty).toBe(false);
   expect(result.current.working).toEqual(source);
+});
+
+it('übernimmt einen Wert ohne JSON-Darstellung im Datensatz nicht; ein folgender gültiger Patch wird gespeichert', async () => {
+  const { localId, source, autosaveDraft } = setup();
+  const { result } = renderHook(() => useSspEditor(localId));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+
+  let applied = true;
+  act(() => { applied = result.current.applyRequirement(ids.requirementWithStatement, (current, path) => addSspItem(current, [...path, 'responsible-roles'], { 'role-id': 'owner', 'party-uuids': undefined })); });
+  expect(applied).toBe(false);
+  expect(result.current.message).toBe('patch-failed');
+  expect(result.current.working).toEqual(source);
+  expect(result.current.dirty).toBe(false);
+
+  act(() => { applied = result.current.applyRequirement(ids.requirementWithStatement, (current, path) => setSspValue(current, [...path, 'remarks'], 'Korrigiert')); });
+  expect(applied).toBe(true);
+  const expected = setSspValue(source, [...SSP_IMPLEMENTED_REQUIREMENTS_PATH, 1, 'remarks'], 'Korrigiert');
+  expect(result.current.working).toEqual(expected);
+  await waitFor(() => expect(autosaveDraft).toHaveBeenCalled(), { timeout: DOCUMENT_AUTOSAVE_DELAY_MS + 1000 });
+  expect(autosaveDraft.mock.calls.at(-1)).toContainEqual(expected);
 });

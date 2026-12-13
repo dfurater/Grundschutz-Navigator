@@ -139,6 +139,15 @@ describe('patchImplementedRequirement', () => {
     expect(source).toEqual(before);
   });
 
+  it.each<[string, unknown]>([['NaN', Number.NaN], ['undefined', undefined]])('weist einen Wert ohne JSON-Darstellung im Datensatz ab: %s', (_case, value) => {
+    const source = makeFullSsp();
+    const before = structuredClone(source);
+    const edit = (current: unknown, path: SspPath) => addSspItem(current, [...path, 'responsible-roles'], { 'role-id': 'owner', 'party-uuids': value });
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, edit))).toBe('SSP_REQUIREMENT_VALUE_INVALID');
+    expect(source).toEqual(before);
+    expect(requirements(patchImplementedRequirement(source, ids.requirementWithStatement, setRemarks('OK')))[1].remarks).toBe('OK');
+  });
+
   it('weist das Entfernen des letzten Datensatzes als Änderung außerhalb ab', () => {
     const source = makeFullSsp();
     expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, (current, path) =>

@@ -48,11 +48,11 @@ function requirementAt(source: unknown, path: SspPath): JsonObject | undefined {
  * Serialisierung für den Vergleich: Schlüssel in Quellreihenfolge, `-0` bleibt
  * von `0` unterscheidbar. Ein Wert ohne JSON-Darstellung gilt als Änderung.
  */
-function graphText(source: unknown): string {
+function graphText(source: unknown, code = 'SSP_REQUIREMENT_PATCH_OUTSIDE'): string {
   try {
     return serializeWorkspaceJson(source);
   } catch {
-    throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
+    throw new SspPatchError(code);
   }
 }
 
@@ -75,7 +75,9 @@ function withRequirement(source: unknown, path: SspPath, replacement: JsonObject
  * - `SSP_ITEM_NOT_FOUND` / `SSP_REQUIREMENT_AMBIGUOUS`: kein eindeutiges Ziel;
  * - `SSP_REQUIREMENT_IDENTITY`: `uuid` oder `control-id` des Datensatzes geändert;
  * - `SSP_REQUIREMENT_PATCH_OUTSIDE`: Änderung außerhalb des Datensatzes, etwa an
- *   Nachbardatensätzen, `metadata` oder der Reihenfolge der Liste.
+ *   Nachbardatensätzen, `metadata` oder der Reihenfolge der Liste;
+ * - `SSP_REQUIREMENT_VALUE_INVALID`: der geänderte Datensatz enthält einen Wert
+ *   ohne JSON-Darstellung (`undefined`, `NaN`, `Infinity`).
  */
 export function patchImplementedRequirement(
   source: unknown,
@@ -92,5 +94,7 @@ export function patchImplementedRequirement(
   if (IDENTITY_FIELDS.some((field) => after[field] !== before[field])) throw new SspPatchError('SSP_REQUIREMENT_IDENTITY');
   // Außerhalb des Datensatzes muss die Quelle Wert für Wert und in derselben Reihenfolge gleich bleiben.
   if (withRequirement(next, path, before) !== original) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
+  // Auch der geänderte Datensatz muss als JSON darstellbar sein; sonst würde der Entwurf beim Autosave abgewiesen.
+  graphText(after, 'SSP_REQUIREMENT_VALUE_INVALID');
   return next;
 }
