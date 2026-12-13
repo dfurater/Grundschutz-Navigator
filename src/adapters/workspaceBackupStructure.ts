@@ -404,13 +404,13 @@ export function validVerbundBackupStructure(value: unknown): value is WorkspaceV
 export function adoptWorkspaceBackup(value: unknown): WorkspaceBackupFile | null {
   if (validWorkspaceBackupStructure(value)) return value;
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8) && validBackupStructure(value, 'gspp-workspace', version)
+  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9) && validBackupStructure(value, 'gspp-workspace', version)
     ? value as WorkspaceBackupFile : null;
 }
 
 export function adoptVerbundBackup(value: unknown): WorkspaceVerbundBackup | null {
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8) && validBackupStructure(value, 'gspp-workspace-verbund', version))
+  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9) && validBackupStructure(value, 'gspp-workspace-verbund', version))
     ? value as WorkspaceVerbundBackup : null;
 }
 
