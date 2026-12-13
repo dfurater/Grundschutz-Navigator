@@ -160,3 +160,18 @@ it('transportiert den Rahmen im Gesamt- und Verbundbackup, behält beim Verbund-
   }
   expect(RISK_FRAMEWORK_SLOTS).toHaveLength(7);
 });
+
+it('behält beim Speichern der Slots die gespeicherten Eintragsfelder außerhalb von details', async () => {
+  const store = await open();
+  const created = value(await store.createScope('Bereich'));
+  const itemId = crypto.randomUUID();
+  const entry = { content: 'Rahmen der Institution', source: { label: 'Leitungsbeschluss 2026', issuedAt: '2026-10-01' }, reviewDueAt: '2027-10-01' };
+  const scope = value(await store.saveRiskFramework(created.scopeId, created.savedAt, { ...frameworkItem(itemId, emptyRiskFramework()), ...entry } as ScopeContextItem));
+  expect(frameworkOf(scope)).toMatchObject(entry);
+  const unchanged = value(await store.saveRiskFramework(scope.scopeId, scope.savedAt, frameworkItem(itemId, frameworkOf(scope).details.riskFramework)));
+  expect(frameworkOf(unchanged)).toEqual(frameworkOf(scope));
+  const changed = value(await store.saveRiskFramework(unchanged.scopeId, unchanged.savedAt, frameworkItem(itemId, {
+    ...emptyRiskFramework(), appetite: slot(),
+  })));
+  expect(frameworkOf(changed)).toMatchObject(entry);
+});

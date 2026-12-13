@@ -126,6 +126,19 @@ function sspRootUuid(source: unknown): string | undefined {
   return isUuid(uuid) ? uuidKey(uuid) : undefined;
 }
 
+/** Eintragsfelder außerhalb von `details`, die der Rahmen-Writer nicht bearbeitet; fehlende Felder entfallen. */
+const ENTRY_FIELDS = ['content', 'source', 'responsibility', 'reviewDueAt'] as const;
+
+/** Der Eintrag ohne die Eintragsfelder außerhalb von `details`. */
+function withoutEntryFields(item: ScopeContextItem): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(item).filter(([key]) => !(ENTRY_FIELDS as readonly string[]).includes(key)));
+}
+
+function pickEntryFields(item: ScopeContextItem): Partial<Pick<ScopeContextItem, 'content' | 'source' | 'responsibility' | 'reviewDueAt'>> {
+  return Object.fromEntries(ENTRY_FIELDS
+    .filter(key => item[key] !== undefined).map(key => [key, item[key]]));
+}
+
 /** Der Eintrag eines Bereichs über seine `itemId` ohne Rücksicht auf die Schreibweise. */
 function scopeItemOf(scope: WorkspaceScope, itemId: string): ScopeItem {
   const item = scope.items.find(row => uuidKey(row.itemId) === uuidKey(itemId));
@@ -400,14 +413,17 @@ export class WorkspaceStore {
       if (current && !hasRiskFramework(current)) reject('WORKSPACE_SCOPE_INVALID');
       const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(uuidKey)));
       if (!current && scope.items.some(row => hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)))) reject('WORKSPACE_RISK_FRAMEWORK_EXISTS');
-      const item: ScopeContextItem = {
-        ...normalized,
+      // Der Rahmen-Writer ändert nur die Slots; Eintragsfelder außerhalb von `details` bleiben die gespeicherten.
+      const kept = current ? pickEntryFields(current) : pickEntryFields(normalized);
+      const item = {
+        ...withoutEntryFields(normalized),
+        ...kept,
         itemId: current?.itemId ?? normalized.itemId,
         details: { ...normalized.details, purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT },
         evidenceIds: current?.evidenceIds ?? [],
         conflictsWith: current?.conflictsWith ?? [],
         supersedes: current?.supersedes ?? [],
-      };
+      } as ScopeContextItem;
       if (!validScopeItem(item)) reject('WORKSPACE_SCOPE_INVALID');
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
     });
