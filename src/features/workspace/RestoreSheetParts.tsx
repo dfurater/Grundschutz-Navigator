@@ -208,6 +208,12 @@ function categoryLabel(category: Extract<RestoreInput, { kind: 'evidence' }>['ca
   return position ? `${FOUNDATION_LABELS[category]}, Eintrag ${position}` : FOUNDATION_LABELS[category];
 }
 
+/** Name einer begonnenen Belegauswahl; ein Entwurf von „Beleg neu zuordnen“ heißt „Neuzuordnung“. */
+function evidenceInputName(entry: Extract<RestoreInput, { kind: 'evidence' }>): string {
+  const kind = entry.replacing ? 'Neuzuordnung' : 'Belegauswahl';
+  return `${kind} · ${categoryLabel(entry.category, entry.position)} · ${entry.scope.name}`;
+}
+
 export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDiscard, onOpen }: Readonly<{
   entry: RestoreInput;
   verbundName: string;
@@ -222,9 +228,7 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
   const foundationName = entry.kind === 'foundation'
     ? `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`
     : undefined;
-  const evidenceName = entry.kind === 'evidence'
-    ? `${entry.replacing ? 'Neuzuordnung' : 'Belegauswahl'} · ${categoryLabel(entry.category, entry.position)} · ${entry.scope.name}`
-    : undefined;
+  const evidenceName = entry.kind === 'evidence' ? evidenceInputName(entry) : undefined;
   const actionName = foundationName ?? evidenceName;
   let label: ReactNode;
   if (entry.kind === 'rename') label = <><span className="font-semibold">Umbenennung</span> · „{entry.name}“ → „{entry.draft}“</>;

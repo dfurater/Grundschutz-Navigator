@@ -7,7 +7,7 @@ import type { LocalId, ScopeId, WorkspaceResult, WorkspaceScope } from '@/domain
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { standText } from '@/features/workspace/RequirementPackageState';
 import { Facts } from '@/features/workspace/RestoreSheetParts';
-import { EvidenceFindingView } from '@/features/workspace/ScopeEvidence';
+import { EvidenceFindingView, ReplacedSection } from '@/features/workspace/ScopeEvidence';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -17,6 +17,12 @@ const CHOICE = 'flex min-h-touch cursor-pointer items-start gap-3 px-4 py-3 text
 const CHOICE_INPUT = `mt-0.5 shrink-0 accent-[var(--color-accent-default)] ${FOCUS_RING}`;
 const META = 'block text-xs tabular-nums text-[var(--color-text-secondary)]';
 const LABEL = 'text-xs font-medium text-[var(--color-text-secondary)]';
+
+/** Überschrift und Bestätigung je Wirkung der Ansicht. */
+const TEXTS = {
+  add: { heading: 'Beleg zuordnen', confirm: 'Beleg zuordnen' },
+  replace: { heading: 'Beleg neu zuordnen', confirm: 'Beleg ersetzen' },
+} as const;
 
 const EMPTY: EvidencePickDraft = { title: '', version: '', issuedAt: '', locator: '' };
 
@@ -94,6 +100,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
     return () => { current = false; };
   }, [listEvidenceCandidates, scope.scopeId, scope.savedAt, verbuende, reads]);
   const replacing = replaces.length > 0;
+  const texts = TEXTS[replacing ? 'replace' : 'add'];
   // Getrennte Entwürfe für Hinzufügen und Ersetzen desselben Eintrags.
   const draftKey = evidencePickDraftKey(item.itemId, replacing);
   const [draft, setDraft] = useState(() => evidencePickDrafts.get(scope.scopeId)?.get(draftKey) ?? EMPTY);
@@ -193,24 +200,11 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
 
   return (
     <div className="space-y-4">
-      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{replacing ? 'Beleg neu zuordnen' : 'Beleg zuordnen'}</h1>
+      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{texts.heading}</h1>
       <WorkspaceNotices />
       <form className="max-w-2xl space-y-4" onSubmit={event => { event.preventDefault(); void confirm(); }}>
         <Facts rows={[['Anwendungsbereich', scope.name], ['Eintrag', label]]} />
-        {replacing && <section aria-labelledby={`${name}-ersetzt`} className={`${PANEL} space-y-2 p-4`}>
-          <h2 id={`${name}-ersetzt`} className="text-base font-semibold">Wird ersetzt</h2>
-          {replaced.length > 0 ? <ul className="space-y-2">
-            {replaced.map(id => {
-              const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === uuidKey(id));
-              return <li key={id}>{evidence
-                ? <EvidenceFindingView finding={findingOf(evidence)} />
-                : <span className="font-mono text-xs">Verwaiste Referenz {id}</span>}</li>;
-            })}
-          </ul> : <p className="text-sm">Keine bisherige Zuordnung mehr vorhanden.</p>}
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            Die Bestätigung entzieht diesem Eintrag die genannten Zuordnungen und ordnet den gewählten Beleg zu. Die Belege bleiben im Anwendungsbereich erhalten.
-          </p>
-        </section>}
+        {replacing && <ReplacedSection ids={replaced} evidence={scope.evidence} findingOf={findingOf} />}
         <fieldset disabled={!writable || busy} className="space-y-4">
           {reusable.length > 0 && <div>
             <h2 className="mb-2 text-sm font-semibold">Vorhandener Beleg</h2>
@@ -277,7 +271,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
             : 'Beleg nicht zugeordnet. Die Eingabe bleibt erhalten.'}
         </p>}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || !complete}>{replacing ? 'Beleg ersetzen' : 'Beleg zuordnen'}</Button>
+          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || !complete}>{texts.confirm}</Button>
           {/* Gesperrt während des Speicherns: Ein später eintreffendes Ergebnis darf keine neu geöffnete Ansicht schließen. */}
           <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
         </div>
