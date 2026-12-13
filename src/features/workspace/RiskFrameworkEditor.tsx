@@ -81,6 +81,8 @@ function draftFramework(item: RiskFrameworkItem | undefined, itemId: string, for
   };
 }
 
+const FAILURES: Partial<Record<string, 'conflict' | 'exists'>> = { WORKSPACE_SAVE_CONFLICT: 'conflict', WORKSPACE_RISK_FRAMEWORK_EXISTS: 'exists' };
+
 /** Der Rahmen mit Slotbelegen nur aus `evidenceIds`; entspricht der Bereinigung des Writers beim Entziehen eines Belegs. */
 function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]): RiskFramework {
   const keys = new Set(evidenceIds.map(uuidKey));
@@ -95,10 +97,13 @@ function CurrentFramework({ framework }: Readonly<{ framework: RiskFramework }>)
   return <dl className="space-y-2">
     {RISK_FRAMEWORK_SLOTS.map(name => {
       const slot = framework[name];
+      // Jede Angabe, die die eigene Eingabe beim Speichern ersetzen würde, steht hier.
       const parts = slot === null ? ['Nicht begonnen'] : [
-        slot.content ?? 'Kein Inhalt',
-        ...(slot.referencePeriod ? [`Bezugszeitraum ${slot.referencePeriod}`] : []),
-        ...(slot.source?.label ? [`Quelle ${slot.source.label}`] : []),
+        `Inhalt: ${slot.content ?? 'keiner'}`,
+        ...(slot.anchoring ? [`Verankerung: ${slot.anchoring}`] : []),
+        ...(slot.referencePeriod ? [`Bezugszeitraum: ${slot.referencePeriod}`] : []),
+        ...(slot.source ? [`Quelle: ${[slot.source.label, slot.source.version, slot.source.issuedAt].filter(Boolean).join(', ')}`] : []),
+        ...(slot.responsibility ? [`Zuständigkeit: ${[slot.responsibility.role, slot.responsibility.party].filter(Boolean).join(', ')}`] : []),
         `${slot.evidenceIds.length} ${slot.evidenceIds.length === 1 ? 'Beleg' : 'Belege'}`,
       ];
       return <div key={name}>
@@ -182,7 +187,7 @@ export function RiskFrameworkEditor({ scope, item, onClose }: Readonly<{ scope: 
   const overall: FrameworkLabel = framework ? frameworkLabel(findings, missing.length) : 'missing';
   const [busy, setBusy] = useState(false);
   const [evidenceBusy, setEvidenceBusy] = useState(false);
-  const [failure, setFailure] = useState<'conflict' | 'failed' | 'period'>();
+  const [failure, setFailure] = useState<'conflict' | 'failed' | 'period' | 'exists'>();
   const heading = useRef<HTMLHeadingElement>(null);
   const error = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -216,10 +221,16 @@ export function RiskFrameworkEditor({ scope, item, onClose }: Readonly<{ scope: 
     const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
     setBusy(false);
     if (result.ok) onClose();
-    else setFailure(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed');
+    else setFailure(FAILURES[result.diagnostic.code] ?? 'failed');
   }
-  // Erst der nachgelesene Stand des Bereichs ist ein neuer Vergleichsstand; ein bestehender Rahmen muss darin noch aktiv vorliegen.
-  const canCompare = conflict && scope.savedAt !== base && (!item || stored !== undefined);
+  // Bei einem neuen Rahmen: ein inzwischen in einem anderen Tab angelegter aktiver Rahmen des Bereichs.
+  const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(uuidKey)));
+  const rival = item ? undefined : scope.items.find((row): row is RiskFrameworkItem => hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)));
+  const current = stored ?? rival;
+  // Erst der nachgelesene Stand des Bereichs ist ein neuer Vergleichsstand; ein bestehender Rahmen muss darin noch aktiv vorliegen,
+  // und ein neuer Rahmen darf keinem inzwischen angelegten gegenüberstehen.
+  const reread = conflict && scope.savedAt !== base;
+  const canCompare = reread && (item ? stored !== undefined : rival === undefined);
   const acceptComparison = () => {
     if (!writable || !canCompare || !formRef.current) return;
     remember(formRef.current, scope.savedAt);
@@ -273,12 +284,15 @@ export function RiskFrameworkEditor({ scope, item, onClose }: Readonly<{ scope: 
           {failure === 'period' && 'Der Bezugszeitraum ist ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
           {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
           {failure === 'failed' && 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
+          {failure === 'exists' && 'Im Anwendungsbereich besteht bereits ein Risikorahmen. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
         </p>}
         {conflict && <section aria-labelledby="risk-framework-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
           <h2 id="risk-framework-current" className="text-base font-semibold">Aktueller Speicherstand</h2>
-          {canCompare && stored?.details.riskFramework && <CurrentFramework framework={stored.details.riskFramework} />}
-          {canCompare && !stored && <p>Der neue Rahmen ist noch offen.</p>}
-          {!canCompare && <p>Ein neuerer aktiver Stand ist für diesen Rahmen noch nicht verfügbar.</p>}
+          {reread && current?.details.riskFramework && <CurrentFramework framework={current.details.riskFramework} />}
+          {reread && rival && <p>Im Anwendungsbereich ist inzwischen ein Risikorahmen angelegt. Ein zweiter wird nicht gespeichert; übertragen Sie Ihre Eingabe in diesen Rahmen.</p>}
+          {canCompare && !current && <p>Der neue Rahmen ist noch offen.</p>}
+          {!reread && <p>Ein neuerer aktiver Stand ist für diesen Rahmen noch nicht verfügbar.</p>}
+          {reread && item && !stored && <p>Dieser Rahmen ist im aktuellen Speicherstand nicht mehr aktiv.</p>}
           {canCompare && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={acceptComparison}>Als Vergleichsstand übernehmen</Button>}
         </section>}
         <div className="flex flex-wrap gap-2">

@@ -162,8 +162,28 @@ it('zeigt nach einem Konflikt den aktuellen Rahmen neben der eigenen Eingabe', a
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   expect(await main().findByText(/^Der Anwendungsbereich wurde zwischenzeitlich geändert\./, {}, WAIT)).toHaveFocus();
   const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
-  expect(await within(panel).findByText(/^Rollen aus anderem Tab/, {}, WAIT)).toBeVisible();
+  expect(await within(panel).findByText('Inhalt: Rollen aus anderem Tab · Quelle: Richtlinie, 2026-10-01 · Zuständigkeit: ISB, Sicherheitsorganisation · 0 Belege', {}, WAIT)).toBeVisible();
   expect(within(panel).getByRole('button', { name: 'Als Vergleichsstand übernehmen' })).toBeEnabled();
   expect(within(slotSection('Risikoappetit')).getByLabelText('Inhalt')).toHaveValue(`Eigener Appetit ${SENTINEL}`);
+  view.unmount();
+});
+
+it('zeigt bei einem neuen Rahmen den inzwischen in einem anderen Tab angelegten Rahmen und bietet keine Übernahme an', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openCreate();
+  fillSlot('Risikoappetit');
+  const current = (await readStore(store => store.listScopes()))[0];
+  await readStore(store => store.saveRiskFramework(current.scopeId, current.savedAt, frameworkInput(crypto.randomUUID(), {
+    ...emptyRiskFramework(), roles: storedSlot({ content: 'Rollen aus anderem Tab', source: { label: 'Rollenkonzept', version: 'v3' } }),
+  })));
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  expect(await main().findByText(/^Der Anwendungsbereich wurde zwischenzeitlich geändert\./, {}, WAIT)).toHaveFocus();
+  const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
+  expect(await within(panel).findByText(/Inhalt: Rollen aus anderem Tab · Quelle: Rollenkonzept, v3 · Zuständigkeit: ISB, Sicherheitsorganisation/, {}, WAIT)).toBeVisible();
+  expect(within(panel).getByText(/Im Anwendungsbereich ist inzwischen ein Risikorahmen angelegt\./)).toBeVisible();
+  expect(within(panel).queryByRole('button', { name: 'Als Vergleichsstand übernehmen' })).toBeNull();
+  expect(within(slotSection('Risikoappetit')).getByLabelText('Inhalt')).toHaveValue(`Risikoappetit ${SENTINEL}`);
+  expect((await readStore(store => store.listScopes()))[0].items.filter(hasRiskFramework)).toHaveLength(1);
   view.unmount();
 });
