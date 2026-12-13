@@ -1249,7 +1249,7 @@ Das Build-Skript `scripts/startPageStyles.mjs` versieht ausschließlich `dist/in
 
 `tsconfig.app.json` prüft den Browser-Typraum unter `src/` ohne Node-Typen und schließt die Node-Tests (`src/**/*.node.test.ts`) aus. Diese Tests brauchen Node-Module wie `node:fs` und `node:v8` und werden von `tsconfig.node.json` geprüft, zusammen mit `vite.config.ts` und `vitest.browser.config.ts` und mit `types: ["node"]`.
 
-Beide referenzierten Konfigurationen setzen `erasableSyntaxOnly`. TypeScript meldet damit jede Syntax als Fehler, die sich nicht durch bloßes Entfernen der Typen in JavaScript überführen lässt. Die CI-Lane `scripts/verify-upstream-oscal.mjs` und der Build-Helfer `scripts/seoRouteEntries.ts` laden TypeScript-Module aus `src/` über die Node-Brücke `scripts/oscal-domain-bridge.mjs` und Nodes eingebautes Typ-Stripping; solche Syntax würde dort zur Laufzeit scheitern.
+Beide referenzierten Konfigurationen setzen `erasableSyntaxOnly`. TypeScript meldet damit TypeScript-eigene Syntax mit Laufzeitsemantik als Fehler, etwa `enum`, `namespace` mit Laufzeitcode und Parameter-Properties im Konstruktor; diese Konstrukte lassen sich nicht durch bloßes Entfernen der Typen in JavaScript überführen. Die CI-Lane `scripts/verify-upstream-oscal.mjs` und der Build-Helfer `scripts/seoRouteEntries.ts` laden TypeScript-Module aus `src/` über die Node-Brücke `scripts/oscal-domain-bridge.mjs` und Nodes eingebautes Typ-Stripping; solche Syntax würde dort zur Laufzeit scheitern.
 
 Das Projekt verwendet den `@/` Alias für projektinterne Importe:
 
