@@ -15,6 +15,7 @@
 import { uuidKey } from '@/adapters/oscalSspReaders';
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
 import { readSspValue, SspPatchError, type SspPath } from '@/domain/sspAuthoring';
+import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 
 /** Pfad der Umsetzungsaussagen unterhalb von `system-security-plan`. */
 export const SSP_IMPLEMENTED_REQUIREMENTS_PATH = ['control-implementation', 'implemented-requirements'] as const;
@@ -43,13 +44,25 @@ function requirementAt(source: unknown, path: SspPath): JsonObject | undefined {
   return isJsonObject(item) ? item : undefined;
 }
 
+/**
+ * Serialisierung für den Vergleich: Schlüssel in Quellreihenfolge, `-0` bleibt
+ * von `0` unterscheidbar. Ein Wert ohne JSON-Darstellung gilt als Änderung.
+ */
+function graphText(source: unknown): string {
+  try {
+    return serializeWorkspaceJson(source);
+  } catch {
+    throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
+  }
+}
+
 /** Die Quelle mit `replacement` an der Stelle des Datensatzes; dient nur dem Vergleich. */
 function withRequirement(source: unknown, path: SspPath, replacement: JsonObject): string {
   const copy = structuredClone(source);
   const list = readSspValue(copy, path.slice(0, -1));
   if (!Array.isArray(list)) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
   list[path.at(-1) as number] = replacement;
-  return JSON.stringify(copy);
+  return graphText(copy);
 }
 
 /**
@@ -71,7 +84,7 @@ export function patchImplementedRequirement(
 ): unknown {
   const path = implementedRequirementPath(source, requirementUuid);
   const before = structuredClone(requirementAt(source, path)!);
-  const original = JSON.stringify(source);
+  const original = graphText(source);
   // `edit` erhält eine private Kopie: Eine In-place-Änderung oder ein Wurf nach einer Änderung erreicht die Quelle nie.
   const next = edit(structuredClone(source), path);
   const after = requirementAt(next, path);

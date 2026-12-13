@@ -118,6 +118,15 @@ describe('patchImplementedRequirement', () => {
     expect(source).toEqual(before);
   });
 
+  it('erkennt eine Normalisierung von -0 außerhalb des Datensatzes', () => {
+    const source = withSspBody(makeFullSsp(), (body) => {
+      (body['control-implementation'] as unknown as Record<string, unknown>).props = [{ name: 'marking', value: 'x', 'gspp-test': -0 }];
+    });
+    const viaJson = (current: unknown, path: SspPath) => setSspValue(JSON.parse(JSON.stringify(current)), [...path, 'remarks'], 'Neu');
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithComponents, viaJson))).toBe('SSP_REQUIREMENT_PATCH_OUTSIDE');
+    expect(Object.is(((readSspValue(source, ['control-implementation', 'props']) as Array<Record<string, unknown>>)[0])['gspp-test'], -0)).toBe(true);
+  });
+
   it('weist das Entfernen des letzten Datensatzes als Änderung außerhalb ab', () => {
     const source = makeFullSsp();
     expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, (current, path) =>
