@@ -183,16 +183,17 @@ it('zeigt die Dokumentenlenkung nach Änderung des Belegdokuments als überholt 
   expect(lenkung.getByText('Aktuelle Quelle').nextElementSibling).toHaveTextContent(/Verfahren · profile · Version v2 · Stand/);
   const trigger = lenkung.getByRole('button', { name: 'Beleg neu zuordnen…' });
   await waitFor(() => expect(trigger).toBeEnabled());
-  const pick = await openPick('Beleg neu zuordnen…');
+  const pick = await openPick('Beleg neu zuordnen…', 'Beleg neu zuordnen');
+  expect(within(pick.getByRole('region', { name: 'Wird ersetzt' })).getByText(/Verfahren/)).toBeVisible();
   expect(await pick.findByText('VA')).toBeVisible();
   fireEvent.click(pick.getByRole('button', { name: 'Abbrechen' }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Beleg neu zuordnen…' })).toHaveFocus());
 
   // Die Neuzuordnung ersetzt den überholten Beleg durch den aktuellen Stand.
-  const again = await openPick('Beleg neu zuordnen…');
+  const again = await openPick('Beleg neu zuordnen…', 'Beleg neu zuordnen');
   fireEvent.click(await again.findByRole('radio', { name: /Verfahren/ }));
   fireEvent.change(again.getByLabelText('Version'), { target: { value: 'v2' } });
-  fireEvent.click(again.getByRole('button', { name: 'Beleg zuordnen' }));
+  fireEvent.click(again.getByRole('button', { name: 'Beleg ersetzen' }));
   await waitFor(() => expect(within(main().getByRole('region', { name: 'Dokumentenlenkung' })).queryByText('Überholt')).toBeNull());
   const after = within(main().getByRole('region', { name: 'Dokumentenlenkung' }));
   expect(await after.findByText('Erfasst')).toBeVisible();

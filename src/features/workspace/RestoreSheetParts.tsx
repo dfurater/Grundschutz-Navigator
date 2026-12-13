@@ -223,7 +223,7 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
     ? `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`
     : undefined;
   const evidenceName = entry.kind === 'evidence'
-    ? `Belegauswahl · ${categoryLabel(entry.category, entry.position)} · ${entry.scope.name}`
+    ? `${entry.replacing ? 'Neuzuordnung' : 'Belegauswahl'} · ${categoryLabel(entry.category, entry.position)} · ${entry.scope.name}`
     : undefined;
   const actionName = foundationName ?? evidenceName;
   let label: ReactNode;

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { isIssuedAt, normalizeText } from '@/domain/scopeBoundary';
-import { changedExpectationParts, evidenceStateKey, itemEvidenceFindings, sameExpectation, type EvidenceCandidate, type EvidenceFinding, type EvidencePickChoice, type EvidencePickDraft, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput } from '@/domain/scopeEvidence';
+import { changedExpectationParts, evidencePickDraftKey, evidenceStateKey, itemEvidenceFindings, sameExpectation, type EvidenceCandidate, type EvidenceFinding, type EvidencePickChoice, type EvidencePickDraft, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput } from '@/domain/scopeEvidence';
 import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { LocalId, ScopeId, WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
@@ -69,7 +69,9 @@ function ResourceField({ resources, value, onChange }: Readonly<{ resources: Evi
  * Verbünde dieses Anwendungsbereichs, optional mit einer Ressource, oder ein externer Fundort als passiver Text. Keine
  * Vorauswahl; ein Konflikt ändert nichts. Die Auswahl hält die bei der Wahl gelesenen Vergleichswerte; weichen die aktuellen
  * ab, ist sie aufgehoben und muss erneut getroffen werden. Die Eingabe überdauert einen Routenwechsel in
- * `evidencePickDrafts`; Abbrechen und erfolgreiches Zuordnen verwerfen sie.
+ * `evidencePickDrafts`; Abbrechen und erfolgreiches Zuordnen verwerfen sie. Mit `replaces` ist es die Ansicht
+ * „Beleg neu zuordnen“: Sie nennt die ersetzten Zuordnungen vor der Bestätigung und hält ihren Entwurf getrennt vom
+ * Entwurf zum Hinzufügen, damit eine wiederaufgenommene Eingabe nie unbemerkt die Wirkung wechselt.
  */
 export function EvidencePickPage({ scope, item, label, onClose, onSaved, replaces = [] }: Readonly<{
   scope: WorkspaceScope;
@@ -91,18 +93,21 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
     void listEvidenceCandidates(scope.scopeId as ScopeId).then(result => { if (current) setCandidates(result.ok ? result.value : 'failed'); });
     return () => { current = false; };
   }, [listEvidenceCandidates, scope.scopeId, scope.savedAt, verbuende, reads]);
-  const [draft, setDraft] = useState(() => evidencePickDrafts.get(scope.scopeId)?.get(item.itemId) ?? EMPTY);
+  const replacing = replaces.length > 0;
+  // Getrennte Entwürfe für Hinzufügen und Ersetzen desselben Eintrags.
+  const draftKey = evidencePickDraftKey(item.itemId, replacing);
+  const [draft, setDraft] = useState(() => evidencePickDrafts.get(scope.scopeId)?.get(draftKey) ?? EMPTY);
   useEffect(() => {
     if (draft === EMPTY) return;
     const drafts = evidencePickDrafts.get(scope.scopeId) ?? new Map<string, EvidencePickDraft>();
     evidencePickDrafts.set(scope.scopeId, drafts);
-    drafts.set(item.itemId, draft);
-  }, [draft, evidencePickDrafts, scope.scopeId, item.itemId]);
+    drafts.set(draftKey, draft);
+  }, [draft, evidencePickDrafts, scope.scopeId, draftKey]);
   /** Mit `sent` nur dann, wenn kein neuerer Entwurf derselben Auswahl ihn ersetzt hat. */
   const discard = (sent?: EvidencePickDraft) => {
     const drafts = evidencePickDrafts.get(scope.scopeId);
-    if (sent !== undefined && drafts?.get(item.itemId) !== sent) return;
-    drafts?.delete(item.itemId);
+    if (sent !== undefined && drafts?.get(draftKey) !== sent) return;
+    drafts?.delete(draftKey);
     if (drafts?.size === 0) evidencePickDrafts.delete(scope.scopeId);
   };
   const update = (patch: Partial<EvidencePickDraft>) => setDraft(current => ({ ...current, ...patch }));
@@ -112,6 +117,8 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
   const name = useId();
 
   const assigned = new Set(item.evidenceIds.map(uuidKey));
+  /** Ersetzte Zuordnungen, die der Eintrag noch trägt; nur diese entzieht die Bestätigung. */
+  const replaced = replaces.filter(id => assigned.has(uuidKey(id)));
   const reusable = scope.evidence.filter(row => !assigned.has(uuidKey(row.evidenceId)) && row.unavailableReason === undefined);
   const findingOf = (evidence: ScopeEvidence): EvidenceFinding => itemEvidenceFindings([evidence.evidenceId], scope.evidence, row => evidenceStates?.get(evidenceStateKey(scope.scopeId, row)))[0];
   const members = (verbuende ?? []).filter(row => row.scopeId === scope.scopeId);
@@ -170,11 +177,11 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
     const expected = pinned.savedAt;
     const stand = { title, ...(version ? { sourceVersion: version } : {}), ...(issuedAt ? { issuedAt } : {}) };
     let result: WorkspaceResult<WorkspaceScope>;
-    if (choice.kind === 'existing') result = await assignScopeEvidence(scope.scopeId, expected, item.itemId, choice.evidenceId, true, pinned.target, replaces);
-    else if (choice.kind === 'external') result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, { ...stand, target: { kind: 'external', locator } }, replaces);
+    if (choice.kind === 'existing') result = await assignScopeEvidence(scope.scopeId, expected, item.itemId, choice.evidenceId, true, pinned.target, replaced);
+    else if (choice.kind === 'external') result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, { ...stand, target: { kind: 'external', locator } }, replaced);
     else {
       const input: ScopeEvidenceInput = { ...stand, target: { kind: 'local-document', localId: choice.localId as LocalId, ...(choice.resourceUuid ? { resourceUuid: choice.resourceUuid } : {}) } };
-      result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, input, replaces);
+      result = await addScopeEvidence(scope.scopeId, pinned, item.itemId, input, replaced);
     }
     setBusy(false);
     if (result.ok) {
@@ -186,10 +193,24 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
 
   return (
     <div className="space-y-4">
-      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Beleg zuordnen</h1>
+      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{replacing ? 'Beleg neu zuordnen' : 'Beleg zuordnen'}</h1>
       <WorkspaceNotices />
       <form className="max-w-2xl space-y-4" onSubmit={event => { event.preventDefault(); void confirm(); }}>
         <Facts rows={[['Anwendungsbereich', scope.name], ['Eintrag', label]]} />
+        {replacing && <section aria-labelledby={`${name}-ersetzt`} className={`${PANEL} space-y-2 p-4`}>
+          <h2 id={`${name}-ersetzt`} className="text-base font-semibold">Wird ersetzt</h2>
+          {replaced.length > 0 ? <ul className="space-y-2">
+            {replaced.map(id => {
+              const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === uuidKey(id));
+              return <li key={id}>{evidence
+                ? <EvidenceFindingView finding={findingOf(evidence)} />
+                : <span className="font-mono text-xs">Verwaiste Referenz {id}</span>}</li>;
+            })}
+          </ul> : <p className="text-sm">Keine bisherige Zuordnung mehr vorhanden.</p>}
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            Die Bestätigung entzieht diesem Eintrag die genannten Zuordnungen und ordnet den gewählten Beleg zu. Die Belege bleiben im Anwendungsbereich erhalten.
+          </p>
+        </section>}
         <fieldset disabled={!writable || busy} className="space-y-4">
           {reusable.length > 0 && <div>
             <h2 className="mb-2 text-sm font-semibold">Vorhandener Beleg</h2>
@@ -256,7 +277,7 @@ export function EvidencePickPage({ scope, item, label, onClose, onSaved, replace
             : 'Beleg nicht zugeordnet. Die Eingabe bleibt erhalten.'}
         </p>}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || !complete}>Beleg zuordnen</Button>
+          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || !complete}>{replacing ? 'Beleg ersetzen' : 'Beleg zuordnen'}</Button>
           {/* Gesperrt während des Speicherns: Ein später eintreffendes Ergebnis darf keine neu geöffnete Ansicht schließen. */}
           <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
         </div>
