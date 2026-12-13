@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { ProcessDecisionInput } from '@/domain/sspProcessApproval';
@@ -141,7 +141,7 @@ export function SspProcessApprovalDialog({ localId, mode, label, processUuid, so
   const [error, setError] = useState<string>();
   const addButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (creating || !returnFocus.current) return;
     returnFocus.current = false;
     addButton.current?.focus();
@@ -159,7 +159,7 @@ export function SspProcessApprovalDialog({ localId, mode, label, processUuid, so
     held.current = active;
     fields.current.closest('dialog')?.querySelector<HTMLElement>('h2')?.focus();
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const target = held.current;
     if (busy || !target) return;
     held.current = null;
