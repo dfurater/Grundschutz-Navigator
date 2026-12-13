@@ -175,8 +175,11 @@ it('zeigt die Dokumentenlenkung nach Änderung des Belegdokuments als überholt 
 
   renderWorkspaceArea(buildScopeFoundationsUrl(seeded.scope.scopeId));
   const lenkung = within(await main().findByRole('region', { name: 'Dokumentenlenkung' }));
-  expect(await lenkung.findByText('Überholt')).toBeVisible();
-  expect(lenkung.getByText('Zugeordneter Beleg').nextElementSibling).toHaveTextContent(/Verfahren · v1 · profile · Version v1 · Stand/);
+  // Statuszeile und Belegzeile tragen „Überholt“, unabhängig von der Zeile „Aktuelle Quelle“.
+  expect(await lenkung.findAllByText('Überholt')).toHaveLength(2);
+  const belegzeile = lenkung.getByText('Zugeordneter Beleg').nextElementSibling;
+  expect(belegzeile).toHaveTextContent(/Verfahren · v1 · profile · Version v1 · Stand/);
+  expect(within(belegzeile as HTMLElement).getByText('Überholt')).toBeVisible();
   expect(lenkung.getByText('Aktuelle Quelle').nextElementSibling).toHaveTextContent(/Verfahren · profile · Version v2 · Stand/);
   const trigger = lenkung.getByRole('button', { name: 'Beleg neu zuordnen…' });
   await waitFor(() => expect(trigger).toBeEnabled());
@@ -194,7 +197,7 @@ it('zeigt die Dokumentenlenkung nach Änderung des Belegdokuments als überholt 
   const after = within(main().getByRole('region', { name: 'Dokumentenlenkung' }));
   expect(await after.findByText('Erfasst')).toBeVisible();
   expect(after.getAllByText('Zugeordneter Beleg')).toHaveLength(1);
-  expect(after.getByText('Zugeordneter Beleg').nextElementSibling).toHaveTextContent(/Verfahren · v2 · profile · Version v2/);
+  expect(after.getByText('Zugeordneter Beleg').nextElementSibling).toHaveTextContent(/Verfahren · v2 · Verfahren · profile · Version v2/);
   expect(main().getByRole('button', { name: 'Beleg neu zuordnen…' })).toHaveFocus();
 });
 

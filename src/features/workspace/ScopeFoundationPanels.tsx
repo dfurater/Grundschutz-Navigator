@@ -5,6 +5,7 @@ import type { FoundationState } from '@/domain/scopeFoundations';
 import type { EvidenceFinding } from '@/domain/scopeEvidence';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { PackageChip } from '@/features/workspace/RequirementPackageState';
 import { EvidenceStateChip, ScopeStatusChip, Stand, evidenceText, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 import { FOUNDATION_LABELS, FOUNDATION_PANEL, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
@@ -79,7 +80,9 @@ function AssignedEvidence({ finding }: Readonly<{ finding: EvidenceFinding }>) {
   return <>
     <Row term="Zugeordneter Beleg">
       {evidenceText(evidence)}
+      {finding.kind === 'local' && finding.title ? ` · ${finding.title}` : ''}
       {target.kind === 'local-document' && <> · <Stand stamp={target.stand} /></>}
+      {finding.kind === 'stale' && <> <PackageChip stale>Überholt</PackageChip></>}
       {finding.kind === 'unresolved' && ' · Belegziel nicht auflösbar'}
     </Row>
     {target.kind === 'local-document' && target.resourceUuid !== undefined && <Row term="Ressource">
