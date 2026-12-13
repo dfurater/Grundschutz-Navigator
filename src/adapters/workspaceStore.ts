@@ -418,10 +418,10 @@ export class WorkspaceStore {
     if (!expected || ssp?.savedAt !== expected.savedAt || (await this.verbuende.get(ssp.verbundId))?.savedAt !== expected.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
     if (verbund?.scopeId !== scopeId || ssp.verbundId !== verbund.verbundId || ssp.rootType !== 'system-security-plan') return undefined;
     const root = sspRootUuid(ssp.source);
-    if (root !== undefined && (await this.scopeSspRows(scopeId)).some(row => row.localId !== ssp.localId && sspRootUuid(row.source) === root)) return undefined;
-    const components = readSspValue(ssp.source, ['system-implementation', 'components']);
-    const component = Array.isArray(components) ? components.find(entry => isJsonObject(entry) && entry.type === BUSINESS_PROCESS_COMPONENT_TYPE
-      && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(process.processUuid)) : undefined;
+    if (root !== undefined && (await this.scopeSspRows(scopeId)).some(row => row.localId !== ssp.localId && row.rootUuid === root)) return undefined;
+    // Genau eine Geschäftsprozess-Component mit dieser UUID; eine doppelt geführte UUID benennt keinen Prozess.
+    const component = onlyMatch(readArray(readSspValue(ssp.source, ['system-implementation', 'components'])).filter(entry => isJsonObject(entry)
+      && entry.type === BUSINESS_PROCESS_COMPONENT_TYPE && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(process.processUuid)));
     return isJsonObject(component) ? { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: component.uuid as string } : undefined;
   }
 
@@ -496,12 +496,25 @@ export class WorkspaceStore {
     });
   }
 
-  /** Gespeicherte SSP-Dokumente der Verbünde eines Anwendungsbereichs; Entwürfe zählen nicht. */
-  private async scopeSspRows(scopeId: ScopeId): Promise<(WorkspaceEnvelope & { readonly verbund: WorkspaceVerbund })[]> {
-    const rows: (WorkspaceEnvelope & { readonly verbund: WorkspaceVerbund })[] = [];
+  /**
+   * Gespeicherte SSPs der Verbünde eines Anwendungsbereichs als kleine Projektion, im Cursor gebildet, damit nie alle Quellgraphen
+   * gleichzeitig gehalten werden; Entwürfe und CIA-Werte zählen nicht.
+   */
+  private async scopeSspRows(scopeId: ScopeId): Promise<ScopeProcessSsp[]> {
+    const rows: ScopeProcessSsp[] = [];
     for (const verbund of await this.verbuende.filter(row => row.scopeId === scopeId).toArray()) {
       await this.documents.where('verbundId').equals(verbund.verbundId).each(document => {
-        if (document.rootType === 'system-security-plan') rows.push({ ...document, verbund });
+        if (document.rootType !== 'system-security-plan') return;
+        const title = packageTitle(document);
+        const rootUuid = sspRootUuid(document.source);
+        const processes = readArray(readSspValue(document.source, ['system-implementation', 'components'])).filter(isJsonObject)
+          .filter(entry => entry.type === BUSINESS_PROCESS_COMPONENT_TYPE && isUuid(entry.uuid))
+          .map(entry => ({ uuid: entry.uuid as string, ...(typeof entry.title === 'string' ? { title: entry.title } : {}) }));
+        rows.push({
+          verbundId: verbund.verbundId, verbundName: verbund.name, verbundSavedAt: verbund.savedAt,
+          localId: document.localId, savedAt: document.savedAt, ...(title === undefined ? {} : { title }),
+          ...(rootUuid === undefined ? {} : { rootUuid }), processes,
+        });
       });
     }
     return rows;
@@ -512,18 +525,7 @@ export class WorkspaceStore {
    * liest nichts außerhalb und weder Entwürfe noch CIA-Werte.
    */
   listScopeProcesses(scopeId: ScopeId): Promise<WorkspaceResult<ScopeProcessSsp[]>> {
-    return this.read(['verbuende', 'documents'], async () => (await this.scopeSspRows(scopeId)).map(row => {
-      const title = packageTitle(row);
-      const rootUuid = sspRootUuid(row.source);
-      const processes = readArray(readSspValue(row.source, ['system-implementation', 'components'])).filter(isJsonObject)
-        .filter(entry => entry.type === BUSINESS_PROCESS_COMPONENT_TYPE && isUuid(entry.uuid))
-        .map(entry => ({ uuid: entry.uuid as string, ...(typeof entry.title === 'string' ? { title: entry.title } : {}) }));
-      return {
-        verbundId: row.verbund.verbundId, verbundName: row.verbund.name, verbundSavedAt: row.verbund.savedAt,
-        localId: row.localId, savedAt: row.savedAt, ...(title === undefined ? {} : { title }),
-        ...(rootUuid === undefined ? {} : { rootUuid }), processes,
-      };
-    }));
+    return this.read(['verbuende', 'documents'], () => this.scopeSspRows(scopeId));
   }
 
   /** Aktueller Stand eines Dokuments gegenüber einem gebundenen: vollständig bei gleichem Stempel, sonst nur sein Stempel. */

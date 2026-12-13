@@ -7,7 +7,7 @@ import { readSspValue } from '@/domain/sspAuthoring';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
-import { SCOPE, fakePort, ok } from '@/test/fakeWorkspacePort';
+import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
@@ -142,4 +142,47 @@ it('nennt die Mehrdeutigkeit einer SSP-Root-UUID und behält den Bezug beim Bear
   expect(select).toHaveDisplayValue('Bisheriger Bezug: Mehrdeutig · Bezug bleibt gespeichert');
   await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
   expect(saveScopeItem).toHaveBeenCalledExactlyOnceWith(SCOPE.scopeId, SCOPE.savedAt, expect.objectContaining({ details: expect.objectContaining({ process }) }));
+});
+
+it('erhält den Entscheidungsgegenstand beim Wechsel des Anlasses und speichert ihn nur beim weiteren ISMS-Gegenstand', async () => {
+  const saveScopeItem = vi.fn(async (_scopeId: string, _expected: string, input: ScopeContextItem) => ok({ ...SCOPE, items: [input] } as WorkspaceScope));
+  renderWorkspaceWithPort(fakePort({ listScopes: () => ok([SCOPE]), saveScopeItem: saveScopeItem as never }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  await openAdd();
+  change('Anlass', 'other');
+  change('Entscheidungsgegenstand', 'Beteiligung an ISMS-Projekten');
+  change('Anlass', 'resources');
+  expect(main().queryByLabelText('Entscheidungsgegenstand')).toBeNull();
+  change('Anlass', 'other');
+  expect(main().getByLabelText('Entscheidungsgegenstand')).toHaveValue('Beteiligung an ISMS-Projekten');
+  change('Anlass', 'resources');
+  await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
+  expect(saveScopeItem.mock.calls[0][2].details).toEqual({ purpose: 'resources' });
+});
+
+it('lässt nach einem Konflikt nur am Prozessziel eine neue Auswahl und ein erneutes Speichern zu', async () => {
+  const verbundId = '11111111-0000-4000-8000-000000000001' as VerbundId;
+  const row = {
+    verbundId, verbundName: 'Nord', verbundSavedAt: '2026-11-01T00:00:00.000Z', localId: '22222222-0000-4000-8000-000000000001',
+    savedAt: '2026-11-02T00:00:00.000Z', title: 'SSP Nord', rootUuid: 'r', processes: [{ uuid: '33333333-0000-4000-8000-000000000001', title: 'Bürgerantrag' }],
+  };
+  const saveScopeItem = vi.fn()
+    .mockImplementationOnce(() => fail('WORKSPACE_SAVE_CONFLICT'))
+    .mockImplementation(async (_scopeId: string, _expected: string, input: ScopeContextItem) => ok({ ...SCOPE, items: [input] } as WorkspaceScope));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([SCOPE]), listScopeProcesses: () => ok([row]) as never, saveScopeItem: saveScopeItem as never,
+  }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  await openAdd();
+  change('Anlass', 'process-protection');
+  const select = main().getByLabelText('Geschäftsprozess');
+  const choice = await within(select).findByRole('option', { name: 'Nord · SSP Nord · Bürgerantrag' }, WAIT);
+  fireEvent.change(select, { target: { value: (choice as HTMLOptionElement).value } });
+  await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
+  const alert = await main().findByText(/Wählen Sie den Geschäftsprozess erneut/);
+  expect(alert).toHaveFocus();
+  expect(saveScopeItem.mock.calls[0][3]).toEqual({ savedAt: row.savedAt, verbundSavedAt: row.verbundSavedAt });
+  expect(main().getByRole('button', { name: 'Speichern' })).toBeEnabled();
+  expect(main().queryByRole('button', { name: 'Als Vergleichsstand übernehmen' })).toBeNull();
+  await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
+  await waitFor(() => expect(add()).toHaveFocus(), WAIT);
+  expect(saveScopeItem).toHaveBeenCalledTimes(2);
 });

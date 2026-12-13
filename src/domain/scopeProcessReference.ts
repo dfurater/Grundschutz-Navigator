@@ -39,9 +39,14 @@ export interface ScopeProcessOption {
   readonly entry: ScopeProcessEntry;
 }
 
-/** Schlüssel einer Prozessadresse ohne Rücksicht auf die Schreibweise der UUIDs. */
+/** Schlüssel einer Prozessadresse aus den exakten gespeicherten Schlüsseln; schreibungsverschiedene Dokumente bleiben getrennt. */
 export function processKey(process: ScopeItemProcess): string {
-  return [process.verbundId, process.sspLocalId, process.processUuid].map(uuidKey).join('/');
+  return [process.verbundId, process.sspLocalId, process.processUuid].join('/');
+}
+
+/** Geschäftsprozesse einer SSP mit dieser UUID ohne Rücksicht auf die Schreibweise; mehr als einer heißt mehrdeutig. */
+function processMatches(ssp: ScopeProcessSsp, uuid: string): readonly ScopeProcessEntry[] {
+  return ssp.processes.filter(row => uuidKey(row.uuid) === uuidKey(uuid));
 }
 
 function sharedRoot(ssp: ScopeProcessSsp, ssps: readonly ScopeProcessSsp[]): boolean {
@@ -50,24 +55,28 @@ function sharedRoot(ssp: ScopeProcessSsp, ssps: readonly ScopeProcessSsp[]): boo
 }
 
 /**
- * Löst einen Prozessbezug gegen die gespeicherten SSPs der Bereichsverbünde auf. Verbund und SSP gelten nur über ihre Adresse,
- * nie über eine Arrayposition; eine SSP, deren Root-UUID ein weiteres Bereichsdokument trägt, macht den Bezug mehrdeutig.
+ * Löst einen gespeicherten Prozessbezug gegen die gespeicherten SSPs der Bereichsverbünde auf. Verbund und SSP gelten nur über ihre
+ * exakten gespeicherten Schlüssel, nie über eine Arrayposition oder eine andere Schreibweise: Fehlt die benannte SSP, bleibt der Bezug
+ * `missing`, auch wenn eine schreibungsverschiedene SSP besteht. Mehrdeutig ist ein Bezug, wenn ein weiteres Bereichsdokument dieselbe
+ * SSP-Root-UUID trägt oder die SSP mehrere Geschäftsprozesse mit der Prozess-UUID führt.
  */
 export function resolveScopeProcess(process: ScopeItemProcess, ssps: readonly ScopeProcessSsp[]): ScopeProcessResolution {
-  // Exakte Schlüssel zuerst, sonst nur ein einziger Treffer ohne Rücksicht auf die Schreibweise (wie der Writer).
-  const loose = ssps.filter(row => uuidKey(row.verbundId) === uuidKey(process.verbundId) && uuidKey(row.localId) === uuidKey(process.sspLocalId));
-  const ssp = loose.find(row => row.verbundId === process.verbundId && row.localId === process.sspLocalId) ?? (loose.length === 1 ? loose[0] : undefined);
+  const ssp = ssps.find(row => row.verbundId === process.verbundId && row.localId === process.sspLocalId);
   if (!ssp) return { kind: 'missing' };
   if (sharedRoot(ssp, ssps)) return { kind: 'ambiguous' };
-  const entry = ssp.processes.find(row => uuidKey(row.uuid) === uuidKey(process.processUuid));
-  return entry ? { kind: 'resolved', ssp, process: entry } : { kind: 'missing' };
+  const entries = processMatches(ssp, process.processUuid);
+  if (entries.length > 1) return { kind: 'ambiguous' };
+  return entries.length === 1 ? { kind: 'resolved', ssp, process: entries[0] } : { kind: 'missing' };
 }
 
-/** Wählbare Prozesse: alle Geschäftsprozesse der gespeicherten SSPs ohne mehrdeutige Root-UUID, nach Verbund, SSP und Prozess sortiert. */
+/**
+ * Wählbare Prozesse: alle Geschäftsprozesse der gespeicherten SSPs ohne mehrdeutige Root-UUID und ohne mehrfach geführte Prozess-UUID,
+ * nach Verbund, SSP und Prozess sortiert.
+ */
 export function scopeProcessOptions(ssps: readonly ScopeProcessSsp[]): readonly ScopeProcessOption[] {
   const text = (value: string | undefined) => value ?? '';
   return ssps.filter(ssp => !sharedRoot(ssp, ssps))
-    .flatMap(ssp => ssp.processes.map(entry => {
+    .flatMap(ssp => ssp.processes.filter(entry => processMatches(ssp, entry.uuid).length === 1).map(entry => {
       const process = { verbundId: ssp.verbundId, sspLocalId: ssp.localId, processUuid: entry.uuid };
       return { key: processKey(process), process, ssp, entry };
     }))

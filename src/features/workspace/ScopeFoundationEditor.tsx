@@ -23,10 +23,13 @@ function Field({ name, label, value = '', type = 'text', options, onValueChange 
   onValueChange?: (value: string) => void;
 }>) {
   const id = useId();
-  const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}` };
+  const common = {
+    id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`,
+    onChange: (event: { readonly currentTarget: { readonly value: string } }) => onValueChange?.(event.currentTarget.value),
+  };
   let control;
   if (options) {
-    control = <select {...common} onChange={event => onValueChange?.(event.currentTarget.value)}>
+    control = <select {...common}>
       <option value="">Bitte auswählen</option>
       {options.map(option => <option key={option} value={option}>{foundationOptionLabel(name, option)}</option>)}
     </select>;
@@ -118,6 +121,8 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
     return map;
   }, [initialProcess, savedProcess, options, opened.process]);
   const [processValue, setProcessValue] = useState(initialProcess ? processKey(initialProcess) : '');
+  // Der Entscheidungsgegenstand überdauert einen Anlasswechsel, auch wenn sein Feld ausgeblendet und nicht mitgespeichert wird.
+  const [subjectDraft, setSubjectDraft] = useState(() => opened.input?.category === 'leadership-input' ? opened.input.details.subjectTitle : undefined);
   const [purpose, setPurpose] = useState(() => opened.input?.category === 'leadership-input' ? opened.input.details.purpose : undefined);
   const [comparison, setComparison] = useState({ base: opened.base, input: opened.input });
   const remember = (form: HTMLFormElement, compared = comparison): FoundationDraft => {
@@ -142,8 +147,11 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
   const [busy, setBusy] = useState(false);
   // Formular- und Belegschreiben schließen einander aus; beide schreiben denselben Bereich unter CAS.
   const [evidenceBusy, setEvidenceBusy] = useState(false);
-  const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed' }>();
-  const conflict = failure?.kind === 'conflict';
+  // `process`: Das Speichern trug einen neu gewählten Prozessbezug, dessen SSP oder Verbund sich geändert haben kann.
+  const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed'; process?: boolean }>();
+  // Ein Konflikt bei unverändertem Bereich betrifft nur das Prozessziel: Die Person wählt neu und speichert erneut, ohne Vergleichsübernahme.
+  const targetConflict = failure?.kind === 'conflict' && failure.process === true && scope.savedAt === comparison.base;
+  const conflict = failure?.kind === 'conflict' && !targetConflict;
   const latest = conflict && scope.savedAt !== comparison.base
     ? deriveScopeFoundations(scope.items, ssps).find(state => state.category === category)?.entries
       .find(entry => uuidKey(entry.item.itemId) === uuidKey(opened.itemId))
@@ -162,7 +170,7 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
     const result = await saveScopeItem(scope.scopeId, draft.base, draft.input, ...(draft.process ? [draft.process] : []));
     setBusy(false);
     if (result.ok) onClose();
-    else setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed' });
+    else setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed', process: draft.process !== undefined });
   }
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -207,10 +215,13 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
           {Object.entries(SCOPE_ITEM_DETAILS[category]).map(([key, values]) => {
             // Formular je Anlass: Entscheidungsgegenstand nur bei „Weiterer ISMS-Gegenstand“, Geschäftsprozess nur beim Prozessschutzbedarf.
             if (key === 'subjectTitle' && purpose !== 'other') return null;
-            const value = details[key];
+            const stored = key === 'subjectTitle' ? subjectDraft : details[key];
+            let onValueChange: ((next: string) => void) | undefined;
+            if (key === 'purpose') onValueChange = next => setPurpose(next as typeof purpose);
+            else if (key === 'subjectTitle') onValueChange = setSubjectDraft;
             return <Fragment key={key}>
-              <Field name={key} label={foundationFieldLabel(`details.${key}`)} value={typeof value === 'string' ? value : undefined}
-                type="multiline" options={values ?? undefined} onValueChange={key === 'purpose' ? next => setPurpose(next as typeof purpose) : undefined} />
+              <Field name={key} label={foundationFieldLabel(`details.${key}`)} value={typeof stored === 'string' ? stored : undefined}
+                type="multiline" options={values ?? undefined} onValueChange={onValueChange} />
               {key === 'purpose' && purpose === 'process-protection'
                 && <ProcessField value={processValue} onChange={setProcessValue} options={options} ssps={ssps} initial={initialProcess} />}
             </Fragment>;
@@ -230,9 +241,9 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
       </fieldset>
       {stored && <EvidenceSection scope={scope} item={stored} label={FOUNDATION_LABELS[category]} onPick={pick.open} onWritten={rebase} locked={busy} onBusy={setEvidenceBusy} />}
       {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
-        {failure.kind === 'conflict'
-          ? 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'
-          : 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
+        {targetConflict && 'Die gewählte SSP oder ihr Verbund wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Wählen Sie den Geschäftsprozess erneut und speichern Sie.'}
+        {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
+        {failure.kind === 'failed' && 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
       </p>}
       {conflict && <section aria-labelledby="foundation-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
         <h2 id="foundation-current" className="text-base font-semibold">Aktueller Speicherstand</h2>

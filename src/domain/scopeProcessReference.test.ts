@@ -13,10 +13,21 @@ const ssp = (n: number, overrides: Partial<ScopeProcessSsp> = {}): ScopeProcessS
 const address = (row: ScopeProcessSsp, uuid = row.processes[0].uuid) => ({ verbundId: row.verbundId, sspLocalId: row.localId, processUuid: uuid });
 
 describe('resolveScopeProcess', () => {
-  it('löst über die Adresse ohne Rücksicht auf die Schreibweise auf', () => {
-    const rows = [ssp(1), ssp(2)];
-    const upper = Object.fromEntries(Object.entries(address(rows[1])).map(([key, value]) => [key, value.toUpperCase()])) as ReturnType<typeof address>;
-    expect(resolveScopeProcess(upper, rows)).toMatchObject({ kind: 'resolved', ssp: rows[1], process: rows[1].processes[0] });
+  it('löst Verbund und SSP nur über die exakten gespeicherten Schlüssel auf, den Prozess ohne Rücksicht auf die Schreibweise', () => {
+    const rows = [ssp(1), ssp(2, {
+      verbundId: 'abcdef01-0000-4000-8000-0000000000a1' as VerbundId, localId: 'abcdef01-0000-4000-8000-0000000000a2' as LocalId,
+      processes: [{ uuid: 'abcdef01-0000-4000-8000-0000000000a3' }],
+    })];
+    expect(resolveScopeProcess(address(rows[1], rows[1].processes[0].uuid.toUpperCase()), rows)).toMatchObject({ kind: 'resolved', ssp: rows[1], process: rows[1].processes[0] });
+    expect(resolveScopeProcess({ ...address(rows[1]), sspLocalId: rows[1].localId.toUpperCase() }, rows)).toEqual({ kind: 'missing' });
+    expect(resolveScopeProcess({ ...address(rows[1]), verbundId: rows[1].verbundId.toUpperCase() }, rows)).toEqual({ kind: 'missing' });
+  });
+
+  it('macht einen Bezug auf eine doppelt geführte Prozess-UUID mehrdeutig', () => {
+    const row = ssp(1, { processes: [{ uuid: ID(7), title: 'A' }, { uuid: ID(7), title: 'B' }, { uuid: ID(8) }] });
+    expect(resolveScopeProcess(address(row, ID(7)), [row])).toEqual({ kind: 'ambiguous' });
+    expect(resolveScopeProcess(address(row, ID(8)), [row])).toMatchObject({ kind: 'resolved' });
+    expect(scopeProcessOptions([row]).map(option => option.entry.uuid)).toEqual([ID(8)]);
   });
 
   it('meldet fehlenden Verbund, fehlende SSP und fehlende Component als nicht auflösbar', () => {
@@ -32,11 +43,12 @@ describe('resolveScopeProcess', () => {
     const twin = ssp(2, { rootUuid: first.rootUuid?.toUpperCase() });
     expect(resolveScopeProcess(address(first), [first, twin])).toEqual({ kind: 'ambiguous' });
     expect(resolveScopeProcess(address(first), [first, ssp(2, { rootUuid: undefined })])).toMatchObject({ kind: 'resolved' });
-    // Ohne Rücksicht auf die Schreibweise zweifach getroffene Adresse ohne exakten Schlüssel bleibt nicht auflösbar.
+    // Schreibungsverschiedene SSPs bleiben getrennte Ziele: Fehlt die benannte, löst der Bezug nicht auf die andere auf.
     const lower = ssp(3, { localId: 'abcdef01-0000-4000-8000-000000000001' as LocalId, rootUuid: undefined });
     const upper = { ...lower, localId: lower.localId.toUpperCase() as LocalId };
-    expect(resolveScopeProcess({ ...address(lower), sspLocalId: 'Abcdef01-0000-4000-8000-000000000001' }, [lower, upper])).toEqual({ kind: 'missing' });
     expect(resolveScopeProcess(address(upper), [lower, upper])).toMatchObject({ kind: 'resolved', ssp: upper });
+    expect(resolveScopeProcess(address(upper), [lower])).toEqual({ kind: 'missing' });
+    expect(new Set(scopeProcessOptions([lower, upper]).map(option => option.key)).size).toBe(2);
   });
 });
 

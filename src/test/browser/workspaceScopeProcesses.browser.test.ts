@@ -108,3 +108,22 @@ it('erhält den Bezug nach Restore eines Verbundbackups ohne Ziel-SSP und meldet
   expect(restored.items).toEqual(saved.items);
   expect(resolveScopeProcess(process, value(await store.listScopeProcesses(scope.scopeId)))).toEqual({ kind: 'missing' });
 });
+
+it('lehnt einen neuen Bezug auf eine doppelt geführte Prozess-UUID ab und löst einen gespeicherten nicht auf', async () => {
+  const store = await open();
+  const created = value(await store.createScope('Netzbetrieb'));
+  const verbund = value(await store.createVerbund('Bürgerdienste', created));
+  // Ein Entwurfsdokument durchläuft keine Schemaprüfung und kann dieselbe Component-UUID zweimal führen.
+  const imported = await sspDocument();
+  const source = structuredClone(imported.source) as { 'system-security-plan': { 'system-implementation': { components: { uuid: string }[] } } };
+  const components = source['system-security-plan']['system-implementation'].components;
+  components.push({ ...structuredClone(components[0]), uuid: PROCESS.toUpperCase() });
+  const ssp = value(await store.addDocument(verbund.verbundId, { ...imported, source }, 'draft'));
+  const rows = value(await store.listScopeProcesses(created.scopeId));
+  expect(rows[0].processes.map(row => row.uuid)).toEqual([PROCESS, PROCESS.toUpperCase()]);
+  const process = { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: PROCESS };
+  expect(resolveScopeProcess(process, rows)).toEqual({ kind: 'ambiguous' });
+  const [scope] = value(await store.listScopes());
+  expect(await store.saveScopeItem(scope.scopeId, scope.savedAt, vorlage(process), { savedAt: rows[0].savedAt, verbundSavedAt: rows[0].verbundSavedAt }))
+    .toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+});
