@@ -3,7 +3,7 @@ import { Button } from '@/components/Button';
 import { normalizeText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationDraft } from '@/domain/scopeFoundations';
 import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItemProcess } from '@/domain/scopeItems';
-import { processKey, scopeProcessOptions, type ScopeProcessExpectation, type ScopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { processKey, scopeProcessOptions, scopeProcessParts, type ScopeProcessExpectation, type ScopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel, processReferenceText,
@@ -51,7 +51,7 @@ interface ProcessChoice { readonly process: ScopeItemProcess; readonly expected?
 interface ProcessSelection { readonly key: string; readonly choice: ProcessChoice; readonly label?: string }
 
 function optionLabel(option: ScopeProcessOption): string {
-  return [option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel', option.marker].filter(Boolean).join(' · ');
+  return [...scopeProcessParts(option), option.marker].filter(Boolean).join(' · ');
 }
 
 function processNote(options: readonly ScopeProcessOption[], ssps: readonly ScopeProcessSsp[] | null): string {
