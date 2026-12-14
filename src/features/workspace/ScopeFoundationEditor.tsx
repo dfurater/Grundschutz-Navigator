@@ -14,7 +14,7 @@ import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
-export const EDITABLE_FOUNDATIONS = ['context', 'compliance', 'stakeholder', 'leadership-input'] as const;
+export const EDITABLE_FOUNDATIONS = ['context', 'compliance', 'stakeholder', 'leadership-input', 'policy', 'roles', 'communication', 'document-control'] as const;
 export type EditableCategory = typeof EDITABLE_FOUNDATIONS[number];
 export type EditableFoundation = Extract<ScopeContextItem, { category: EditableCategory }>;
 
@@ -100,7 +100,8 @@ function draftItem(category: EditableCategory, item: ScopeContextItem | undefine
   const label = read('sourceLabel');
   const version = read('sourceVersion');
   const issuedAt = read('sourceIssuedAt');
-  const role = read('role');
+  // Eigener Feldname: Die Kategorie „Rollen“ führt `role` als Detailfeld.
+  const role = read('responsibilityRole');
   const party = read('responsibleParty');
   return {
     itemId,
@@ -268,7 +269,7 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
         </section>
         <section className={`${FOUNDATION_PANEL} grid gap-3 sm:grid-cols-2`} aria-labelledby="foundation-responsibility">
           <h2 id="foundation-responsibility" className="text-base font-semibold sm:col-span-2">Zuständigkeit</h2>
-          <Field name="role" label="Rolle" value={initial?.responsibility?.role} />
+          <Field name="responsibilityRole" label="Rolle" value={initial?.responsibility?.role} />
           <Field name="responsibleParty" label="Zuständige Stelle" value={initial?.responsibility?.party} />
         </section>
       </fieldset>

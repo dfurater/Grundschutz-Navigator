@@ -54,6 +54,8 @@ export type ScopeItem = ScopeBoundaryItem | ScopeContextItem;
 
 /** Kategorien mit höchstens einem aktiven Eintrag je Anwendungsbereich. */
 const SINGLETON_CATEGORIES: ReadonlySet<ScopeItem['category']> = new Set(['scope', 'policy', 'communication', 'document-control']);
+/** Kategorie mit höchstens einem aktiven Eintrag je Anwendungsbereich. */
+export function isSingletonCategory(category: ScopeItem['category']): boolean { return SINGLETON_CATEGORIES.has(category); }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function closed(value: unknown, required: readonly string[], optional: readonly string[] = []): value is Record<string, unknown> {

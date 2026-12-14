@@ -31,7 +31,7 @@ const DETAIL_LABELS: Record<string, string> = {
   party: 'Interessierte Partei', expectation: 'Erwartung', bindingDisposition: 'Vorgeschlagene Übernahme',
   objectives: 'Ziele', strategy: 'Strategie', securityOrganization: 'Sicherheitsorganisation',
   managementCommitment: 'Verpflichtung der Leitung', communication: 'Bekanntgabe',
-  role: 'Rolle', duties: 'Aufgaben', authority: 'Befugnisse', qualification: 'Qualifikation', substitution: 'Vertretung',
+  role: 'Bezeichnung der Rolle', duties: 'Aufgaben', authority: 'Befugnisse', qualification: 'Qualifikation', substitution: 'Vertretung',
   conflictHandling: 'Umgang mit Interessenkonflikten', interfaces: 'Schnittstellen',
   who: 'Wer', when: 'Wann', withWhom: 'Mit wem', channel: 'Kanal', securityProjectInvolvement: 'Einbindung in Projekte',
   ownership: 'Zuständigkeit', classification: 'Klassifizierung', versioning: 'Versionierung',
