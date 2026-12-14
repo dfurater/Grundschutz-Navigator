@@ -231,3 +231,31 @@ it('unterscheidet gleichnamige Prozesse einer SSP in Auswahl und Übersicht übe
   expect(saveScopeItem.mock.calls[0][2]).toMatchObject({ details: { process: { processUuid: second.uuid } } });
   expect(await main().findByText('Bürgerantrag · SSP Nord · Nord · Prozess-UUID 44444444…', {}, WAIT)).toBeVisible();
 });
+
+it('unterscheidet Prozesse, deren Titel sich nur im Leerraum unterscheiden, in der nativen Auswahl und der Übersicht', async () => {
+  const [first] = NORD.processes;
+  const spaced = { uuid: '44444444-0000-4000-8000-000000000002', title: 'Antrag  bearbeiten' };
+  const twins = { ...NORD, processes: [{ ...first, title: 'Antrag bearbeiten' }, spaced] };
+  let scope = SCOPE;
+  const saveScopeItem = vi.fn(async (...args: [string, string, ScopeContextItem, unknown?]) => {
+    scope = { ...SCOPE, items: [args[2]] } as WorkspaceScope;
+    return ok(scope);
+  });
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([scope]), listScopeProcesses: () => ok([twins]) as never, saveScopeItem: saveScopeItem as never,
+  }), buildScopeFoundationsUrl(SCOPE.scopeId));
+  await openAdd();
+  change('Anlass', 'process-protection');
+  const select = main().getByLabelText('Geschäftsprozess');
+  await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(3), WAIT);
+  const options = within(select).getAllByRole('option').slice(1) as HTMLOptionElement[];
+  expect(options.map(option => option.label)).toEqual([
+    'Nord · SSP Nord · Antrag bearbeiten · Prozess-UUID 33333333…', 'Nord · SSP Nord · Antrag bearbeiten · Prozess-UUID 44444444…',
+  ]);
+  fireEvent.change(select, { target: { value: options[1].value } });
+  change('Entscheidungsbedarf', 'Schutzbedarf festlegen');
+  await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Speichern' })); });
+  await waitFor(() => expect(add()).toHaveFocus(), WAIT);
+  expect(saveScopeItem.mock.calls[0][2]).toMatchObject({ details: { process: { processUuid: spaced.uuid } } });
+  expect(await main().findByText('Antrag bearbeiten · SSP Nord · Nord · Prozess-UUID 44444444…', {}, WAIT)).toBeVisible();
+});

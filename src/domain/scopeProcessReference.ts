@@ -80,22 +80,52 @@ export function resolveScopeProcess(process: ScopeItemProcess, ssps: readonly Sc
  * nach Verbund, SSP und Prozess sortiert.
  */
 export function scopeProcessOptions(ssps: readonly ScopeProcessSsp[]): readonly ScopeProcessOption[] {
-  const text = (value: string | undefined) => value ?? '';
+  // Ein gelesener SSP-Stand ist unveränderlich; Auswahl und jede Übersichtszeile teilen sich dieselbe Berechnung.
+  const cached = OPTIONS.get(ssps);
+  if (cached) return cached.list;
+  // Sortiert nach sichtbarem Text, damit gleich angezeigte Prozesse nebeneinanderstehen.
+  const text = (value: string | undefined) => visible(value ?? '');
   const options = ssps.filter(ssp => !sharedRoot(ssp, ssps))
-    .flatMap(ssp => ssp.processes.filter(entry => processMatches(ssp, entry.uuid).length === 1).map(entry => {
-      const process = { verbundId: ssp.verbundId, sspLocalId: ssp.localId, processUuid: entry.uuid };
-      return { key: processKey(process), process, ssp, entry };
-    }))
-    .sort((a, b) => a.ssp.verbundName.localeCompare(b.ssp.verbundName, 'de')
+    .flatMap(ssp => {
+      const counts = new Map<string, number>();
+      for (const entry of ssp.processes) counts.set(uuidKey(entry.uuid), (counts.get(uuidKey(entry.uuid)) ?? 0) + 1);
+      return ssp.processes.filter(entry => counts.get(uuidKey(entry.uuid)) === 1).map(entry => {
+        const process = { verbundId: ssp.verbundId, sspLocalId: ssp.localId, processUuid: entry.uuid };
+        return { key: processKey(process), process, ssp, entry };
+      });
+    })
+    .sort((a, b) => text(a.ssp.verbundName).localeCompare(text(b.ssp.verbundName), 'de')
       || text(a.ssp.title).localeCompare(text(b.ssp.title), 'de')
       || text(a.entry.title).localeCompare(text(b.entry.title), 'de')
       || a.key.localeCompare(b.key));
-  return withMarkers(options);
+  const list = withMarkers(options);
+  OPTIONS.set(ssps, { list, byKey: new Map(list.map(option => [option.key, option])) });
+  return list;
 }
 
-/** Anzeigetext ohne Merkmal; fehlende Titel zählen mit ihrem angezeigten Ersatztext. */
+const OPTIONS = new WeakMap<readonly ScopeProcessSsp[], { list: readonly ScopeProcessOption[]; byKey: ReadonlyMap<string, ScopeProcessOption> }>();
+
+/** Wählbare Option zu einem Schlüssel aus `scopeProcessOptions(ssps)`. */
+export function scopeProcessOption(ssps: readonly ScopeProcessSsp[], key: string): ScopeProcessOption | undefined {
+  scopeProcessOptions(ssps);
+  return OPTIONS.get(ssps)?.byKey.get(key);
+}
+
+/** Sichtbare Anzeige einer Option ohne Merkmal, wie Auswahl und Übersicht sie zeigen: fehlende Titel mit Ersatztext. */
+export function scopeProcessParts(option: Pick<ScopeProcessOption, 'ssp' | 'entry'>): readonly [string, string, string] {
+  return [option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel'];
+}
+
+/**
+ * Vergleichstext der sichtbaren Anzeige: mit Trennzeichen verbunden und mit zusammengefasstem Leerraum, wie ihn eine native Auswahl
+ * darstellt. Gespeicherte Titel und Schlüssel bleiben unverändert.
+ */
 function shownText(option: ScopeProcessOption): string {
-  return [option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel'].join('\u0000');
+  return visible(scopeProcessParts(option).join(' · '));
+}
+
+function visible(value: string): string {
+  return value.replaceAll(/\s+/g, ' ').trim();
 }
 
 function distinct(values: readonly string[]): boolean {
@@ -113,8 +143,15 @@ function shortUuid(uuid: string, group: readonly string[]): string {
 }
 
 function withMarkers(options: readonly ScopeProcessOption[]): readonly ScopeProcessOption[] {
+  const groups = new Map<string, ScopeProcessOption[]>();
+  for (const option of options) {
+    const text = shownText(option);
+    const group = groups.get(text);
+    if (group) group.push(option);
+    else groups.set(text, [option]);
+  }
   return options.map(option => {
-    const group = options.filter(row => shownText(row) === shownText(option));
+    const group = groups.get(shownText(option)) ?? [];
     if (group.length < 2) return option;
     const byProcess = (row: ScopeProcessOption) => uuidKey(row.entry.uuid);
     const parts = [`Prozess-UUID ${shortUuid(option.entry.uuid, group.map(byProcess))}`];

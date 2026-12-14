@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deriveScopeFoundations, PROCESS_CAUSES } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
-import { processKey, resolveScopeProcess, scopeProcessOptions, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessOptions, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { LocalId, VerbundId } from '@/domain/workspaceModel';
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -75,6 +75,25 @@ describe('scopeProcessOptions bei gleicher Anzeige', () => {
     // Gleicher Anfang: Das Merkmal wächst bis zur ersten Abweichung, ohne an einem Bindestrich zu enden.
     const near = ssp(2, { processes: [{ uuid: ID(7), title: 'X' }, { uuid: '00000000-1000-4000-8000-000000000007', title: 'X' }] });
     expect(scopeProcessOptions([near]).map(option => option.marker)).toEqual(['Prozess-UUID 00000000-0…', 'Prozess-UUID 00000000-1…']);
+  });
+
+  it('vergleicht die sichtbare Anzeige mit Trennzeichen und zusammengefasstem Leerraum, ohne Titel zu ändern', () => {
+    const row = ssp(1, { processes: [{ uuid: ID(7), title: 'Antrag bearbeiten' }, { uuid: '10000000-0000-4000-8000-000000000008', title: ' Antrag \t bearbeiten ' }] });
+    const options = scopeProcessOptions([row]);
+    expect(options.map(option => option.marker)).toEqual(['Prozess-UUID 00000000…', 'Prozess-UUID 10000000…']);
+    expect(options[1].entry.title).toBe(' Antrag \t bearbeiten ');
+    // Ein Trennzeichen im Titel verschiebt die Grenze zwischen SSP und Prozess, die Anzeige bleibt gleich.
+    const left = ssp(2, { verbundName: 'Nord', title: 'SSP', processes: [{ uuid: ID(5), title: 'A · B' }] });
+    const right = ssp(3, { verbundName: 'Nord', title: 'SSP · A', processes: [{ uuid: ID(6), title: 'B' }] });
+    expect(scopeProcessOptions([left, right]).every(option => option.marker)).toBe(true);
+  });
+
+  it('berechnet Optionen einmal je SSP-Stand und findet sie über den Schlüssel', () => {
+    const rows = [ssp(1)];
+    const options = scopeProcessOptions(rows);
+    expect(scopeProcessOptions(rows)).toBe(options);
+    expect(scopeProcessOption(rows, options[0].key)).toBe(options[0]);
+    expect(scopeProcessOption([ssp(1)], 'fehlt')).toBeUndefined();
   });
 
   it('ergänzt SSP-ID und Verbund-ID, wenn auch die Prozess-UUID gleich ist', () => {
