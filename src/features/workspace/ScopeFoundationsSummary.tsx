@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationState } from '@/domain/scopeFoundations';
-import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
+import { isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
@@ -60,8 +60,11 @@ export function foundationOptionLabel(key: string, value: string): string {
 
 export function FoundationEntry({ scope, item, missing }: Readonly<{ scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[] }>) {
   const findings = useEvidenceFindings(scope, item);
-  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
-    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
+  const designated = isInstitutionManagement(item);
+  // Die Kennzeichnung steht als Text hinter dem Rollennamen, nicht als eigene Zeile.
+  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => entry[0] !== 'designation' && typeof entry[1] === 'string' && entry[1] !== '')
+    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), key === 'role' && designated ? `${value} (Institutionsleitung)` : foundationOptionLabel(key, value)]);
+  if (designated && !fields.some(([label]) => label === foundationFieldLabel('details.role'))) fields.unshift([foundationFieldLabel('details.role'), '(Institutionsleitung)']);
   const source = scopeBoundarySourceText(item.source);
   const responsibility = [item.responsibility?.role, item.responsibility?.party].filter(Boolean).join(' · ');
   if (source) fields.push(['Quelle und Stand', source]);
