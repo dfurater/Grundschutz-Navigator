@@ -148,6 +148,36 @@ describe('patchImplementedRequirement', () => {
     expect(requirements(patchImplementedRequirement(source, ids.requirementWithStatement, setRemarks('OK')))[1].remarks).toBe('OK');
   });
 
+  it.each<[string, (record: Record<string, unknown>) => void]>([
+    ['Funktion', (record) => { record.remarks = () => 'x'; }],
+    ['geteilter Container', (record) => { const shared = { name: 'a', value: 'b' }; record.props = [shared, shared]; }],
+    ['fremder Prototyp', (record) => { record.remarks = new Date(0); }],
+  ])('weist einen Datensatz außerhalb der Graphgrenze ab, bevor geklont wird: %s', (_case, mutate) => {
+    const source = makeFullSsp();
+    const before = structuredClone(source);
+    const edit = (current: unknown, path: SspPath) => {
+      mutate(readSspValue(current, path) as Record<string, unknown>);
+      return current;
+    };
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, edit))).toBe('SSP_REQUIREMENT_VALUE_INVALID');
+    expect(source).toEqual(before);
+  });
+
+  it.each<[string, (list: unknown[], body: Record<string, unknown>) => void]>([
+    ['Array-Zusatzschlüssel', (list) => { (list as unknown as Record<string, unknown>).extra = undefined; }],
+    ['Funktion', (_list, body) => { body.remarks = () => 'x'; }],
+  ])('weist einen Verstoß gegen die Graphgrenze außerhalb des Datensatzes ab: %s', (_case, mutate) => {
+    const source = makeFullSsp();
+    const before = structuredClone(source);
+    const edit = (current: unknown, path: SspPath) => {
+      const next = setSspValue(current, [...path, 'remarks'], 'Neu');
+      mutate(readSspValue(next, SSP_IMPLEMENTED_REQUIREMENTS_PATH) as unknown[], readSspValue(next, ['control-implementation']) as Record<string, unknown>);
+      return next;
+    };
+    expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, edit))).toBe('SSP_REQUIREMENT_PATCH_OUTSIDE');
+    expect(source).toEqual(before);
+  });
+
   it('weist das Entfernen des letzten Datensatzes als Änderung außerhalb ab', () => {
     const source = makeFullSsp();
     expect(code(() => patchImplementedRequirement(source, ids.requirementWithStatement, (current, path) =>

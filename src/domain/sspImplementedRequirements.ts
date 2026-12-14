@@ -14,6 +14,7 @@
 
 import { uuidKey } from '@/adapters/oscalSspReaders';
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
+import { enforceClass2ObjectGraphInvariants } from '@/domain/oscalObjectGraph';
 import { readSspValue, SspPatchError, type SspPath } from '@/domain/sspAuthoring';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 
@@ -56,6 +57,17 @@ function graphText(source: unknown, code = 'SSP_REQUIREMENT_PATCH_OUTSIDE'): str
   }
 }
 
+/**
+ * Prüft `value` gegen dieselbe Objektgraphgrenze wie der Autosave
+ * (`enforceClass2ObjectGraphInvariants`) und auf JSON-Darstellbarkeit. Erst danach
+ * ist `structuredClone` sicher: Funktionen, Array-Zusatzschlüssel, fremde
+ * Prototypen und geteilte Container sind dann ausgeschlossen.
+ */
+function assertWorkspaceGraph(value: unknown, code: string): void {
+  if (enforceClass2ObjectGraphInvariants(value)) throw new SspPatchError(code);
+  graphText(value, code);
+}
+
 /** Die Quelle mit `replacement` an der Stelle des Datensatzes; dient nur dem Vergleich. */
 function withRequirement(source: unknown, path: SspPath, replacement: JsonObject): string {
   const copy = structuredClone(source);
@@ -75,9 +87,10 @@ function withRequirement(source: unknown, path: SspPath, replacement: JsonObject
  * - `SSP_ITEM_NOT_FOUND` / `SSP_REQUIREMENT_AMBIGUOUS`: kein eindeutiges Ziel;
  * - `SSP_REQUIREMENT_IDENTITY`: `uuid` oder `control-id` des Datensatzes geändert;
  * - `SSP_REQUIREMENT_PATCH_OUTSIDE`: Änderung außerhalb des Datensatzes, etwa an
- *   Nachbardatensätzen, `metadata` oder der Reihenfolge der Liste;
- * - `SSP_REQUIREMENT_VALUE_INVALID`: der geänderte Datensatz enthält einen Wert
- *   ohne JSON-Darstellung (`undefined`, `NaN`, `Infinity`).
+ *   Nachbardatensätzen, `metadata`, der Reihenfolge oder der Form der Liste;
+ * - `SSP_REQUIREMENT_VALUE_INVALID`: der geänderte Datensatz verletzt die
+ *   Objektgraphgrenze des Autosaves oder enthält einen Wert ohne JSON-Darstellung
+ *   (`undefined`, `NaN`, `Infinity`, Funktion, geteilter Container).
  */
 export function patchImplementedRequirement(
   source: unknown,
@@ -92,9 +105,11 @@ export function patchImplementedRequirement(
   const after = requirementAt(next, path);
   if (!after) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
   if (IDENTITY_FIELDS.some((field) => after[field] !== before[field])) throw new SspPatchError('SSP_REQUIREMENT_IDENTITY');
+  // Der geänderte Datensatz muss die Graphgrenze des Autosaves einhalten; sonst wäre der Entwurf nicht speicherbar.
+  assertWorkspaceGraph(after, 'SSP_REQUIREMENT_VALUE_INVALID');
+  // Liegt der Verstoß dann noch im Gesamtgraphen, liegt er außerhalb des Datensatzes (etwa ein Array-Zusatzschlüssel).
+  assertWorkspaceGraph(next, 'SSP_REQUIREMENT_PATCH_OUTSIDE');
   // Außerhalb des Datensatzes muss die Quelle Wert für Wert und in derselben Reihenfolge gleich bleiben.
   if (withRequirement(next, path, before) !== original) throw new SspPatchError('SSP_REQUIREMENT_PATCH_OUTSIDE');
-  // Auch der geänderte Datensatz muss als JSON darstellbar sein; sonst würde der Entwurf beim Autosave abgewiesen.
-  graphText(after, 'SSP_REQUIREMENT_VALUE_INVALID');
   return next;
 }
