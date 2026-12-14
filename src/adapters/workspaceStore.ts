@@ -566,9 +566,10 @@ export class WorkspaceStore {
 
   /**
    * Legt eine Belegindexzeile an und ordnet sie dem Eintrag zu, in einer Transaktion unter CAS auf `savedAt` des Bereichs, bei
-   * lokalem Ziel auch auf Zieldokument und dessen Verbund. Ein externer Fundort bleibt passiver Text.
+   * lokalem Ziel auch auf Zieldokument und dessen Verbund. Ein externer Fundort bleibt passiver Text. `replaces` entzieht dem
+   * Eintrag in derselben Transaktion die genannten bisherigen Zuordnungen.
    */
-  async addScopeEvidence(scopeId: ScopeId, expected: ScopeEvidenceExpectation, itemId: string, input: ScopeEvidenceInput): Promise<WorkspaceResult<WorkspaceScope>> {
+  async addScopeEvidence(scopeId: ScopeId, expected: ScopeEvidenceExpectation, itemId: string, input: ScopeEvidenceInput, replaces: readonly string[] = []): Promise<WorkspaceResult<WorkspaceScope>> {
     try {
       const target = input.target;
       const stand = target.kind === 'local-document' ? await this.evidenceStand(scopeId, expected, target.localId, target.resourceUuid) : undefined;
@@ -586,7 +587,9 @@ export class WorkspaceStore {
             : { kind: 'local-document', localId: target.localId, stand: (stand as { value: DocumentSnapshot }).value, ...(target.resourceUuid ? { resourceUuid: target.resourceUuid } : {}) },
         };
         if (!validScopeEvidence(evidence)) reject('WORKSPACE_EVIDENCE_INVALID');
-        const items = scope.items.map(row => row === item ? { ...row, evidenceIds: [...row.evidenceIds, evidence.evidenceId] } : row);
+        const replaced = new Set(replaces.map(uuidKey));
+        const kept = (id: string) => !replaced.has(uuidKey(id));
+        const items = scope.items.map(row => row === item ? { ...row, evidenceIds: [...row.evidenceIds.filter(kept), evidence.evidenceId] } : row);
         return this.putScopeItems(scope, items, stamp, [...scope.evidence, evidence]);
       });
     } catch (error) { return failure(error); }
@@ -596,8 +599,9 @@ export class WorkspaceStore {
    * Ordnet eine vorhandene Indexzeile einem Eintrag zu oder entzieht sie ihm, unter CAS auf `savedAt` des Bereichs. Neue
    * Zuordnungen verlangen eine vorhandene Zeile mit erreichbarem Ziel im Anwendungsbereich, bei lokalem Ziel zusätzlich
    * unveränderte Vergleichswerte `target` von Zieldokument und Verbund; entzogen werden darf auch eine verwaiste Referenz.
+   * Eine neue Zuordnung entzieht in derselben Transaktion die in `replaces` genannten bisherigen Zuordnungen.
    */
-  assignScopeEvidence(scopeId: ScopeId, expectedSavedAt: string, itemId: string, evidenceId: string, assigned: boolean, target?: ScopeEvidenceExpectation['target']): Promise<WorkspaceResult<WorkspaceScope>> {
+  assignScopeEvidence(scopeId: ScopeId, expectedSavedAt: string, itemId: string, evidenceId: string, assigned: boolean, target?: ScopeEvidenceExpectation['target'], replaces: readonly string[] = []): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const item = scopeItemOf(scope, itemId);
@@ -609,7 +613,8 @@ export class WorkspaceStore {
         const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
         if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');
         if (evidence.target.kind === 'local-document') await this.reassignableTarget(scopeId, evidence.target, target);
-        evidenceIds = [...item.evidenceIds, evidence.evidenceId];
+        const replaced = new Set(replaces.map(uuidKey));
+        evidenceIds = [...item.evidenceIds.filter(id => !replaced.has(uuidKey(id))), evidence.evidenceId];
       }
       return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...row, evidenceIds } : row), stamp);
     });

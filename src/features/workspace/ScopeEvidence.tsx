@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
@@ -65,11 +65,13 @@ export function ItemStateChip({ findings, missing }: Readonly<{ findings: readon
   return <EvidenceStateChip label={evidenceLabel(findings, missing)} />;
 }
 
-function evidenceText(evidence: ScopeEvidence): string {
+/** Titel und erklärter Quellenstand eines Belegs. */
+export function evidenceText(evidence: ScopeEvidence): string {
   return scopeBoundarySourceText({ label: evidence.title, ...(evidence.sourceVersion ? { version: evidence.sourceVersion } : {}), ...(evidence.issuedAt ? { issuedAt: evidence.issuedAt } : {}) });
 }
 
-function Stand({ stamp }: Readonly<{ stamp: DocumentStamp }>) {
+/** Wurzeltyp, Version und Änderungsstand eines lokalen Dokuments. */
+export function Stand({ stamp }: Readonly<{ stamp: DocumentStamp }>) {
   return <><RootAndVersion stamp={stamp} /> · {standText(stamp.lastModified)}</>;
 }
 
@@ -200,4 +202,26 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten, locked 
       </ConfirmDialog>
     </section>
   );
+}
+
+/** Abschnitt „Wird ersetzt“: die Zuordnungen, die die Bestätigung entzieht, und ihre Wirkung. */
+export function ReplacedSection({ ids, evidence, findingOf }: Readonly<{
+  ids: readonly string[];
+  evidence: readonly ScopeEvidence[];
+  findingOf: (evidence: ScopeEvidence) => EvidenceFinding;
+}>) {
+  const name = useId();
+  return <section aria-labelledby={name} className="space-y-2 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-4">
+    <h2 id={name} className="text-base font-semibold">Wird ersetzt</h2>
+    {ids.length === 0 && <p className="text-sm">Keine bisherige Zuordnung mehr vorhanden.</p>}
+    {ids.length > 0 && <ul className="space-y-2">
+      {ids.map(id => {
+        const row = evidence.find(candidate => uuidKey(candidate.evidenceId) === uuidKey(id));
+        return <li key={id}>{row ? <EvidenceFindingView finding={findingOf(row)} /> : <span className="font-mono text-xs">Verwaiste Referenz {id}</span>}</li>;
+      })}
+    </ul>}
+    <p className="text-sm text-[var(--color-text-secondary)]">
+      Die Bestätigung entzieht diesem Eintrag die genannten Zuordnungen und ordnet den gewählten Beleg zu. Die Belege bleiben im Anwendungsbereich erhalten.
+    </p>
+  </section>;
 }

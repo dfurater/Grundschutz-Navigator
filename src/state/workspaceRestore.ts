@@ -5,7 +5,7 @@ import type {
 } from '@/domain/workspaceModel';
 import { boundaryDraftBase, boundaryItem, sameBoundaryInput, scopeBoundaryInput, type ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import type { FoundationDraft, FoundationDrafts } from '@/domain/scopeFoundations';
-import type { EvidencePickDraft, EvidencePickDrafts } from '@/domain/scopeEvidence';
+import { evidencePickDraftTarget, type EvidencePickDraft, type EvidencePickDrafts } from '@/domain/scopeEvidence';
 import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { WorkspaceContextValue } from '@/state/WorkspaceContext';
 import { discardDecisionDrafts, retainDecisionDrafts } from '@/state/processDecisionDrafts';
@@ -42,7 +42,8 @@ export type RestoreInput =
   | { readonly kind: 'boundary'; readonly scope: ScopeName; readonly draft: ScopeBoundaryDraft; readonly base: string }
   | { readonly kind: 'foundation'; readonly scope: ScopeName; readonly key: string; readonly position: number; readonly draft: FoundationDraft }
   /** Offene Eingabe der Ansicht „Beleg zuordnen“; die Klärung kann sie nur verwerfen. */
-  | { readonly kind: 'evidence'; readonly scope: ScopeName; readonly itemId: string; readonly category?: ScopeItem['category']; readonly position?: number; readonly draft: EvidencePickDraft };
+  | { readonly kind: 'evidence'; readonly scope: ScopeName; /** Entwurfsschlüssel (`evidencePickDraftKey()`); `replacing` kennzeichnet einen Entwurf von „Beleg neu zuordnen“. */
+    readonly itemId: string; readonly replacing?: boolean; readonly category?: ScopeItem['category']; readonly position?: number; readonly draft: EvidencePickDraft };
 
 /** Schlüssel eines Scope-Eintrags unter den Namensentwürfen. */
 export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): string {
@@ -152,11 +153,13 @@ function evidenceInputs(drafts: Readonly<EvidencePickDrafts>, scopes: readonly W
     const active = items.filter(item => !replaced.has(uuidKey(item.itemId)));
     return [...(drafts.get(scopeId) ?? [])]
       .filter(([, draft]) => draft.choice !== undefined || [draft.title, draft.version, draft.issuedAt, draft.locator].some(text => text.trim() !== ''))
-      .map(([itemId, draft]): RestoreInput => {
-        // Kategorie und Position in der Kategorie unterscheiden Auswahlen verschiedener Einträge desselben Bereichs.
+      .map(([key, draft]): RestoreInput => {
+        // Kategorie und Position in der Kategorie unterscheiden Auswahlen verschiedener Einträge desselben Bereichs;
+        // `itemId` der Eingabe bleibt der Entwurfsschlüssel, damit Verwerfen den richtigen Entwurf trifft.
+        const { itemId, replacing } = evidencePickDraftTarget(key);
         const category = items.find(item => uuidKey(item.itemId) === uuidKey(itemId))?.category;
         const position = active.filter(item => item.category === category).findIndex(item => uuidKey(item.itemId) === uuidKey(itemId)) + 1;
-        return { kind: 'evidence', scope: { scopeId, name, savedAt }, itemId, ...(category ? { category } : {}), ...(position > 0 ? { position } : {}), draft };
+        return { kind: 'evidence', scope: { scopeId, name, savedAt }, itemId: key, ...(replacing ? { replacing } : {}), ...(category ? { category } : {}), ...(position > 0 ? { position } : {}), draft };
       });
   });
 }

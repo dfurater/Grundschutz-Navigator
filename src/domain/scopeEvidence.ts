@@ -112,8 +112,23 @@ export interface EvidencePickDraft {
   readonly auto?: { readonly title: string; readonly version: string };
 }
 
-/** Offene Eingaben der Ansicht „Beleg zuordnen“ je `scopeId` und `itemId`, nur im Arbeitsspeicher des Tabs. */
+/**
+ * Offene Eingaben der Ansicht „Beleg zuordnen“ je `scopeId` und Entwurfsschlüssel (`evidencePickDraftKey()`), nur im
+ * Arbeitsspeicher des Tabs.
+ */
 export type EvidencePickDrafts = Map<string, Map<string, EvidencePickDraft>>;
+
+const REPLACE_SUFFIX = '#ersetzen';
+
+/** Entwurfsschlüssel: `itemId` zum Hinzufügen, mit Zusatz für „Beleg neu zuordnen“, damit beide Entwürfe getrennt bleiben. */
+export function evidencePickDraftKey(itemId: string, replacing: boolean): string {
+  return replacing ? `${itemId}${REPLACE_SUFFIX}` : itemId;
+}
+
+/** Eintrag und Wirkung eines Entwurfsschlüssels. */
+export function evidencePickDraftTarget(key: string): { readonly itemId: string; readonly replacing: boolean } {
+  return key.endsWith(REPLACE_SUFFIX) ? { itemId: key.slice(0, -REPLACE_SUFFIX.length), replacing: true } : { itemId: key, replacing: false };
+}
 
 /** Listenlabel nach Scope-Vertrag §6: `unresolved > stale > missing > referenced > documented`; alle Befunde bleiben sichtbar. */
 export type EvidenceLabel = 'unresolved' | 'stale' | 'open' | 'external' | 'complete';
