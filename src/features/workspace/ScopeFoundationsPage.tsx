@@ -40,7 +40,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const { state } = useLocation();
   const from = verbuende?.find(row => row.verbundId === state?.fromVerbund && row.scopeId === scope.scopeId);
   const [edit, setEdit] = useState<Edit>();
-  const [pick, setPick] = useState<{ readonly itemId: string; readonly trigger: HTMLButtonElement }>();
+  const [pick, setPick] = useState<{ readonly itemId: string; readonly trigger: HTMLButtonElement; readonly previous: readonly string[] }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -58,17 +58,18 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const openEditor = (category: EditableCategory) => (trigger: HTMLButtonElement, item?: ScopeContextItem) =>
     setEdit({ category, trigger, ...(item && isEditableItem(item) ? { item } : {}) });
   // Die Belegauswahl gilt dem gespeicherten Stand des Eintrags; entfällt er, etwa durch einen Restore in einem anderen Tab, endet sie.
+  // „Beleg neu zuordnen…“ ersetzt die beim Öffnen zugeordneten Belege in derselben Transaktion wie die neue Zuordnung.
   const picked = pick && scope.items.find((row): row is ScopeContextItem => uuidKey(row.itemId) === uuidKey(pick.itemId) && row.category !== 'scope');
   if (pick && !picked) setPick(undefined);
   const closePick = () => {
     returnTo.current = pick?.trigger ?? null;
     setPick(undefined);
   };
-
   return <>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
-      {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={closePick} onSaved={closePick} />}
+      {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={closePick} onSaved={closePick}
+        replaces={pick.previous} />}
       <div hidden={Boolean(edit) || Boolean(picked)} className="space-y-4">
         <header className="space-y-1">
           <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Gemeinsame Grundlagen</h1>
@@ -82,7 +83,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
         <div className="grid gap-4 desktop:grid-cols-2">
           <PolicyPanel scope={scope} state={stateOf('policy')} onEdit={openEditor('policy')} />
           <DocumentControlPanel scope={scope} state={stateOf('document-control')} onEdit={openEditor('document-control')}
-            onPick={(trigger, item) => setPick({ itemId: item.itemId, trigger })} />
+            onPick={(trigger, item) => setPick({ itemId: item.itemId, trigger, previous: item.evidenceIds })} />
         </div>
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />
