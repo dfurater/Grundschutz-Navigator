@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildScopeBoundary, scopeBoundaryInput } from '@/domain/scopeBoundary';
 import {
-  SCOPE_ITEM_DETAILS, normalizeScopeItem, scopeItemsConsistent, validScopeItem,
+  SCOPE_ITEM_DETAILS, isInstitutionManagement, normalizeScopeItem, scopeItemsConsistent, validScopeItem,
   type ScopeContextItem, type ScopeItem, type ScopeItemCategory,
 } from '@/domain/scopeItems';
 
@@ -13,7 +13,7 @@ const FULL: { readonly [C in ScopeItemCategory]: ScopeContextItem['details'] } =
   compliance: { kind: 'legal', obligation: 'NIS2UmsuCG', relevance: 'hoch', priority: '1', consultedFunction: 'Recht' },
   stakeholder: { side: 'internal', party: 'Betriebsrat', expectation: 'Transparenz', relevance: 'mittel', priority: '2', bindingDisposition: 'übernommen' },
   policy: { objectives: 'Ziele', strategy: 'Strategie', securityOrganization: 'SiOrg', managementCommitment: 'Zusage', communication: 'Intranet' },
-  roles: { role: 'ISB', duties: 'Steuerung', authority: 'Vetorecht', qualification: 'Zertifikat', substitution: 'Stellv.', conflictHandling: 'Trennung', interfaces: 'DSB' },
+  roles: { role: 'ISB', designation: 'institution-management', duties: 'Steuerung', authority: 'Vetorecht', qualification: 'Zertifikat', substitution: 'Stellv.', conflictHandling: 'Trennung', interfaces: 'DSB' },
   communication: { who: 'ISB', when: 'quartalsweise', withWhom: 'Leitung', channel: 'Bericht', securityProjectInvolvement: 'Lenkungskreis' },
   'document-control': { ownership: 'ISB', classification: 'intern', versioning: 'SemVer', publication: 'Intranet', storage: 'DMS', retentionAndDisposal: '10 Jahre' },
   'leadership-input': { purpose: 'process-protection', request: 'Schutzbedarf', constraints: 'Budget', validity: '2027', process: { verbundId: ID(91), sspLocalId: ID(92), processUuid: ID(93) } },
@@ -57,6 +57,22 @@ describe('validScopeItem', () => {
     // Eine ID ohne Indexzeile ist eine zulässige verwaiste Referenz.
     expect(validScopeItem(item('context', { evidenceIds: [ID(2)] }))).toBe(true);
     expect(validScopeItem({ itemId: ID(1), category: 'roles', details: FULL.roles, evidenceIds: [], conflictsWith: [], supersedes: [] })).toBe(true);
+  });
+
+  it('nimmt als Kennzeichnung einer Rolle nur die Institutionsleitung an', () => {
+    expect(validScopeItem(item('roles'))).toBe(true);
+    for (const designation of ['institution', 'Institution-Management', '', null, true]) {
+      expect(validScopeItem(item('roles', { details: { ...FULL.roles, designation } }))).toBe(false);
+    }
+    expect(validScopeItem(item('policy', { details: { ...FULL.policy, designation: 'institution-management' } }))).toBe(false);
+    expect(isInstitutionManagement(item('roles'))).toBe(true);
+    const unmarked = Object.fromEntries(Object.entries(FULL.roles).filter(([key]) => key !== 'designation'));
+    expect(isInstitutionManagement(item('roles', { details: unmarked }))).toBe(false);
+    expect(isInstitutionManagement(item('context'))).toBe(false);
+  });
+
+  it('lässt mehrere aktive gekennzeichnete Rolleneinträge im selben Anwendungsbereich zu', () => {
+    expect(scopeItemsConsistent([item('roles', {}, ID(1)), item('roles', {}, ID(2))])).toBe(true);
   });
 
   it('prüft Wertelisten von side, kind und purpose', () => {

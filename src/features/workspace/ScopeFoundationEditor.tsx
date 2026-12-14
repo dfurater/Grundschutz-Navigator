@@ -1,5 +1,6 @@
 import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
+import { CheckboxLabel } from '@/components/CheckboxLabel';
 import { normalizeText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationDraft } from '@/domain/scopeFoundations';
 import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItemProcess } from '@/domain/scopeItems';
@@ -229,6 +230,7 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
   };
   const initial = opened.input;
   const details: Readonly<Record<string, unknown>> = initial?.details ?? {};
+  const [designated, setDesignated] = useState(details.designation === 'institution-management'); // gesteuert, `FormData` liest ihn über `name`
   return <>
     {pick.picking && stored && <EvidencePickPage scope={scope} item={stored} label={FOUNDATION_LABELS[category]} onClose={() => closePick()} onSaved={closePick} />}
     <div hidden={pick.picking} className="space-y-4">
@@ -245,6 +247,10 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
           {Object.entries(SCOPE_ITEM_DETAILS[category]).map(([key, values]) => {
             // Formular je Anlass: Entscheidungsgegenstand nur bei „Weiterer ISMS-Gegenstand“, Geschäftsprozess nur beim Prozessschutzbedarf.
             if (key === 'subjectTitle' && purpose !== 'other') return null;
+            if (key === 'designation') {
+              return <CheckboxLabel key={key} name={key} value="institution-management" label="Gehört zur Institutionsleitung"
+                checked={designated} onChange={setDesignated} />;
+            }
             const stored = key === 'subjectTitle' ? subjectDraft : details[key];
             let onValueChange: ((next: string) => void) | undefined;
             if (key === 'purpose') onValueChange = next => setPurpose(next as typeof purpose);

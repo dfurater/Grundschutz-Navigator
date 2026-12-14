@@ -4,7 +4,7 @@ import { buildScopeFoundationsUrl } from '@/app/routes';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
 import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessReferenceText, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
-import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
+import { isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
@@ -88,8 +88,11 @@ export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
   scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[]; ssps: readonly ScopeProcessSsp[] | null;
 }>) {
   const findings = useEvidenceFindings(scope, item);
-  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
-    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
+  const designated = isInstitutionManagement(item);
+  // Die Kennzeichnung steht als Text hinter dem Rollennamen, nicht als eigene Zeile.
+  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => entry[0] !== 'designation' && typeof entry[1] === 'string' && entry[1] !== '')
+    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), key === 'role' && designated ? `${value} (Institutionsleitung)` : foundationOptionLabel(key, value)]);
+  if (designated && !fields.some(([label]) => label === foundationFieldLabel('details.role'))) fields.unshift([foundationFieldLabel('details.role'), '(Institutionsleitung)']);
   const leadership = item.category === 'leadership-input';
   if (leadership && item.details.process) fields.push([foundationFieldLabel('details.process'), processReferenceText(item.details.process, ssps)]);
   const source = scopeBoundarySourceText(item.source);

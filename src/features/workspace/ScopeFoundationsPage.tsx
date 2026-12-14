@@ -5,7 +5,7 @@ import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { deriveScopeFoundations } from '@/domain/scopeFoundations';
-import { isSingletonCategory, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
+import { isInstitutionManagement, isSingletonCategory, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
@@ -100,6 +100,8 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                 <h3 className="font-semibold">{label}</h3>
                 <div className="min-w-0 space-y-2">
                   <FoundationSummary scope={scope} state={categoryState} showFields={!listed} showSources={hasPanel(category)} />
+                  {category === 'roles' && entries.length > 0 && !entries.some(({ item }) => isInstitutionManagement(item)) &&
+                    <p className="text-[var(--color-warning-text)]">Keine Rolle als Institutionsleitung gekennzeichnet</p>}
                   {!isEditable(category) && entries.map(({ item }) => <EntryEvidence key={item.itemId} scope={scope} item={item} />)}
                   {listed && <>
                     {entries.length > 0 && <ul className="divide-y divide-[var(--color-border-subtle)]">
