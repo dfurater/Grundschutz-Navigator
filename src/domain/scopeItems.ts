@@ -13,7 +13,8 @@ export const SCOPE_ITEM_DETAILS = {
   compliance: { kind: ['legal', 'regulatory', 'contractual', 'internal'], obligation: null, relevance: null, priority: null, consultedFunction: null },
   stakeholder: { side: SIDES, party: null, expectation: null, relevance: null, priority: null, bindingDisposition: null },
   policy: { objectives: null, strategy: null, securityOrganization: null, managementCommitment: null, communication: null },
-  roles: { role: null, duties: null, authority: null, qualification: null, substitution: null, conflictHandling: null, interfaces: null },
+  /** `designation` kennzeichnet eine Rolle als Teil der Institutionsleitung (BSI-Standard 300-1 Anhang 1); optional, ab Schemaversion 10. */
+  roles: { role: null, designation: ['institution-management'], duties: null, authority: null, qualification: null, substitution: null, conflictHandling: null, interfaces: null },
   communication: { who: null, when: null, withWhom: null, channel: null, securityProjectInvolvement: null },
   'document-control': { ownership: null, classification: null, versioning: null, publication: null, storage: null, retentionAndDisposal: null },
   'leadership-input': {
@@ -118,6 +119,11 @@ export function validScopeItem(value: unknown): value is ScopeContextItem {
     && validItemSource(value.source) && validItemResponsibility(value.responsibility)
     && uuidSet(value.conflictsWith) && uuidSet(value.supersedes)
     && (value.reviewDueAt === undefined || isIssuedAt(value.reviewDueAt));
+}
+
+/** Rolleneintrag, den die ISB als Teil der Institutionsleitung gekennzeichnet hat; eine Angabe, keine geprüfte Befugnis. */
+export function isInstitutionManagement(item: ScopeContextItem): boolean {
+  return item.category === 'roles' && item.details.designation === 'institution-management';
 }
 
 /** Gleicher Prozessbezug: alle drei UUIDs stimmen ohne Rücksicht auf Groß-/Kleinschreibung überein. */

@@ -295,4 +295,20 @@ describe('Kontexteinträge im Anwendungsbereich (v7)', () => {
     expect(createWorkspaceStructureValidator(6).methodikScopes(scope([entry('roles', 3)]))).toBe(false);
     expect(createWorkspaceStructureValidator(7).methodikScopes(scope(items))).toBe(true);
   });
+  it('kennt die Kennzeichnung als Institutionsleitung erst ab Speicherversion 10', () => {
+    const marked = [...items, entry('roles', 5, { details: { designation: 'institution-management' } }), entry('roles', 6, { details: { role: 'Stellvertretung', designation: 'institution-management' } })];
+    for (const backup of [whole(scope(marked)), partition(scope(marked))]) {
+      expect(adoptAnyBackup(atVersion(backup, 10))).not.toBeNull();
+      expect(adoptAnyBackup(atVersion(backup, 9))).toBeNull();
+    }
+    expect(adoptAnyBackup(atVersion(whole(scope(items)), 9))).not.toBeNull();
+    expect(adoptAnyBackup(atVersion(partition(scope(items)), 9))).not.toBeNull();
+    expect(createWorkspaceStructureValidator(9).methodikScopes(scope(marked))).toBe(false);
+    expect(createWorkspaceStructureValidator(10).methodikScopes(scope(marked))).toBe(true);
+    for (const designation of ['other', '']) {
+      const row = scope([...items, entry('roles', 5, { details: { designation } })]);
+      expect(adoptAnyBackup(whole(row))).toBeNull();
+      expect(adoptAnyBackup(partition(row))).toBeNull();
+    }
+  });
 });

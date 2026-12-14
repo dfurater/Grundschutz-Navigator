@@ -88,10 +88,11 @@ function validScopeBoundary(value: unknown): boolean {
     && uuidSet(value.evidenceIds) && emptyList(value.conflictsWith) && emptyList(value.supersedes);
 }
 
-/** Bis Schemaversion 5 ist `items` leer, in 6 höchstens die Abgrenzung; ab 7 kommen die Kontexteinträge samt Querregeln hinzu, ab 9 Belegzuordnungen. */
+/** Bis Schemaversion 5 ist `items` leer, in 6 höchstens die Abgrenzung; ab 7 kommen die Kontexteinträge samt Querregeln hinzu, ab 9 Belegzuordnungen, ab 10 die Kennzeichnung `roles.designation`. */
 function validScopeItems(items: unknown, version: StorageVersion): boolean {
   if (!Array.isArray(items)) return false;
   if (version < 9 && !items.every(item => record(item) && emptyList(item.evidenceIds))) return false;
+  if (version < 10 && items.some(item => record(item) && record(item.details) && Object.hasOwn(item.details, 'designation'))) return false;
   if (version < 7) return items.length <= (version === 6 ? 1 : 0) && items.every(validScopeBoundary);
   // Der Risikorahmen `details.riskFramework` besteht ab Schemaversion 10.
   return items.every(item => validScopeBoundary(item) || (validScopeItem(item) && (version >= 10 || !hasRiskFramework(item))))

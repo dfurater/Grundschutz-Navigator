@@ -56,4 +56,14 @@ describe('deriveScopeFoundations', () => {
     ]);
     expect(states[7].entries.map(entry => entry.missing)).toEqual([['details.subjectTitle'], ['details.process']]);
   });
+
+  it('zählt einen Rolleneintrag ohne Kennzeichnung mit allen sieben Textfeldern als erfasst', () => {
+    const role = { ...common, itemId: 'role', category: 'roles',
+      details: { role: 'ISB', duties: 'Steuerung', authority: 'Vetorecht', qualification: 'Zertifikat', substitution: 'Stellv.', conflictHandling: 'Trennung', interfaces: 'DSB' },
+    } satisfies ScopeContextItem;
+    const marked = { ...role, itemId: 'marked', details: { ...role.details, designation: 'institution-management' } } satisfies ScopeContextItem;
+    expect(deriveScopeFoundations([role], [])[4]).toMatchObject({ category: 'roles', status: 'complete', entries: [{ missing: [] }] });
+    expect(deriveScopeFoundations([role, marked], [])[4]).toMatchObject({ status: 'complete', entries: [{ missing: [] }, { missing: [] }] });
+    expect(deriveScopeFoundations([{ ...role, details: { ...role.details, duties: '' } }], [])[4].entries[0].missing).toEqual(['details.duties']);
+  });
 });

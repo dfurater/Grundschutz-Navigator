@@ -4,8 +4,8 @@ import { buildScopeFoundationsUrl } from '@/app/routes';
 import type { RiskFrameworkSlotName } from '@/domain/riskFramework';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
-import { processKey, resolveScopeProcess, scopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
-import { hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
+import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessReferenceText, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
@@ -103,18 +103,21 @@ export function processReferenceText(process: ScopeItemProcess, ssps: readonly S
   const resolution = resolveScopeProcess(process, ssps);
   if (resolution.kind === 'missing') return 'Nicht auflösbar · Bezug bleibt gespeichert';
   if (resolution.kind === 'ambiguous') return 'Mehrdeutig · Bezug bleibt gespeichert';
-  // Gleichnamige Prozesse tragen dasselbe Merkmal wie in der Auswahl.
+  // Ein aufgelöster Bezug ist immer wählbar; Text und Merkmal kommen aus derselben Option wie in der Auswahl.
   const key = processKey({ verbundId: resolution.ssp.verbundId, sspLocalId: resolution.ssp.localId, processUuid: resolution.process.uuid });
-  const marker = scopeProcessOption(ssps, key)?.marker;
-  return [resolution.process.title ?? 'Prozess ohne Titel', resolution.ssp.title ?? 'SSP ohne Titel', resolution.ssp.verbundName, marker].filter(Boolean).join(' · ');
+  const option = scopeProcessOption(ssps, key);
+  return option ? scopeProcessReferenceText(option) : scopeProcessReferenceText({ key, process, ssp: resolution.ssp, entry: resolution.process });
 }
 
 export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
   scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[]; ssps: readonly ScopeProcessSsp[] | null;
 }>) {
   const findings = useEvidenceFindings(scope, item);
-  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
-    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
+  const designated = isInstitutionManagement(item);
+  // Die Kennzeichnung steht als Text hinter dem Rollennamen, nicht als eigene Zeile.
+  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => entry[0] !== 'designation' && typeof entry[1] === 'string' && entry[1] !== '')
+    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), key === 'role' && designated ? `${value} (Institutionsleitung)` : foundationOptionLabel(key, value)]);
+  if (designated && !fields.some(([label]) => label === foundationFieldLabel('details.role'))) fields.unshift([foundationFieldLabel('details.role'), '(Institutionsleitung)']);
   const leadership = item.category === 'leadership-input';
   if (leadership && item.details.process) fields.push([foundationFieldLabel('details.process'), processReferenceText(item.details.process, ssps)]);
   const source = scopeBoundarySourceText(item.source);

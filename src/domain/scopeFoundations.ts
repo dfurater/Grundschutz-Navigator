@@ -26,6 +26,12 @@ function hasText(value: unknown): boolean {
   return typeof value === 'string' && value.trim() !== '';
 }
 
+/** Optionale Detailfelder: Entscheidungsgegenstand nur beim Anlass „Sonstiges“ Pflicht, die Kennzeichnung als Institutionsleitung nie. */
+function requiredDetail(item: ScopeContextItem, key: string): boolean {
+  if (key === 'designation') return false;
+  return key !== 'subjectTitle' || (item.category === 'leadership-input' && item.details.purpose === 'other');
+}
+
 /** Ursachen eines nicht auflösbaren Prozessbezugs; sie halten eine Leitungsvorgabe offen wie ein fehlendes Feld. */
 export const PROCESS_CAUSES = {
   unresolved: 'process.unresolved', sharedRoot: 'process.shared-root', duplicateProcess: 'process.duplicate-process', unchecked: 'process.unchecked',
@@ -48,7 +54,7 @@ function missingFields(item: ScopeContextItem, ssps: readonly ScopeProcessSsp[] 
   if (hasRiskFramework(item)) return riskFrameworkMissing(item.details.riskFramework);
   const details: Readonly<Record<string, unknown>> = item.details;
   const missing = Object.keys(SCOPE_ITEM_DETAILS[item.category])
-    .filter(key => key !== 'subjectTitle' || (item.category === 'leadership-input' && item.details.purpose === 'other'))
+    .filter(key => requiredDetail(item, key))
     .filter(key => !hasText(details[key]))
     .map(key => `details.${key}`);
   if (item.category === 'leadership-input' && item.details.purpose === 'process-protection' && !item.details.process) {

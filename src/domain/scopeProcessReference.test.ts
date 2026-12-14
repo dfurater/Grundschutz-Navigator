@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { deriveScopeFoundations, PROCESS_CAUSES } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
-import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessOptions, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import {
+  processKey, resolveScopeProcess, scopeProcessOption, scopeProcessOptionText, scopeProcessOptions, scopeProcessReferenceText, type ScopeProcessSsp,
+} from '@/domain/scopeProcessReference';
 import type { LocalId, VerbundId } from '@/domain/workspaceModel';
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -86,6 +88,21 @@ describe('scopeProcessOptions bei gleicher Anzeige', () => {
     const left = ssp(2, { verbundName: 'Nord', title: 'SSP', processes: [{ uuid: ID(5), title: 'A · B' }] });
     const right = ssp(3, { verbundName: 'Nord', title: 'SSP · A', processes: [{ uuid: ID(6), title: 'B' }] });
     expect(scopeProcessOptions([left, right]).every(option => option.marker)).toBe(true);
+  });
+
+  it('erkennt eine Kollision, die nur in der Reihenfolge der Übersicht entsteht', () => {
+    const first = ssp(1, { verbundName: 'Nord', title: 'Betrieb', processes: [{ uuid: ID(5), title: 'Antrag · Online' }] });
+    const second = ssp(2, { verbundId: first.verbundId, verbundName: 'Nord', title: 'Online · Betrieb', processes: [{ uuid: '10000000-0000-4000-8000-000000000006', title: 'Antrag' }] });
+    const options = scopeProcessOptions([first, second]);
+    expect(options.map(scopeProcessOptionText)).toEqual([
+      'Nord · Betrieb · Antrag · Online · Prozess-UUID 00000000…', 'Nord · Online · Betrieb · Antrag · Prozess-UUID 10000000…',
+    ]);
+    expect(options.map(scopeProcessReferenceText)).toEqual([
+      'Antrag · Online · Betrieb · Nord · Prozess-UUID 00000000…', 'Antrag · Online · Betrieb · Nord · Prozess-UUID 10000000…',
+    ]);
+    // Ohne Kollision in einer der beiden Reihenfolgen bleibt die Anzeige ohne Merkmal.
+    expect(scopeProcessOptions([first, ssp(3, { verbundName: 'Nord', title: 'Online', processes: [{ uuid: ID(7), title: 'Antrag' }] })])
+      .map(scopeProcessReferenceText)).toEqual(['Antrag · Online · Betrieb · Nord', 'Antrag · Online · Nord']);
   });
 
   it('berechnet Optionen einmal je SSP-Stand und findet sie über den Schlüssel', () => {

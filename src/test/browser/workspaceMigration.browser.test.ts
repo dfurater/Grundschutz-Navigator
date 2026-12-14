@@ -193,7 +193,7 @@ test.each(['document', 'draft', 'binding', 'cross-verbund-binding', 'verbund', '
     data.documents[1] = { ...data.documents[1], verbundId: verbund.verbundId };
   }
   if (kind === 'verbund') data.verbuende[0] = { ...data.verbuende[0], savedAt: 'PRIVATE_INVALID_VALUE' };
-  if (kind === 'meta') data.workspaceMeta[0] = { ...data.workspaceMeta[0], storageSchemaVersion: 10 };
+  if (kind === 'meta') data.workspaceMeta[0] = { ...data.workspaceMeta[0], storageSchemaVersion: 11 };
   if (kind === 'missing-meta') data.workspaceMeta.splice(0);
   if (kind === 'version') data.documents[1] = { ...data.documents[1], oscalVersion: '9.9.9' };
   if (kind === 'root') data.documents[1] = { ...data.documents[1], rootType: 'profile' };
