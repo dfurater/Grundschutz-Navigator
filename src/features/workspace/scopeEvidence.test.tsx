@@ -175,7 +175,7 @@ it('behält die Eingabe bei einem Konflikt und schreibt nichts', async () => {
   fireEvent.click(pick.getByRole('button', { name: 'Beleg zuordnen' }));
   expect(await pick.findByText(/Nichts zugeordnet\. Die Eingabe bleibt erhalten\./)).toHaveAttribute('role', 'alert');
   expect(pick.getByLabelText('Fundort')).toHaveValue(LOCATOR);
-  expect(addScopeEvidence).toHaveBeenCalledWith(scope.scopeId, { savedAt: scope.savedAt }, boundary.itemId, { title: 'Abgrenzung v2', sourceVersion: 'v2', target: { kind: 'external', locator: LOCATOR } });
+  expect(addScopeEvidence).toHaveBeenCalledWith(scope.scopeId, { savedAt: scope.savedAt }, boundary.itemId, { title: 'Abgrenzung v2', sourceVersion: 'v2', target: { kind: 'external', locator: LOCATOR } }, []);
   fireEvent.click(pick.getByRole('button', { name: 'Abbrechen' }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Abgrenzung: Beleg zuordnen…' })).toHaveFocus());
 });

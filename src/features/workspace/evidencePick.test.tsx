@@ -42,7 +42,7 @@ it('hebt eine Auswahl auf, deren Dokument sich nach einem Routenwechsel geänder
   expect(back.getByLabelText('Version')).toHaveValue('2');
   fireEvent.click(back.getByRole('button', { name: 'Beleg zuordnen' }));
   await waitFor(() => expect(addScopeEvidence).toHaveBeenCalledExactlyOnceWith(scope.scopeId, { savedAt: scope.savedAt, target: { savedAt: 's2', verbundSavedAt: 'v' } }, boundary.itemId,
-    { title: 'Profil', sourceVersion: '2', target: { kind: 'local-document', localId: LOCAL_ID } }));
+    { title: 'Profil', sourceVersion: '2', target: { kind: 'local-document', localId: LOCAL_ID } }, []));
 });
 
 it('ordnet einen vorhandenen lokalen Beleg mit den bei der Wahl gelesenen Stempeln seines Ziels zu', async () => {
@@ -65,7 +65,7 @@ it('ordnet einen vorhandenen lokalen Beleg mit den bei der Wahl gelesenen Stempe
   await waitFor(() => expect(radio).toBeEnabled());
   fireEvent.click(radio);
   fireEvent.click(pick.getByRole('button', { name: 'Beleg zuordnen' }));
-  await waitFor(() => expect(assignScopeEvidence).toHaveBeenCalledWith(scope.scopeId, scope.savedAt, boundary.itemId, evidence.evidenceId, true, expected));
+  await waitFor(() => expect(assignScopeEvidence).toHaveBeenCalledWith(scope.scopeId, scope.savedAt, boundary.itemId, evidence.evidenceId, true, expected, []));
 });
 
 it('bindet auf Wunsch eine einzelne Ressource des gewählten Dokuments', async () => {
@@ -80,5 +80,5 @@ it('bindet auf Wunsch eine einzelne Ressource des gewählten Dokuments', async (
   fireEvent.change(pick.getByLabelText('Ressource'), { target: { value: annex } });
   fireEvent.click(pick.getByRole('button', { name: 'Beleg zuordnen' }));
   await waitFor(() => expect(addScopeEvidence).toHaveBeenCalledWith(scope.scopeId, { savedAt: scope.savedAt, target: { savedAt: 's', verbundSavedAt: 'v' } }, boundary.itemId,
-    { title: 'Profil', sourceVersion: '1', target: { kind: 'local-document', localId: LOCAL_ID, resourceUuid: annex } }));
+    { title: 'Profil', sourceVersion: '1', target: { kind: 'local-document', localId: LOCAL_ID, resourceUuid: annex } }, []));
 });
