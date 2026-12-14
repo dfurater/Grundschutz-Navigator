@@ -3,7 +3,7 @@ import { Button } from '@/components/Button';
 import { normalizeText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationDraft } from '@/domain/scopeFoundations';
 import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItemProcess } from '@/domain/scopeItems';
-import { processKey, scopeProcessOptions, scopeProcessParts, type ScopeProcessExpectation, type ScopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { processKey, scopeProcessOptions, scopeProcessOptionText, type ScopeProcessExpectation, type ScopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel, processReferenceText,
@@ -50,10 +50,6 @@ interface ProcessChoice { readonly process: ScopeItemProcess; readonly expected?
 // Prozesswahl mit Vergleichswerten und Anzeige zum Zeitpunkt der Wahl; ein Neulesen der SSPs ändert oder entfernt sie nicht still.
 interface ProcessSelection { readonly key: string; readonly choice: ProcessChoice; readonly label?: string }
 
-function optionLabel(option: ScopeProcessOption): string {
-  return [...scopeProcessParts(option), option.marker].filter(Boolean).join(' · ');
-}
-
 function processNote(options: readonly ScopeProcessOption[], ssps: readonly ScopeProcessSsp[] | null): string {
   // `null` heißt laufendes oder gescheitertes Lesen; der Hinweis gilt für beide.
   if (ssps === null) return 'Die Geschäftsprozesse des Anwendungsbereichs sind nicht gelesen.';
@@ -79,7 +75,7 @@ function ProcessField({ selection, onChange, options, ssps, initial }: Readonly<
       <option value="">Bitte auswählen</option>
       {initial && initialKey && !listed(initialKey) && <option value={initialKey}>Bisheriger Bezug: {processReferenceText(initial, ssps)}</option>}
       {kept && <option value={kept.key}>Gewählt: {kept.label}</option>}
-      {options.map(option => <option key={option.key} value={option.key}>{optionLabel(option)}</option>)}
+      {options.map(option => <option key={option.key} value={option.key}>{scopeProcessOptionText(option)}</option>)}
     </select>
     <p id={hint} className="mt-1 text-xs text-[var(--color-text-secondary)]">{processNote(options, ssps)}</p>
   </div>;
@@ -147,7 +143,7 @@ export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: 
     if (storedProcess && processKey(storedProcess) === key) choose({ key, choice: { process: storedProcess } });
     else if (option) {
       const expected = { savedAt: option.ssp.savedAt, verbundSavedAt: option.ssp.verbundSavedAt };
-      choose({ key, choice: { process: option.process, expected }, label: optionLabel(option) });
+      choose({ key, choice: { process: option.process, expected }, label: scopeProcessOptionText(option) });
     } else if (initialProcess && processKey(initialProcess) === key) {
       choose({ key, choice: { process: initialProcess, ...(opened.process ? { expected: opened.process } : {}) } });
     } else if (key !== selectionRef.current?.key) choose(undefined);

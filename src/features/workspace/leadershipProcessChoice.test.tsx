@@ -7,6 +7,7 @@ import type { VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { AppShell } from '@/app/AppShell';
 import { validScopeItem } from '@/domain/scopeItems';
+import { processReferenceText } from '@/features/workspace/ScopeFoundationsSummary';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { CatalogContext } from '@/state/CatalogContext';
 import { WorkspaceProvider, type WorkspaceContextValue } from '@/state/WorkspaceContext';
@@ -258,4 +259,15 @@ it('unterscheidet Prozesse, deren Titel sich nur im Leerraum unterscheiden, in d
   await waitFor(() => expect(add()).toHaveFocus(), WAIT);
   expect(saveScopeItem.mock.calls[0][2]).toMatchObject({ details: { process: { processUuid: spaced.uuid } } });
   expect(await main().findByText('Antrag bearbeiten · SSP Nord · Nord · Prozess-UUID 44444444…', {}, WAIT)).toBeVisible();
+});
+
+it('zeigt zwei Prozesse, die nur in der Übersicht gleich aussähen, dort mit verschiedenem Merkmal', () => {
+  const betrieb = { ...NORD, title: 'Betrieb', processes: [{ uuid: '33333333-0000-4000-8000-000000000001', title: 'Antrag · Online' }] };
+  const online = {
+    ...NORD, localId: '22222222-0000-4000-8000-000000000002', rootUuid: 'r2', title: 'Online · Betrieb',
+    processes: [{ uuid: '44444444-0000-4000-8000-000000000002', title: 'Antrag' }],
+  };
+  const ssps = [betrieb, online] as never;
+  const texts = [betrieb, online].map(row => processReferenceText({ verbundId: row.verbundId, sspLocalId: row.localId, processUuid: row.processes[0].uuid } as never, ssps));
+  expect(texts).toEqual(['Antrag · Online · Betrieb · Nord · Prozess-UUID 33333333…', 'Antrag · Online · Betrieb · Nord · Prozess-UUID 44444444…']);
 });

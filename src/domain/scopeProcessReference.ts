@@ -111,17 +111,29 @@ export function scopeProcessOption(ssps: readonly ScopeProcessSsp[], key: string
   return OPTIONS.get(ssps)?.byKey.get(key);
 }
 
-/** Sichtbare Anzeige einer Option ohne Merkmal, wie Auswahl und Übersicht sie zeigen: fehlende Titel mit Ersatztext. */
+/** Sichtbare Teile einer Option ohne Merkmal in der Reihenfolge der Auswahl (Verbund, SSP, Prozess): fehlende Titel mit Ersatztext. */
 export function scopeProcessParts(option: Pick<ScopeProcessOption, 'ssp' | 'entry'>): readonly [string, string, string] {
   return [option.ssp.verbundName, option.ssp.title ?? 'SSP ohne Titel', option.entry.title ?? 'Prozess ohne Titel'];
 }
 
+/** Text der Option in der Auswahl: Verbund, SSP, Prozess und gegebenenfalls Merkmal. */
+export function scopeProcessOptionText(option: ScopeProcessOption): string {
+  return [...scopeProcessParts(option), option.marker].filter(Boolean).join(' · ');
+}
+
+/** Text eines aufgelösten Bezugs in der Übersicht: Prozess, SSP, Verbund und gegebenenfalls dasselbe Merkmal wie in der Auswahl. */
+export function scopeProcessReferenceText(option: ScopeProcessOption): string {
+  return [...scopeProcessParts(option).toReversed(), option.marker].filter(Boolean).join(' · ');
+}
+
 /**
- * Vergleichstext der sichtbaren Anzeige: mit Trennzeichen verbunden und mit zusammengefasstem Leerraum, wie ihn eine native Auswahl
- * darstellt. Gespeicherte Titel und Schlüssel bleiben unverändert.
+ * Vergleichstexte der sichtbaren Anzeigen in Auswahl und Übersicht: mit Trennzeichen verbunden und mit zusammengefasstem Leerraum,
+ * wie ihn eine native Auswahl darstellt. Weil Titel selbst Trennzeichen enthalten können, kann eine Kollision nur in einer der beiden
+ * Reihenfolgen auftreten; beide zählen. Gespeicherte Titel und Schlüssel bleiben unverändert.
  */
-function shownText(option: ScopeProcessOption): string {
-  return visible(scopeProcessParts(option).join(' · '));
+function shownTexts(option: ScopeProcessOption): readonly [string, string] {
+  const parts = scopeProcessParts(option);
+  return [`auswahl:${visible(parts.join(' · '))}`, `uebersicht:${visible(parts.toReversed().join(' · '))}`];
 }
 
 function visible(value: string): string {
@@ -143,15 +155,17 @@ function shortUuid(uuid: string, group: readonly string[]): string {
 }
 
 function withMarkers(options: readonly ScopeProcessOption[]): readonly ScopeProcessOption[] {
-  const groups = new Map<string, ScopeProcessOption[]>();
+  const byText = new Map<string, ScopeProcessOption[]>();
   for (const option of options) {
-    const text = shownText(option);
-    const group = groups.get(text);
-    if (group) group.push(option);
-    else groups.set(text, [option]);
+    for (const text of shownTexts(option)) {
+      const group = byText.get(text);
+      if (group) group.push(option);
+      else byText.set(text, [option]);
+    }
   }
   return options.map(option => {
-    const group = groups.get(shownText(option)) ?? [];
+    // Alle Optionen, die in Auswahl oder Übersicht gleich aussehen wie diese.
+    const group = [...new Set(shownTexts(option).flatMap(text => byText.get(text) ?? []))];
     if (group.length < 2) return option;
     const byProcess = (row: ScopeProcessOption) => uuidKey(row.entry.uuid);
     const parts = [`Prozess-UUID ${shortUuid(option.entry.uuid, group.map(byProcess))}`];

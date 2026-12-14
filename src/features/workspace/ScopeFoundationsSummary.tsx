@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
-import { processKey, resolveScopeProcess, scopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessReferenceText, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
@@ -78,10 +78,10 @@ export function processReferenceText(process: ScopeItemProcess, ssps: readonly S
   const resolution = resolveScopeProcess(process, ssps);
   if (resolution.kind === 'missing') return 'Nicht auflösbar · Bezug bleibt gespeichert';
   if (resolution.kind === 'ambiguous') return 'Mehrdeutig · Bezug bleibt gespeichert';
-  // Gleichnamige Prozesse tragen dasselbe Merkmal wie in der Auswahl.
+  // Ein aufgelöster Bezug ist immer wählbar; Text und Merkmal kommen aus derselben Option wie in der Auswahl.
   const key = processKey({ verbundId: resolution.ssp.verbundId, sspLocalId: resolution.ssp.localId, processUuid: resolution.process.uuid });
-  const marker = scopeProcessOption(ssps, key)?.marker;
-  return [resolution.process.title ?? 'Prozess ohne Titel', resolution.ssp.title ?? 'SSP ohne Titel', resolution.ssp.verbundName, marker].filter(Boolean).join(' · ');
+  const option = scopeProcessOption(ssps, key);
+  return option ? scopeProcessReferenceText(option) : scopeProcessReferenceText({ key, process, ssp: resolution.ssp, entry: resolution.process });
 }
 
 export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
