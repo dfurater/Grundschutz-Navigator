@@ -59,10 +59,10 @@ export function makeMinimalSsp(oscalVersion: PinnedOscalVersion): Record<string,
   return makeSchemaValidOscalDocument('system-security-plan', oscalVersion);
 }
 
-const RESPONSIBLE_ROLE = Object.freeze({
-  'role-id': SSP_FIXTURE_ROLE_ID,
-  'party-uuids': [SSP_FIXTURE_IDS.party],
-});
+/** Je Fundstelle ein eigener Container: Das Fixture hält die Objektgraphgrenze des Autosaves ein (keine geteilten oder eingefrorenen Container). */
+function responsibleRole(): Record<string, unknown> {
+  return { 'role-id': SSP_FIXTURE_ROLE_ID, 'party-uuids': [SSP_FIXTURE_IDS.party] };
+}
 
 /** Das Vollfixture, schema-valide gegen OSCAL 1.2.2. */
 export function makeFullSsp(): Record<string, unknown> {
@@ -127,7 +127,7 @@ export function makeFullSsp(): Record<string, unknown> {
         },
         'network-architecture': { description: 'Synthetische Netzarchitektur.' },
         'data-flow': { description: 'Synthetischer Datenfluss.' },
-        'responsible-parties': [RESPONSIBLE_ROLE],
+        'responsible-parties': [responsibleRole()],
         props: [
           { name: 'cloud-deployment-model', value: 'private-cloud' },
           {
@@ -161,7 +161,7 @@ export function makeFullSsp(): Record<string, unknown> {
             title: 'Gesamtsystem',
             description: 'Das System selbst.',
             status: { state: 'operational' },
-            'responsible-roles': [RESPONSIBLE_ROLE],
+            'responsible-roles': [responsibleRole()],
           },
           {
             uuid: ids.software,
@@ -175,7 +175,7 @@ export function makeFullSsp(): Record<string, unknown> {
         'inventory-items': [{
           uuid: ids.inventoryItem,
           description: 'Synthetischer Server.',
-          'responsible-parties': [RESPONSIBLE_ROLE],
+          'responsible-parties': [responsibleRole()],
           'implemented-components': [{ 'component-uuid': ids.software }],
         }],
       },
@@ -187,7 +187,7 @@ export function makeFullSsp(): Record<string, unknown> {
             uuid: ids.requirementWithComponents,
             'control-id': 'GC.1.1',
             'set-parameters': [{ 'param-id': 'gc.1.1_prm_1', values: ['Anforderungsebene'] }],
-            'responsible-roles': [RESPONSIBLE_ROLE],
+            'responsible-roles': [responsibleRole()],
             'by-components': [
               {
                 'component-uuid': ids.thisSystem,
@@ -200,7 +200,7 @@ export function makeFullSsp(): Record<string, unknown> {
                   provided: [{
                     uuid: ids.provided,
                     description: 'Bereitgestellte Umsetzung.',
-                    'responsible-roles': [RESPONSIBLE_ROLE],
+                    'responsible-roles': [responsibleRole()],
                   }],
                   responsibilities: [{
                     uuid: ids.responsibility,
@@ -208,7 +208,7 @@ export function makeFullSsp(): Record<string, unknown> {
                     description: 'Verantwortung des nutzenden Systems.',
                   }],
                 },
-                'responsible-roles': [RESPONSIBLE_ROLE],
+                'responsible-roles': [responsibleRole()],
               },
               {
                 'component-uuid': ids.software,
