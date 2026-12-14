@@ -28,9 +28,9 @@ const scope = {
   }],
 };
 
-describe('Sicherungen um den Risikorahmen (Schemaversion 10)', () => {
-  it('übernimmt Gesamt- und Verbundbündel der Vorversion 9', () => {
-    const previous = bundle(9);
+describe('Sicherungen um den Risikorahmen (Schemaversion 11)', () => {
+  it('übernimmt Gesamt- und Verbundbündel der Vorversion 10', () => {
+    const previous = bundle(10);
     expect(adoptAnyBackup(previous)).toBe(previous);
     const single: Record<string, unknown> = { ...previous, format: 'gspp-workspace-verbund' };
     delete single.workspaceMeta;
@@ -38,8 +38,8 @@ describe('Sicherungen um den Risikorahmen (Schemaversion 10)', () => {
     expect(adoptAnyBackup(single)).toBe(single);
   });
 
-  it('nimmt einen Risikorahmen erst ab Version 10 an', () => {
-    expect(adoptAnyBackup(bundle(10, [scope]))).not.toBeNull();
-    expect(adoptAnyBackup(bundle(9, [scope]))).toBeNull();
+  it('nimmt einen Risikorahmen erst ab Version 11 an', () => {
+    expect(adoptAnyBackup(bundle(11, [scope]))).not.toBeNull();
+    expect(adoptAnyBackup(bundle(10, [scope]))).toBeNull();
   });
 });

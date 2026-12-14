@@ -56,7 +56,7 @@ export const WORKSPACE_SCHEMA_V3 = Object.freeze({
   workspaceMeta: 'id',
 });
 
-/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts`, v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds` and v10 only the optional risk framework `details.riskFramework` of a leadership input. */
+/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts`, v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds`, v10 only the optional institution-management designation `details.designation` of a roles entry and v11 only the optional risk framework `details.riskFramework` of a leadership input. */
 export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
 
 export const WORKSPACE_SCHEMA_V1 = Object.freeze({
@@ -267,7 +267,7 @@ export class WorkspaceStore {
   /** Declared steps share one atomic versionchange transaction. */
   private static declareVersions(db: Dexie): void {
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
-    for (const version of [2, 3, 4, 5, 6, 7, 8, 9, STORAGE_SCHEMA_VERSION]) {
+    for (const version of [2, 3, 4, 5, 6, 7, 8, 9, 10, STORAGE_SCHEMA_VERSION]) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {
         try { await migrateWorkspaceStorage(transaction, version - 1, version); }
         catch { reject('WORKSPACE_MIGRATION_FAILED'); }
