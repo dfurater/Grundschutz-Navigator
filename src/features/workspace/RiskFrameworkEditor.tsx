@@ -115,12 +115,21 @@ function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]
   })) as RiskFramework;
 }
 
-/** Belegname für Vergleich und Auswahl; gleichnamige Belege unterscheidet ihre vollständige `evidenceId`. */
+/** Ein Titel so, wie er sichtbar und als zugänglicher Name erscheint: Leerraum zusammengefasst, Ränder entfernt. */
+function shownTitle(title: string): string {
+  return title.replaceAll(/\s+/g, ' ').trim();
+}
+
+/**
+ * Belegname für Vergleich und Auswahl. Belege mit gleichem sichtbarem Titel unterscheidet ihre vollständige `evidenceId`, ebenso jede
+ * verwaiste Referenz; so trägt jede ID in Auswahl und Konfliktvergleich einen eigenen Namen.
+ */
 function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
   const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
-  if (!row) return 'Verwaiste Referenz';
-  const twins = evidence.filter(entry => entry.title === row.title).length > 1;
-  return twins ? `${row.title} (ID ${row.evidenceId})` : row.title;
+  if (!row) return `Verwaiste Referenz (ID ${evidenceId})`;
+  const title = shownTitle(row.title);
+  const twins = evidence.filter(entry => shownTitle(entry.title) === title).length > 1;
+  return twins ? `${title} (ID ${row.evidenceId})` : title;
 }
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */

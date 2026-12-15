@@ -127,6 +127,9 @@ describe('riskFrameworkMissing', () => {
     expect(isBareFileName('Bewertung nach Schadenshöhe und Eintrittshäufigkeit, festgelegt in der Richtlinie.pdf')).toBe(false);
     expect(isBareFileName('DMS\\ISMS/Richtlinie.pdf')).toBe(true);
     expect(isBareFileName('Richtlinie_v1.2.pdf')).toBe(true);
+    expect(isBareFileName('Risikorichtlinie_v1,2.pdf')).toBe(true);
+    expect(riskFrameworkMissing({ ...complete(), appetite: slot({ content: 'Risikorichtlinie_v1,2.pdf' }) })).toEqual(['riskFramework.appetite.content']);
+    expect(isBareFileName('Appetit gering, Richtlinie.pdf')).toBe(false);
     expect(isBareFileName('Schaden über 100.000')).toBe(false);
     expect(isBareFileName('Gilt ab Version 2.0')).toBe(false);
     expect(isBareFileName('Siehe oben. Richtlinie.pdf')).toBe(false);

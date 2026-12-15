@@ -302,6 +302,49 @@ it('unterscheidet gleichnamige Belege im Konfliktvergleich und in der Auswahl un
   view.unmount();
 });
 
+it('benennt Belege mit gleichem sichtbarem Titel und verwaiste Referenzen in Auswahl und Konfliktvergleich eindeutig', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  let current = scope;
+  for (const [title, locator] of [['Verfahren Behandlung', 'DMS / A'], ['Verfahren  Behandlung', 'DMS / B']]) {
+    const before = current;
+    current = await readStore(store => store.addScopeEvidence(before.scopeId, { savedAt: before.savedAt }, itemId, {
+      title, sourceVersion: 'v1', target: { kind: 'external', locator },
+    }));
+  }
+  const [, , first, second] = current.items.find(hasRiskFramework)!.evidenceIds;
+  const framework = current.items.find(hasRiskFramework)!.details.riskFramework;
+  const assign = (evidenceIds: string[]) => ({ ...framework, treatmentProcedure: { ...framework.treatmentProcedure!, evidenceIds } });
+  const last = current;
+  await readStore(store => store.saveRiskFramework(last.scopeId, last.savedAt, frameworkInput(itemId, assign([first]))));
+  let view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  const procedure = () => within(slotSection('Verfahren zur Risikobehandlung'));
+  // Zusammengefasster Leerraum macht beide Titel sichtbar gleich; die ID unterscheidet sie.
+  expect(procedure().getByLabelText(`Verfahren Behandlung (ID ${first})`)).toBeChecked();
+  expect(procedure().getByLabelText(`Verfahren Behandlung (ID ${second})`)).not.toBeChecked();
+  view.unmount();
+  // Beide Indexzeilen entfallen; die Slotreferenzen bleiben verwaist und tragen ihre ID.
+  for (const evidenceId of [first, second]) {
+    const now = (await readStore(store => store.listScopes()))[0];
+    await readStore(store => store.removeScopeEvidence(now.scopeId, now.savedAt, evidenceId, 'remove-evidence'));
+  }
+  view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  expect(procedure().getByLabelText(`Verwaiste Referenz (ID ${first})`)).toBeChecked();
+  expect(procedure().getByLabelText(`Verwaiste Referenz (ID ${second})`)).not.toBeChecked();
+  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Eigener Appetit ${SENTINEL}` } });
+  // Ein anderer Tab wechselt auf die zweite verwaiste Referenz; der Vergleich nennt sie mit ID.
+  const now = (await readStore(store => store.listScopes()))[0];
+  const stored = now.items.find(hasRiskFramework)!.details.riskFramework;
+  await readStore(store => store.saveRiskFramework(now.scopeId, now.savedAt, frameworkInput(itemId, {
+    ...stored, treatmentProcedure: { ...stored.treatmentProcedure!, evidenceIds: [second] },
+  })));
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
+  expect(await within(panel).findByText(new RegExp(`Belege: Verwaiste Referenz \\(ID ${second}\\)$`), {}, WAIT)).toBeVisible();
+  view.unmount();
+});
+
 it('beendet die Belegauswahl, wenn der Rahmen entfällt, behält die Slotbelege des Entwurfs und öffnet sie beim Wiedererscheinen nicht erneut', async () => {
   const { scope, itemId } = await completeStoredFramework();
   const backup = await readStore(store => store.exportBackup());
