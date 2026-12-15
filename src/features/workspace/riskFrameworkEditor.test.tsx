@@ -10,6 +10,7 @@ import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture
 
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/workspaceNodeWorkers')).inProcessImportGate());
+vi.mock('@/adapters/workspaceBackup', async () => (await import('@/test/workspaceNodeWorkers')).inProcessBackupParser());
 
 const WAIT = { timeout: 4000 };
 const main = () => within(mainLandmark());
@@ -246,6 +247,13 @@ it('behält einen gespeicherten Wagenrücklauf in einem unveränderten Feld', as
   await readStore(store => store.saveRiskFramework(scope.scopeId, scope.savedAt, frameworkInput(itemId, {
     ...framework, roles: storedSlot({ responsibility: { role: 'ISB', party: 'Team\rNord' } }),
   })));
+  // Der Wert kommt über ein Backup-Restore in den Bestand.
+  const backup = await readStore(store => store.exportBackup());
+  await readStore(async store => {
+    const preview = await store.previewRestoreBackup(new TextEncoder().encode(backup));
+    if (!preview.ok) return preview;
+    return store.restoreBackup(preview.value);
+  });
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openEdit();
   expect(within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle').tagName).toBe('TEXTAREA');
@@ -294,8 +302,9 @@ it('unterscheidet gleichnamige Belege im Konfliktvergleich und in der Auswahl un
   view.unmount();
 });
 
-it('beendet die Belegauswahl, wenn der Rahmen entfällt, und behält die Slotbelege des Entwurfs', async () => {
+it('beendet die Belegauswahl, wenn der Rahmen entfällt, behält die Slotbelege des Entwurfs und öffnet sie beim Wiedererscheinen nicht erneut', async () => {
   const { scope, itemId } = await completeStoredFramework();
+  const backup = await readStore(store => store.exportBackup());
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openEdit();
   const pickButton = main().getByRole('button', { name: 'Risikorahmen: Beleg zuordnen…' });
@@ -322,5 +331,16 @@ it('beendet die Belegauswahl, wenn der Rahmen entfällt, und behält die Slotbel
   expect(main().getByText(/Die Belegauswahl wurde beendet\./)).toBeVisible();
   fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
   expect(within(slotSection('Verfahren zur Risikobehandlung')).queryByText(/Offene Angaben/)).toBeNull();
+  // Ein Restore in einem anderen Tab bringt den Rahmen zurück; der nächste eigene Schreibversuch liest den Bereich nach.
+  await readStore(async store => {
+    const preview = await store.previewRestoreBackup(new TextEncoder().encode(backup));
+    if (!preview.ok) return preview;
+    return store.restoreBackup(preview.value);
+  });
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
+  expect(await main().findByRole('button', { name: 'Als Vergleichsstand übernehmen' }, WAIT)).toBeVisible();
+  expect(main().queryByRole('heading', { name: 'Beleg zuordnen', level: 1 })).toBeNull();
+  expect(main().getByRole('heading', { name: 'Risikorahmen bearbeiten' })).toBeVisible();
   view.unmount();
 });
