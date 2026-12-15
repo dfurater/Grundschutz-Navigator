@@ -363,6 +363,42 @@ it('unterscheidet einen Beleg, dessen Titel einer verwaisten Referenz gleicht, v
   view.unmount();
 });
 
+it('prüft ein langes ID-Suffix im Belegtitel ohne spürbare Verzögerung', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  const title = '(ID '.repeat(40000).trim();
+  await readStore(store => store.addScopeEvidence(scope.scopeId, { savedAt: scope.savedAt }, itemId, {
+    title, sourceVersion: 'v1', target: { kind: 'external', locator: 'DMS / lang' },
+  }));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const started = performance.now();
+  await openEdit();
+  expect(within(slotSection('Verfahren zur Risikobehandlung')).getByLabelText(title)).toBeInTheDocument();
+  expect(performance.now() - started).toBeLessThan(5000);
+  view.unmount();
+});
+
+it('wertet nach dem Wegfall des Rahmens die Slotbelege des Entwurfs im Gesamtzustand aus', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  const second = scope.items.find(hasRiskFramework)!.evidenceIds[1];
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  const overall = () => within(main().getByRole('region', { name: 'Institutioneller Risikorahmen' }));
+  expect(overall().getByText('Erfasst')).toBeVisible();
+  // Ein anderer Tab entfernt den Verfahrensbeleg aus dem Index und ersetzt den Rahmen.
+  let now = (await readStore(store => store.listScopes()))[0];
+  now = await readStore(store => store.removeScopeEvidence(now.scopeId, now.savedAt, second, 'remove-evidence'));
+  await readStore(store => store.saveScopeItem(now.scopeId, now.savedAt, {
+    itemId: crypto.randomUUID(), category: 'leadership-input', content: 'Nachfolger',
+    details: { purpose: 'other', subjectTitle: 'Nachfolger' }, evidenceIds: [], conflictsWith: [], supersedes: [itemId],
+  } as ScopeContextItem));
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
+  // Der Entwurf behält die nun verwaiste Slotreferenz; Slot und Gesamtzustand melden sie, keiner zeigt „Erfasst“.
+  expect(await within(slotSection('Verfahren zur Risikobehandlung')).findByText('Nicht auflösbar', {}, WAIT)).toBeVisible();
+  await waitFor(() => expect(overall().queryByText('Erfasst')).toBeNull(), WAIT);
+  view.unmount();
+});
+
 it('beendet die Belegauswahl, wenn der Rahmen entfällt, behält die Slotbelege des Entwurfs und öffnet sie beim Wiedererscheinen nicht erneut', async () => {
   const { scope, itemId } = await completeStoredFramework();
   const backup = await readStore(store => store.exportBackup());

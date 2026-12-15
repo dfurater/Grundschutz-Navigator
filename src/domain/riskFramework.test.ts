@@ -131,6 +131,8 @@ describe('riskFrameworkMissing', () => {
     expect(riskFrameworkMissing({ ...complete(), appetite: slot({ content: 'Risikorichtlinie_v1,2.pdf' }) })).toEqual(['riskFramework.appetite.content']);
     expect(isBareFileName('Appetit gering, Richtlinie.pdf')).toBe(false);
     expect(isBareFileName('Richtlinie,.pdf')).toBe(false);
+    expect(isBareFileName('Richtlinie.abcde')).toBe(true);
+    expect(isBareFileName('Richtlinie.abcdef')).toBe(false);
     // Grenze der Zeichenregel: ein Dateiname mit Komma und Leerraum gleicht einer Beschreibung und gilt als Inhalt.
     expect(isBareFileName('Risikomanagement, Version 2.pdf')).toBe(false);
     expect(isBareFileName('Schaden über 100.000')).toBe(false);

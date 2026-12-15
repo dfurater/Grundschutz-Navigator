@@ -24,6 +24,13 @@ export const NEW_RISK_FRAMEWORK_KEY = 'risk-framework';
 type FrameworkLabel = 'missing' | EvidenceLabel;
 
 /** Zustand eines Slots oder des Rahmens: Belegbefunde vor fehlenden Angaben; ein externer Beleg hindert „Erfasst“ nicht. */
+/** Slotbelege aller Slots, je ID einmal. */
+function slotEvidenceIds(framework: RiskFramework): string[] {
+  const ids = new Map<string, string>();
+  for (const name of RISK_FRAMEWORK_SLOTS) for (const id of framework[name]?.evidenceIds ?? []) ids.set(uuidKey(id), id);
+  return [...ids.values()];
+}
+
 function frameworkLabel(findings: readonly EvidenceFinding[], missing: number): EvidenceLabel {
   const label = evidenceLabel(findings, missing);
   return label === 'external' ? 'complete' : label;
@@ -116,6 +123,12 @@ function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]
 }
 
 /** Ein Titel so, wie er sichtbar und als zugänglicher Name erscheint: Leerraum zusammengefasst, Ränder entfernt. */
+/** Endet der Titel auf `(ID …)` ohne schließende Klammer in der ID? Prüft mit zwei Suchen statt eines Musters, also in linearer Zeit. */
+function endsWithIdSuffix(title: string): boolean {
+  const start = title.lastIndexOf('(ID ');
+  return start >= 0 && title.indexOf(')', start) === title.length - 1;
+}
+
 function shownTitle(title: string): string {
   return title.replaceAll(/\s+/g, ' ').trim();
 }
@@ -130,7 +143,7 @@ function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string):
   if (!row) return `Verwaiste Referenz (ID ${evidenceId})`;
   const title = shownTitle(row.title);
   const twins = evidence.filter(entry => shownTitle(entry.title) === title).length > 1;
-  return twins || /\(ID [^)]*\)$/.test(title) ? `${title} (ID ${row.evidenceId})` : title;
+  return twins || endsWithIdSuffix(title) ? `${title} (ID ${row.evidenceId})` : title;
 }
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */
@@ -228,7 +241,8 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
   const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(id => uuidKey(id))));
   const stored = item && scope.items.find((row): row is RiskFrameworkItem =>
     uuidKey(row.itemId) === uuidKey(item.itemId) && hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)));
-  const findings = useEvidenceFindings(scope, stored);
+  // Ohne gespeicherten Rahmen tragen die Slotbelege des erhaltenen Entwurfs den Gesamtzustand.
+  const findings = useEvidenceFindings(scope, stored ?? (framework && { evidenceIds: slotEvidenceIds(framework) }));
   const missing = framework ? riskFrameworkMissing(framework) : [];
   const overall: FrameworkLabel = framework ? frameworkLabel(findings, missing.length) : 'missing';
   const [busy, setBusy] = useState(false);
