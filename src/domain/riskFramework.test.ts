@@ -133,6 +133,7 @@ describe('riskFrameworkMissing', () => {
     expect(isBareFileName('Richtlinie,.pdf')).toBe(false);
     expect(isBareFileName('Richtlinie.abcde')).toBe(true);
     expect(isBareFileName('Richtlinie.abcdef')).toBe(false);
+    expect(isBareFileName('Richtlinie.äbc')).toBe(false);
     // Grenze der Zeichenregel: ein Dateiname mit Komma und Leerraum gleicht einer Beschreibung und gilt als Inhalt.
     expect(isBareFileName('Risikomanagement, Version 2.pdf')).toBe(false);
     expect(isBareFileName('Schaden über 100.000')).toBe(false);
