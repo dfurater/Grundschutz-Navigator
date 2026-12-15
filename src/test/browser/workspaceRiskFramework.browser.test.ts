@@ -140,24 +140,27 @@ it('transportiert den Rahmen im Gesamt- und Verbundbackup, behält beim Verbund-
   value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(whole)))));
   expect((await scopeOf(store, saved.scopeId)).items).toEqual(saved.items);
 
-  const parsed = JSON.parse(whole);
-  const index = parsed.methodikScopes[0].items.findIndex((item: ScopeContextItem) => hasRiskFramework(item));
-  const mutate = (change: (framework: Record<string, unknown>, item: Record<string, unknown>) => void) => {
-    const copy = structuredClone(parsed);
-    const item = copy.methodikScopes[0].items[index];
-    change(item.details.riskFramework, item);
-    return bytes(JSON.stringify(copy));
-  };
-  const broken = [
-    mutate((_framework, item) => { item.evidenceIds = []; }),
-    mutate(framework => { (framework.criteria as Record<string, unknown>).referencePeriod = 'P1Y6M'; }),
-    mutate(framework => { delete framework.appetite; }),
-    mutate(framework => { framework.matrix = null; }),
+  // Dieselben Verletzungen je Bündelart: Gesamtbündel und Verbundbündel werden je in ihrer eigenen Vorschau geprüft.
+  const mutations: ((framework: Record<string, unknown>, item: Record<string, unknown>) => void)[] = [
+    (_framework, item) => { item.evidenceIds = []; },
+    framework => { (framework.criteria as Record<string, unknown>).referencePeriod = 'P1Y6M'; },
+    framework => { delete framework.appetite; },
+    framework => { framework.matrix = null; },
   ];
-  for (const file of broken) {
-    expect((await store.previewRestoreBackup(file)).ok).toBe(false);
-    expect((await store.previewRestoreVerbundBackup(file)).ok).toBe(false);
-  }
+  const variants = (text: string) => {
+    const parsed = JSON.parse(text);
+    const index = parsed.methodikScopes[0].items.findIndex((item: ScopeContextItem) => hasRiskFramework(item));
+    return mutations.map(change => {
+      const copy = structuredClone(parsed);
+      const item = copy.methodikScopes[0].items[index];
+      change(item.details.riskFramework, item);
+      return bytes(JSON.stringify(copy));
+    });
+  };
+  expect((await store.previewRestoreBackup(bytes(whole))).ok).toBe(true);
+  expect((await store.previewRestoreVerbundBackup(bytes(partition))).ok).toBe(true);
+  for (const file of variants(whole)) expect((await store.previewRestoreBackup(file)).ok).toBe(false);
+  for (const file of variants(partition)) expect((await store.previewRestoreVerbundBackup(file)).ok).toBe(false);
   expect(RISK_FRAMEWORK_SLOTS).toHaveLength(7);
 });
 
