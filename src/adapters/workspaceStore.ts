@@ -140,6 +140,13 @@ function pickEntryFields(item: ScopeContextItem): Partial<Pick<ScopeContextItem,
 }
 
 /** Der Eintrag eines Bereichs über seine `itemId` ohne Rücksicht auf die Schreibweise. */
+/** Entzieht den Slots eines Risikorahmens die genannten Belege; andere Einträge bleiben unverändert. */
+function withoutRiskSlotEvidence(item: ScopeItem, removed: readonly string[]): ScopeItem {
+  if (removed.length === 0 || !hasRiskFramework(item)) return item;
+  const riskFramework = removed.reduce((framework, evidenceId) => withoutSlotEvidence(framework, evidenceId, uuidKey), item.details.riskFramework);
+  return { ...item, details: { ...item.details, riskFramework } };
+}
+
 function scopeItemOf(scope: WorkspaceScope, itemId: string): ScopeItem {
   const item = scope.items.find(row => uuidKey(row.itemId) === uuidKey(itemId));
   if (!item) reject('WORKSPACE_SCOPE_INVALID');
@@ -640,7 +647,7 @@ export class WorkspaceStore {
         if (!validScopeEvidence(evidence)) reject('WORKSPACE_EVIDENCE_INVALID');
         const replaced = new Set(replaces.map(uuidKey));
         const kept = (id: string) => !replaced.has(uuidKey(id));
-        const items = scope.items.map(row => row === item ? { ...row, evidenceIds: [...row.evidenceIds.filter(kept), evidence.evidenceId] } : row);
+        const items = scope.items.map(row => row === item ? { ...withoutRiskSlotEvidence(row, replaces), evidenceIds: [...row.evidenceIds.filter(kept), evidence.evidenceId] } : row);
         return this.putScopeItems(scope, items, stamp, [...scope.evidence, evidence]);
       });
     } catch (error) { return failure(error); }
@@ -660,11 +667,9 @@ export class WorkspaceStore {
       const present = item.evidenceIds.some(id => uuidKey(id) === key);
       if (present === assigned) return scope;
       let evidenceIds = item.evidenceIds.filter(id => uuidKey(id) !== key);
-      // Ein entzogener Beleg verlässt mit dem Eintrag auch jeden Slot des Risikorahmens (Mengeninvariante).
-      let updated: ScopeItem = item;
-      if (!assigned && hasRiskFramework(item)) {
-        updated = { ...item, details: { ...item.details, riskFramework: withoutSlotEvidence(item.details.riskFramework, evidenceId, uuidKey) } };
-      }
+      // Ein entzogener oder ersetzter Beleg verlässt mit dem Eintrag auch jeden Slot des Risikorahmens (Mengeninvariante);
+      // der neue Beleg kommt in keinen Slot.
+      const updated = withoutRiskSlotEvidence(item, assigned ? replaces : [evidenceId]);
       if (assigned) {
         const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
         if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');

@@ -28,6 +28,8 @@ interface Edit {
   readonly trigger: HTMLButtonElement;
   /** Editoransicht „Risikorahmen“ statt des allgemeinen Eintragseditors. */
   readonly riskFramework?: boolean;
+  /** Die Eingabe eines neuen Rahmens wurde in den vorhandenen Rahmen übertragen und ist noch nicht verglichen. */
+  readonly transferred?: boolean;
 }
 
 function isEditable(category: string): category is EditableCategory {
@@ -131,7 +133,9 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
           </ul>
         </section>
       </div>
-      {edit?.riskFramework && <RiskFrameworkEditor scope={scope} item={edit.item?.category === 'leadership-input' ? edit.item : undefined} onClose={closeEditor} />}
+      {edit?.riskFramework && <RiskFrameworkEditor key={edit.item?.itemId ?? 'new'} scope={scope}
+        item={edit.item?.category === 'leadership-input' ? edit.item : undefined} transferred={edit.transferred} onClose={closeEditor}
+        onSwitch={item => setEdit(previous => previous && { ...previous, item, transferred: true })} />}
       {edit && !edit.riskFramework && <ScopeFoundationEditor scope={scope} category={edit.category} item={edit.item} ssps={ssps} onClose={closeEditor} />}
     </div>
   </>;

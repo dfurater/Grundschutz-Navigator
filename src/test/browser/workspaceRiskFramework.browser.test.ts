@@ -187,3 +187,22 @@ it('behält beim Speichern der Slots die übrigen gespeicherten Detailfelder', a
   const saved = value(await store.saveRiskFramework(scope.scopeId, scope.savedAt, frameworkItem(itemId, { ...emptyRiskFramework(), appetite: slot() })));
   expect(frameworkOf(saved).details).toMatchObject({ ...extra, riskFramework: { appetite: slot() } });
 });
+
+it('entzieht beim Ersetzen eines Belegs die ersetzte ID auch den Slots und weist den neuen Beleg keinem Slot zu', async () => {
+  const { store, scope, itemId } = await fixture();
+  const saved = await completeFramework(store, scope, itemId);
+  const [first, second] = frameworkOf(saved).evidenceIds;
+  // Neuer Beleg ersetzt den ersten Verfahrensbeleg in derselben Transaktion.
+  const added = value(await store.addScopeEvidence(saved.scopeId, { savedAt: saved.savedAt }, itemId, {
+    title: 'Neues Verfahren', sourceVersion: 'v3', target: { kind: 'external', locator: LOCATOR },
+  }, [first]));
+  const third = frameworkOf(added).evidenceIds.at(-1)!;
+  expect(frameworkOf(added).evidenceIds).toEqual([second, third]);
+  expect(frameworkOf(added).details.riskFramework.identificationAssessmentProcedure?.evidenceIds).toEqual([]);
+  expect(frameworkOf(added).details.riskFramework.treatmentProcedure?.evidenceIds).toEqual([second]);
+  // Erneute Zuordnung des ersten Belegs ersetzt den zweiten, auch aus dessen Slot.
+  const reassigned = value(await store.assignScopeEvidence(added.scopeId, added.savedAt, itemId, first, true, undefined, [second]));
+  expect(frameworkOf(reassigned).evidenceIds).toEqual([third, first]);
+  expect(frameworkOf(reassigned).details.riskFramework.treatmentProcedure?.evidenceIds).toEqual([]);
+  expect(frameworkOf(reassigned).details.riskFramework.identificationAssessmentProcedure?.evidenceIds).toEqual([]);
+});
