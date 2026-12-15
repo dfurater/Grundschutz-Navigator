@@ -1,12 +1,13 @@
-import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
 import { CheckboxLabel } from '@/components/CheckboxLabel';
 import { normalizeText } from '@/domain/scopeBoundary';
 import { deriveScopeFoundations, type FoundationDraft } from '@/domain/scopeFoundations';
-import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
+import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItemProcess } from '@/domain/scopeItems';
+import { processKey, scopeProcessOptions, scopeProcessOptionText, type ScopeProcessExpectation, type ScopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
-  FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel,
+  FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, foundationOptionLabel, processReferenceText,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, useEvidencePick } from '@/features/workspace/ScopeEvidence';
@@ -14,15 +15,19 @@ import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
-export const EDITABLE_FOUNDATIONS = ['context', 'compliance', 'stakeholder', 'policy', 'roles', 'communication', 'document-control'] as const;
+export const EDITABLE_FOUNDATIONS = ['context', 'compliance', 'stakeholder', 'leadership-input', 'policy', 'roles', 'communication', 'document-control'] as const;
 export type EditableCategory = typeof EDITABLE_FOUNDATIONS[number];
 export type EditableFoundation = Extract<ScopeContextItem, { category: EditableCategory }>;
 
-function Field({ name, label, value = '', type = 'text', options }: Readonly<{
+function Field({ name, label, value = '', type = 'text', options, onValueChange }: Readonly<{
   name: string; label: string; value?: string; type?: 'text' | 'date' | 'multiline'; options?: readonly string[];
+  onValueChange?: (value: string) => void;
 }>) {
   const id = useId();
-  const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}` };
+  const common = {
+    id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`,
+    onChange: (event: { readonly currentTarget: { readonly value: string } }) => onValueChange?.(event.currentTarget.value),
+  };
   let control;
   if (options) {
     control = <select {...common}>
@@ -40,12 +45,54 @@ function Field({ name, label, value = '', type = 'text', options }: Readonly<{
   </div>;
 }
 
-function draftItem(category: EditableCategory, item: ScopeContextItem | undefined, itemId: string, form: FormData): EditableFoundation {
+/** Wählbarer Prozessbezug im Formular; `expected` fehlt beim gespeicherten Bezug, den der Writer unverändert übernimmt. */
+interface ProcessChoice { readonly process: ScopeItemProcess; readonly expected?: ScopeProcessExpectation }
+
+// Prozesswahl mit Vergleichswerten und Anzeige zum Zeitpunkt der Wahl; ein Neulesen der SSPs ändert oder entfernt sie nicht still.
+interface ProcessSelection { readonly key: string; readonly choice: ProcessChoice; readonly label?: string }
+
+function processNote(options: readonly ScopeProcessOption[], ssps: readonly ScopeProcessSsp[] | null): string {
+  // `null` heißt laufendes oder gescheitertes Lesen; der Hinweis gilt für beide.
+  if (ssps === null) return 'Die Geschäftsprozesse des Anwendungsbereichs sind nicht gelesen.';
+  if (options.length > 0) return 'Wählbar sind die Geschäftsprozesse der gespeicherten SSPs aller Verbünde dieses Anwendungsbereichs; Entwürfe zählen nicht.';
+  return ssps.some(ssp => ssp.processes.length > 0)
+    ? 'Kein Geschäftsprozess ist eindeutig zuordenbar: SSPs mit derselben Root-UUID und mehrfach geführte Prozess-UUIDs sind nicht wählbar.'
+    : 'In den gespeicherten SSPs der Verbünde dieses Anwendungsbereichs ist kein Geschäftsprozess erfasst.';
+}
+
+function ProcessField({ selection, onChange, options, ssps, initial }: Readonly<{
+  selection?: ProcessSelection; onChange: (value: string) => void; options: readonly ScopeProcessOption[]; ssps: readonly ScopeProcessSsp[] | null; initial?: ScopeItemProcess;
+}>) {
+  const id = useId();
+  const hint = useId();
+  const listed = (key: string) => options.some(option => option.key === key);
+  const initialKey = initial && processKey(initial);
+  // Eine neu getroffene Wahl ohne aktuelle Option bleibt als eigene Option stehen, bis die Person sie ändert.
+  const kept = selection && selection.key !== initialKey && !listed(selection.key) ? selection : undefined;
+  return <div className="min-w-0">
+    <label htmlFor={id} className="text-xs font-medium text-[var(--color-text-secondary)]">{foundationFieldLabel('details.process')}</label>
+    {/* Gesteuert: Die Prozessliste kommt nach dem Öffnen an, die Auswahl bleibt dabei stehen. */}
+    <select id={id} name="process" value={selection?.key ?? ''} onChange={event => onChange(event.currentTarget.value)} aria-describedby={hint} className={`mt-1 ${INPUT}`}>
+      <option value="">Bitte auswählen</option>
+      {initial && initialKey && !listed(initialKey) && <option value={initialKey}>Bisheriger Bezug: {processReferenceText(initial, ssps)}</option>}
+      {kept && <option value={kept.key}>Gewählt: {kept.label}</option>}
+      {options.map(option => <option key={option.key} value={option.key}>{scopeProcessOptionText(option)}</option>)}
+    </select>
+    <p id={hint} className="mt-1 text-xs text-[var(--color-text-secondary)]">{processNote(options, ssps)}</p>
+  </div>;
+}
+
+function draftItem(category: EditableCategory, item: ScopeContextItem | undefined, itemId: string, form: FormData, process?: ScopeItemProcess): EditableFoundation {
   const read = (field: string) => {
     const value = form.get(field);
     return typeof value === 'string' ? normalizeText(value) : '';
   };
-  const details = Object.fromEntries(Object.keys(SCOPE_ITEM_DETAILS[category]).map(key => [key, read(key)]).filter(([, value]) => value));
+  const purpose = read('purpose'); // Bedingte Felder folgen dem Anlass: Ein Anlasswechsel merkt den Entwurf vor dem Ausblenden.
+  const shown = (key: string) => category !== 'leadership-input' || key !== 'subjectTitle' || purpose === 'other';
+  const details = {
+    ...Object.fromEntries(Object.keys(SCOPE_ITEM_DETAILS[category]).filter(shown).map(key => [key, read(key)]).filter(([, value]) => value)),
+    ...(process && purpose === 'process-protection' ? { process } : {}),
+  };
   const content = read('content');
   const label = read('sourceLabel');
   const version = read('sourceVersion');
@@ -67,22 +114,51 @@ function draftItem(category: EditableCategory, item: ScopeContextItem | undefine
   };
 }
 
-export function ScopeFoundationEditor({ scope, category, item, onClose }: Readonly<{
-  scope: WorkspaceScope; category: EditableCategory; item?: EditableFoundation; onClose: () => void;
+export function ScopeFoundationEditor({ scope, category, item, ssps, onClose }: Readonly<{
+  scope: WorkspaceScope; category: EditableCategory; item?: EditableFoundation; ssps: readonly ScopeProcessSsp[] | null; onClose: () => void;
 }>) {
   const { writable, saveScopeItem, foundationDrafts } = useWorkspace();
   const key = item?.itemId ?? category;
   const [opened] = useState(() => {
     const draft = foundationDrafts.get(scope.scopeId)?.get(key);
     const input = draft?.input ?? item;
-    return { base: draft?.base ?? scope.savedAt, input, itemId: input?.itemId ?? crypto.randomUUID() };
+    return { base: draft?.base ?? scope.savedAt, input, itemId: input?.itemId ?? crypto.randomUUID(), process: draft?.process };
   });
-  const [comparison, setComparison] = useState({ base: opened.base, input: opened.input });
+  const options = useMemo(() => scopeProcessOptions(ssps ?? []), [ssps]);
+  const initialProcess = opened.input?.category === 'leadership-input' ? opened.input.details.process : undefined;
+  // `stored`: der Eintrag im Vergleichsstand. Sein Prozessbezug übernimmt der Writer ohne Vergleichswerte; er rückt mit einer Vergleichsübernahme nach.
+  const [comparison, setComparison] = useState({ base: opened.base, input: opened.input, stored: item as ScopeContextItem | undefined });
+  const storedProcess = comparison.stored?.category === 'leadership-input' ? comparison.stored.details.process : undefined;
+  const [selection, setSelection] = useState<ProcessSelection | undefined>(() => {
+    if (!initialProcess) return undefined;
+    const unchanged = storedProcess && processKey(storedProcess) === processKey(initialProcess);
+    return { key: processKey(initialProcess), choice: unchanged ? { process: storedProcess } : { process: initialProcess, ...(opened.process ? { expected: opened.process } : {}) } };
+  });
+  // Das Formular merkt sich den Entwurf im selben Änderungsereignis, in dem die Wahl fällt; der State ist dann noch nicht nachgerückt.
+  const selectionRef = useRef(selection);
+  const choose = (next: ProcessSelection | undefined) => { selectionRef.current = next; setSelection(next); };
+  // Ausdrückliche Wahl: der Bezug des Vergleichsstands ohne Vergleichswerte, sonst die aktuelle Option mit ihren Stempeln zum Zeitpunkt der Wahl;
+  // nur der nicht mehr gelistete bisherige Bezug behält die Vergleichswerte seines Entwurfs.
+  const select = (key: string) => {
+    const option = options.find(row => row.key === key);
+    if (storedProcess && processKey(storedProcess) === key) choose({ key, choice: { process: storedProcess } });
+    else if (option) {
+      const expected = { savedAt: option.ssp.savedAt, verbundSavedAt: option.ssp.verbundSavedAt };
+      choose({ key, choice: { process: option.process, expected }, label: scopeProcessOptionText(option) });
+    } else if (initialProcess && processKey(initialProcess) === key) {
+      choose({ key, choice: { process: initialProcess, ...(opened.process ? { expected: opened.process } : {}) } });
+    } else if (key !== selectionRef.current?.key) choose(undefined);
+  };
+  // Der Entscheidungsgegenstand überdauert einen Anlasswechsel, auch wenn sein Feld ausgeblendet und nicht mitgespeichert wird.
+  const [subjectDraft, setSubjectDraft] = useState(() => opened.input?.category === 'leadership-input' ? opened.input.details.subjectTitle : undefined);
+  const [purpose, setPurpose] = useState(() => opened.input?.category === 'leadership-input' ? opened.input.details.purpose : undefined);
   const remember = (form: HTMLFormElement, compared = comparison): FoundationDraft => {
-    const draft = {
-      base: compared.base,
-      input: draftItem(category, compared.input, opened.itemId, new FormData(form)),
-    };
+    const data = new FormData(form);
+    // Ohne Prozessfeld (anderer Anlass) oder nach verworfener Wahl trägt das Formular keinen Bezug.
+    const current = selectionRef.current;
+    const choice = current?.key === data.get('process') ? current.choice : undefined;
+    const input = draftItem(category, compared.input, opened.itemId, data, choice?.process);
+    const draft = { base: compared.base, input, ...(choice?.expected && 'process' in input.details ? { process: choice.expected } : {}) };
     const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
     drafts.set(key, draft);
     foundationDrafts.set(scope.scopeId, drafts);
@@ -96,10 +172,16 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
   const [busy, setBusy] = useState(false);
   // Formular- und Belegschreiben schließen einander aus; beide schreiben denselben Bereich unter CAS.
   const [evidenceBusy, setEvidenceBusy] = useState(false);
-  const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed' }>();
-  const conflict = failure?.kind === 'conflict';
+  // `chosen`: die beim Speichern gesendete Prozesswahl, deren SSP oder Verbund sich geändert haben kann.
+  const [failure, setFailure] = useState<{ kind: 'conflict' | 'failed'; chosen?: ProcessSelection }>();
+  // Ein Konflikt bei unverändertem Bereich betrifft nur das Prozessziel: Die Person wählt neu und speichert erneut, ohne Vergleichsübernahme.
+  // Ob der Bereich unverändert ist, zeigt erst der nachgelesene Stand, nicht der Schnappschuss beim Speichern.
+  const targetConflict = failure?.kind === 'conflict' && failure.chosen !== undefined && scope.savedAt === comparison.base;
+  const conflict = failure?.kind === 'conflict' && !targetConflict;
+  // Nach einem Zielkonflikt gilt die gesendete Wahl nicht mehr, bis die Person neu wählt; bei einem Bereichskonflikt bleibt sie stehen.
+  const shown = targetConflict && selection === failure.chosen ? undefined : selection;
   const latest = conflict && scope.savedAt !== comparison.base
-    ? deriveScopeFoundations(scope.items).find(state => state.category === category)?.entries
+    ? deriveScopeFoundations(scope.items, ssps).find(state => state.category === category)?.entries
       .find(entry => uuidKey(entry.item.itemId) === uuidKey(opened.itemId))
     : undefined;
   const canCompare = conflict && scope.savedAt !== comparison.base && (!item || latest !== undefined);
@@ -113,16 +195,19 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
     if (!writable || busy || evidenceBusy || conflict) return;
     const draft = remember(event.currentTarget);
     setBusy(true);
-    const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
+    const result = await saveScopeItem(scope.scopeId, draft.base, draft.input, ...(draft.process ? [draft.process] : []));
     setBusy(false);
     if (result.ok) onClose();
-    else setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed' });
+    else {
+      const chosen = draft.input.category === 'leadership-input' && draft.input.details.process ? selectionRef.current : undefined;
+      setFailure({ kind: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' ? 'conflict' : 'failed', ...(chosen ? { chosen } : {}) });
+    }
   }
 
   const formRef = useRef<HTMLFormElement>(null);
   const acceptComparison = () => {
     if (!writable || !canCompare || !formRef.current) return;
-    const updated = { base: scope.savedAt, input: latest?.item };
+    const updated = { base: scope.savedAt, input: latest?.item, stored: latest?.item };
     remember(formRef.current, updated);
     setComparison(updated);
     setFailure(undefined);
@@ -145,8 +230,7 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
   };
   const initial = opened.input;
   const details: Readonly<Record<string, unknown>> = initial?.details ?? {};
-  // Gesteuert, damit der Haken über einen erneuten Render erhalten bleibt; `FormData` liest ihn über `name`.
-  const [designated, setDesignated] = useState(details.designation === 'institution-management');
+  const [designated, setDesignated] = useState(details.designation === 'institution-management'); // gesteuert, `FormData` liest ihn über `name`
   return <>
     {pick.picking && stored && <EvidencePickPage scope={scope} item={stored} label={FOUNDATION_LABELS[category]} onClose={() => closePick()} onSaved={closePick} />}
     <div hidden={pick.picking} className="space-y-4">
@@ -160,14 +244,23 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="foundation-content">
           <h2 id="foundation-content" className="text-base font-semibold">Eintrag</h2>
           <Field name="content" label="Zusammenfassung" value={initial?.content} type="multiline" />
-          {Object.entries(SCOPE_ITEM_DETAILS[category]).map(([key, options]) => {
+          {Object.entries(SCOPE_ITEM_DETAILS[category]).map(([key, values]) => {
+            // Formular je Anlass: Entscheidungsgegenstand nur bei „Weiterer ISMS-Gegenstand“, Geschäftsprozess nur beim Prozessschutzbedarf.
+            if (key === 'subjectTitle' && purpose !== 'other') return null;
             if (key === 'designation') {
               return <CheckboxLabel key={key} name={key} value="institution-management" label="Gehört zur Institutionsleitung"
                 checked={designated} onChange={setDesignated} />;
             }
-            const value = details[key];
-            return <Field key={key} name={key} label={foundationFieldLabel(`details.${key}`)}
-              value={typeof value === 'string' ? value : undefined} type="multiline" options={options ?? undefined} />;
+            const stored = key === 'subjectTitle' ? subjectDraft : details[key];
+            let onValueChange: ((next: string) => void) | undefined;
+            if (key === 'purpose') onValueChange = next => setPurpose(next as typeof purpose);
+            else if (key === 'subjectTitle') onValueChange = setSubjectDraft;
+            return <Fragment key={key}>
+              <Field name={key} label={foundationFieldLabel(`details.${key}`)} value={typeof stored === 'string' ? stored : undefined}
+                type="multiline" options={values ?? undefined} onValueChange={onValueChange} />
+              {key === 'purpose' && purpose === 'process-protection'
+                && <ProcessField selection={shown} onChange={select} options={options} ssps={ssps} initial={initialProcess} />}
+            </Fragment>;
           })}
         </section>
         <section className={`${FOUNDATION_PANEL} grid gap-3 sm:grid-cols-3`} aria-labelledby="foundation-source">
@@ -184,13 +277,13 @@ export function ScopeFoundationEditor({ scope, category, item, onClose }: Readon
       </fieldset>
       {stored && <EvidenceSection scope={scope} item={stored} label={FOUNDATION_LABELS[category]} onPick={pick.open} onWritten={rebase} locked={busy} onBusy={setEvidenceBusy} />}
       {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
-        {failure.kind === 'conflict'
-          ? 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'
-          : 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
+        {targetConflict && 'Die gewählte SSP oder ihr Verbund wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Wählen Sie den Geschäftsprozess erneut und speichern Sie.'}
+        {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
+        {failure.kind === 'failed' && 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
       </p>}
       {conflict && <section aria-labelledby="foundation-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
         <h2 id="foundation-current" className="text-base font-semibold">Aktueller Speicherstand</h2>
-        {latest && <FoundationEntry scope={scope} item={latest.item} missing={latest.missing} />}
+        {latest && <FoundationEntry scope={scope} item={latest.item} missing={latest.missing} ssps={ssps} />}
         {!latest && canCompare && <p>Der neue Eintrag ist noch offen.</p>}
         {!canCompare && <p>Ein neuerer aktiver Stand ist für diesen Eintrag noch nicht verfügbar.</p>}
         {canCompare && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={acceptComparison}>

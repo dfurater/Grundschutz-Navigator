@@ -18,6 +18,7 @@ import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspac
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { WorkspaceStatePage } from '@/features/workspace/WorkspaceStatePage';
+import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
 interface Edit {
@@ -53,7 +54,8 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
     returnTo.current = edit?.trigger ?? null;
     setEdit(undefined);
   };
-  const states = deriveScopeFoundations(scope.items);
+  const ssps = useScopeProcesses(scope);
+  const states = deriveScopeFoundations(scope.items, ssps);
   const stateOf = (category: EditableCategory) => states.find(row => row.category === category) ?? { category, status: 'missing', entries: [], missingSides: [] } as const;
   const openEditor = (category: EditableCategory) => (trigger: HTMLButtonElement, item?: ScopeContextItem) =>
     setEdit({ category, trigger, ...(item && isEditableItem(item) ? { item } : {}) });
@@ -105,7 +107,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                     {entries.length > 0 && <ul className="divide-y divide-[var(--color-border-subtle)]">
                       {entries.map(({ item, missing }, index) => isEditableItem(item) && (
                         <li key={item.itemId} className="flex flex-wrap items-start justify-between gap-2 py-2">
-                          <FoundationEntry scope={scope} item={item} missing={missing} />
+                          <FoundationEntry scope={scope} item={item} missing={missing} ssps={ssps} />
                           {writable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag ${index + 1} bearbeiten`}
                             onClick={event => setEdit({ category, item: item, trigger: event.currentTarget })}>Bearbeiten</Button>}
                         </li>
@@ -120,7 +122,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
           </ul>
         </section>
       </div>
-      {edit && <ScopeFoundationEditor scope={scope} category={edit.category} item={edit.item} onClose={closeEditor} />}
+      {edit && <ScopeFoundationEditor scope={scope} category={edit.category} item={edit.item} ssps={ssps} onClose={closeEditor} />}
     </div>
   </>;
 }

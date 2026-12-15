@@ -27,6 +27,7 @@ import { boundaryItem, buildScopeBoundary, normalizeText, type ScopeBoundaryInpu
 import { validScopeEvidence, type LocalEvidenceResolution, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput, type ScopeEvidenceTarget, type EvidenceCandidate } from '@/domain/scopeEvidence';
 import { isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
+import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import { readSspValue } from '@/domain/sspAuthoring';
 import { validAdoptionOrigins, validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
@@ -118,6 +119,11 @@ export interface ReviewDecisionRequest {
 
 /** Einziger Treffer einer Suche; mehrdeutige Treffer gelten als nicht aufgelöst. */
 function onlyMatch<T>(rows: readonly T[]): T | undefined { return rows.length === 1 ? rows[0] : undefined; }
+/** Kleingeschriebene Root-UUID einer SSP-Quelle; `undefined` ohne gültige UUID. */
+function sspRootUuid(source: unknown): string | undefined {
+  const uuid = readSspValue(source, ['uuid']);
+  return isUuid(uuid) ? uuidKey(uuid) : undefined;
+}
 
 /** Der Eintrag eines Bereichs über seine `itemId` ohne Rücksicht auf die Schreibweise. */
 function scopeItemOf(scope: WorkspaceScope, itemId: string): ScopeItem {
@@ -362,7 +368,7 @@ export class WorkspaceStore {
    * Legt einen Kontexteintrag an oder überarbeitet ihn unter derselben `itemId` und Kategorie, unter CAS auf `savedAt`
    * des Anwendungsbereichs. Einzelne Einträge werden nie entfernt; Korrekturen ersetzen über `supersedes`.
    */
-  saveScopeItem(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem): Promise<WorkspaceResult<WorkspaceScope>> {
+  saveScopeItem(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem, expectedProcess?: ScopeProcessExpectation): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const normalized = normalizeScopeItem(input);
@@ -371,7 +377,7 @@ export class WorkspaceStore {
       if (current && current.category !== normalized.category) reject('WORKSPACE_SCOPE_INVALID');
       // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags; Belegzuordnungen ändern nur die Beleg-Writer.
       const stored = current ? { ...normalized, itemId: current.itemId, evidenceIds: current.evidenceIds } : { ...normalized, evidenceIds: [] };
-      const item = await this.resolvedProcess(scopeId, current, stored);
+      const item = await this.resolvedProcess(scopeId, current, stored, expectedProcess);
       return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
     });
   }
@@ -380,15 +386,16 @@ export class WorkspaceStore {
    * Prozessbezug einer Leitungsvorgabe in Store-Schreibweise. Ein unveränderter Bezug bleibt in seiner gespeicherten Form erhalten,
    * auch wenn sein Ziel fehlt (offene Referenz, Scope-Vertrag §7 Nr. 5); ein neuer oder geänderter muss im Bestand auflösen.
    * Ein anders geschriebener Schlüssel, unter dem exakt eine andere Verbund- oder Dokumentzeile steht, ist ein geänderter Bezug.
+   * Ein neuer oder geänderter Bezug verlangt die Vergleichswerte von Ziel-SSP und Zielverbund (Scope-Vertrag §7 Nr. 2).
    */
-  private async resolvedProcess(scopeId: ScopeId, current: ScopeItem | undefined, item: ScopeContextItem): Promise<ScopeContextItem> {
+  private async resolvedProcess(scopeId: ScopeId, current: ScopeItem | undefined, item: ScopeContextItem, expected: ScopeProcessExpectation | undefined): Promise<ScopeContextItem> {
     if (item.category !== 'leadership-input' || !item.details.process) return item;
     const requested = item.details.process;
     const stored = current?.category === 'leadership-input' ? current.details.process : undefined;
     const unchanged = stored && sameProcess(stored, requested)
       && (requested.verbundId === stored.verbundId || !await this.verbuende.get(requested.verbundId as VerbundId))
       && (requested.sspLocalId === stored.sspLocalId || !await this.documents.get(requested.sspLocalId as LocalId));
-    const process = unchanged ? stored : await this.processInScope(scopeId, requested);
+    const process = unchanged ? stored : await this.processInScope(scopeId, requested, expected);
     if (!process) reject('WORKSPACE_SCOPE_INVALID');
     return { ...item, details: { ...item.details, process } };
   }
@@ -396,17 +403,25 @@ export class WorkspaceStore {
   /**
    * Löst einen Prozessbezug auf: Verbund und SSP über den exakten Schlüssel, sonst über den einzigen Treffer ohne Rücksicht
    * auf die Schreibweise; danach gehört der Verbund exakt zum Bereich, die SSP exakt zu diesem Verbund, und sie enthält eine
-   * `business-process`-Komponente mit der Prozess-UUID. Liefert den Bezug mit den gespeicherten Schlüsseln und der Komponenten-UUID.
+   * `business-process`-Komponente mit der Prozess-UUID, und kein weiteres Dokument des Bereichs trägt ihre Root-UUID. Die SSP und
+   * der Verbund, dem sie gehört, müssen den Vergleichswerten gleichen, sonst `WORKSPACE_SAVE_CONFLICT`, auch wenn die SSP fehlt. Liefert den Bezug mit den
+   * gespeicherten Schlüsseln und der Komponenten-UUID.
    */
-  private async processInScope(scopeId: ScopeId, process: ScopeItemProcess): Promise<ScopeItemProcess | undefined> {
+  private async processInScope(scopeId: ScopeId, process: ScopeItemProcess, expected: ScopeProcessExpectation | undefined): Promise<ScopeItemProcess | undefined> {
     const verbund = await this.verbuende.get(process.verbundId as VerbundId)
       ?? onlyMatch(await this.verbuende.filter(row => uuidKey(row.verbundId) === uuidKey(process.verbundId)).toArray());
-    const ssp = await this.documents.get(process.sspLocalId as LocalId)
-      ?? onlyMatch(await this.documents.filter(row => uuidKey(row.localId) === uuidKey(process.sspLocalId)).toArray());
-    if (verbund?.scopeId !== scopeId || ssp?.verbundId !== verbund.verbundId || ssp.rootType !== 'system-security-plan') return undefined;
-    const components = readSspValue(ssp.source, ['system-implementation', 'components']);
-    const component = Array.isArray(components) ? components.find(entry => isJsonObject(entry) && entry.type === BUSINESS_PROCESS_COMPONENT_TYPE
-      && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(process.processUuid)) : undefined;
+    const loose = await this.documents.filter(row => uuidKey(row.localId) === uuidKey(process.sspLocalId)).toArray();
+    const ssp = await this.documents.get(process.sspLocalId as LocalId) ?? onlyMatch(loose);
+    // Ein Schlüssel, der ohne Schreibweise mehrere Dokumente trifft, benennt kein Ziel.
+    if (!ssp && loose.length > 1) return undefined;
+    // Vergleichssatz: die gewählte SSP und der Verbund, dem sie gehört; ein seit dem Lesen gelöschtes Ziel ist ein Konflikt.
+    if (!expected || ssp?.savedAt !== expected.savedAt || (await this.verbuende.get(ssp.verbundId))?.savedAt !== expected.verbundSavedAt) reject('WORKSPACE_SAVE_CONFLICT');
+    if (verbund?.scopeId !== scopeId || ssp.verbundId !== verbund.verbundId || ssp.rootType !== 'system-security-plan') return undefined;
+    const root = sspRootUuid(ssp.source);
+    if (root !== undefined && (await this.scopeSspRows(scopeId)).some(row => row.localId !== ssp.localId && row.rootUuid === root)) return undefined;
+    // Genau eine Geschäftsprozess-Component mit dieser UUID; eine doppelt geführte UUID benennt keinen Prozess.
+    const component = onlyMatch(readArray(readSspValue(ssp.source, ['system-implementation', 'components'])).filter(entry => isJsonObject(entry)
+      && entry.type === BUSINESS_PROCESS_COMPONENT_TYPE && typeof entry.uuid === 'string' && uuidKey(entry.uuid) === uuidKey(process.processUuid)));
     return isJsonObject(component) ? { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: component.uuid as string } : undefined;
   }
 
@@ -479,6 +494,39 @@ export class WorkspaceStore {
       }
       return candidates;
     });
+  }
+
+  /**
+   * Gespeicherte SSPs der Verbünde eines Anwendungsbereichs als kleine Projektion, im Cursor gebildet, damit nie alle Quellgraphen
+   * gleichzeitig gehalten werden; Entwürfe und CIA-Werte zählen nicht.
+   */
+  private async scopeSspRows(scopeId: ScopeId): Promise<ScopeProcessSsp[]> {
+    const rows: ScopeProcessSsp[] = [];
+    for (const verbund of await this.verbuende.filter(row => row.scopeId === scopeId).toArray()) {
+      await this.documents.where('verbundId').equals(verbund.verbundId).each(document => {
+        if (document.rootType !== 'system-security-plan') return;
+        const title = packageTitle(document);
+        const rootUuid = sspRootUuid(document.source);
+        const processes = readArray(readSspValue(document.source, ['system-implementation', 'components'])).filter(isJsonObject)
+          .filter(entry => entry.type === BUSINESS_PROCESS_COMPONENT_TYPE && isUuid(entry.uuid))
+          .map(entry => ({ uuid: entry.uuid as string, ...(typeof entry.title === 'string' ? { title: entry.title } : {}) }));
+        rows.push({
+          verbundId: verbund.verbundId, verbundName: verbund.name, verbundSavedAt: verbund.savedAt,
+          localId: document.localId, savedAt: document.savedAt, ...(title === undefined ? {} : { title }),
+          ...(rootUuid === undefined ? {} : { rootUuid }), processes,
+        });
+      });
+    }
+    return rows;
+  }
+
+  /**
+   * Gespeicherte SSPs der Verbünde dieses Anwendungsbereichs mit ihren Geschäftsprozessen und Vergleichswerten (Scope-Vertrag §5a);
+   * liest nichts außerhalb und weder Entwürfe noch CIA-Werte.
+   */
+  listScopeProcesses(scopeId: ScopeId): Promise<WorkspaceResult<ScopeProcessSsp[]>> {
+    // Dexie erkennt nur eine async-Funktion als Transaktionsrumpf mit nativen awaits; sonst endet die Lesetransaktion vorzeitig.
+    return this.read(['verbuende', 'documents'], async () => this.scopeSspRows(scopeId));
   }
 
   /** Aktueller Stand eines Dokuments gegenüber einem gebundenen: vollständig bei gleichem Stempel, sonst nur sein Stempel. */
