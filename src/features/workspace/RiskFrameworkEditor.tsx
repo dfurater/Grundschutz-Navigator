@@ -45,20 +45,36 @@ function Field({ name, label, value = '', type = 'text', hint, invalid }: Readon
   return <div className="min-w-0">
     <label htmlFor={id} className="text-xs font-medium text-[var(--color-text-secondary)]">{label}</label>
     {/* Ein gespeicherter Wert mit Zeilenumbruch bleibt vollständig; ein einzeiliges Feld entfernte den Umbruch beim nächsten Speichern. */}
-    {type === 'multiline' || value.includes('\n') ? <textarea {...common} rows={type === 'multiline' ? 3 : 2} /> : <input {...common} type={type} />}
+    {type === 'multiline' || /[\r\n]/.test(value) ? <textarea {...common} rows={type === 'multiline' ? 3 : 2} /> : <input {...common} type={type} />}
     {hint && <p id={hintId} className={`mt-1 text-xs ${invalid ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>{hint}</p>}
   </div>;
 }
 
-/** Ein Slot aus dem Formular; ohne jede Angabe bleibt er nicht begonnen (`null`). Ein ungültiger Bezugszeitraum bleibt als Eingabe stehen. */
-function readSlot(name: RiskFrameworkSlotName, form: FormData): RiskFrameworkSlot | null {
+/** Ein Feldwert ist unverändert, wenn er dem dargestellten Wert entspricht; Eingabefelder entfernen Umbrüche, Textfelder vereinheitlichen sie. */
+function unchanged(value: string, previous: string | undefined): previous is string {
+  return previous !== undefined && (value === previous.replaceAll(/\r\n?/g, '\n') || value === previous.replaceAll(/[\r\n]/g, ''));
+}
+
+/**
+ * Ein Slot aus dem Formular; ohne jede Angabe bleibt er nicht begonnen (`null`). Ein ungültiger Bezugszeitraum bleibt als Eingabe stehen.
+ * Ein unverändertes Feld behält den dargestellten Wert in seiner Schreibweise; ohne Belegauswahl im Formular bleiben die Slotbelege.
+ */
+function readSlot(name: RiskFrameworkSlotName, form: FormData, previous: RiskFrameworkSlot | null, choices: boolean): RiskFrameworkSlot | null {
+  const shown: Record<string, string | undefined> = {
+    content: previous?.content, sourceLabel: previous?.source?.label, sourceVersion: previous?.source?.version, sourceIssuedAt: previous?.source?.issuedAt,
+    role: previous?.responsibility?.role, party: previous?.responsibility?.party, anchoring: previous?.anchoring, referencePeriod: previous?.referencePeriod,
+  };
   const read = (field: string) => {
-    const value = form.get(`${name}.${field}`);
-    return typeof value === 'string' ? normalizeText(value) : '';
+    const raw = form.get(`${name}.${field}`);
+    const value = typeof raw === 'string' ? normalizeText(raw) : '';
+    const before = shown[field];
+    return unchanged(value, before) ? before : value;
   };
   const [content, label, version, issuedAt, role, party, anchoring, referencePeriod] =
     ['content', 'sourceLabel', 'sourceVersion', 'sourceIssuedAt', 'role', 'party', 'anchoring', 'referencePeriod'].map(read);
-  const evidenceIds = form.getAll(`${name}.evidence`).filter((value): value is string => typeof value === 'string');
+  const evidenceIds = choices
+    ? form.getAll(`${name}.evidence`).filter((value): value is string => typeof value === 'string')
+    : [...(previous?.evidenceIds ?? [])];
   if (![content, label, version, issuedAt, role, party, anchoring, referencePeriod].some(Boolean) && evidenceIds.length === 0) return null;
   return {
     ...(content ? { content } : {}),
@@ -70,8 +86,9 @@ function readSlot(name: RiskFrameworkSlotName, form: FormData): RiskFrameworkSlo
   };
 }
 
-function draftFramework(item: RiskFrameworkItem | undefined, itemId: string, form: FormData): RiskFrameworkItem {
-  const riskFramework = Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => [name, readSlot(name, form)])) as RiskFramework;
+function draftFramework(item: RiskFrameworkItem | undefined, itemId: string, form: FormData, shown: RiskFramework | undefined): RiskFrameworkItem {
+  // Die Belegauswahl steht nur bei einem gespeicherten Rahmen im Formular.
+  const riskFramework = Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => [name, readSlot(name, form, shown?.[name] ?? null, item !== undefined)])) as RiskFramework;
   return {
     itemId,
     category: 'leadership-input',
@@ -93,9 +110,17 @@ function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]
   })) as RiskFramework;
 }
 
+/** Belegname für Vergleich und Auswahl; gleichnamige Belege unterscheidet der Anfang ihrer `evidenceId`. */
+function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
+  const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
+  if (!row) return 'Verwaiste Referenz';
+  const twins = evidence.filter(entry => entry.title === row.title).length > 1;
+  return twins ? `${row.title} (ID ${row.evidenceId.slice(0, 8)})` : row.title;
+}
+
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */
 function CurrentFramework({ framework, evidence }: Readonly<{ framework: RiskFramework; evidence: WorkspaceScope['evidence'] }>) {
-  const title = (evidenceId: string) => evidence.find(row => uuidKey(row.evidenceId) === uuidKey(evidenceId))?.title ?? 'Verwaiste Referenz';
+  const title = (evidenceId: string) => evidenceName(evidence, evidenceId);
   return <dl className="space-y-2">
     {RISK_FRAMEWORK_SLOTS.map(name => {
       const slot = framework[name];
@@ -158,10 +183,9 @@ function SlotSection({ name, slot, scope, stored }: Readonly<{
         {stored ? 'Dem Rahmen ist noch kein Beleg zugeordnet. Ordnen Sie Belege im Abschnitt „Belege“ zu.' : 'Belege sind nach dem ersten Speichern zuordenbar.'}
       </p>}
       {choices.map(evidenceId => {
-        const row = scope.evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
         return <label key={evidenceId} className="flex min-h-touch items-center gap-2 desktop:min-h-0">
           <input type="checkbox" name={`${name}.evidence`} value={evidenceId} defaultChecked={chosen.has(uuidKey(evidenceId))} />
-          <span className="wrap-anywhere">{row ? row.title : 'Verwaiste Referenz'}</span>
+          <span className="wrap-anywhere">{evidenceName(scope.evidence, evidenceId)}</span>
         </label>;
       })}
     </fieldset>
@@ -203,11 +227,15 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
   useLayoutEffect(() => { if (failure) error.current?.focus(); }, [failure]);
   const pick = useEvidencePick();
   // Entfällt der gespeicherte Rahmen während der Belegauswahl, endet sie; der Editor mit Entwurf und Hinweis wird wieder sichtbar.
-  const targetLost = pick.picking && !stored;
+  const [targetLost, setTargetLost] = useState(false);
+  if (pick.picking && !stored) {
+    pick.close();
+    setTargetLost(true);
+  }
   useLayoutEffect(() => { if (targetLost) heading.current?.focus(); }, [targetLost]);
 
   const remember = (form: HTMLFormElement, compared = base): FoundationDraft => {
-    const input = draftFramework(stored, opened.itemId, new FormData(form));
+    const input = draftFramework(stored, opened.itemId, new FormData(form), framework);
     const draft = { base: compared, input };
     const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
     drafts.set(key, draft);
@@ -287,7 +315,7 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
   const missingText = missing.map(path => foundationFieldLabel(path));
   return <>
     {pick.picking && stored && <EvidencePickPage scope={scope} item={stored} label="Risikorahmen" onClose={() => closePick()} onSaved={closePick} />}
-    <div hidden={pick.picking && !targetLost} className="space-y-4">
+    <div hidden={pick.picking} className="space-y-4">
       <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Risikorahmen {item ? 'bearbeiten' : 'erfassen'}</h1>
       <WorkspaceNotices />
       {targetLost && <p role="status" className="max-w-3xl text-sm text-[var(--color-warning-text)]">

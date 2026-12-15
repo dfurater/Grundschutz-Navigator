@@ -239,3 +239,88 @@ it('behält einen gespeicherten Zeilenumbruch in einem einzeiligen Slotfeld beim
   expect(stored.details.riskFramework.roles?.responsibility?.party).toBe('Team\nNord');
   view.unmount();
 });
+
+it('behält einen gespeicherten Wagenrücklauf in einem unveränderten Feld', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  const framework = scope.items.find(hasRiskFramework)!.details.riskFramework;
+  await readStore(store => store.saveRiskFramework(scope.scopeId, scope.savedAt, frameworkInput(itemId, {
+    ...framework, roles: storedSlot({ responsibility: { role: 'ISB', party: 'Team\rNord' } }),
+  })));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  expect(within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle').tagName).toBe('TEXTAREA');
+  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
+  const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;
+  expect(stored.details.riskFramework.roles?.responsibility?.party).toBe('Team\rNord');
+  view.unmount();
+});
+
+it('unterscheidet gleichnamige Belege im Konfliktvergleich und in der Auswahl und übernimmt den Wechsel ohne andere Eingaben zu verlieren', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  let current = scope;
+  for (let index = 0; index < 2; index++) {
+    const before = current;
+    current = await readStore(store => store.addScopeEvidence(before.scopeId, { savedAt: before.savedAt }, itemId, {
+      title: 'Verfahren', sourceVersion: 'v1', target: { kind: 'external', locator: 'DMS / ISMS' },
+    }));
+  }
+  const [, , first, second] = current.items.find(hasRiskFramework)!.evidenceIds;
+  const framework = current.items.find(hasRiskFramework)!.details.riskFramework;
+  const assign = (evidenceId: string) => ({ ...framework, treatmentProcedure: { ...framework.treatmentProcedure!, evidenceIds: [evidenceId] } });
+  const last = current;
+  await readStore(store => store.saveRiskFramework(last.scopeId, last.savedAt, frameworkInput(itemId, assign(first))));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  const procedure = () => within(slotSection('Verfahren zur Risikobehandlung'));
+  expect(procedure().getByLabelText(`Verfahren (ID ${first.slice(0, 8)})`)).toBeChecked();
+  expect(procedure().getByLabelText(`Verfahren (ID ${second.slice(0, 8)})`)).not.toBeChecked();
+  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Eigener Appetit ${SENTINEL}` } });
+  // Ein anderer Tab wechselt den Verfahrensbeleg auf den gleichnamigen zweiten Beleg.
+  const now = (await readStore(store => store.listScopes()))[0];
+  await readStore(store => store.saveRiskFramework(now.scopeId, now.savedAt, frameworkInput(itemId, assign(second))));
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
+  expect(await within(panel).findByText(new RegExp(`Belege: Verfahren \\(ID ${second.slice(0, 8)}\\)$`), {}, WAIT)).toBeVisible();
+  fireEvent.click(procedure().getByLabelText(`Verfahren (ID ${first.slice(0, 8)})`));
+  fireEvent.click(procedure().getByLabelText(`Verfahren (ID ${second.slice(0, 8)})`));
+  fireEvent.click(within(panel).getByRole('button', { name: 'Als Vergleichsstand übernehmen' }));
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
+  const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;
+  expect(stored.details.riskFramework.treatmentProcedure?.evidenceIds).toEqual([second]);
+  expect(stored.details.riskFramework.appetite?.content).toBe(`Eigener Appetit ${SENTINEL}`);
+  view.unmount();
+});
+
+it('beendet die Belegauswahl, wenn der Rahmen entfällt, und behält die Slotbelege des Entwurfs', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  const pickButton = main().getByRole('button', { name: 'Risikorahmen: Beleg zuordnen…' });
+  await waitFor(() => expect(pickButton).toBeEnabled(), WAIT);
+  fireEvent.click(pickButton);
+  await waitFor(() => expect(main().queryByRole('heading', { name: 'Risikorahmen bearbeiten' })).toBeNull(), WAIT);
+  // Ein anderer Tab ersetzt den Rahmen; er gilt danach nicht mehr als aktiv.
+  const now = (await readStore(store => store.listScopes()))[0];
+  const superseded = await readStore(store => store.saveScopeItem(now.scopeId, now.savedAt, {
+    itemId: crypto.randomUUID(), category: 'leadership-input', content: 'Nachfolger',
+    details: { purpose: 'other', subjectTitle: 'Nachfolger' }, evidenceIds: [], conflictsWith: [], supersedes: [itemId],
+  } as ScopeContextItem));
+  expect(superseded.items.filter(row => row.supersedes.length > 0)).toHaveLength(1);
+  // Erst ein eigener Schreibversuch liest den Bereich nach; die Zuordnung scheitert am geänderten Stand.
+  fireEvent.click(main().getByRole('radio', { name: 'Fundort als Text erfassen' }));
+  const details = within(main().getByRole('region', { name: 'Angaben zum Beleg' }));
+  fireEvent.change(details.getByLabelText('Titel'), { target: { value: 'Neuer Beleg' } });
+  fireEvent.change(details.getByLabelText('Fundort'), { target: { value: 'DMS' } });
+  fireEvent.change(details.getByLabelText('Version'), { target: { value: '1' } });
+  fireEvent.click(main().getByRole('button', { name: 'Beleg zuordnen' }));
+  const heading = await main().findByRole('heading', { name: 'Risikorahmen bearbeiten' }, WAIT);
+  await waitFor(() => expect(heading).toBeVisible(), WAIT);
+  expect(heading).toHaveFocus();
+  expect(main().getByText(/Die Belegauswahl wurde beendet\./)).toBeVisible();
+  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
+  expect(within(slotSection('Verfahren zur Risikobehandlung')).queryByText(/Offene Angaben/)).toBeNull();
+  view.unmount();
+});
