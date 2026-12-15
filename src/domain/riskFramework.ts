@@ -94,7 +94,8 @@ function hasText(value: unknown): boolean {
  * Ein einzelner Dateiname wie `Richtlinie.pdf` oder `Risikomanagement Richtlinie.pdf` beschreibt kein Verfahren und keine Kriterien:
  * auch mit Pfad, Versionspunkt oder Versionskomma (`Richtlinie_v1,2.pdf`), eine Zeile ohne Satzzeichen oder Satzende vor der Endung,
  * deren Endung mit einem Buchstaben beginnt, mit höchstens sechs Wörtern und einer Dateiendung am Ende. Punkt oder Komma mit folgendem
- * Leerraum trennen Sätze oder Satzteile und machen den Text zur Beschreibung.
+ * Leerraum trennen Sätze oder Satzteile und machen den Text zur Beschreibung. Grenze: Ein Dateiname mit Komma und folgendem Leerraum
+ * (`Risikomanagement, Version 2.pdf`) hat dieselbe Form wie eine kurze Beschreibung (`Appetit gering, Richtlinie.pdf`) und gilt als Inhalt.
  */
 export function isBareFileName(value: string): boolean {
   const text = value.trim();

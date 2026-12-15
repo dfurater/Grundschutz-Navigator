@@ -122,14 +122,15 @@ function shownTitle(title: string): string {
 
 /**
  * Belegname für Vergleich und Auswahl. Belege mit gleichem sichtbarem Titel unterscheidet ihre vollständige `evidenceId`, ebenso jede
- * verwaiste Referenz; so trägt jede ID in Auswahl und Konfliktvergleich einen eigenen Namen.
+ * verwaiste Referenz und jeden Beleg, dessen Titel selbst auf `(ID …)` endet; so endet jeder erzeugte Name auf die eigene ID, kein Titel
+ * gleicht einem erzeugten Namen, und jede ID trägt in Auswahl und Konfliktvergleich einen eigenen Namen.
  */
 function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
   const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
   if (!row) return `Verwaiste Referenz (ID ${evidenceId})`;
   const title = shownTitle(row.title);
   const twins = evidence.filter(entry => shownTitle(entry.title) === title).length > 1;
-  return twins ? `${title} (ID ${row.evidenceId})` : title;
+  return twins || /\(ID [^)]*\)$/.test(title) ? `${title} (ID ${row.evidenceId})` : title;
 }
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */

@@ -345,6 +345,24 @@ it('benennt Belege mit gleichem sichtbarem Titel und verwaiste Referenzen in Aus
   view.unmount();
 });
 
+it('unterscheidet einen Beleg, dessen Titel einer verwaisten Referenz gleicht, von dieser Referenz', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  const add = (base: WorkspaceScope, title: string) => readStore(store => store.addScopeEvidence(base.scopeId, { savedAt: base.savedAt }, itemId, {
+    title, sourceVersion: 'v1', target: { kind: 'external', locator: `DMS / ${title}` },
+  }));
+  const withOrphan = await add(scope, 'Verfahren A');
+  const orphan = withOrphan.items.find(hasRiskFramework)!.evidenceIds.at(-1)!;
+  const withTwin = await add(withOrphan, `Verwaiste Referenz (ID ${orphan})`);
+  const present = withTwin.items.find(hasRiskFramework)!.evidenceIds.at(-1)!;
+  await readStore(store => store.removeScopeEvidence(withTwin.scopeId, withTwin.savedAt, orphan, 'remove-evidence'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  const procedure = within(slotSection('Verfahren zur Risikobehandlung'));
+  expect(procedure.getByLabelText(`Verwaiste Referenz (ID ${orphan})`)).toBeInTheDocument();
+  expect(procedure.getByLabelText(`Verwaiste Referenz (ID ${orphan}) (ID ${present})`)).toBeInTheDocument();
+  view.unmount();
+});
+
 it('beendet die Belegauswahl, wenn der Rahmen entfällt, behält die Slotbelege des Entwurfs und öffnet sie beim Wiedererscheinen nicht erneut', async () => {
   const { scope, itemId } = await completeStoredFramework();
   const backup = await readStore(store => store.exportBackup());
