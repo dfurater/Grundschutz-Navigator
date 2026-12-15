@@ -38,6 +38,8 @@ function Field({ name, label, value = '', type = 'text', hint, invalid }: Readon
 }>) {
   const id = useId();
   const hintId = useId();
+  // Der Feldtyp gilt für die Lebensdauer der Feldinstanz: Entfernt die Eingabe den letzten Umbruch, bleibt das Textfeld samt Fokus bestehen.
+  const [multiline] = useState(() => type === 'multiline' || /[\r\n]/.test(value));
   const common = {
     id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`,
     ...(hint ? { 'aria-describedby': hintId } : {}), ...(invalid ? { 'aria-invalid': true } : {}),
@@ -45,7 +47,7 @@ function Field({ name, label, value = '', type = 'text', hint, invalid }: Readon
   return <div className="min-w-0">
     <label htmlFor={id} className="text-xs font-medium text-[var(--color-text-secondary)]">{label}</label>
     {/* Ein gespeicherter Wert mit Zeilenumbruch bleibt vollständig; ein einzeiliges Feld entfernte den Umbruch beim nächsten Speichern. */}
-    {type === 'multiline' || /[\r\n]/.test(value) ? <textarea {...common} rows={type === 'multiline' ? 3 : 2} /> : <input {...common} type={type} />}
+    {multiline ? <textarea {...common} rows={type === 'multiline' ? 3 : 2} /> : <input {...common} type={type} />}
     {hint && <p id={hintId} className={`mt-1 text-xs ${invalid ? 'text-[var(--color-danger-text)]' : 'text-[var(--color-text-secondary)]'}`}>{hint}</p>}
   </div>;
 }
@@ -106,7 +108,7 @@ const FAILURES: Partial<Record<string, 'conflict' | 'exists'>> = { WORKSPACE_SAV
 
 /** Der Rahmen mit Slotbelegen nur aus `evidenceIds`; entspricht der Bereinigung des Writers beim Entziehen eines Belegs. */
 function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]): RiskFramework {
-  const keys = new Set(evidenceIds.map(uuidKey));
+  const keys = new Set(evidenceIds.map(id => uuidKey(id)));
   return Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => {
     const slot = framework[name];
     return [name, slot && { ...slot, evidenceIds: slot.evidenceIds.filter(id => keys.has(uuidKey(id))) }];
@@ -154,7 +156,7 @@ function SlotSection({ name, slot, scope, stored }: Readonly<{
   const procedure = PROCEDURE_SLOTS.includes(name);
   const periodInvalid = name === 'criteria' && slot?.referencePeriod !== undefined && !isReferencePeriod(slot.referencePeriod);
   const choices = stored?.evidenceIds ?? [];
-  const chosen = new Set(slot?.evidenceIds.map(uuidKey));
+  const chosen = new Set(slot?.evidenceIds.map(id => uuidKey(id)));
   return <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby={id}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 id={id} className="text-base font-semibold">{RISK_FRAMEWORK_SLOT_LABELS[name]}</h2>
@@ -213,7 +215,7 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
   const [base, setBase] = useState(opened.base);
   const [framework, setFramework] = useState<RiskFramework | undefined>(opened.input?.details.riskFramework);
   // Ein ersetzter Rahmen ist nicht mehr aktiv und gilt wie in der Übersicht nicht als gespeicherter Stand.
-  const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(uuidKey)));
+  const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(id => uuidKey(id))));
   const stored = item && scope.items.find((row): row is RiskFrameworkItem =>
     uuidKey(row.itemId) === uuidKey(item.itemId) && hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)));
   const findings = useEvidenceFindings(scope, stored);
@@ -321,7 +323,7 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
     <div hidden={pick.picking} className="space-y-4">
       <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Risikorahmen {item ? 'bearbeiten' : 'erfassen'}</h1>
       <WorkspaceNotices />
-      {targetLost && <p role="status" className="max-w-3xl text-sm text-[var(--color-warning-text)]">
+      {targetLost && !stored && <p role="status" className="max-w-3xl text-sm text-[var(--color-warning-text)]">
         Der Rahmen ist im aktuellen Speicherstand nicht mehr aktiv. Die Belegauswahl wurde beendet. Die Eingabe bleibt erhalten.
       </p>}
       <section className={`${FOUNDATION_PANEL} max-w-3xl space-y-2 text-sm`} aria-labelledby="risk-framework-state">

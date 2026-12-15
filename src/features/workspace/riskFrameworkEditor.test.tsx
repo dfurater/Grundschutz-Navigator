@@ -342,6 +342,8 @@ it('beendet die Belegauswahl, wenn der Rahmen entfällt, behält die Slotbelege 
   expect(await main().findByRole('button', { name: 'Als Vergleichsstand übernehmen' }, WAIT)).toBeVisible();
   expect(main().queryByRole('heading', { name: 'Beleg zuordnen', level: 1 })).toBeNull();
   expect(main().getByRole('heading', { name: 'Risikorahmen bearbeiten' })).toBeVisible();
+  // Der Hinweis auf den fehlenden Rahmen gilt nur, solange der Rahmen fehlt.
+  expect(main().queryByText(/Die Belegauswahl wurde beendet\./)).toBeNull();
   view.unmount();
 });
 
@@ -353,7 +355,13 @@ it('speichert einen bewusst entfernten Zeilenumbruch als Bearbeitung', async () 
   })));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openEdit();
-  fireEvent.change(within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle'), { target: { value: 'TeamNord' } });
+  const party = within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle');
+  party.focus();
+  fireEvent.change(party, { target: { value: 'TeamNord' } });
+  // Ohne den letzten Umbruch bleibt das Textfeld bestehen; die Tastaturbearbeitung verliert den Fokus nicht.
+  const edited = within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle');
+  expect(edited).toBe(party);
+  expect(edited).toHaveFocus();
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
   const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;

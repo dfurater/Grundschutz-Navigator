@@ -418,7 +418,7 @@ export class WorkspaceStore {
       if (!hasRiskFramework(normalized)) reject('WORKSPACE_SCOPE_INVALID');
       const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
       if (current && !hasRiskFramework(current)) reject('WORKSPACE_SCOPE_INVALID');
-      const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(uuidKey)));
+      const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(id => uuidKey(id))));
       if (!current && scope.items.some(row => hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)))) reject('WORKSPACE_RISK_FRAMEWORK_EXISTS');
       // Der Rahmen-Writer ändert nur die Slots; alle übrigen Eintragsfelder bleiben die gespeicherten.
       const kept = current ? pickEntryFields(current) : pickEntryFields(normalized);
@@ -645,7 +645,7 @@ export class WorkspaceStore {
             : { kind: 'local-document', localId: target.localId, stand: (stand as { value: DocumentSnapshot }).value, ...(target.resourceUuid ? { resourceUuid: target.resourceUuid } : {}) },
         };
         if (!validScopeEvidence(evidence)) reject('WORKSPACE_EVIDENCE_INVALID');
-        const replaced = new Set(replaces.map(uuidKey));
+        const replaced = new Set(replaces.map(id => uuidKey(id)));
         const kept = (id: string) => !replaced.has(uuidKey(id));
         const items = scope.items.map(row => row === item ? { ...withoutRiskSlotEvidence(row, replaces), evidenceIds: [...row.evidenceIds.filter(kept), evidence.evidenceId] } : row);
         return this.putScopeItems(scope, items, stamp, [...scope.evidence, evidence]);
@@ -674,7 +674,7 @@ export class WorkspaceStore {
         const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
         if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');
         if (evidence.target.kind === 'local-document') await this.reassignableTarget(scopeId, evidence.target, target);
-        const replaced = new Set(replaces.map(uuidKey));
+        const replaced = new Set(replaces.map(id => uuidKey(id)));
         evidenceIds = [...item.evidenceIds.filter(id => !replaced.has(uuidKey(id))), evidence.evidenceId];
       }
       return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...updated, evidenceIds } : row), stamp);
