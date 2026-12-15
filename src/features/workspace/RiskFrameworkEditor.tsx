@@ -50,9 +50,12 @@ function Field({ name, label, value = '', type = 'text', hint, invalid }: Readon
   </div>;
 }
 
-/** Ein Feldwert ist unverändert, wenn er dem dargestellten Wert entspricht; Eingabefelder entfernen Umbrüche, Textfelder vereinheitlichen sie. */
+/**
+ * Ein Feldwert ist unverändert, wenn er sich vom dargestellten Wert nur in der Schreibweise der Umbrüche unterscheidet: Ein Wert mit
+ * Umbruch erscheint in einem Textfeld, das CR und CRLF zu LF vereinheitlicht. Jede andere Abweichung ist eine Bearbeitung.
+ */
 function unchanged(value: string, previous: string | undefined): previous is string {
-  return previous !== undefined && (value === previous.replaceAll(/\r\n?/g, '\n') || value === previous.replaceAll(/[\r\n]/g, ''));
+  return previous !== undefined && value === previous.replaceAll(/\r\n?/g, '\n');
 }
 
 /**
@@ -110,12 +113,12 @@ function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]
   })) as RiskFramework;
 }
 
-/** Belegname für Vergleich und Auswahl; gleichnamige Belege unterscheidet der Anfang ihrer `evidenceId`. */
+/** Belegname für Vergleich und Auswahl; gleichnamige Belege unterscheidet ihre vollständige `evidenceId`. */
 function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
   const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
   if (!row) return 'Verwaiste Referenz';
   const twins = evidence.filter(entry => entry.title === row.title).length > 1;
-  return twins ? `${row.title} (ID ${row.evidenceId.slice(0, 8)})` : row.title;
+  return twins ? `${row.title} (ID ${row.evidenceId})` : row.title;
 }
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */

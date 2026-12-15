@@ -282,17 +282,17 @@ it('unterscheidet gleichnamige Belege im Konfliktvergleich und in der Auswahl un
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openEdit();
   const procedure = () => within(slotSection('Verfahren zur Risikobehandlung'));
-  expect(procedure().getByLabelText(`Verfahren (ID ${first.slice(0, 8)})`)).toBeChecked();
-  expect(procedure().getByLabelText(`Verfahren (ID ${second.slice(0, 8)})`)).not.toBeChecked();
+  expect(procedure().getByLabelText(`Verfahren (ID ${first})`)).toBeChecked();
+  expect(procedure().getByLabelText(`Verfahren (ID ${second})`)).not.toBeChecked();
   fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Eigener Appetit ${SENTINEL}` } });
   // Ein anderer Tab wechselt den Verfahrensbeleg auf den gleichnamigen zweiten Beleg.
   const now = (await readStore(store => store.listScopes()))[0];
   await readStore(store => store.saveRiskFramework(now.scopeId, now.savedAt, frameworkInput(itemId, assign(second))));
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
-  expect(await within(panel).findByText(new RegExp(`Belege: Verfahren \\(ID ${second.slice(0, 8)}\\)$`), {}, WAIT)).toBeVisible();
-  fireEvent.click(procedure().getByLabelText(`Verfahren (ID ${first.slice(0, 8)})`));
-  fireEvent.click(procedure().getByLabelText(`Verfahren (ID ${second.slice(0, 8)})`));
+  expect(await within(panel).findByText(new RegExp(`Belege: Verfahren \\(ID ${second}\\)$`), {}, WAIT)).toBeVisible();
+  fireEvent.click(procedure().getByLabelText(`Verfahren (ID ${first})`));
+  fireEvent.click(procedure().getByLabelText(`Verfahren (ID ${second})`));
   fireEvent.click(within(panel).getByRole('button', { name: 'Als Vergleichsstand übernehmen' }));
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
@@ -342,5 +342,21 @@ it('beendet die Belegauswahl, wenn der Rahmen entfällt, behält die Slotbelege 
   expect(await main().findByRole('button', { name: 'Als Vergleichsstand übernehmen' }, WAIT)).toBeVisible();
   expect(main().queryByRole('heading', { name: 'Beleg zuordnen', level: 1 })).toBeNull();
   expect(main().getByRole('heading', { name: 'Risikorahmen bearbeiten' })).toBeVisible();
+  view.unmount();
+});
+
+it('speichert einen bewusst entfernten Zeilenumbruch als Bearbeitung', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  const framework = scope.items.find(hasRiskFramework)!.details.riskFramework;
+  await readStore(store => store.saveRiskFramework(scope.scopeId, scope.savedAt, frameworkInput(itemId, {
+    ...framework, roles: storedSlot({ responsibility: { role: 'ISB', party: 'Team\nNord' } }),
+  })));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEdit();
+  fireEvent.change(within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle'), { target: { value: 'TeamNord' } });
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
+  const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;
+  expect(stored.details.riskFramework.roles?.responsibility?.party).toBe('TeamNord');
   view.unmount();
 });
