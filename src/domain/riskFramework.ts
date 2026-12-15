@@ -92,14 +92,14 @@ function hasText(value: unknown): boolean {
 
 /**
  * Ein einzelner Dateiname wie `Richtlinie.pdf` oder `Risikomanagement Richtlinie.pdf` beschreibt kein Verfahren und keine Kriterien:
- * auch mit Pfad, Versionspunkt oder Versionskomma (`Richtlinie_v1,2.pdf`), eine Zeile ohne Satzzeichen oder Satzende vor der Endung,
+ * auch mit Pfad, Versionspunkt oder Versionskomma (`Richtlinie_v1,2.pdf`), eine Zeile (ohne CR, LF, U+2028 und U+2029) ohne Satzzeichen oder Satzende vor der Endung,
  * deren Endung mit einem Buchstaben beginnt, mit höchstens sechs Wörtern und einer Dateiendung am Ende. Punkt oder Komma mit folgendem
  * Leerraum trennen Sätze oder Satzteile und machen den Text zur Beschreibung. Grenze: Ein Dateiname mit Komma und folgendem Leerraum
  * (`Risikomanagement, Version 2.pdf`) hat dieselbe Form wie eine kurze Beschreibung (`Appetit gering, Richtlinie.pdf`) und gilt als Inhalt.
  */
 export function isBareFileName(value: string): boolean {
   const text = value.trim();
-  const match = /^([^\r\n;:!?]+)\.[a-z][a-z0-9]{0,4}$/i.exec(text);
+  const match = /^([^\r\n\u2028\u2029;:!?]+)\.[a-z][a-z0-9]{0,4}$/i.exec(text);
   if (match === null || /[.,]\s/.test(match[1]) || match[1].endsWith(',')) return false;
   return match[1].trim().split(/\s+/).length <= 6;
 }
