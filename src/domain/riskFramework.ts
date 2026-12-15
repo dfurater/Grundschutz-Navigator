@@ -99,7 +99,7 @@ function hasText(value: unknown): boolean {
 export function isBareFileName(value: string): boolean {
   const text = value.trim();
   const match = /^([^\r\n;:!?]+)\.[a-z][a-z0-9]{0,4}$/i.exec(text);
-  if (match === null || /[.,]\s|,$/.test(match[1])) return false;
+  if (match === null || /[.,]\s/.test(match[1]) || match[1].endsWith(',')) return false;
   return match[1].trim().split(/\s+/).length <= 6;
 }
 
