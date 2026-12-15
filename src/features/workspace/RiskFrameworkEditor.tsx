@@ -57,7 +57,7 @@ function Field({ name, label, value = '', type = 'text', hint, invalid }: Readon
  * Umbruch erscheint in einem Textfeld, das CR und CRLF zu LF vereinheitlicht. Jede andere Abweichung ist eine Bearbeitung.
  */
 function unchanged(value: string, previous: string | undefined): previous is string {
-  return previous !== undefined && value === previous.replaceAll(/\r\n?/g, '\n');
+  return value === previous?.replaceAll(/\r\n?/g, '\n');
 }
 
 /**
@@ -332,9 +332,9 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
     <div hidden={pick.picking} className="space-y-4">
       <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Risikorahmen {item ? 'bearbeiten' : 'erfassen'}</h1>
       <WorkspaceNotices />
-      {targetLost && !stored && <p role="status" className="max-w-3xl text-sm text-[var(--color-warning-text)]">
+      {targetLost && !stored && <output className="block max-w-3xl text-sm text-[var(--color-warning-text)]">
         Der Rahmen ist im aktuellen Speicherstand nicht mehr aktiv. Die Belegauswahl wurde beendet. Die Eingabe bleibt erhalten.
-      </p>}
+      </output>}
       <section className={`${FOUNDATION_PANEL} max-w-3xl space-y-2 text-sm`} aria-labelledby="risk-framework-state">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="risk-framework-state" className="text-base font-semibold">{RISK_FRAMEWORK_SUBJECT}</h2>
