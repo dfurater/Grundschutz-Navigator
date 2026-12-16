@@ -251,13 +251,12 @@ describe('verpflichtende Auflösung aller ausgelieferten BSI-Profile', () => {
       const strippedExpected = stripVolatileFields(expectedCatalog);
       const expectedCanonical = canonicalJson(strippedExpected);
       const comparison = compareBsiCorpusDigests(
-        corpusSnapshotSha,
         lineage.catalogKey,
         sha256Hex(actualCanonical),
         sha256Hex(expectedCanonical),
       );
       if (comparison === 'registered') {
-        console.error(`Korpus ${lineage.catalogKey}: registriertes SHA-256-Paar für ${corpusSnapshotSha} bestätigt`);
+        console.error(`Korpus ${lineage.catalogKey}: registriertes SHA-256-Paar bei Snapshot ${corpusSnapshotSha} bestätigt`);
       }
       if (comparison === 'different') {
         if (actualCanonical === expectedCanonical) {

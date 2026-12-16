@@ -5,38 +5,34 @@ import {
   reconcileBsiDifferences,
   reconcileBsiKnownDifferences,
 } from './profileResolutionCorpusOracle';
+import { BSI_PROFILE_RESOLUTION_DIGESTS } from '../src/test/fixtures/bsiProfileResolutionDifferences';
 
 const PREVIOUS_SNAPSHOT = 'dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35';
 
 describe('Profile-Resolution-Korpusorakel', () => {
-  it('akzeptiert nur die registrierten Vergleichshashes am zugehörigen Snapshot', () => {
-    const snapshot = '685defc38c3ecbe5534bee922244c4b105c7d218';
-    const actual = 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7';
-    const expected = 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5';
-
-    expect(compareBsiCorpusDigests(snapshot, 'diva', actual, expected)).toBe('registered');
-    expect(compareBsiCorpusDigests(snapshot, 'diva', '0'.repeat(64), expected)).toBe('different');
-    expect(compareBsiCorpusDigests(snapshot, 'diva', actual, '0'.repeat(64))).toBe('different');
-    expect(compareBsiCorpusDigests(snapshot, 'diva', expected, expected)).toBe('different');
-    expect(compareBsiCorpusDigests(snapshot, 'gspp', actual, expected)).toBe('different');
-    expect(compareBsiCorpusDigests('0'.repeat(40), 'diva', actual, expected)).toBe('different');
-    expect(compareBsiCorpusDigests('0'.repeat(40), 'diva', expected, expected)).toBe('equal');
-  });
-
-  it('akzeptiert am Snapshot 4e3a78b dieselben Vergleichshashes wie am Snapshot 685defc', () => {
-    const snapshot = '4e3a78bb779956fb48074e3b09ed5cee4040685a';
+  it('akzeptiert nur das registrierte Vergleichshashpaar des jeweiligen Katalogs', () => {
     const pairs = [
       ['diva', 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7', 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5'],
       ['wlan-gastnetze', '287730abb925073683410ca28ab69bb07b9aea314a18393a63a767642dd34d03', '006ad4135782fb01a3562ad722ba84ce03a4b89a39e14de87ab2ff3c91b8ca6b'],
     ] as const;
 
     for (const [corpusKey, actual, expected] of pairs) {
-      expect(compareBsiCorpusDigests(snapshot, corpusKey, actual, expected)).toBe('registered');
-      expect(compareBsiCorpusDigests(snapshot, corpusKey, '0'.repeat(64), expected)).toBe('different');
-      expect(compareBsiCorpusDigests(snapshot, corpusKey, actual, '0'.repeat(64))).toBe('different');
-      expect(compareBsiCorpusDigests(snapshot, corpusKey, expected, expected)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected)).toBe('registered');
+      expect(compareBsiCorpusDigests(corpusKey, '0'.repeat(64), expected)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, actual, '0'.repeat(64))).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, expected, actual)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, expected, expected)).toBe('different');
     }
-    expect(compareBsiCorpusDigests(snapshot, 'lieferkette', pairs[0][1], pairs[0][2])).toBe('different');
+    const [[divaKey, divaActual, divaExpected], [, wlanActual, wlanExpected]] = pairs;
+    expect(compareBsiCorpusDigests('wlan-gastnetze', divaActual, divaExpected)).toBe('different');
+    expect(compareBsiCorpusDigests(divaKey, wlanActual, wlanExpected)).toBe('different');
+    expect(compareBsiCorpusDigests('gspp', divaActual, divaExpected)).toBe('different');
+    expect(compareBsiCorpusDigests('gspp', divaExpected, divaExpected)).toBe('equal');
+  });
+
+  it('führt je Katalog höchstens ein Vergleichshashpaar', () => {
+    const keys = BSI_PROFILE_RESOLUTION_DIGESTS.map((entry) => entry.corpusKey);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it('normalisiert nur die dokumentierten NIST-Whitespace-Mitglieder', () => {

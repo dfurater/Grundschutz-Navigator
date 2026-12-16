@@ -409,14 +409,11 @@ export function reconcileBsiKnownDifferences(
 
 /** Registrierte Differenzen müssen auf beiden Seiten exakt wiederkehren. */
 export function compareBsiCorpusDigests(
-  snapshotCommitSha: string,
   corpusKey: string,
   actualSha256: string,
   expectedSha256: string,
 ): 'equal' | 'registered' | 'different' {
-  const registered = BSI_PROFILE_RESOLUTION_DIGESTS.find((entry) =>
-    entry.snapshotCommitSha === snapshotCommitSha && entry.corpusKey === corpusKey,
-  );
+  const registered = BSI_PROFILE_RESOLUTION_DIGESTS.find((entry) => entry.corpusKey === corpusKey);
   if (registered === undefined) {
     return actualSha256 === expectedSha256 ? 'equal' : 'different';
   }
