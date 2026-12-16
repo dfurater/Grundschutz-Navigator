@@ -90,8 +90,9 @@ export const BSI_PROFILE_RESOLUTION_DIFFERENCES: readonly BsiCorpusDifference[] 
 // Ein Eintrag ist an Katalog, beide Vergleichshashes und die SHA-256-Werte aller
 // Eingabedokumente gebunden (steuerndes Profil, aufgelöste Quellkataloge,
 // veröffentlichter BSI-Katalog), nicht an den BSI-Snapshot. Ein neuer Snapshot
-// ohne Änderung dieser Bytes nutzt die Ausnahme weiter; jede Byteänderung an
-// einem Eingabedokument oder am Resolver-Ergebnis verwirft sie.
+// ohne Änderung dieser Bytes nutzt die Ausnahme weiter. Jede Byteänderung an
+// einem Eingabedokument verwirft sie, ebenso jede Änderung am Resolver-Ergebnis
+// außerhalb der volatilen Felder, die der Korpuslauf vor dem Hashen entfernt.
 // `firstObservedSnapshot` dokumentiert nur die Herkunft und wird nicht geprüft.
 export const BSI_PROFILE_RESOLUTION_DIGESTS = [
   {

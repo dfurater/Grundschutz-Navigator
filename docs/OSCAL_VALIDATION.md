@@ -1212,10 +1212,11 @@ werden.
   die SHA-256-Werte aller Eingabedokumente gebunden (steuerndes Profil,
   aufgelöste Quellkataloge, veröffentlichter Katalog), nicht an den
   BSI-Snapshot. Ein neuer Snapshot ohne Änderung dieser Bytes besteht deshalb
-  ohne neue Registrierung; jede Byteänderung an einem Eingabedokument oder am
-  Resolver-Ergebnis lässt den Vergleich fehlschlagen. Beide Paare wurden
-  erstmals am Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` beobachtet. Der
-  Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
+  ohne neue Registrierung. Jede Byteänderung an einem Eingabedokument lässt den
+  Vergleich fehlschlagen, ebenso jede Änderung am Resolver-Ergebnis außerhalb
+  der volatilen Felder, die der Test vor dem Hashen entfernt. Das Feld
+  `firstObservedSnapshot` dokumentiert die Herkunft eines Paars und wird beim
+  Vergleich nicht ausgewertet. Der Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
   Rekonziliation ausschließlich auf das Resolver-Ergebnis an. Er
   kanonisiert und hasht die beiden Vergleichsformen getrennt. Der
   veröffentlichte DIVA-Katalog enthält zusätzliche oder geänderte Labels und
