@@ -4,14 +4,14 @@ import { PageTitle } from '@/app/PageTitle';
 import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
-import { deriveScopeFoundations } from '@/domain/scopeFoundations';
+import { deriveScopeFoundations, nextFoundationVersion } from '@/domain/scopeFoundations';
 import { hasRiskFramework, isInstitutionManagement, isSingletonCategory, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
 } from '@/features/workspace/ScopeFoundationEditor';
 import {
-  EntryEvidence, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
+  EntryEvidence, PreviousVersions, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
@@ -23,6 +23,7 @@ import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
 interface Edit {
+  readonly version?: boolean;
   readonly category: EditableCategory;
   readonly item?: EditableFoundation;
   readonly trigger: HTMLButtonElement;
@@ -43,25 +44,32 @@ function isEditableItem(item: ScopeContextItem): item is EditableFoundation {
 
 function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const { writable, verbuende } = useWorkspace();
-  const { state } = useLocation();
+  const { state, key } = useLocation();
   const from = verbuende?.find(row => row.verbundId === state?.fromVerbund && row.scopeId === scope.scopeId);
   const [edit, setEdit] = useState<Edit>();
   const [pick, setPick] = useState<{ readonly itemId: string; readonly trigger: HTMLButtonElement; readonly previous: readonly string[] }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const savedVersion = useRef<string>(undefined);
   const returnTo = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (edit || pick) return;
-    if (returnTo.current?.isConnected && !returnTo.current.disabled) returnTo.current.focus();
+    const saved = savedVersion.current && document.getElementById(`edit-${savedVersion.current}`);
+    savedVersion.current = undefined;
+    if (saved) saved.focus();
+    else if (returnTo.current?.isConnected && !returnTo.current.disabled) returnTo.current.focus();
     else heading.current?.focus();
     returnTo.current = null;
   }, [edit, pick]);
-  const closeEditor = () => {
+  useLayoutEffect(() => {
+    if (state?.focusItem) document.getElementById(`edit-${state.focusItem}`)?.focus();
+  }, [key, state]);
+  const closeEditor = (savedId?: string) => {
+    if (edit?.version) savedVersion.current = savedId;
     returnTo.current = edit?.trigger ?? null;
     setEdit(undefined);
   };
   const ssps = useScopeProcesses(scope);
   const states = deriveScopeFoundations(scope.items, ssps);
-  const stateOf = (category: EditableCategory) => states.find(row => row.category === category) ?? { category, status: 'missing', entries: [], missingSides: [] } as const;
   const openEditor = (category: EditableCategory) => (trigger: HTMLButtonElement, item?: ScopeContextItem) =>
     setEdit({ category, trigger, ...(item && isEditableItem(item) ? { item } : {}) });
   // Die Belegauswahl gilt dem gespeicherten Stand des Eintrags; entfällt er, etwa durch einen Restore in einem anderen Tab, endet sie.
@@ -71,6 +79,12 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const closePick = () => {
     returnTo.current = pick?.trigger ?? null;
     setPick(undefined);
+  };
+  const onVersion = () => {
+    if (!edit?.item) return;
+    const original = scope.items.find(row => row.itemId === edit.item?.itemId);
+    if (!original || original.category === 'scope') return;
+    setEdit({ ...edit, version: true, item: nextFoundationVersion(original, crypto.randomUUID()) });
   };
   return <>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
@@ -87,24 +101,26 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
           </Link>
         </header>
         {!edit && !picked && <WorkspaceNotices />}
-        <div className="grid gap-4 desktop:grid-cols-2">
-          <PolicyPanel scope={scope} state={stateOf('policy')} onEdit={openEditor('policy')} />
-          <DocumentControlPanel scope={scope} state={stateOf('document-control')} onEdit={openEditor('document-control')}
-            onPick={(trigger, item) => setPick({ itemId: item.itemId, trigger, previous: item.evidenceIds })} />
-        </div>
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />
           <ul className="divide-y divide-[var(--color-border-subtle)] text-sm">
             {states.map(categoryState => {
               const { category, entries } = categoryState;
               const label = FOUNDATION_LABELS[category];
-              const listed = isEditable(category) && !hasPanel(category);
+              if (hasPanel(category)) return <li key={category} className="space-y-2 py-3">
+                {category === 'policy'
+                  ? <PolicyPanel scope={scope} state={categoryState} onEdit={openEditor(category)} />
+                  : <DocumentControlPanel scope={scope} state={categoryState} onEdit={openEditor(category)}
+                      onPick={(trigger, item) => setPick({ itemId: item.itemId, trigger, previous: item.evidenceIds })} />}
+                {entries.map(({ item }) => <PreviousVersions key={item.itemId} scope={scope} item={item} ssps={ssps} />)}
+              </li>;
+              const listed = isEditable(category);
               // Bei einer Singleton-Kategorie bietet die Ansicht neben dem aktiven Eintrag keinen zweiten an.
               const addable = writable && listed && !(isSingletonCategory(category) && entries.length > 0);
               return <li key={category} className="grid gap-2 py-3 sm:grid-cols-[11rem_1fr] sm:gap-x-5">
                 <h3 className="font-semibold">{label}</h3>
                 <div className="min-w-0 space-y-2">
-                  <FoundationSummary scope={scope} state={categoryState} showFields={!listed} showSources={hasPanel(category)} />
+                  <FoundationSummary scope={scope} state={categoryState} showFields={!listed} />
                   {category === 'roles' && entries.length > 0 && !entries.some(({ item }) => isInstitutionManagement(item)) &&
                     <p className="text-[var(--color-warning-text)]">Keine Rolle als Institutionsleitung gekennzeichnet</p>}
                   {!isEditable(category) && entries.map(({ item }) => <EntryEvidence key={item.itemId} scope={scope} item={item} />)}
@@ -113,9 +129,10 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                       {entries.map(({ item, missing }, index) => isEditableItem(item) && (
                         <li key={item.itemId} className="flex flex-wrap items-start justify-between gap-2 py-2">
                           <FoundationEntry scope={scope} item={item} missing={missing} ssps={ssps} />
-                          {writable && <Button variant="secondary" className={ROW_BUTTON}
+                          {writable && <Button id={`edit-${item.itemId}`} variant="secondary" className={ROW_BUTTON}
                             aria-label={hasRiskFramework(item) ? 'Risikorahmen bearbeiten' : `${label}: Eintrag ${index + 1} bearbeiten`}
                             onClick={event => setEdit({ category, item: item, trigger: event.currentTarget, riskFramework: hasRiskFramework(item) })}>Bearbeiten</Button>}
+                          <PreviousVersions scope={scope} item={item} ssps={ssps} />
                         </li>
                       ))}
                     </ul>}
@@ -133,10 +150,10 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
           </ul>
         </section>
       </div>
-      {edit?.riskFramework && <RiskFrameworkEditor key={edit.item?.itemId ?? 'new'} scope={scope}
+      {edit?.riskFramework && <RiskFrameworkEditor version={edit.version} onVersion={onVersion} key={edit.item?.itemId ?? 'new'} scope={scope}
         item={edit.item?.category === 'leadership-input' ? edit.item : undefined} transferred={edit.transferred} onClose={closeEditor}
         onSwitch={item => setEdit(previous => previous && { ...previous, item, transferred: true })} />}
-      {edit && !edit.riskFramework && <ScopeFoundationEditor scope={scope} category={edit.category} item={edit.item} ssps={ssps} onClose={closeEditor} />}
+      {edit && !edit.riskFramework && <ScopeFoundationEditor key={edit.item?.itemId ?? 'new'} version={edit.version} onVersion={onVersion} scope={scope} category={edit.category} item={edit.item} ssps={ssps} onClose={closeEditor} />}
     </div>
   </>;
 }

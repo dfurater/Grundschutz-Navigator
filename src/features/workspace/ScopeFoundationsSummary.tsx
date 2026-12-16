@@ -1,16 +1,16 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
-import { buildScopeFoundationsUrl } from '@/app/routes';
-import type { RiskFrameworkSlotName } from '@/domain/riskFramework';
+import { buildScopeUrl, buildScopeFoundationsUrl } from '@/app/routes';
+import { RISK_FRAMEWORK_SLOTS, type RiskFrameworkSlotName } from '@/domain/riskFramework';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
-import { deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
+import { foundationIndex, deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
 import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessReferenceText, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
-import { EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
+import { reviewDay, EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
 
 export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
@@ -109,7 +109,7 @@ export function processReferenceText(process: ScopeItemProcess, ssps: readonly S
   return option ? scopeProcessReferenceText(option) : scopeProcessReferenceText({ key, process, ssp: resolution.ssp, entry: resolution.process });
 }
 
-export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
+export function FoundationEntry({ scope, item, missing, ssps, historical }: Readonly<{ historical?: boolean;
   scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[]; ssps: readonly ScopeProcessSsp[] | null;
 }>) {
   const findings = useEvidenceFindings(scope, item);
@@ -120,12 +120,20 @@ export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
   if (designated && !fields.some(([label]) => label === foundationFieldLabel('details.role'))) fields.unshift([foundationFieldLabel('details.role'), '(Institutionsleitung)']);
   const leadership = item.category === 'leadership-input';
   if (leadership && item.details.process) fields.push([foundationFieldLabel('details.process'), processReferenceText(item.details.process, ssps)]);
+  if (historical && hasRiskFramework(item)) {
+    for (const key of RISK_FRAMEWORK_SLOTS) {
+      const slot = item.details.riskFramework[key];
+      if (slot) fields.push([RISK_FRAMEWORK_SLOT_LABELS[key], [slot.content, slot.anchoring, slot.referencePeriod,
+        scopeBoundarySourceText(slot.source), slot.responsibility?.role, slot.responsibility?.party].filter(Boolean).join(' · ')]);
+    }
+  }
   const source = scopeBoundarySourceText(item.source);
   const responsibility = [item.responsibility?.role, item.responsibility?.party].filter(Boolean).join(' · ');
   if (source) fields.push(['Quelle und Stand', source]);
   if (responsibility) fields.push(['Zuständigkeit', responsibility]);
   return <div className="min-w-0 space-y-1">
-    <ItemStateChip findings={findings} missing={missing.length} />
+    {historical ? <EvidenceStateChip label="stale" /> : <ItemStateChip scope={scope} item={item} findings={findings} missing={missing.length} />}
+    <FoundationReasons scope={scope} item={item} />
     {item.content && <p className="whitespace-pre-line font-medium wrap-anywhere">{item.content}</p>}
     {fields.length > 0 && <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
       {fields.map(([label, value]) => <div key={label} className="contents">
@@ -153,13 +161,14 @@ function FoundationCount({ scope, states }: Readonly<{ scope: WorkspaceScope; st
   const { evidenceStates } = useWorkspace();
   // Ohne gelesenen Stand eines zugeordneten lokalen Belegs ist die Zählbasis unbekannt.
   const local = new Map(scope.evidence.filter(row => row.target.kind === 'local-document').map(row => [uuidKey(row.evidenceId), row]));
-  const unread = scope.items.some(item => item.evidenceIds.some(id => {
+  const { count, active } = foundationIndex(scope.items);
+  const unread = active.some(item => item.evidenceIds.some(id => {
     const row = local.get(uuidKey(id));
     return row !== undefined && !evidenceStates?.has(evidenceStateKey(scope.scopeId, row));
   }));
   if (unread) return null;
   return <span className="text-sm tabular-nums text-[var(--color-text-secondary)]">
-    {labels.filter(label => label === 'complete').length} von {states.length} erfasst
+    {labels.filter(label => label === 'complete').length} von {states.length} erfasst{count > 0 && ` · ${count} ${count === 1 ? 'Widerspruch' : 'Widersprüche'}`}
   </span>;
 }
 
@@ -197,6 +206,7 @@ export function FoundationSummary({ scope, state, showFields = true, showSources
   const sides = state.missingSides.map(side => side === 'internal' ? 'innere Faktoren fehlen' : 'äußere Faktoren fehlen');
   return <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
     {label === 'missing' ? <ScopeStatusChip kind="missing" /> : <EvidenceStateChip label={label} />}
+    {showFields && state.entries.map(({ item }) => <FoundationReasons key={item.itemId} scope={scope} item={item} compact />)}
     {showSources && foundationSourceSummaries(state.entries).map(({ source, text }) =>
       <span key={source} className="min-w-0 wrap-anywhere text-xs text-[var(--color-text-secondary)]">{text}</span>)}
     {state.status === 'missing' && <span className="text-[var(--color-text-secondary)]">Nicht erfasst</span>}
@@ -232,4 +242,42 @@ export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope
     </dl>
     <ScopeFoundationsLink scopeId={scope.scopeId} />
   </section>;
+}
+
+export function foundationName(item: ScopeItem) {
+  const category = item.category === 'scope' ? 'Abgrenzung' : FOUNDATION_LABELS[item.category];
+  const title = item.content || Object.entries(item.details).find(([key, value]) =>
+    !['side', 'kind', 'purpose', 'designation'].includes(key) && typeof value === 'string' && value)?.[1] || item.source?.label || item.itemId;
+  return `${category} · ${title}`;
+}
+
+export function ConflictLink({ scope, peer, short }: Readonly<{ scope: WorkspaceScope; peer: ScopeItem; short?: boolean }>) {
+  const to = peer.category === 'scope' ? buildScopeUrl(scope.scopeId) : buildScopeFoundationsUrl(scope.scopeId);
+  const location = useLocation();
+  return <Link className={`${FOUNDATION_LINK} wrap-anywhere`} to={to}
+    state={{ focusItem: peer.itemId, fromVerbund: location.state?.fromVerbund }}>
+    {!short && 'Widerspruch mit '}{foundationName(peer)}
+  </Link>;
+}
+
+export function FoundationReasons({ scope, item, compact }: Readonly<{ scope: WorkspaceScope; item: ScopeItem; compact?: boolean }>) {
+  const { conflicts, former, overdue } = foundationIndex(scope.items).findings(item, reviewDay());
+  return <>
+    {conflicts.map(peer => <div key={peer.itemId}><ConflictLink scope={scope} peer={peer} /></div>)}
+    {!compact && former.map(peer => <p key={peer.itemId}>Frühere Kennzeichnung: Widerspruch mit {foundationName(peer)} · nicht mehr wirksam</p>)}
+    {item.category !== 'scope' && item.reviewDueAt && (!compact || overdue) &&
+      <p>{overdue && 'Prüffrist überschritten · '}Prüfen bis {item.reviewDueAt.split('-').reverse().join('.')}</p>}
+  </>;
+}
+
+export function PreviousVersions({ scope, item, ssps }: Readonly<{ scope: WorkspaceScope; item: ScopeItem; ssps: readonly ScopeProcessSsp[] | null }>) {
+  const history = foundationIndex(scope.items).history(item);
+  if (!history.size) return null;
+  return <details className="w-full space-y-2 wrap-anywhere">
+    <summary className="min-h-touch cursor-pointer font-semibold desktop:min-h-0">Frühere Versionen {history.size}</summary>
+    {Array.from(history, ([old, successor]) => <div key={old.itemId} className="space-y-1 border-l pl-3">
+      <p>Ersetzt durch {foundationName(successor)} {successor.source?.version}</p>
+      <FoundationEntry scope={scope} item={old} missing={[]} ssps={ssps} historical />
+    </div>)}
+  </details>;
 }

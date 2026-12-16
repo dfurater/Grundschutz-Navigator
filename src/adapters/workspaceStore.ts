@@ -147,6 +147,19 @@ function withoutRiskSlotEvidence(item: ScopeItem, removed: readonly string[]): S
   return { ...item, details: { ...item.details, riskFramework } };
 }
 
+// Ein importiertes Paar kann an beiden Enden gespeichert sein. Beim Aufheben
+// entfernt derselbe CAS-Schreibvorgang auch eine spiegelbildliche Kante.
+function updatedScopeItems(items: readonly ScopeItem[], current: ScopeItem | undefined, input: ScopeContextItem): ScopeItem[] {
+  if (!current) return [...items, input];
+  const remaining = new Set(input.conflictsWith.map(uuidKey));
+  const removed = new Set(current.conflictsWith.map(uuidKey).filter(id => !remaining.has(id)));
+  return items.map(row => {
+    if (row === current) return input;
+    if (row.category === 'scope' || !removed.has(uuidKey(row.itemId))) return row;
+    return { ...row, conflictsWith: row.conflictsWith.filter(id => uuidKey(id) !== uuidKey(current.itemId)) };
+  });
+}
+
 function scopeItemOf(scope: WorkspaceScope, itemId: string): ScopeItem {
   const item = scope.items.find(row => uuidKey(row.itemId) === uuidKey(itemId));
   if (!item) reject('WORKSPACE_SCOPE_INVALID');
@@ -390,7 +403,7 @@ export class WorkspaceStore {
    * des Anwendungsbereichs. Einzelne Einträge werden nie entfernt; Korrekturen ersetzen über `supersedes`.
    */
   saveScopeItem(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem, expectedProcess?: ScopeProcessExpectation): Promise<WorkspaceResult<WorkspaceScope>> {
-    if (hasRiskFramework(input)) return this.saveRiskFramework(scopeId, expectedSavedAt, input);
+    if (hasRiskFramework(input)) return this.writeFramework(scopeId, expectedSavedAt, input, true);
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const normalized = normalizeScopeItem(input);
@@ -401,7 +414,7 @@ export class WorkspaceStore {
       // Die gespeicherte Schreibweise der `itemId` bleibt die Identität des Eintrags; Belegzuordnungen ändern nur die Beleg-Writer.
       const stored = current ? { ...normalized, itemId: current.itemId, evidenceIds: current.evidenceIds } : { ...normalized, evidenceIds: [] };
       const item = await this.resolvedProcess(scopeId, current, stored, expectedProcess);
-      return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
+      return this.putScopeItems(scope, updatedScopeItems(scope.items, current, item), stamp);
     });
   }
 
@@ -412,6 +425,10 @@ export class WorkspaceStore {
    * Ein zweiter aktiver Rahmen im Bereich wird abgelehnt.
    */
   saveRiskFramework(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem): Promise<WorkspaceResult<WorkspaceScope>> {
+    return this.writeFramework(scopeId, expectedSavedAt, input, false);
+  }
+
+  private writeFramework(scopeId: ScopeId, expectedSavedAt: string, input: ScopeContextItem, editEntry: boolean): Promise<WorkspaceResult<WorkspaceScope>> {
     return this.write(async stamp => {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const normalized = normalizeScopeItem(input);
@@ -419,9 +436,14 @@ export class WorkspaceStore {
       const current = scope.items.find(row => uuidKey(row.itemId) === uuidKey(normalized.itemId));
       if (current && !hasRiskFramework(current)) reject('WORKSPACE_SCOPE_INVALID');
       const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(id => uuidKey(id))));
+      if (editEntry && !current) normalized.supersedes.forEach(id => replaced.add(uuidKey(id)));
       if (!current && scope.items.some(row => hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)))) reject('WORKSPACE_RISK_FRAMEWORK_EXISTS');
-      // Der Rahmen-Writer ändert nur die Slots; alle übrigen Eintragsfelder bleiben die gespeicherten.
-      const kept = current ? pickEntryFields(current) : pickEntryFields(normalized);
+      // Der Slot-Writer erhält die Eintragsfelder. Über saveScopeItem sind auch Prüffrist und Kennzeichnung änderbar.
+      const kept = { ...pickEntryFields(current ?? normalized) };
+      if (editEntry) {
+        delete kept.reviewDueAt;
+        if (normalized.reviewDueAt) kept.reviewDueAt = normalized.reviewDueAt;
+      }
       const item = {
         ...withoutEntryFields(normalized),
         ...kept,
@@ -432,11 +454,11 @@ export class WorkspaceStore {
           riskFramework: normalized.details.riskFramework, purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT,
         },
         evidenceIds: current?.evidenceIds ?? [],
-        conflictsWith: current?.conflictsWith ?? [],
-        supersedes: current?.supersedes ?? [],
+        conflictsWith: editEntry ? normalized.conflictsWith : current?.conflictsWith ?? [],
+        supersedes: current?.supersedes ?? (editEntry ? normalized.supersedes : []),
       } as ScopeContextItem;
       if (!validScopeItem(item)) reject('WORKSPACE_SCOPE_INVALID');
-      return this.putScopeItems(scope, current ? scope.items.map(row => row === current ? item : row) : [...scope.items, item], stamp);
+      return this.putScopeItems(scope, updatedScopeItems(scope.items, current, item), stamp);
     });
   }
 

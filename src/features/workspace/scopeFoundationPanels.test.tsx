@@ -44,7 +44,7 @@ const panel = (name: string) => within(main().getByRole('region', { name }));
 const change = (label: string, value: string) => fireEvent.change(main().getByLabelText(label), { target: { value } });
 const done = <T,>(value: T): WorkspaceResult<T> => ({ ok: true, value });
 
-it('erfasst die Leitlinie mit externem Fundort, zeigt sie im Panel ohne Leitungsfreigabe und erhält sie nach Reload', async () => {
+it('erfasst die Leitlinie mit externem Fundort, zeigt sie in der Kategoriezeile ohne Leitungsfreigabe und erhält sie nach Reload', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const network = vi.spyOn(globalThis, 'fetch');
   const first = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
@@ -100,7 +100,7 @@ it('nennt fehlende Felder der Leitlinie und bewertet mehrere Rollenzeilen einzel
   expect(leitlinie.getByText('Offen')).toBeVisible();
   expect(leitlinie.getByText('Verpflichtung der Leitung')).toBeVisible();
   const list = within(main().getByRole('region', { name: /Alle Voraussetzungen/ }));
-  expect(list.getByText('Fehlt: Verpflichtung der Leitung')).toBeVisible();
+  expect(list.getByRole('region', { name: 'Leitlinie' })).toBeVisible();
   const rows = list.getAllByRole('button', { name: /^Rollen: Eintrag \d bearbeiten$/ }).map(button => within(button.closest('li')!));
   expect(rows).toHaveLength(2);
   expect(rows[0].getByText('Erfasst')).toBeVisible();
@@ -202,7 +202,7 @@ it('zeigt die Dokumentenlenkung nach Änderung des Belegdokuments als überholt 
   expect(main().getByRole('button', { name: 'Beleg neu zuordnen…' })).toHaveFocus();
 });
 
-it('zeigt die Panels bei Schreibsperre lesbar ohne Bearbeitung', async () => {
+it('zeigt die Kategoriezeilen bei Schreibsperre lesbar ohne Bearbeitung', async () => {
   renderWorkspaceWithPort(fakePort({
     listScopes: () => ok([{ ...SCOPE, items: [POLICY, DOCUMENT_CONTROL] }]),
     schemaStatus: () => ok('newer'),
@@ -228,7 +228,7 @@ it.each(['WORKSPACE_SAVE_CONFLICT', 'WORKSPACE_STORAGE_FAILED'] as const)('behä
   expect(saveScopeItem).toHaveBeenCalledTimes(1);
 });
 
-it('zeigt im Panel jeden zugeordneten Beleg und verwaiste Referenzen auch bei Schreibsperre', async () => {
+it('zeigt in der Kategoriezeile jeden zugeordneten Beleg und verwaiste Referenzen auch bei Schreibsperre', async () => {
   const orphan = ids(9);
   const evidence = { evidenceId: ids(8), title: 'Leitlinie', sourceVersion: 'v1.3', recordedAt: '2026-11-14T00:00:00.000Z', target: { kind: 'external', locator: LOCATOR } } as const;
   renderWorkspaceWithPort(fakePort({
@@ -240,4 +240,31 @@ it('zeigt im Panel jeden zugeordneten Beleg und verwaiste Referenzen auch bei Sc
   expect(leitlinie.getByText('Leitlinie · v1.3')).toBeVisible();
   expect(leitlinie.getByText(LOCATOR)).toBeVisible();
   expect(leitlinie.getByText('Verwaiste Referenz').nextElementSibling).toHaveTextContent(orphan);
+});
+
+it('kennzeichnet einen Widerspruch und ersetzt eine Leitlinie ohne Übernahme von Kennzeichnung und Frist', async () => {
+  const created = await readStore(store => store.createScope('Leitstelle'));
+  const saved = await readStore(store => store.saveScopeItem(created.scopeId, created.savedAt, { ...POLICY, reviewDueAt: '2020-01-01' }));
+  await readStore(store => store.saveScopeItem(created.scopeId, saved.savedAt, ROLE));
+  renderWorkspaceArea(buildScopeFoundationsUrl(created.scopeId));
+  const click = (name: string) => fireEvent.click(main().getByRole('button', { name }));
+  fireEvent.click(await main().findByRole('button', { name: 'Leitlinie bearbeiten' }));
+  click('Widerspruch kennzeichnen…');
+  expect(main().getByRole('heading', { name: 'Widerspruch kennzeichnen' })).toHaveFocus();
+  fireEvent.click(main().getByRole('radio', { name: /Rollen/ }));
+  click('Widerspruch kennzeichnen');
+  await waitFor(() => expect(main().getByRole('button', { name: 'Widerspruch kennzeichnen…' })).toHaveFocus());
+  click('Abbrechen');
+  expect(main().getByText(/0 von 8 erfasst · 1 Widerspruch/)).toBeVisible();
+  expect(panel('Leitlinie').getByText(/Prüffrist überschritten/)).toBeVisible();
+  click('Leitlinie bearbeiten');
+  click('Neue Version anlegen…');
+  expect(main().getByLabelText('Prüfen bis (optional)')).toHaveValue('');
+  expect(main().getByLabelText('Version')).toHaveValue('v1.3');
+  change('Version', 'v1.4');
+  click('Neue Version speichern');
+  fireEvent.click(await main().findByText('Frühere Versionen 1'));
+  expect(main().getByText(/Ersetzt durch .*v1.4/)).toBeVisible();
+  expect(main().getByText(/Frühere Kennzeichnung: Widerspruch mit Rollen/)).toBeVisible();
+  expect(main().getByText('2 von 8 erfasst')).toBeVisible();
 });

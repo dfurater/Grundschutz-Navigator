@@ -465,3 +465,24 @@ it('speichert einen bewusst entfernten Zeilenumbruch als Bearbeitung', async () 
   expect(stored.details.riskFramework.roles?.responsibility?.party).toBe('TeamNord');
   view.unmount();
 });
+
+it('ersetzt den Rahmen samt sieben Slots ohne alte Belege oder Prüffrist', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const click = async (name: string) => fireEvent.click(await main().findByRole('button', { name }, WAIT));
+  await click('Risikorahmen bearbeiten');
+  fireEvent.change(main().getByLabelText('Prüfen bis (optional)'), { target: { value: '2026-11-27' } });
+  expect(main().getByRole('button', { name: 'Neue Version anlegen…' })).toBeDisabled();
+  await click('Speichern');
+  await click('Risikorahmen bearbeiten');
+  await click('Neue Version anlegen…');
+  await click('Neue Version speichern');
+  await main().findByText('Frühere Versionen 1', {}, WAIT);
+  const [old, current] = (await readStore(store => store.listScopes()))[0].items.filter(hasRiskFramework);
+  expect(old.reviewDueAt).toBe('2026-11-27');
+  expect(old.evidenceIds).toHaveLength(2);
+  expect(current).toMatchObject({ supersedes: [itemId], evidenceIds: [], conflictsWith: [] });
+  expect(current.reviewDueAt).toBeUndefined();
+  expect(current.details.riskFramework.criteria).toEqual(old.details.riskFramework.criteria);
+  expect(current.details.riskFramework.treatmentProcedure?.evidenceIds).toEqual([]);
+});

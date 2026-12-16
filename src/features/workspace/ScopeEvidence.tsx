@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
-import type { FoundationState } from '@/domain/scopeFoundations';
+import { foundationIndex, type FoundationState } from '@/domain/scopeFoundations';
 import { evidenceLabel, evidenceStateKey, itemEvidenceFindings, type EvidenceFinding, type EvidenceLabel, type ScopeEvidence } from '@/domain/scopeEvidence';
 import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { DocumentStamp, WorkspaceScope } from '@/domain/workspaceModel';
@@ -39,19 +39,24 @@ export function useEvidenceFindings(scope: WorkspaceScope, item: Pick<ScopeItem,
   return item ? itemEvidenceFindings(item.evidenceIds, scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence))) : [];
 }
 
+export function reviewDay() {
+  return new Date().toLocaleDateString('sv-SE');
+}
+
 /** Statuswort je Grundlagenkategorie: „Fehlt“ ohne Eintrag, sonst die Rangfolge über die Belege aller Einträge der Kategorie. */
-export function useFoundationLabels(scope: WorkspaceScope, states: readonly FoundationState[]): readonly ('missing' | EvidenceLabel)[] {
+export function useFoundationLabels(scope: WorkspaceScope, states: readonly FoundationState[]): readonly ('missing' | 'conflict' | EvidenceLabel)[] {
   const { evidenceStates } = useWorkspace();
   return states.map(state => {
     if (state.status === 'missing') return 'missing';
     const findings = itemEvidenceFindings(state.entries.flatMap(entry => entry.item.evidenceIds), scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence)));
-    return evidenceLabel(findings, state.status === 'open' ? 1 : 0);
+    return foundationIndex(scope.items).label(state.entries.map(row => row.item), evidenceLabel(findings, state.status === 'open' ? 1 : 0), reviewDay());
   });
 }
 
 /** Statuswort eines Eintrags mit Belegstand; „Extern referenziert“ gestrichelt, „Überholt“ im Warnton (Zielbild Ansicht 12). */
-export function EvidenceStateChip({ label }: Readonly<{ label: EvidenceLabel }>) {
+export function EvidenceStateChip({ label }: Readonly<{ label: EvidenceLabel | 'conflict' }>) {
   switch (label) {
+    case 'conflict': return <PackageChip>Widerspruch</PackageChip>;
     case 'unresolved': return <PackageChip>Nicht auflösbar</PackageChip>;
     case 'stale': return <PackageChip stale>Überholt</PackageChip>;
     case 'external': return <span className={`${MARK} border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface-base)] font-medium text-[var(--color-text-secondary)]`}>Extern referenziert</span>;
@@ -61,8 +66,9 @@ export function EvidenceStateChip({ label }: Readonly<{ label: EvidenceLabel }>)
 }
 
 /** Chip eines vorhandenen Eintrags aus Belegbefunden und fehlenden Feldern. */
-export function ItemStateChip({ findings, missing }: Readonly<{ findings: readonly EvidenceFinding[]; missing: number }>) {
-  return <EvidenceStateChip label={evidenceLabel(findings, missing)} />;
+export function ItemStateChip({ findings, missing, scope, item }: Readonly<{ scope?: WorkspaceScope; item?: ScopeItem; findings: readonly EvidenceFinding[]; missing: number }>) {
+  const label = evidenceLabel(findings, missing);
+  return <EvidenceStateChip label={scope && item ? foundationIndex(scope.items).label([item], label, reviewDay()) : label} />;
 }
 
 /** Titel und erklärter Quellenstand eines Belegs. */

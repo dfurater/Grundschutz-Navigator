@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveScopeFoundations } from '@/domain/scopeFoundations';
+import { changeConflict, deriveScopeFoundations, foundationIndex } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 
 const common = {
@@ -66,4 +66,28 @@ describe('deriveScopeFoundations', () => {
     expect(deriveScopeFoundations([role, marked], [])[4]).toMatchObject({ status: 'complete', entries: [{ missing: [] }, { missing: [] }] });
     expect(deriveScopeFoundations([{ ...role, details: { ...role.details, duties: '' } }], [])[4].entries[0].missing).toEqual(['details.duties']);
   });
+});
+
+it('zählt Paare einmal, trennt frühere Kanten und prüft Fristen nur gegen den Prüftag', () => {
+  const first = { ...external, conflictsWith: ['INTERNAL'], reviewDueAt: '2026-11-27' };
+  const second = { ...internal, conflictsWith: ['external'] };
+  const original = foundationIndex([first, second]);
+  expect(original.count).toBe(1);
+  expect(original.label([first], 'unresolved', '2026-11-28')).toBe('conflict');
+  const single = foundationIndex([first]);
+  expect(single.label([first], 'unresolved', '2026-11-28')).toBe('unresolved');
+  expect(single.label([first], 'open', '2026-11-28')).toBe('stale');
+  expect(single.label([first], 'external', '2026-11-27')).toBe('external');
+  expect(original.findings(first).overdue).toBe(false);
+  expect(original.findings(first, '2026-11-27').overdue).toBe(false);
+  expect(original.findings(first, '2026-11-28').overdue).toBe(true);
+  expect(changeConflict(internal, first, true)).toEqual({ ...first, conflictsWith: [] });
+  const next = { ...external, itemId: 'next', supersedes: ['external'] };
+  const last = { ...external, itemId: 'last', supersedes: ['next'] };
+  const updated = foundationIndex([first, second, next, last]);
+  expect(updated.count).toBe(0);
+  expect(updated.active).toEqual([second, last]);
+  expect(updated.findings(second)).toMatchObject({ conflicts: [], former: [first] });
+  expect([...updated.history(last)]).toEqual([[next, last], [first, next]]);
+  expect(first.conflictsWith).toEqual(['INTERNAL']);
 });

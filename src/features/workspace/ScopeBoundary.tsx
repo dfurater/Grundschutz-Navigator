@@ -1,3 +1,5 @@
+import { foundationIndex } from '@/domain/scopeFoundations';
+import { ConflictLink } from '@/features/workspace/ScopeFoundationsSummary';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import {
@@ -33,6 +35,7 @@ function boundaryAction(writable: boolean, present: boolean): string {
 export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope: WorkspaceScope; writable: boolean; onEdit: (trigger: HTMLButtonElement) => void }>) {
   const item = boundaryItem(scope.items);
   const state = scopeBoundaryState(item);
+  const conflicts = item ? foundationIndex(scope.items).findings(item).conflicts : [];
   const findings = useEvidenceFindings(scope, item);
   const source = scopeBoundarySourceText(item?.source);
   const responsibility = [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
@@ -42,15 +45,16 @@ export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope:
       {item?.content && <p className="whitespace-pre-line break-words text-sm text-[var(--color-text-primary)]">{item.content}</p>}
       <dl className="grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2">
         <Row term="Abgrenzung">
-          {state.kind === 'missing' ? <ScopeStatusChip kind="missing" /> : <ItemStateChip findings={findings} missing={state.kind === 'open' ? state.missing.length : 0} />}
+          {state.kind === 'missing' ? <ScopeStatusChip kind="missing" /> : <ItemStateChip scope={scope} item={item} findings={findings} missing={state.kind === 'open' ? state.missing.length : 0} />}
           {source && <span>{source}</span>}
         </Row>
         {state.kind === 'open' && <Row term="Noch offen">{state.missing.join(', ')}</Row>}
+        {conflicts.length > 0 && <Row term="Widerspruch mit">{conflicts.map(peer => <ConflictLink key={peer.itemId} scope={scope} peer={peer} short />)}</Row>}
         {item && <Row term="Belege"><div className="w-full"><EvidenceSummary findings={findings} /></div></Row>}
         <Row term="Zuständigkeit">{responsibility ? <span>{responsibility}</span> : <ScopeStatusChip kind="missing" />}</Row>
       </dl>
       {/* Bei Schreibsperre bleibt eine vorhandene Abgrenzung im schreibgeschützten Editor lesbar. */}
-      <button type="button" disabled={!writable && !item} onClick={(event) => onEdit(event.currentTarget)}
+      <button type="button" id={item && `edit-${item.itemId}`} disabled={!writable && !item} onClick={(event) => onEdit(event.currentTarget)}
         className={`flex min-h-touch items-center rounded text-sm font-semibold catalog-prose-link disabled:cursor-not-allowed disabled:opacity-60 desktop:min-h-0 ${FOCUS_RING}`}>
         {boundaryAction(writable, item !== undefined)}<span aria-hidden="true">&nbsp;→</span>
       </button>
