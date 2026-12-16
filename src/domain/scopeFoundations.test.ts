@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { changeConflict, deriveScopeFoundations, foundationIndex } from '@/domain/scopeFoundations';
+import { emptyRiskFramework } from '@/domain/riskFramework';
+import { nextFoundationVersion, changeConflict, deriveScopeFoundations, foundationIndex } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 
 const common = {
@@ -90,4 +91,16 @@ it('zählt Paare einmal, trennt frühere Kanten und prüft Fristen nur gegen den
   expect(updated.findings(second)).toMatchObject({ conflicts: [], former: [first] });
   expect([...updated.history(last)]).toEqual([[next, last], [first, next]]);
   expect(first.conflictsWith).toEqual(['INTERNAL']);
+});
+
+it('übernimmt beim Ersetzen eines Rahmens den Slotinhalt ohne dessen Belege', () => {
+  const slot = { content: 'Bewertung', evidenceIds: ['ABC'] };
+  const item = { ...common, category: 'leadership-input', itemId: 'alt', evidenceIds: ['abc'], conflictsWith: ['peer'],
+    reviewDueAt: '2026-12-01', details: { purpose: 'other', riskFramework: { ...emptyRiskFramework(), treatmentProcedure: slot } },
+  } satisfies ScopeContextItem;
+  const next = nextFoundationVersion(item, 'neu');
+  expect(next).toMatchObject({ itemId: 'neu', supersedes: ['alt'], conflictsWith: [], evidenceIds: [],
+    details: { riskFramework: { treatmentProcedure: { content: 'Bewertung', evidenceIds: [] } } } });
+  expect(next.reviewDueAt).toBeUndefined();
+  expect(slot.evidenceIds).toEqual(['ABC']);
 });
