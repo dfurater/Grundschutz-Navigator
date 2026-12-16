@@ -1154,9 +1154,12 @@ werden.
   WLAN-Einzelplatz und Gastnetze (4). Diese Linkregeln gelten für beide
   geprüften BSI-Snapshots. Die Positionsregel für `KONF.2.4.2` gilt
   ausschließlich am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
-- Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich am
-  Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` je ein fest registriertes
-  SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem BSI-Katalog. Der
+- Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich an
+  den Snapshots `685defc38c3ecbe5534bee922244c4b105c7d218` und
+  `4e3a78bb779956fb48074e3b09ed5cee4040685a` je ein fest registriertes
+  SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem BSI-Katalog. Beide
+  Snapshots tragen byte-identische Profile und Kataloge; die Paare sind daher
+  gleich, aber je Snapshot einzeln registriert. Der
   Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
   Rekonziliation ausschließlich auf das Resolver-Ergebnis an. Er
   kanonisiert und hasht die beiden Vergleichsformen getrennt. Der

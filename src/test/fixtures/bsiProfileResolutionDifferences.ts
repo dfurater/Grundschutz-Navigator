@@ -103,4 +103,18 @@ export const BSI_PROFILE_RESOLUTION_DIGESTS = [
     actualSha256: '287730abb925073683410ca28ab69bb07b9aea314a18393a63a767642dd34d03',
     expectedSha256: '006ad4135782fb01a3562ad722ba84ce03a4b89a39e14de87ab2ff3c91b8ca6b',
   },
+  {
+    snapshotCommitSha: '4e3a78bb779956fb48074e3b09ed5cee4040685a',
+    corpusKey: 'diva',
+    // Unveränderte DIVA-Profil- und Katalogbytes gegenüber 685defc; dasselbe SHA-256-Paar.
+    actualSha256: 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7',
+    expectedSha256: 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5',
+  },
+  {
+    snapshotCommitSha: '4e3a78bb779956fb48074e3b09ed5cee4040685a',
+    corpusKey: 'wlan-gastnetze',
+    // Unveränderte WLAN-Gastnetze-Profil- und Katalogbytes gegenüber 685defc; dasselbe SHA-256-Paar.
+    actualSha256: '287730abb925073683410ca28ab69bb07b9aea314a18393a63a767642dd34d03',
+    expectedSha256: '006ad4135782fb01a3562ad722ba84ce03a4b89a39e14de87ab2ff3c91b8ca6b',
+  },
 ] as const;
