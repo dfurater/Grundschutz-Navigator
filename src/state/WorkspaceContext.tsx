@@ -118,6 +118,7 @@ export interface WorkspaceContextValue {
   readonly setRequirementPackage: WorkspacePort['setRequirementPackage'];
   readonly clearRequirementPackage: WorkspacePort['clearRequirementPackage'];
   readonly listEvidenceCandidates: WorkspacePort['listEvidenceCandidates'];
+  readonly listScopeProcesses: WorkspacePort['listScopeProcesses'];
   readonly addScopeEvidence: WorkspacePort['addScopeEvidence'];
   readonly assignScopeEvidence: WorkspacePort['assignScopeEvidence'];
   readonly removeScopeEvidence: WorkspacePort['removeScopeEvidence'];
@@ -204,6 +205,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   setRequirementPackage: unavailable,
   clearRequirementPackage: unavailable,
   listEvidenceCandidates: unavailable,
+  listScopeProcesses: unavailable,
   addScopeEvidence: unavailable,
   assignScopeEvidence: unavailable,
   removeScopeEvidence: unavailable,
@@ -574,6 +576,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   }, [port, report]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
   const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
+  const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
 
   const documents = useMemo(
     () => createWorkspaceDocuments({ port, write, quiet, class1, delivery, targets: importTargets, analysisVersion }),
@@ -666,9 +669,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (!result.ok && result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT') setRevision(current => current + 1);
       return result;
     },
-    saveScopeItem: (scopeId, expected, input) => {
+    saveScopeItem: (scopeId, expected, input, expectedProcess) => {
       const changed = new Set([input.itemId, ...input.supersedes].map(id => uuidKey(id.trim())));
-      const run = write((store) => store.saveScopeItem(scopeId, expected, input)).catch(storageFailed).then(written => {
+      const run = write((store) => store.saveScopeItem(scopeId, expected, input, ...(expectedProcess ? [expectedProcess] : []))).catch(storageFailed).then(written => {
         const result = keepScope(written, expected, changed);
         if (result.ok) {
           const drafts = foundationDrafts.get(scopeId);
@@ -741,6 +744,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     setRequirementPackage: (...args) => writeMembership((store) => store.setRequirementPackage(...args)),
     clearRequirementPackage: (...args) => writeMembership((store) => store.clearRequirementPackage(...args)),
     listEvidenceCandidates: (scopeId) => quiet((store) => store.listEvidenceCandidates(scopeId)),
+    listScopeProcesses,
     // Belegwriter schreiben den Bereich fort; offene Grundlagenentwürfe auf genau diesem Stand behalten ihre Eingabe.
     // Das ist sicher, weil saveScopeItem() die gespeicherten evidenceIds übernimmt und die des Entwurfs ignoriert.
     addScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.addScopeEvidence(scopeId, expected, ...args)), expected.savedAt),
@@ -852,7 +856,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     evidencePickDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
+  }), [status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

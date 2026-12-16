@@ -1,14 +1,17 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
+import type { RiskFrameworkSlotName } from '@/domain/riskFramework';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
-import { deriveScopeFoundations, type FoundationState } from '@/domain/scopeFoundations';
-import { uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
+import { deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
+import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessReferenceText, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
+import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
 
 export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
   context: 'Kontext',
@@ -28,7 +31,7 @@ const DETAIL_LABELS: Record<string, string> = {
   party: 'Interessierte Partei', expectation: 'Erwartung', bindingDisposition: 'Vorgeschlagene Übernahme',
   objectives: 'Ziele', strategy: 'Strategie', securityOrganization: 'Sicherheitsorganisation',
   managementCommitment: 'Verpflichtung der Leitung', communication: 'Bekanntgabe',
-  role: 'Rolle', duties: 'Aufgaben', authority: 'Befugnisse', qualification: 'Qualifikation', substitution: 'Vertretung',
+  role: 'Bezeichnung der Rolle', duties: 'Aufgaben', authority: 'Befugnisse', qualification: 'Qualifikation', substitution: 'Vertretung',
   conflictHandling: 'Umgang mit Interessenkonflikten', interfaces: 'Schnittstellen',
   who: 'Wer', when: 'Wann', withWhom: 'Mit wem', channel: 'Kanal', securityProjectInvolvement: 'Einbindung in Projekte',
   ownership: 'Zuständigkeit', classification: 'Klassifizierung', versioning: 'Versionierung',
@@ -42,26 +45,81 @@ const COMMON_LABELS: Record<string, string> = {
   'source.stand': 'Version oder Datum',
   'responsibility.role': 'Rolle',
   'responsibility.party': 'Zuständige Stelle',
+  [PROCESS_CAUSES.unresolved]: 'Prozess nicht auflösbar',
+  [PROCESS_CAUSES.sharedRoot]: 'Prozess mehrdeutig: mehrere SSPs mit derselben Root-UUID',
+  [PROCESS_CAUSES.duplicateProcess]: 'Prozess mehrdeutig: Prozess-UUID in der SSP mehrfach geführt',
+  [PROCESS_CAUSES.unchecked]: 'Prozessbezug ungeprüft: Geschäftsprozesse nicht gelesen',
 };
 
+/** Slotüberschriften nach BSI-Standard 300-1 Anhang 3 Nr. 1–8 und 10. */
+export const RISK_FRAMEWORK_SLOT_LABELS: Readonly<Record<RiskFrameworkSlotName, string>> = {
+  identificationAssessmentProcedure: 'Verfahren zur Risikoidentifikation und -bewertung',
+  treatmentProcedure: 'Verfahren zur Risikobehandlung',
+  roles: 'Rollen und Risikoeigentum',
+  criteria: 'Risikokriterien',
+  appetite: 'Risikoappetit',
+  acceptanceCriteria: 'Akzeptanzkriterien',
+  identificationBasis: 'Methodische Grundlage der Identifikation',
+};
+
+export const SLOT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  content: 'Inhalt', 'source.label': 'Quelle', 'source.stand': 'Version oder Datum', 'responsibility.role': 'Rolle',
+  'responsibility.party': 'Zuständige Stelle', anchoring: 'Verankerung', evidenceIds: 'Verfahrensbeleg', referencePeriod: 'Bezugszeitraum',
+};
+
+/** Anzeige einer fehlenden Rahmenangabe `riskFramework.<slot>[.<feld>]` als „Slot: Feld“. */
+function riskFrameworkFieldLabel(path: string): string | undefined {
+  const match = /^riskFramework\.([A-Za-z]+)(?:\.(.+))?$/.exec(path);
+  if (!match || !Object.hasOwn(RISK_FRAMEWORK_SLOT_LABELS, match[1])) return undefined;
+  const slot = RISK_FRAMEWORK_SLOT_LABELS[match[1] as RiskFrameworkSlotName];
+  return match[2] ? `${slot}: ${SLOT_FIELD_LABELS[match[2]] ?? match[2]}` : `${slot}: nicht erfasst`;
+}
+
 export function foundationFieldLabel(path: string): string {
-  return COMMON_LABELS[path] ?? DETAIL_LABELS[path.replace(/^details\./, '')] ?? path;
+  return COMMON_LABELS[path] ?? riskFrameworkFieldLabel(path) ?? DETAIL_LABELS[path.replace(/^details\./, '')] ?? path;
 }
 
 const OPTIONS: Readonly<Record<string, string>> = {
   internal: 'Intern', external: 'Extern', legal: 'Gesetzlich', regulatory: 'Regulatorisch', contractual: 'Vertraglich',
 };
 
+/** Anlässe einer Leitungsvorgabe nach BSI-Standard 300-1 § 2.10; `other` ist ein weiterer benannter ISMS-Gegenstand. */
+const PURPOSES: Readonly<Record<string, string>> = {
+  scope: 'Anwendungsbereich', 'process-protection': 'Schutzbedarf eines Geschäftsprozesses', 'process-order': 'Reihenfolge der Prozesse',
+  resources: 'Ressourcen', policy: 'Leitlinie', other: 'Weiterer ISMS-Gegenstand',
+};
+
 export function foundationOptionLabel(key: string, value: string): string {
+  if (key === 'purpose') return Object.hasOwn(PURPOSES, value) ? PURPOSES[value] : value;
   if (key !== 'side' && key !== 'kind') return value;
   if (key === 'kind' && value === 'internal') return 'Internes Regelwerk';
   return Object.hasOwn(OPTIONS, value) ? OPTIONS[value] : value;
 }
 
-export function FoundationEntry({ scope, item, missing }: Readonly<{ scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[] }>) {
+/** Anzeige eines Prozessbezugs: Prozess, SSP und Verbund, sonst die Ursache; der gespeicherte Bezug bleibt in jedem Fall erhalten. */
+export function processReferenceText(process: ScopeItemProcess, ssps: readonly ScopeProcessSsp[] | null): string {
+  // `null` heißt laufendes oder gescheitertes Lesen; die Anzeige gilt für beide.
+  if (ssps === null) return 'Ungeprüft · Bezug bleibt gespeichert';
+  const resolution = resolveScopeProcess(process, ssps);
+  if (resolution.kind === 'missing') return 'Nicht auflösbar · Bezug bleibt gespeichert';
+  if (resolution.kind === 'ambiguous') return 'Mehrdeutig · Bezug bleibt gespeichert';
+  // Ein aufgelöster Bezug ist immer wählbar; Text und Merkmal kommen aus derselben Option wie in der Auswahl.
+  const key = processKey({ verbundId: resolution.ssp.verbundId, sspLocalId: resolution.ssp.localId, processUuid: resolution.process.uuid });
+  const option = scopeProcessOption(ssps, key);
+  return option ? scopeProcessReferenceText(option) : scopeProcessReferenceText({ key, process, ssp: resolution.ssp, entry: resolution.process });
+}
+
+export function FoundationEntry({ scope, item, missing, ssps }: Readonly<{
+  scope: WorkspaceScope; item: ScopeContextItem; missing: readonly string[]; ssps: readonly ScopeProcessSsp[] | null;
+}>) {
   const findings = useEvidenceFindings(scope, item);
-  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
-    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), foundationOptionLabel(key, value)]);
+  const designated = isInstitutionManagement(item);
+  // Die Kennzeichnung steht als Text hinter dem Rollennamen, nicht als eigene Zeile.
+  const fields = Object.entries(item.details).filter((entry): entry is [string, string] => entry[0] !== 'designation' && typeof entry[1] === 'string' && entry[1] !== '')
+    .map(([key, value]) => [foundationFieldLabel(`details.${key}`), key === 'role' && designated ? `${value} (Institutionsleitung)` : foundationOptionLabel(key, value)]);
+  if (designated && !fields.some(([label]) => label === foundationFieldLabel('details.role'))) fields.unshift([foundationFieldLabel('details.role'), '(Institutionsleitung)']);
+  const leadership = item.category === 'leadership-input';
+  if (leadership && item.details.process) fields.push([foundationFieldLabel('details.process'), processReferenceText(item.details.process, ssps)]);
   const source = scopeBoundarySourceText(item.source);
   const responsibility = [item.responsibility?.role, item.responsibility?.party].filter(Boolean).join(' · ');
   if (source) fields.push(['Quelle und Stand', source]);
@@ -76,6 +134,7 @@ export function FoundationEntry({ scope, item, missing }: Readonly<{ scope: Work
       </div>)}
     </dl>}
     {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
+    {leadership && <p className="text-[var(--color-text-secondary)]">{hasRiskFramework(item) ? 'Rahmenautorisierung' : 'Leitungsentscheidung'}: nicht nachgewiesen</p>}
     <EvidenceSummary findings={findings} />
   </div>;
 }
@@ -159,7 +218,8 @@ export function ScopeFoundationsLink({ scopeId, verbundId }: Readonly<{ scopeId:
 }
 
 export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope }>) {
-  const states = deriveScopeFoundations(scope.items);
+  const ssps = useScopeProcesses(scope);
+  const states = deriveScopeFoundations(scope.items, ssps);
   return <section aria-labelledby="scope-grundlagen" className={`${FOUNDATION_PANEL} space-y-3`}>
     <FoundationSectionHead id="scope-grundlagen" title="Gemeinsame Grundlagen" scope={scope} states={states} />
     <dl className="grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2">

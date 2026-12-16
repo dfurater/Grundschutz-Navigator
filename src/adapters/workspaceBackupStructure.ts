@@ -6,13 +6,13 @@ import { CONTENT_HASH_ALGORITHM, CONTENT_HASH_VERSION } from '@/domain/reviewTra
 import { bindsEnvelopeSource, withinSourceLimits } from '@/adapters/workspaceDraftSource';
 import { SCOPE_BOUNDARY_DETAILS } from '@/domain/scopeBoundary';
 import { scopeEvidenceConsistent, validScopeEvidence } from '@/domain/scopeEvidence';
-import { isNormalizedText as normalized, scopeItemsConsistent, uuidSet, validItemResponsibility, validItemSource, validScopeItem, type ScopeItem } from '@/domain/scopeItems';
+import { hasRiskFramework, isNormalizedText as normalized, scopeItemsConsistent, uuidSet, validItemResponsibility, validItemSource, validScopeItem, type ScopeItem } from '@/domain/scopeItems';
 import {
   REQUIREMENT_PACKAGE_ROOTS, STORAGE_SCHEMA_VERSION, isVerbundName,
   type DocumentSnapshot, type WorkspaceBackup, type WorkspaceBackupFile, type WorkspaceScope, type WorkspaceVerbund, type WorkspaceVerbundBackup,
 } from '@/domain/workspaceModel';
 
-type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -88,12 +88,15 @@ function validScopeBoundary(value: unknown): boolean {
     && uuidSet(value.evidenceIds) && emptyList(value.conflictsWith) && emptyList(value.supersedes);
 }
 
-/** Bis Schemaversion 5 ist `items` leer, in 6 höchstens die Abgrenzung; ab 7 kommen die Kontexteinträge samt Querregeln hinzu, ab 9 Belegzuordnungen. */
+/** Bis Schemaversion 5 ist `items` leer, in 6 höchstens die Abgrenzung; ab 7 kommen die Kontexteinträge samt Querregeln hinzu, ab 9 Belegzuordnungen, ab 10 die Kennzeichnung `roles.designation`, ab 11 der Risikorahmen `details.riskFramework`. */
 function validScopeItems(items: unknown, version: StorageVersion): boolean {
   if (!Array.isArray(items)) return false;
   if (version < 9 && !items.every(item => record(item) && emptyList(item.evidenceIds))) return false;
+  if (version < 10 && items.some(item => record(item) && record(item.details) && Object.hasOwn(item.details, 'designation'))) return false;
   if (version < 7) return items.length <= (version === 6 ? 1 : 0) && items.every(validScopeBoundary);
-  return items.every(item => validScopeBoundary(item) || validScopeItem(item)) && scopeItemsConsistent(items as ScopeItem[]);
+  // Der Risikorahmen `details.riskFramework` besteht ab Schemaversion 11.
+  return items.every(item => validScopeBoundary(item) || (validScopeItem(item) && (version >= 11 || !hasRiskFramework(item))))
+    && scopeItemsConsistent(items as ScopeItem[]);
 }
 
 /** Belegindex ab Schemaversion 9; Ziele dürfen fehlen (Teilbackup, gelöschtes Dokument), Originalbytes trägt er nie. */
@@ -402,13 +405,13 @@ export function validVerbundBackupStructure(value: unknown): value is WorkspaceV
 export function adoptWorkspaceBackup(value: unknown): WorkspaceBackupFile | null {
   if (validWorkspaceBackupStructure(value)) return value;
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8) && validBackupStructure(value, 'gspp-workspace', version)
+  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10) && validBackupStructure(value, 'gspp-workspace', version)
     ? value as WorkspaceBackupFile : null;
 }
 
 export function adoptVerbundBackup(value: unknown): WorkspaceVerbundBackup | null {
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8) && validBackupStructure(value, 'gspp-workspace-verbund', version))
+  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10) && validBackupStructure(value, 'gspp-workspace-verbund', version))
     ? value as WorkspaceVerbundBackup : null;
 }
 

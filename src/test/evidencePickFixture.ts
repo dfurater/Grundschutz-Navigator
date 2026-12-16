@@ -11,9 +11,9 @@ export const BOUNDARY = {
 };
 
 /** Ansicht „Beleg zuordnen“ ohne die verborgene Editoransicht. */
-export async function openPick(trigger: string) {
+export async function openPick(trigger: string, title = 'Beleg zuordnen') {
   fireEvent.click(main().getByRole('button', { name: trigger }));
-  const heading = await main().findByRole('heading', { level: 1, name: 'Beleg zuordnen' });
+  const heading = await main().findByRole('heading', { level: 1, name: title });
   await waitFor(() => expect(heading).toHaveFocus());
   return within(heading.parentElement!);
 }

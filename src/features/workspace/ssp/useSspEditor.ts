@@ -4,6 +4,7 @@ import { isJsonObject, readArray, readString } from '@/domain/jsonGuards';
 import { SSP_ADAPTER_DIAGNOSTIC_CODES } from '@/adapters/oscalSspReaders';
 import { addSspItem, readSspValue, setBaselineTitle, setSspValue, sspBaselineBindable, SspPatchError, SSP_IMPORT_PROFILE_POINTER } from '@/domain/sspAuthoring';
 import { catalogPinsForSave } from '@/domain/workspaceCatalogPin';
+import { patchImplementedRequirement } from '@/domain/sspImplementedRequirements';
 import { commitSspSave, mergeProcessDecision, sameSspContent, sspReadinessBlocker, sspSaveBlocker } from '@/domain/sspSave';
 import type { BindingTarget, LocalId, WorkspaceBinding, WorkspaceEnvelope } from '@/domain/workspaceModel';
 import { downloadBlob } from '@/adapters/browserDownload';
@@ -42,6 +43,8 @@ export interface SspEditor {
   readonly baselineBindable: boolean;
   /** Wendet einen Patch an; ein abgewiesener Patch ändert nichts und meldet seinen Grund. */
   readonly apply: (patch: (source: unknown) => unknown) => boolean;
+  /** Wendet eine Änderung auf genau das `implemented-requirement` mit dieser `uuid` an; Änderungen außerhalb davon weist der Schreibpfad ab. */
+  readonly applyRequirement: (requirementUuid: string, edit: (source: unknown, requirementPath: SspPath) => unknown) => boolean;
   readonly chooseBaseline: (target: BindingTarget, title: string) => void;
   readonly save: () => Promise<void>;
   /** Bindet ein SSP ohne Katalogpaar bestätigt an den ausgelieferten, verifizierten Stand. */
@@ -137,6 +140,9 @@ export function useSspEditor(localId: LocalId, beginAdoption?: () => AdoptionRou
     change(() => next);
     return true;
   }, [categories, change, latest, setMessage]);
+
+  const applyRequirement = useCallback((requirementUuid: string, edit: (source: unknown, requirementPath: SspPath) => unknown) =>
+    apply(source => patchImplementedRequirement(source, requirementUuid, edit)), [apply]);
 
   const chooseBaseline = useCallback((target: BindingTarget, title: string) => {
     change((source) => setBaselineTitle(source, title));
@@ -298,6 +304,6 @@ export function useSspEditor(localId: LocalId, beginAdoption?: () => AdoptionRou
   return {
     localId, categories, targetFailure, checkTargetRemoval, exportPreserved, hasPendingTargetForms: hasPendingForms, setTargetFormPending,
     status: core.status, envelope: core.envelope, working, dirty, saveState: core.saveState, busy: core.busy, message: core.message,
-    baseline, baselineBindable, apply, chooseBaseline, save, bindCatalogStand, exportDocument, remove, adopt, decideProcess, addDecisionParty, unadoptedDecision,
+    baseline, baselineBindable, apply, applyRequirement, chooseBaseline, save, bindCatalogStand, exportDocument, remove, adopt, decideProcess, addDecisionParty, unadoptedDecision,
   };
 }

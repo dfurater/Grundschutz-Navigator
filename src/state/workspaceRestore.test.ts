@@ -1,3 +1,4 @@
+import { evidencePickDraftKey, evidencePickDraftTarget } from '@/domain/scopeEvidence';
 import { expect, it, vi } from 'vitest';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import { NEW_SCOPE_DRAFT, collectRestoreInputs, discardReplacedInputs, saveNamedInput, scopeDraftKey, scopedVerbundDraftKey, type RestorePreview } from '@/state/workspaceRestore';
@@ -159,6 +160,24 @@ it('benennt Belegauswahlen verschiedener Einträge einer Kategorie mit ihrer Pos
     evidencePickDrafts: new Map([[scope.scopeId, new Map([['a', draft], ['b', draft]])]]),
   });
   expect(inputs).toMatchObject([{ category: 'compliance', position: 1 }, { category: 'compliance', position: 2 }]);
+});
+
+it('führt Entwürfe zum Hinzufügen und zur Neuzuordnung desselben Eintrags getrennt', () => {
+  const item = { itemId: 'a', category: 'document-control', details: {}, evidenceIds: [], conflictsWith: [], supersedes: [] };
+  const scope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', evidence: [], items: [item],
+  } as unknown as WorkspaceScope;
+  const draft = { choice: { kind: 'external' as const, expected: { savedAt: scope.savedAt } }, title: '', version: '', issuedAt: '', locator: '' };
+  const inputs = collectRestoreInputs({
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope], scope: { kind: 'workspace', documents: [] },
+    evidencePickDrafts: new Map([[scope.scopeId, new Map([[evidencePickDraftKey('a', false), draft], [evidencePickDraftKey('a', true), draft]])]]),
+  });
+  expect(inputs).toEqual([
+    { kind: 'evidence', scope: { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' }, itemId: 'a', category: 'document-control', position: 1, draft },
+    { kind: 'evidence', scope: { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' }, itemId: 'a#ersetzen', replacing: true, category: 'document-control', position: 1, draft },
+  ]);
+  expect(evidencePickDraftTarget('a#ersetzen')).toEqual({ itemId: 'a', replacing: true });
+  expect(evidencePickDraftTarget('a')).toEqual({ itemId: 'a', replacing: false });
 });
 
 it('zählt ersetzte Einträge bei der Position nicht mit, wie die Grundlagenliste', () => {
