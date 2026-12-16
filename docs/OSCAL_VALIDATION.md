@@ -1156,11 +1156,12 @@ werden.
   ausschließlich am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
 - Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich je
   ein fest registriertes SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem
-  BSI-Katalog. Ein Paar ist an den Katalog und an beide Vergleichshashes
-  gebunden, nicht an den BSI-Snapshot. Die Hashes leiten sich aus den Profil-,
-  Quell- und Katalogbytes und dem Resolver ab. Ein neuer Snapshot ohne Änderung
-  dieser Bytes besteht deshalb ohne neue Registrierung; jede inhaltliche
-  Änderung auf einer Seite lässt den Vergleich fehlschlagen. Beide Paare wurden
+  BSI-Katalog. Ein Paar ist an den Katalog, an beide Vergleichshashes und an
+  die SHA-256-Werte aller Eingabedokumente gebunden (steuerndes Profil,
+  aufgelöste Quellkataloge, veröffentlichter Katalog), nicht an den
+  BSI-Snapshot. Ein neuer Snapshot ohne Änderung dieser Bytes besteht deshalb
+  ohne neue Registrierung; jede Byteänderung an einem Eingabedokument oder am
+  Resolver-Ergebnis lässt den Vergleich fehlschlagen. Beide Paare wurden
   erstmals am Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` beobachtet. Der
   Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
   Rekonziliation ausschließlich auf das Resolver-Ergebnis an. Er

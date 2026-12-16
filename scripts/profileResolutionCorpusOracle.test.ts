@@ -10,29 +10,38 @@ import { BSI_PROFILE_RESOLUTION_DIGESTS } from '../src/test/fixtures/bsiProfileR
 const PREVIOUS_SNAPSHOT = 'dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35';
 
 describe('Profile-Resolution-Korpusorakel', () => {
-  it('akzeptiert nur das registrierte Vergleichshashpaar des jeweiligen Katalogs', () => {
-    const pairs = [
-      ['diva', 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7', 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5'],
-      ['wlan-gastnetze', '287730abb925073683410ca28ab69bb07b9aea314a18393a63a767642dd34d03', '006ad4135782fb01a3562ad722ba84ce03a4b89a39e14de87ab2ff3c91b8ca6b'],
-    ] as const;
+  it('akzeptiert nur das registrierte Vergleichshashpaar aus denselben Eingabedokumenten', () => {
+    for (const entry of BSI_PROFILE_RESOLUTION_DIGESTS) {
+      const { corpusKey, actualSha256: actual, expectedSha256: expected, inputSha256: inputs } = entry;
+      const [firstKey] = Object.keys(inputs);
 
-    for (const [corpusKey, actual, expected] of pairs) {
-      expect(compareBsiCorpusDigests(corpusKey, actual, expected)).toBe('registered');
-      expect(compareBsiCorpusDigests(corpusKey, '0'.repeat(64), expected)).toBe('different');
-      expect(compareBsiCorpusDigests(corpusKey, actual, '0'.repeat(64))).toBe('different');
-      expect(compareBsiCorpusDigests(corpusKey, expected, actual)).toBe('different');
-      expect(compareBsiCorpusDigests(corpusKey, expected, expected)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs })).toBe('registered');
+      expect(compareBsiCorpusDigests(corpusKey, '0'.repeat(64), expected, inputs)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, actual, '0'.repeat(64), inputs)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, expected, actual, inputs)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, expected, expected, inputs)).toBe('different');
+      // Geänderte, fehlende oder zusätzliche Eingabedokumente verwerfen die Ausnahme.
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs, [firstKey!]: '0'.repeat(64) })).toBe('different');
+      const withoutFirst = Object.fromEntries(Object.entries(inputs).filter(([key]) => key !== firstKey));
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, withoutFirst)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs, 'zusatz-quelle': '0'.repeat(64) })).toBe('different');
     }
-    const [[divaKey, divaActual, divaExpected], [, wlanActual, wlanExpected]] = pairs;
-    expect(compareBsiCorpusDigests('wlan-gastnetze', divaActual, divaExpected)).toBe('different');
-    expect(compareBsiCorpusDigests(divaKey, wlanActual, wlanExpected)).toBe('different');
-    expect(compareBsiCorpusDigests('gspp', divaActual, divaExpected)).toBe('different');
-    expect(compareBsiCorpusDigests('gspp', divaExpected, divaExpected)).toBe('equal');
+
+    const [diva, wlan] = BSI_PROFILE_RESOLUTION_DIGESTS;
+    expect(compareBsiCorpusDigests('wlan-gastnetze', diva.actualSha256, diva.expectedSha256, wlan.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('diva', wlan.actualSha256, wlan.expectedSha256, diva.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('diva', diva.actualSha256, diva.expectedSha256, wlan.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('gspp', diva.actualSha256, diva.expectedSha256, diva.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('gspp', diva.expectedSha256, diva.expectedSha256, {})).toBe('equal');
   });
 
-  it('führt je Katalog höchstens ein Vergleichshashpaar', () => {
+  it('führt je Katalog höchstens ein Vergleichshashpaar mit Eingabebindung', () => {
     const keys = BSI_PROFILE_RESOLUTION_DIGESTS.map((entry) => entry.corpusKey);
     expect(new Set(keys).size).toBe(keys.length);
+    for (const entry of BSI_PROFILE_RESOLUTION_DIGESTS) {
+      expect(Object.keys(entry.inputSha256).length).toBeGreaterThan(1);
+      for (const sha256 of Object.values(entry.inputSha256)) expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it('normalisiert nur die dokumentierten NIST-Whitespace-Mitglieder', () => {

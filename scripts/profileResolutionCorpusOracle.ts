@@ -407,18 +407,35 @@ export function reconcileBsiKnownDifferences(
   return reconcileBsiDifferences(differences, strippedActual);
 }
 
-/** Registrierte Differenzen müssen auf beiden Seiten exakt wiederkehren. */
+function sameInputs(
+  registered: Readonly<Record<string, string>>,
+  actual: Readonly<Record<string, string>>,
+): boolean {
+  const registeredKeys = Object.keys(registered).sort(compareStringsByCodeUnit);
+  const actualKeys = Object.keys(actual).sort(compareStringsByCodeUnit);
+  return registeredKeys.length === actualKeys.length
+    && registeredKeys.every((key, index) => key === actualKeys[index] && registered[key] === actual[key]);
+}
+
+/**
+ * Registrierte Differenzen müssen auf beiden Seiten exakt wiederkehren, und
+ * zwar aus denselben Eingabedokumenten (Artefaktschlüssel → SHA-256 der Bytes).
+ * Der BSI-Snapshot spielt dabei keine Rolle.
+ */
 export function compareBsiCorpusDigests(
   corpusKey: string,
   actualSha256: string,
   expectedSha256: string,
+  inputSha256: Readonly<Record<string, string>>,
 ): 'equal' | 'registered' | 'different' {
   const registered = BSI_PROFILE_RESOLUTION_DIGESTS.find((entry) => entry.corpusKey === corpusKey);
   if (registered === undefined) {
     return actualSha256 === expectedSha256 ? 'equal' : 'different';
   }
 
-  return actualSha256 === registered.actualSha256 && expectedSha256 === registered.expectedSha256
+  return actualSha256 === registered.actualSha256
+    && expectedSha256 === registered.expectedSha256
+    && sameInputs(registered.inputSha256, inputSha256)
     ? 'registered'
     : 'different';
 }
