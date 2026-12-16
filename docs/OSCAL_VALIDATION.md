@@ -1206,10 +1206,17 @@ werden.
   WLAN-Einzelplatz und Gastnetze (4). Diese Linkregeln gelten für beide
   geprüften BSI-Snapshots. Die Positionsregel für `KONF.2.4.2` gilt
   ausschließlich am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
-- Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich am
-  Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` je ein fest registriertes
-  SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem BSI-Katalog. Der
-  Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
+- Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich je
+  ein fest registriertes SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem
+  BSI-Katalog. Ein Paar ist an den Katalog, an beide Vergleichshashes und an
+  die SHA-256-Werte aller Eingabedokumente gebunden (steuerndes Profil,
+  aufgelöste Quellkataloge, veröffentlichter Katalog), nicht an den
+  BSI-Snapshot. Ein neuer Snapshot ohne Änderung dieser Bytes besteht deshalb
+  ohne neue Registrierung. Jede Byteänderung an einem Eingabedokument lässt den
+  Vergleich fehlschlagen, ebenso jede Änderung am Resolver-Ergebnis außerhalb
+  der volatilen Felder, die der Test vor dem Hashen entfernt. Das Feld
+  `firstObservedSnapshot` dokumentiert die Herkunft eines Paars und wird beim
+  Vergleich nicht ausgewertet. Der Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
   Rekonziliation ausschließlich auf das Resolver-Ergebnis an. Er
   kanonisiert und hasht die beiden Vergleichsformen getrennt. Der
   veröffentlichte DIVA-Katalog enthält zusätzliche oder geänderte Labels und

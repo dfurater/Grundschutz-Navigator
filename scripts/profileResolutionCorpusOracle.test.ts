@@ -5,22 +5,43 @@ import {
   reconcileBsiDifferences,
   reconcileBsiKnownDifferences,
 } from './profileResolutionCorpusOracle';
+import { BSI_PROFILE_RESOLUTION_DIGESTS } from '../src/test/fixtures/bsiProfileResolutionDifferences';
 
 const PREVIOUS_SNAPSHOT = 'dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35';
 
 describe('Profile-Resolution-Korpusorakel', () => {
-  it('akzeptiert nur die registrierten Vergleichshashes am zugehörigen Snapshot', () => {
-    const snapshot = '685defc38c3ecbe5534bee922244c4b105c7d218';
-    const actual = 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7';
-    const expected = 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5';
+  it('akzeptiert nur das registrierte Vergleichshashpaar aus denselben Eingabedokumenten', () => {
+    for (const entry of BSI_PROFILE_RESOLUTION_DIGESTS) {
+      const { corpusKey, actualSha256: actual, expectedSha256: expected, inputSha256: inputs } = entry;
+      const [firstKey] = Object.keys(inputs);
 
-    expect(compareBsiCorpusDigests(snapshot, 'diva', actual, expected)).toBe('registered');
-    expect(compareBsiCorpusDigests(snapshot, 'diva', '0'.repeat(64), expected)).toBe('different');
-    expect(compareBsiCorpusDigests(snapshot, 'diva', actual, '0'.repeat(64))).toBe('different');
-    expect(compareBsiCorpusDigests(snapshot, 'diva', expected, expected)).toBe('different');
-    expect(compareBsiCorpusDigests(snapshot, 'gspp', actual, expected)).toBe('different');
-    expect(compareBsiCorpusDigests('0'.repeat(40), 'diva', actual, expected)).toBe('different');
-    expect(compareBsiCorpusDigests('0'.repeat(40), 'diva', expected, expected)).toBe('equal');
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs })).toBe('registered');
+      expect(compareBsiCorpusDigests(corpusKey, '0'.repeat(64), expected, inputs)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, actual, '0'.repeat(64), inputs)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, expected, actual, inputs)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, expected, expected, inputs)).toBe('different');
+      // Geänderte, fehlende oder zusätzliche Eingabedokumente verwerfen die Ausnahme.
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs, [firstKey!]: '0'.repeat(64) })).toBe('different');
+      const withoutFirst = Object.fromEntries(Object.entries(inputs).filter(([key]) => key !== firstKey));
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, withoutFirst)).toBe('different');
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs, 'zusatz-quelle': '0'.repeat(64) })).toBe('different');
+    }
+
+    const [diva, wlan] = BSI_PROFILE_RESOLUTION_DIGESTS;
+    expect(compareBsiCorpusDigests('wlan-gastnetze', diva.actualSha256, diva.expectedSha256, wlan.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('diva', wlan.actualSha256, wlan.expectedSha256, diva.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('diva', diva.actualSha256, diva.expectedSha256, wlan.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('gspp', diva.actualSha256, diva.expectedSha256, diva.inputSha256)).toBe('different');
+    expect(compareBsiCorpusDigests('gspp', diva.expectedSha256, diva.expectedSha256, {})).toBe('equal');
+  });
+
+  it('führt je Katalog höchstens ein Vergleichshashpaar mit Eingabebindung', () => {
+    const keys = BSI_PROFILE_RESOLUTION_DIGESTS.map((entry) => entry.corpusKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const entry of BSI_PROFILE_RESOLUTION_DIGESTS) {
+      expect(Object.keys(entry.inputSha256).length).toBeGreaterThan(1);
+      for (const sha256 of Object.values(entry.inputSha256)) expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it('normalisiert nur die dokumentierten NIST-Whitespace-Mitglieder', () => {

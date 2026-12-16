@@ -78,6 +78,7 @@ function requireCorpus(): void {
 let documentsByArtifactKey: Map<string, unknown>;
 let artifactsByPath: Map<string, { document: unknown; manifestFile: { artifactKey: string; path: string; gitBlobSha: string; contentSha256: string } }>;
 let corpusSnapshotSha: string;
+let sha256ByArtifactKey: Map<string, string>;
 
 /** Die ausgelieferten Kataloge mit BSI-Profil; ihre Lineages bestimmen den Korpus. */
 const PROFILED_CATALOGS = SUPPORTED_CATALOGS.filter((entry) => entry.profileUpstreamPath !== undefined);
@@ -108,12 +109,14 @@ beforeAll(() => {
 
   documentsByArtifactKey = new Map();
   artifactsByPath = new Map();
+  sha256ByArtifactKey = new Map();
   for (const file of manifest.files) {
     const bytes = readFileSync(join(CORPUS_DIRECTORY, `${file.artifactKey}.json`));
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     expect(sha256, `Hashabweichung bei ${file.artifactKey}`).toBe(file.sha256);
     const document = JSON.parse(bytes.toString('utf8'));
     documentsByArtifactKey.set(file.artifactKey, document);
+    sha256ByArtifactKey.set(file.artifactKey, file.sha256);
     artifactsByPath.set(file.path, {
       document,
       manifestFile: { artifactKey: file.artifactKey, path: file.path, gitBlobSha: file.gitBlobSha, contentSha256: file.sha256 },
@@ -155,6 +158,7 @@ describe('verpflichtende Auflösung aller ausgelieferten BSI-Profile', () => {
         ],
       ]);
 
+      let resolutionOrder: readonly string[] = [];
       const buildOutcome = () => {
         const plan = buildProfileResolutionPlan({
           topProfileArtifactKey: lineage.profileArtifactKey,
@@ -162,6 +166,7 @@ describe('verpflichtende Auflösung aller ausgelieferten BSI-Profile', () => {
           edgesByArtifactKey,
         });
         if (!plan.ok) throw new Error(`Plan scheiterte: ${plan.diagnostic.code}`);
+        resolutionOrder = plan.order;
 
         const profileViews = new Map(
           plan.order
@@ -249,16 +254,26 @@ describe('verpflichtende Auflösung aller ausgelieferten BSI-Profile', () => {
       const actualCanonical = canonicalJson(cleaned);
       const strippedExpected = stripVolatileFields(expectedCatalog);
       const expectedCanonical = canonicalJson(strippedExpected);
+      // Eingabebindung: alle Dokumente der Auflösung und der veröffentlichte Katalog.
+      const inputSha256 = Object.fromEntries(
+        [...new Set([...resolutionOrder, entry.artifactKey])]
+          .sort()
+          .map((key) => [key, sha256ByArtifactKey.get(key) ?? 'fehlt']),
+      );
       const comparison = compareBsiCorpusDigests(
-        corpusSnapshotSha,
         lineage.catalogKey,
         sha256Hex(actualCanonical),
         sha256Hex(expectedCanonical),
+        inputSha256,
       );
       if (comparison === 'registered') {
-        console.error(`Korpus ${lineage.catalogKey}: registriertes SHA-256-Paar für ${corpusSnapshotSha} bestätigt`);
+        console.error(`Korpus ${lineage.catalogKey}: registriertes SHA-256-Paar bei Snapshot ${corpusSnapshotSha} bestätigt`);
       }
       if (comparison === 'different') {
+        console.error(
+          `Korpus ${lineage.catalogKey}: Vergleichshashes ${sha256Hex(actualCanonical)} / ${sha256Hex(expectedCanonical)}, ` +
+            `Eingaben ${JSON.stringify(inputSha256)}`,
+        );
         if (actualCanonical === expectedCanonical) {
           throw new Error(`Registrierte BSI-Differenz fehlt für ${lineage.catalogKey} bei ${corpusSnapshotSha}`);
         }
