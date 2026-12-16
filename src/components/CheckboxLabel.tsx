@@ -31,6 +31,9 @@ export interface CheckboxLabelProps {
    * Haken.
    */
   readonly indeterminate?: boolean;
+  /** Feldname und Wert, unter denen ein gesetzter Haken in `FormData` des umgebenden Formulars erscheint. */
+  readonly name?: string;
+  readonly value?: string;
 }
 
 /** Rahmen, Radius und Fokusring der Box — in jedem Zustand gleich. */
@@ -52,6 +55,8 @@ export function CheckboxLabel({
   title,
   ariaLabel,
   indeterminate = false,
+  name,
+  value,
 }: CheckboxLabelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -74,6 +79,8 @@ export function CheckboxLabel({
           type="checkbox"
           className="peer sr-only"
           aria-label={ariaLabel}
+          name={name}
+          value={value}
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
         />

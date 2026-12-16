@@ -11,6 +11,14 @@ const entry = (category: ScopeContextItem['category'], overrides: Record<string,
   itemId: crypto.randomUUID(), category, details: {}, evidenceIds: [], conflictsWith: [], supersedes: [], ...overrides,
 }) as ScopeContextItem;
 
+type Store = Awaited<ReturnType<typeof open>>;
+/** Vergleichswerte eines Prozessbezugs: gespeicherter Stand der SSP und ihres Verbunds, ohne Rücksicht auf die Schreibweise des Schlüssels. */
+async function stamps(store: Store, sspLocalId: string) {
+  const ssp = value(await store.listDocuments()).find(row => row.localId.toLowerCase() === sspLocalId.toLowerCase());
+  const verbund = value(await store.listVerbuende()).find(row => row.verbundId === ssp?.verbundId);
+  return { savedAt: ssp?.savedAt ?? '', verbundSavedAt: verbund?.savedAt ?? '' };
+}
+
 /** Alle Stores außer den Scopezeilen und dem Stempel von workspaceMeta. */
 function untouched(backup: string): string {
   const parsed = JSON.parse(backup);
@@ -95,6 +103,23 @@ it('weist Konflikt, unbekannten Bereich, ungültige Einträge und Quota-Fehler o
   expect(consoleSpies.flatMap(spy => spy.mock.calls)).toEqual([]);
   // Im Node-Lauf ohne DOM entfällt die Prüfung von Titel und URL.
   if (typeof globalThis.document !== 'undefined') expect(`${globalThis.document.title} ${globalThis.location.href}`).not.toContain(SECRET);
+});
+
+it('speichert die Kennzeichnung als Institutionsleitung an mehreren Rollen und weist fremde Werte ohne Änderung ab', async () => {
+  const { store, scope } = await seeded();
+  const lead = entry('roles', { details: { role: 'Behördenleitung', designation: 'institution-management' } });
+  const deputy = entry('roles', { details: { role: 'Ständige Vertretung', designation: 'institution-management' } });
+  const first = value(await store.saveScopeItem(scope.scopeId, scope.savedAt, lead));
+  const both = value(await store.saveScopeItem(scope.scopeId, first.savedAt, deputy));
+  expect(both.items).toEqual([lead, deputy]);
+  const before = value(await store.exportBackup());
+  for (const details of [{ role: 'ISB', designation: 'institution' }, { role: 'ISB', designation: 'institution-management', extra: 'x' }]) {
+    expect(await store.saveScopeItem(scope.scopeId, both.savedAt, entry('roles', { details }))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  }
+  expect(value(await store.exportBackup())).toBe(before);
+  store.close();
+  const reopened = await open();
+  expect(value(await reopened.listScopes())[0].items).toEqual([lead, deputy]);
 });
 
 it('ersetzt Singleton-Einträge über supersedes und lehnt fehlerhafte Verweise ab', async () => {
@@ -182,11 +207,11 @@ it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im ei
     { verbundId: verbund.verbundId, sspLocalId: catalog.localId, processUuid },
     { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: crypto.randomUUID() },
     { verbundId: crypto.randomUUID(), sspLocalId: ssp.localId, processUuid },
-  ]) expect(await store.saveScopeItem(scope.scopeId, current.savedAt, input(process))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  ]) expect(await store.saveScopeItem(scope.scopeId, current.savedAt, input(process), await stamps(store, process.sspLocalId))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
   expect(value(await store.exportBackup())).toBe(before);
   // Ein neuer Bezug löst ohne Rücksicht auf die Schreibweise auf und wird mit den gespeicherten Schlüsseln geschrieben.
   const upper = { verbundId: verbund.verbundId.toUpperCase(), sspLocalId: ssp.localId.toUpperCase(), processUuid: processUuid.toUpperCase() };
-  current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, input(upper)));
+  current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, input(upper), await stamps(store, ssp.localId)));
   expect(current.items).toHaveLength(1);
   expect((current.items[0].details as { process: unknown }).process).toEqual({ verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid });
 
@@ -196,7 +221,7 @@ it('speichert einen Prozessbezug nur auf einen Geschäftsprozess einer SSP im ei
   current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, { ...kept, content: 'Neuer Text' }));
   expect(current.items).toEqual([{ ...kept, content: 'Neuer Text' }]);
   const changed = { ...kept, details: { ...kept.details, process: { verbundId: verbund.verbundId, sspLocalId: ssp.localId, processUuid: crypto.randomUUID() } } } as ScopeContextItem;
-  expect(await store.saveScopeItem(scope.scopeId, current.savedAt, changed)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  expect(await store.saveScopeItem(scope.scopeId, current.savedAt, changed)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SAVE_CONFLICT' } });
   // Derselbe Bezug in anderer Schreibweise bleibt in der gespeicherten Form erhalten.
   const recased = { ...kept, content: 'Dritter Text', details: { ...kept.details, process: upper } } as ScopeContextItem;
   current = value(await store.saveScopeItem(scope.scopeId, current.savedAt, recased));
@@ -219,9 +244,10 @@ it('löst Prozessbezüge ohne Schreibweise nur eindeutig auf und prüft die Zuge
   value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(JSON.stringify(backup))))));
   const [current] = value(await store.listScopes());
   const processUuid = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const expected = await stamps(store, ssp.localId);
   const save = (verbundId: string) => store.saveScopeItem(scope.scopeId, current.savedAt, entry('leadership-input', {
     details: { purpose: 'process-protection', process: { verbundId, sspLocalId: ssp.localId, processUuid } },
-  }));
+  }), expected);
   // Eigener Verbund exakt, SSP im anders geschriebenen Fremdverbund: abgelehnt.
   expect(await save(ownId)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
   // Dritte Schreibweise trifft beide Verbundzeilen: abgelehnt.
@@ -239,23 +265,27 @@ it('lehnt einen Prozessbezug ab, dessen SSP-Schlüssel ohne Schreibweise mehrdeu
   const sspId = 'abcdef01-0000-4000-8000-0000000000c2';
   const backup = JSON.parse(value(await store.exportBackup()).replaceAll(ssp.localId, sspId));
   const original = backup.documents.find((row: { localId: string }) => row.localId === sspId);
-  backup.documents.push({ ...original, localId: sspId.toUpperCase() });
+  // Eigene Root-UUID, damit die zweite SSP keinen mehrdeutigen Prozessbezug erzeugt.
+  const copy = structuredClone(original);
+  copy.source['system-security-plan'].uuid = 'abcdef01-0000-4000-8000-0000000000c3';
+  backup.documents.push({ ...copy, localId: sspId.toUpperCase() });
   value(await store.restoreBackup(value(await store.previewRestoreBackup(bytes(JSON.stringify(backup))))));
   const [current] = value(await store.listScopes());
-  const save = (sspLocalId: string) => store.saveScopeItem(scope.scopeId, current.savedAt, entry('leadership-input', {
+  const save = async (sspLocalId: string) => store.saveScopeItem(scope.scopeId, current.savedAt, entry('leadership-input', {
     details: { purpose: 'process-protection', process: { verbundId: verbund.verbundId, sspLocalId, processUuid: 'aaaaaaaa-0000-4000-8000-000000000002' } },
-  }));
+  }), await stamps(store, sspId));
   expect(await save('Abcdef01-0000-4000-8000-0000000000c2')).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
   const saved = value(await save(sspId));
   const [item] = saved.items as ScopeContextItem[];
   const withSsp = (sspLocalId: string, content: string) => ({ ...item, content, details: { ...item.details, process: { verbundId: verbund.verbundId, sspLocalId, processUuid: 'aaaaaaaa-0000-4000-8000-000000000002' } } }) as ScopeContextItem;
   // Der exakte Schlüssel der zweiten SSP ist ein Wechsel des Ziels, kein unveränderter Bezug.
-  const switched = value(await store.saveScopeItem(scope.scopeId, saved.savedAt, withSsp(sspId.toUpperCase(), 'Zweite SSP')));
+  const second = value(await store.getDocument(sspId.toUpperCase() as LocalId))!;
+  const switched = value(await store.saveScopeItem(scope.scopeId, saved.savedAt, withSsp(sspId.toUpperCase(), 'Zweite SSP'), { ...await stamps(store, sspId), savedAt: second.savedAt }));
   expect((switched.items[0].details as { process: { sspLocalId: string } }).process.sspLocalId).toBe(sspId.toUpperCase());
   // Fehlt das Ziel danach, bleibt der unveränderte Bezug erhalten; der exakte Schlüssel der vorhandenen ersten SSP wechselt zurück.
   value(await store.deleteDocument(sspId.toUpperCase() as LocalId));
   const kept = value(await store.saveScopeItem(scope.scopeId, switched.savedAt, withSsp(sspId.toUpperCase(), 'Ohne Ziel')));
   expect((kept.items[0].details as { process: { sspLocalId: string } }).process.sspLocalId).toBe(sspId.toUpperCase());
-  const back = value(await store.saveScopeItem(scope.scopeId, kept.savedAt, withSsp(sspId, 'Zurück')));
+  const back = value(await store.saveScopeItem(scope.scopeId, kept.savedAt, withSsp(sspId, 'Zurück'), { ...await stamps(store, sspId), savedAt: value(await store.getDocument(sspId as LocalId))!.savedAt }));
   expect((back.items[0].details as { process: { sspLocalId: string } }).process.sspLocalId).toBe(sspId);
 });

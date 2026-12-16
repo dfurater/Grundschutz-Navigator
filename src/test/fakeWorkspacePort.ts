@@ -63,6 +63,7 @@ export function fakePort(overrides: Partial<WorkspacePort> = {}): WorkspacePort 
     clearRequirementPackage: () => fail('WORKSPACE_STORAGE_FAILED'),
     listScopeEvidence: () => ok([]),
     listEvidenceCandidates: () => ok([]),
+    listScopeProcesses: () => ok([]),
     addScopeEvidence: () => fail('WORKSPACE_STORAGE_FAILED'),
     assignScopeEvidence: () => fail('WORKSPACE_STORAGE_FAILED'),
     removeScopeEvidence: () => fail('WORKSPACE_STORAGE_FAILED'),

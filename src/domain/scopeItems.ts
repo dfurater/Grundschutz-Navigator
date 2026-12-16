@@ -2,6 +2,7 @@
  * Kontexteinträge eines Anwendungsbereichs nach BSI-Standard 300-1 §§ 2.1, 2.2, 2.4 und 2.7–2.10 (Scope-Vertrag §4).
  * Ein vollständig erfasster Eintrag ist dokumentiert, nicht von der Institutionsleitung festgelegt oder freigegeben.
  */
+import { validRiskFramework, type RiskFramework, type RiskFrameworkChecks } from '@/domain/riskFramework';
 import { isIssuedAt, normalizeText, type ScopeBoundaryItem } from '@/domain/scopeBoundary';
 
 const SIDES = ['internal', 'external'] as const;
@@ -12,7 +13,8 @@ export const SCOPE_ITEM_DETAILS = {
   compliance: { kind: ['legal', 'regulatory', 'contractual', 'internal'], obligation: null, relevance: null, priority: null, consultedFunction: null },
   stakeholder: { side: SIDES, party: null, expectation: null, relevance: null, priority: null, bindingDisposition: null },
   policy: { objectives: null, strategy: null, securityOrganization: null, managementCommitment: null, communication: null },
-  roles: { role: null, duties: null, authority: null, qualification: null, substitution: null, conflictHandling: null, interfaces: null },
+  /** `designation` kennzeichnet eine Rolle als Teil der Institutionsleitung (BSI-Standard 300-1 Anhang 1); optional, ab Schemaversion 10. */
+  roles: { role: null, designation: ['institution-management'], duties: null, authority: null, qualification: null, substitution: null, conflictHandling: null, interfaces: null },
   communication: { who: null, when: null, withWhom: null, channel: null, securityProjectInvolvement: null },
   'document-control': { ownership: null, classification: null, versioning: null, publication: null, storage: null, retentionAndDisposal: null },
   'leadership-input': {
@@ -30,7 +32,7 @@ export interface ScopeItemProcess { readonly verbundId: string; readonly sspLoca
 
 /** Im Entwurf darf jedes Detailfeld fehlen. */
 export type ScopeItemDetails<C extends ScopeItemCategory> = { readonly [K in keyof DetailSpec[C]]?: DetailValue<DetailSpec[C][K]> }
-  & (C extends 'leadership-input' ? { readonly process?: ScopeItemProcess } : unknown);
+  & (C extends 'leadership-input' ? { readonly process?: ScopeItemProcess; readonly riskFramework?: RiskFramework } : unknown);
 
 interface ScopeItemOf<C extends ScopeItemCategory> {
   /** Zufällige UUID; bleibt bei jeder Überarbeitung stabil. */
@@ -53,6 +55,8 @@ export type ScopeItem = ScopeBoundaryItem | ScopeContextItem;
 
 /** Kategorien mit höchstens einem aktiven Eintrag je Anwendungsbereich. */
 const SINGLETON_CATEGORIES: ReadonlySet<ScopeItem['category']> = new Set(['scope', 'policy', 'communication', 'document-control']);
+/** Kategorie mit höchstens einem aktiven Eintrag je Anwendungsbereich. */
+export function isSingletonCategory(category: ScopeItem['category']): boolean { return SINGLETON_CATEGORIES.has(category); }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function closed(value: unknown, required: readonly string[], optional: readonly string[] = []): value is Record<string, unknown> {
@@ -82,19 +86,24 @@ export function validItemResponsibility(responsibility: unknown): boolean {
   return responsibility === undefined || (closed(responsibility, ['role', 'party']) && isNormalizedText(responsibility.role) && isNormalizedText(responsibility.party));
 }
 
-function validDetails(category: ScopeItemCategory, details: unknown): boolean {
+const RISK_FRAMEWORK_CHECKS: RiskFrameworkChecks = {
+  text: value => isNormalizedText(value, false), uuidSet, source: validItemSource, responsibility: validItemResponsibility, key: uuidKey,
+};
+
+function validDetails(category: ScopeItemCategory, details: unknown, evidenceIds: readonly string[]): boolean {
   const spec: Record<string, readonly string[] | null> = SCOPE_ITEM_DETAILS[category];
   const leadership = category === 'leadership-input';
   const keys = Object.keys(spec);
-  if (!closed(details, [], leadership ? [...keys, 'process'] : keys)) return false;
+  if (!closed(details, [], leadership ? [...keys, 'process', 'riskFramework'] : keys)) return false;
   const valuesValid = keys.every(key => {
     if (!Object.hasOwn(details, key)) return true;
     const allowed = spec[key];
     return allowed ? allowed.includes(details[key] as string) : isNormalizedText(details[key]);
   });
   if (!valuesValid || !leadership) return valuesValid;
-  const { purpose, subjectTitle, process } = details;
+  const { purpose, subjectTitle, process, riskFramework } = details;
   return (subjectTitle === undefined || purpose === 'other')
+    && (riskFramework === undefined || (purpose === 'other' && validRiskFramework(riskFramework, evidenceIds, RISK_FRAMEWORK_CHECKS)))
     && (process === undefined || (purpose === 'process-protection' && closed(process, ['verbundId', 'sspLocalId', 'processUuid'])
       && isUuid(process.verbundId) && isUuid(process.sspLocalId) && isUuid(process.processUuid)));
 }
@@ -105,11 +114,16 @@ export function validScopeItem(value: unknown): value is ScopeContextItem {
   const category = value.category;
   return typeof category === 'string' && Object.hasOwn(SCOPE_ITEM_DETAILS, category) && isUuid(value.itemId)
     && (value.content === undefined || isNormalizedText(value.content, false))
-    && validDetails(category as ScopeItemCategory, value.details)
-    && validItemSource(value.source) && validItemResponsibility(value.responsibility)
     && uuidSet(value.evidenceIds)
+    && validDetails(category as ScopeItemCategory, value.details, value.evidenceIds as string[])
+    && validItemSource(value.source) && validItemResponsibility(value.responsibility)
     && uuidSet(value.conflictsWith) && uuidSet(value.supersedes)
     && (value.reviewDueAt === undefined || isIssuedAt(value.reviewDueAt));
+}
+
+/** Rolleneintrag, den die ISB als Teil der Institutionsleitung gekennzeichnet hat; eine Angabe, keine geprüfte Befugnis. */
+export function isInstitutionManagement(item: ScopeContextItem): boolean {
+  return item.category === 'roles' && item.details.designation === 'institution-management';
 }
 
 /** Gleicher Prozessbezug: alle drei UUIDs stimmen ohne Rücksicht auf Groß-/Kleinschreibung überein. */
@@ -147,7 +161,7 @@ function acyclic(items: readonly ScopeItem[], byId: ReadonlyMap<string, ScopeIte
 /**
  * Querregeln der Einträge eines Anwendungsbereichs, IDs ohne Rücksicht auf Groß-/Kleinschreibung: eindeutige `itemId`; `conflictsWith` und `supersedes` zeigen nur auf
  * andere Einträge desselben Bereichs, `supersedes` nur auf dieselbe Kategorie und ohne Zyklus; je Singleton-Kategorie
- * höchstens ein aktiver, also von keinem Eintrag ersetzter Eintrag.
+ * höchstens ein aktiver, also von keinem Eintrag ersetzter Eintrag; höchstens ein aktiver Risikorahmen.
  */
 export function scopeItemsConsistent(items: readonly ScopeItem[]): boolean {
   const byId = new Map(items.map(item => [uuidKey(item.itemId), item]));
@@ -155,7 +169,15 @@ export function scopeItemsConsistent(items: readonly ScopeItem[]): boolean {
   const counts = replacementCounts(items, byId);
   if (!counts || !acyclic(items, byId, counts)) return false;
   const active = items.filter(item => SINGLETON_CATEGORIES.has(item.category) && !counts.has(uuidKey(item.itemId))).map(item => item.category);
-  return new Set(active).size === active.length;
+  const frameworks = items.filter(item => hasRiskFramework(item) && !counts.has(uuidKey(item.itemId)));
+  return new Set(active).size === active.length && frameworks.length <= 1;
+}
+
+/** Leitungsvorgabe mit institutionellem Risikorahmen; erkannt an `details.riskFramework`, nicht am Gegenstandstitel. */
+export function hasRiskFramework(item: ScopeItem): item is Extract<ScopeContextItem, { category: 'leadership-input' }> & {
+  readonly details: { readonly riskFramework: RiskFramework };
+} {
+  return item.category === 'leadership-input' && item.details.riskFramework !== undefined;
 }
 
 function normalizeValue(value: unknown): unknown {
