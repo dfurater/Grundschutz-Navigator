@@ -23,6 +23,22 @@ describe('Profile-Resolution-Korpusorakel', () => {
     expect(compareBsiCorpusDigests('0'.repeat(40), 'diva', expected, expected)).toBe('equal');
   });
 
+  it('akzeptiert am Snapshot 4e3a78b dieselben Vergleichshashes wie am Snapshot 685defc', () => {
+    const snapshot = '4e3a78bb779956fb48074e3b09ed5cee4040685a';
+    const pairs = [
+      ['diva', 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7', 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5'],
+      ['wlan-gastnetze', '287730abb925073683410ca28ab69bb07b9aea314a18393a63a767642dd34d03', '006ad4135782fb01a3562ad722ba84ce03a4b89a39e14de87ab2ff3c91b8ca6b'],
+    ] as const;
+
+    for (const [corpusKey, actual, expected] of pairs) {
+      expect(compareBsiCorpusDigests(snapshot, corpusKey, actual, expected)).toBe('registered');
+      expect(compareBsiCorpusDigests(snapshot, corpusKey, '0'.repeat(64), expected)).toBe('different');
+      expect(compareBsiCorpusDigests(snapshot, corpusKey, actual, '0'.repeat(64))).toBe('different');
+      expect(compareBsiCorpusDigests(snapshot, corpusKey, expected, expected)).toBe('different');
+    }
+    expect(compareBsiCorpusDigests(snapshot, 'lieferkette', pairs[0][1], pairs[0][2])).toBe('different');
+  });
+
   it('normalisiert nur die dokumentierten NIST-Whitespace-Mitglieder', () => {
     const normalized = normalizeProseLeadingSpace({
       catalog: {
