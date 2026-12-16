@@ -86,18 +86,36 @@ export const BSI_PROFILE_RESOLUTION_DIFFERENCES: readonly BsiCorpusDifference[] 
 // Der Korpuslauf entfernt auf beiden Seiten volatile Felder und wendet die
 // registrierte Rekonziliation auf das Resolver-Ergebnis an. Er berechnet je
 // einen SHA-256-Wert aus der kanonischen Form des Resolver-Ergebnisses und des Katalogs.
+//
+// Ein Eintrag ist an Katalog, beide Vergleichshashes und die SHA-256-Werte aller
+// Eingabedokumente gebunden (steuerndes Profil, aufgelöste Quellkataloge,
+// veröffentlichter BSI-Katalog), nicht an den BSI-Snapshot. Ein neuer Snapshot
+// ohne Änderung dieser Bytes nutzt die Ausnahme weiter; jede Byteänderung an
+// einem Eingabedokument oder am Resolver-Ergebnis verwirft sie.
+// `firstObservedSnapshot` dokumentiert nur die Herkunft und wird nicht geprüft.
 export const BSI_PROFILE_RESOLUTION_DIGESTS = [
   {
-    snapshotCommitSha: '685defc38c3ecbe5534bee922244c4b105c7d218',
     corpusKey: 'diva',
+    firstObservedSnapshot: '685defc38c3ecbe5534bee922244c4b105c7d218',
+    inputSha256: {
+      'catalog-diva': '2571a77c5e72b0b0566d84915356645e4aa6f6027362636b230792e5719ce1e6',
+      'catalog-source-gspp-methodik': '371166361de7a169810730de07e3fdc76a9c9752838e684e204d5d274f7415ec',
+      'control-layer-diva-sources-profiles-diva-profile': '024ead22766e2e20eade5da6832a68e23526dbbc5400112561a26b0199717a1d',
+      'control-layer-kernel-bsi-stand-der-technik-kernel-catalog': 'f8d2b6081fbf2bec93e965b812b8cfd331989cd5e8d9f30fd5bd4fba0594dafa',
+    },
     // Zusätzliche oder geänderte Labels und BES.5.10.3.1 im veröffentlichten DIVA-Katalog.
     // DIVA-Differenz: https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek/issues/73#issuecomment-7517978085
     actualSha256: 'b01a55f483bd8b055f3afc73cb4e05588da7e93189c8ead4738a5194701c5be7',
     expectedSha256: 'c9aee1f082eff596f342c22428b511958fb1e76e5d0f5d60c17f02825fd880d5',
   },
   {
-    snapshotCommitSha: '685defc38c3ecbe5534bee922244c4b105c7d218',
     corpusKey: 'wlan-gastnetze',
+    firstObservedSnapshot: '685defc38c3ecbe5534bee922244c4b105c7d218',
+    inputSha256: {
+      'catalog-wlan-gastnetze': '27efd35ccd7a4f0f59249313dbfaa99f256ad9387a40c0d33e19841774bd0515',
+      'control-layer-kernel-bsi-stand-der-technik-kernel-catalog': 'f8d2b6081fbf2bec93e965b812b8cfd331989cd5e8d9f30fd5bd4fba0594dafa',
+      'control-layer-wlan-einzelplatz-und-gastnetze-sources-profiles-wlan-einzelplatz-und-gastnetze-profile': '15e6de816db410cde061098b132aa6d7960cfef9aaf8db02d089a99a49b0d707',
+    },
     // Basis für 37 Positionslabels: UUID-basierte Gruppen-ID im Resolver,
     // Gruppenlabel WLAN.n im veröffentlichten Katalog.
     actualSha256: '287730abb925073683410ca28ab69bb07b9aea314a18393a63a767642dd34d03',
