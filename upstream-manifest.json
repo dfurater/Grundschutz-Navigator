@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "repository": "https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek",
-  "snapshotCommitSha": "685defc38c3ecbe5534bee922244c4b105c7d218",
+  "snapshotCommitSha": "4e3a78bb779956fb48074e3b09ed5cee4040685a",
   "files": [
     {
       "artifactKey": "catalog-diva",
@@ -300,5 +300,5 @@
       "contentSha256": "08c7ab6bb442a87eba4e407d272fecd179bc61c47c2419843d7f4cfcd4077235"
     }
   ],
-  "signatureSha256": "9046fb6bd55a870d039dc2b949f67a0e79724bd04f7c58ecd7053c4fb35c13e0"
+  "signatureSha256": "08209c2262add2b24400aa404ee9ff8bd76a71d95863690fb22292f2aaf1d98e"
 }
