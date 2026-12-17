@@ -97,11 +97,33 @@ function Field({ name, label, type = 'text', value, hint }: Readonly<{
   </div>;
 }
 
-function TimeFields({ label }: Readonly<{ label: string }>) {
+function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionDraft }>) {
   return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-    <Field name="at" label={label} type="datetime-local" />
-    <Field name="offset" label="Offset zu UTC" value={deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." />
+    <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} />
+    <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." />
   </div>;
+}
+
+/** Offene Eingabe eines Abschnitts: Formularwerte, Auswahl der Protokolleinträge und Vergleichsstand. */
+interface SectionDraft {
+  readonly base: string;
+  readonly values: readonly (readonly [string, string])[];
+  readonly picked?: ReadonlyMap<string, RiskLogAddress>;
+}
+/**
+ * Offene Eingaben je Anwendungsbereich und Abschnitt; sie überdauern das Verlassen der Ansicht innerhalb der Sitzung
+ * und enden mit Speichern oder Abbrechen.
+ */
+const sectionDrafts = new Map<string, SectionDraft>();
+
+function draftValue(draft: SectionDraft | undefined, name: string): string | undefined {
+  return draft?.values.find(([key]) => key === name)?.[1];
+}
+function draftChecked(draft: SectionDraft | undefined, name: string, value: string): boolean {
+  return draft?.values.some(([key, entry]) => key === name && entry === value) ?? false;
+}
+function formValues(form: HTMLFormElement): [string, string][] {
+  return [...new FormData(form)].flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry] as [string, string]] : []);
 }
 
 type Failure = 'invalid' | 'conflict' | 'failed';
@@ -118,22 +140,31 @@ function failureOf(code: string): Failure {
 type FocusTarget = 'form' | 'trigger' | 'heading';
 
 /** Gemeinsamer Ablauf beider Abschnitte: Formular öffnen und schließen, Schreiben unter CAS, Entfernen mit Bestätigung. */
-function useRecordSection(scope: WorkspaceScope, onWritten: (expected: string, written: WorkspaceScope) => void, locked: boolean) {
+function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWritten: (expected: string, written: WorkspaceScope) => void, locked: boolean) {
   const { writable, addRiskRecord, removeRiskRecord } = useWorkspace();
-  const [open, setOpen] = useState(false);
+  const draftKey = `${scope.scopeId}:${kind}`;
+  // Eine erhaltene Eingabe öffnet das Formular wieder auf ihrem Vergleichsstand.
+  const [draft] = useState(() => sectionDrafts.get(draftKey));
+  const [open, setOpen] = useState(draft !== undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [removing, setRemoving] = useState<string>();
-  const [base, setBase] = useState(scope.savedAt);
+  const [base, setBase] = useState(draft?.base ?? scope.savedAt);
   // Jede Anforderung ist ein neues Objekt, damit derselbe Fokusort erneut greift.
   const [focus, setFocus] = useState<{ readonly target: FocusTarget }>();
-  const start = () => { setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' }); };
-  const close = () => { setOpen(false); setFailure(undefined); setFocus({ target: 'trigger' }); };
+  const remember = (next: Partial<SectionDraft>) => { sectionDrafts.set(draftKey, { base, values: [], ...sectionDrafts.get(draftKey), ...next }); };
+  const forget = () => { sectionDrafts.delete(draftKey); };
+  const start = () => {
+    setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' });
+    sectionDrafts.set(draftKey, { base: scope.savedAt, values: [] });
+  };
+  const close = () => { forget(); setOpen(false); setFailure(undefined); setFocus({ target: 'trigger' }); };
   const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(undefined); setRemoving(id); };
   async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: () => void) {
     // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem inzwischen gelesenen Stand.
     const compared = failure === 'conflict' ? scope.savedAt : base;
     setBase(compared);
+    if (sectionDrafts.has(draftKey)) remember({ base: compared });
     setBusy(true);
     const result = await write(compared);
     setBusy(false);
@@ -143,9 +174,9 @@ function useRecordSection(scope: WorkspaceScope, onWritten: (expected: string, w
     done();
     setFocus({ target: 'heading' });
   }
-  const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), () => setOpen(false));
+  const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), () => { forget(); setOpen(false); });
   const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
-  return { writable, locked, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
+  return { writable, locked, draft, remember, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
 }
 
 function Section({ id, title, count, section, addLabel, children, form }: Readonly<{
@@ -206,9 +237,11 @@ function changeText(change: RiskChange): string {
 
 function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; log: RiskLog; section: ReturnType<typeof useRecordSection> }>) {
   const frameworks = foundationIndex(scope.items).active.filter(hasRiskFramework);
+  const { draft, remember } = section;
   // Rahmenbezug und Auswahl gehören zur Eingabe: Ein inzwischen ersetzter Rahmen oder ein nicht mehr gelesener Eintrag bleibt gewählt.
-  const [framework, setFramework] = useState(() => frameworks[0]?.itemId ?? '');
-  const [picked, setPicked] = useState<ReadonlyMap<string, RiskLogAddress>>(() => new Map());
+  const [framework, setFramework] = useState(() => draftValue(draft, 'framework') ?? frameworks[0]?.itemId ?? '');
+  const [picked, setPicked] = useState<ReadonlyMap<string, RiskLogAddress>>(() => draft?.picked ?? new Map());
+  useEffect(() => { remember({ picked }); }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps -- remember schreibt nur den Entwurfsspeicher
   const keptFramework = framework !== '' && !frameworks.some(item => item.itemId === framework);
   const changes = scope.riskChanges ?? [];
   const rows = Array.isArray(log) ? log : [];
@@ -236,14 +269,14 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
     if (!validRiskRecords([...(scope.riskReviews ?? []), review], changes, scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ review });
   }
-  return <form noValidate onSubmit={submit} className="space-y-3" aria-label="Prüfbeleg erfassen">
+  return <form noValidate onSubmit={submit} onChange={event => remember({ values: formValues(event.currentTarget) })} className="space-y-3" aria-label="Prüfbeleg erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
-      <TimeFields label="Zeitpunkt der Prüfung" />
+      <TimeFields label="Zeitpunkt der Prüfung" draft={draft} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="role" label="Rolle" />
-        <Field name="party" label="Zuständige Stelle" />
+        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} />
+        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} />
       </div>
-      <Field name="description" label="Beschreibung" type="multiline"
+      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')}
         hint="Alle Phasen: Rahmen, Identifikation, Bewertung, Behandlung. Ohne Einzelprüfung Suchumfang und Ergebnis nennen, ohne Rahmen erklären, warum keiner erfasst ist." />
       <fieldset className="space-y-1">
         <legend className={`text-xs font-medium ${MUTED}`}>Bezug auf den Risikorahmen</legend>
@@ -264,7 +297,7 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
         <legend className={`text-xs font-medium ${MUTED}`}>Abgedeckte wesentliche Änderungen</legend>
         {changes.length === 0 && <p className={MUTED}>Keine Änderungsanlässe erfasst.</p>}
         {byTime(changes, change => change.occurredAt).map(change => <label key={change.changeId} className={CHOICE}>
-          <input type="checkbox" name="change" value={change.changeId} className={CHOICE_INPUT} />
+          <input type="checkbox" name="change" value={change.changeId} defaultChecked={draftChecked(draft, 'change', change.changeId)} className={CHOICE_INPUT} />
           <span className="wrap-anywhere">{changeText(change)}: {change.description}</span>
         </label>)}
       </fieldset>
@@ -295,6 +328,7 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
 
 function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; section: ReturnType<typeof useRecordSection> }>) {
   const typeId = useId();
+  const { draft, remember } = section;
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (section.busy) return;
@@ -310,25 +344,25 @@ function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; sectio
     if (!validRiskRecords(scope.riskReviews ?? [], [...(scope.riskChanges ?? []), change], scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ change });
   }
-  return <form noValidate onSubmit={submit} className="space-y-3" aria-label="Änderungsanlass erfassen">
+  return <form noValidate onSubmit={submit} onChange={event => remember({ values: formValues(event.currentTarget) })} className="space-y-3" aria-label="Änderungsanlass erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
       <div className="min-w-0">
         <label htmlFor={typeId} className={`text-xs font-medium ${MUTED}`}>Art</label>
-        <select id={typeId} name="type" defaultValue="" className={`mt-1 ${INPUT}`}>
+        <select id={typeId} name="type" defaultValue={draftValue(draft, 'type') ?? ''} className={`mt-1 ${INPUT}`}>
           <option value="">Bitte auswählen</option>
           {RISK_CHANGE_TYPES.map(type => <option key={type} value={type}>{CHANGE_TYPE_LABELS[type]}</option>)}
         </select>
       </div>
-      <TimeFields label="Zeitpunkt (geplant oder eingetreten)" />
-      <Field name="description" label="Beschreibung" type="multiline" />
+      <TimeFields label="Zeitpunkt (geplant oder eingetreten)" draft={draft} />
+      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field name="sourceLabel" label="Quelle" />
-        <Field name="sourceVersion" label="Version" />
-        <Field name="sourceIssuedAt" label="Datum" type="date" />
+        <Field name="sourceLabel" label="Quelle" value={draftValue(draft, 'sourceLabel')} />
+        <Field name="sourceVersion" label="Version" value={draftValue(draft, 'sourceVersion')} />
+        <Field name="sourceIssuedAt" label="Datum" type="date" value={draftValue(draft, 'sourceIssuedAt')} />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="role" label="Rolle" />
-        <Field name="party" label="Zuständige Stelle" />
+        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} />
+        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} />
       </div>
     </fieldset>
     <FormButtons section={section} submit="Änderungsanlass speichern" />
@@ -374,8 +408,8 @@ export function RiskReviewSections({ scope, onWritten, onPending, locked }: Read
   scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void; onPending: (pending: boolean) => void; locked: boolean;
 }>) {
   const log = useRiskLog(scope.scopeId, scope.savedAt);
-  const reviews = useRecordSection(scope, onWritten, locked);
-  const changes = useRecordSection(scope, onWritten, locked);
+  const reviews = useRecordSection(scope, 'review', onWritten, locked);
+  const changes = useRecordSection(scope, 'change', onWritten, locked);
   // Ein offenes Formular oder ein laufender Schreibvorgang hält den Editor offen, damit keine Eingabe ungespeichert verloren geht.
   const pending = reviews.open || reviews.busy || changes.open || changes.busy;
   useEffect(() => { onPending(pending); }, [onPending, pending]);

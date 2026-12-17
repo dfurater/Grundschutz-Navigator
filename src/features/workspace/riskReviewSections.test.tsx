@@ -83,3 +83,28 @@ it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sper
   expect(changes.getByRole('button', { name: /^Eingetretene wesentliche Änderung .* entfernen$/ })).toBeEnabled();
   view.unmount();
 });
+
+it('erhält eine offene Eingabe beim Verlassen der Ansicht und verwirft sie erst mit Abbrechen', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const open = async () => {
+    const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+    const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    return view;
+  };
+  const first = await open();
+  fireEvent.click(section('Wesentliche Änderungen').getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  set(section('Wesentliche Änderungen'), 'Beschreibung', 'Umzug');
+  first.unmount();
+
+  const second = await open();
+  const changes = section('Wesentliche Änderungen');
+  expect(changes.getByLabelText('Beschreibung')).toHaveValue('Umzug');
+  fireEvent.click(changes.getByRole('button', { name: 'Abbrechen' }));
+  second.unmount();
+
+  const third = await open();
+  expect(section('Wesentliche Änderungen').getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeVisible();
+  third.unmount();
+});
