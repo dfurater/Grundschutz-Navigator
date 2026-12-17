@@ -12,7 +12,7 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FoundationActions, VersionNotice, FoundationFooter, foundationEditorTitle, foundationFormProps } from '@/features/workspace/FoundationActions';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, EvidenceStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
-import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, evidenceName, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -126,30 +126,6 @@ function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]
     const slot = framework[name];
     return [name, slot && { ...slot, evidenceIds: slot.evidenceIds.filter(id => keys.has(uuidKey(id))) }];
   })) as RiskFramework;
-}
-
-/** Ein Titel so, wie er sichtbar und als zugänglicher Name erscheint: Leerraum zusammengefasst, Ränder entfernt. */
-/** Endet der Titel auf `(ID …)` ohne schließende Klammer in der ID? Prüft mit zwei Suchen statt eines Musters, also in linearer Zeit. */
-function endsWithIdSuffix(title: string): boolean {
-  const start = title.lastIndexOf('(ID ');
-  return start >= 0 && title.indexOf(')', start) === title.length - 1;
-}
-
-function shownTitle(title: string): string {
-  return title.replaceAll(/\s+/g, ' ').trim();
-}
-
-/**
- * Belegname für Vergleich und Auswahl. Belege mit gleichem sichtbarem Titel unterscheidet ihre vollständige `evidenceId`, ebenso jede
- * verwaiste Referenz und jeden Beleg, dessen Titel selbst auf `(ID …)` endet; so endet jeder erzeugte Name auf die eigene ID, kein Titel
- * gleicht einem erzeugten Namen, und jede ID trägt in Auswahl und Konfliktvergleich einen eigenen Namen.
- */
-function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
-  const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
-  if (!row) return `Verwaiste Referenz (ID ${evidenceId})`;
-  const title = shownTitle(row.title);
-  const twins = evidence.filter(entry => shownTitle(entry.title) === title).length > 1;
-  return twins || endsWithIdSuffix(title) ? `${title} (ID ${row.evidenceId})` : title;
 }
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */
@@ -268,15 +244,9 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
   const formRef = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
   useLayoutEffect(() => { if (failure) error.current?.focus(); }, [failure]);
-  const pick = useEvidencePick();
-  // Entfällt der gespeicherte Rahmen während der Belegauswahl, endet sie; der Editor mit Entwurf und Hinweis wird wieder sichtbar.
-  const [targetLost, setTargetLost] = useState(false);
+  const pick = useEvidencePick(Boolean(stored));
   if (choosing && !stored) setChoosing(false);
-  if (pick.picking && !stored) {
-    pick.close();
-    setTargetLost(true);
-  }
-  useLayoutEffect(() => { if (targetLost) heading.current?.focus(); }, [targetLost]);
+  useLayoutEffect(() => { if (pick.targetLost) heading.current?.focus(); }, [pick.targetLost]);
 
   const remember = (form: HTMLFormElement, compared = base): FoundationDraft => {
     setDirty(true);
@@ -328,7 +298,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
     const own = draft.input.category === 'leadership-input' ? draft.input.details.riskFramework : undefined;
     if (own) {
       const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
-      drafts.set(rival.itemId, { base: draft.base, input: { ...rival, details: { ...rival.details, riskFramework: withinEvidence(own, rival.evidenceIds) } } });
+      drafts.set(rival.itemId, { base: draft.base, input: { ...rival, ...(draft.input.reviewDueAt && { reviewDueAt: draft.input.reviewDueAt }), details: { ...rival.details, riskFramework: withinEvidence(own, rival.evidenceIds) } } });
       foundationDrafts.set(scope.scopeId, drafts);
     }
     onSwitch?.(rival);
@@ -337,14 +307,15 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
   // Ein entzogener Beleg verschwindet auch aus den Slots von Formularzustand und Entwurf, wie der Writer ihn den gespeicherten Slots entzieht.
   const rebase = (expected: string, written: WorkspaceScope) => {
     const row = written.items.find((entry): entry is RiskFrameworkItem => uuidKey(entry.itemId) === uuidKey(opened.itemId) && hasRiskFramework(entry));
-    const evidenceIds = row?.evidenceIds ?? [];
+    if (!row) return;
+    const { evidenceIds, conflictsWith } = row;
     const drafts = foundationDrafts.get(scope.scopeId);
     const current = drafts?.get(key);
     const moved = base === expected;
     if (drafts && current && hasRiskFramework(current.input)) {
       drafts.set(key, {
         base: moved ? written.savedAt : current.base,
-        input: { ...current.input, evidenceIds, details: { ...current.input.details, riskFramework: withinEvidence(current.input.details.riskFramework, evidenceIds) } },
+        input: { ...current.input, evidenceIds, conflictsWith, details: { ...current.input.details, riskFramework: withinEvidence(current.input.details.riskFramework, evidenceIds) } },
       });
     }
     setFramework(previous => previous && withinEvidence(previous, evidenceIds));
@@ -362,7 +333,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
       <div hidden={choosing} className="space-y-4">
         <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{foundationEditorTitle('Risikorahmen', Boolean(item), version)}</h1>
         <WorkspaceNotices />
-        {targetLost && !stored && <output className="block max-w-3xl text-sm text-[var(--color-warning-text)]">
+        {pick.targetLost && <output className="block max-w-3xl text-sm text-[var(--color-warning-text)]">
           Der Rahmen ist im aktuellen Speicherstand nicht mehr aktiv. Die Belegauswahl wurde beendet. Die Eingabe bleibt erhalten.
         </output>}
         <section className={`${FOUNDATION_PANEL} max-w-3xl space-y-2 text-sm`} aria-labelledby="risk-framework-state">

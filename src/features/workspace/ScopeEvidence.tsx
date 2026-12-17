@@ -22,7 +22,8 @@ export function ScopeStatusChip({ kind }: Readonly<{ kind: 'missing' | 'open' | 
 
 
 /** Ansicht „Beleg zuordnen“ als lokaler Zustand eines Editors; das Schließen gibt den Fokus an den Auslöser zurück. */
-export function useEvidencePick() {
+export function useEvidencePick(targetActive: boolean) {
+  const [targetLost, setTargetLost] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement>();
   const returnTo = useRef<HTMLButtonElement>(undefined);
   useLayoutEffect(() => {
@@ -30,7 +31,12 @@ export function useEvidencePick() {
     returnTo.current.focus();
     returnTo.current = undefined;
   }, [trigger]);
-  return { picking: trigger !== undefined, open: setTrigger, close: () => { returnTo.current = trigger; setTrigger(undefined); } };
+  if (trigger && !targetActive) {
+    setTrigger(undefined);
+    setTargetLost(true);
+  }
+  if (targetLost && targetActive) setTargetLost(false);
+  return { targetLost, picking: trigger !== undefined, open: setTrigger, close: () => { returnTo.current = trigger; setTrigger(undefined); } };
 }
 
 /** Befunde der zugeordneten Belege eines Eintrags; lokale Ziele nach dem zuletzt gelesenen Stand. */

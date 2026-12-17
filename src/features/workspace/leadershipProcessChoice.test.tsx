@@ -6,6 +6,7 @@ import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { SCOPE, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { AppShell } from '@/app/AppShell';
+import { emptyRiskFramework } from '@/domain/riskFramework';
 import { validScopeItem } from '@/domain/scopeItems';
 import { processReferenceText } from '@/features/workspace/ScopeFoundationsSummary';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -270,4 +271,53 @@ it('zeigt zwei Prozesse, die nur in der Übersicht gleich aussähen, dort mit ve
   const ssps = [betrieb, online] as never;
   const texts = [betrieb, online].map(row => processReferenceText({ verbundId: row.verbundId, sspLocalId: row.localId, processUuid: row.processes[0].uuid } as never, ssps));
   expect(texts).toEqual(['Antrag · Online · Betrieb · Nord · Prozess-UUID 33333333…', 'Antrag · Online · Betrieb · Nord · Prozess-UUID 44444444…']);
+});
+
+it('behält beim Wiederöffnen einer Folgeversion die Stempel der ursprünglichen Prozesswahl', async () => {
+  let current = NORD;
+  const scope = { ...SCOPE, items: [vorlage(SUED.uuid)] };
+  const saveScopeItem = vi.fn(() => fail('WORKSPACE_SAVE_CONFLICT'));
+  const { router } = renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([scope]), listScopeProcesses: () => ok([current]) as never, saveScopeItem,
+  }), buildScopeUrl(scope.scopeId));
+  const openVersion = async () => {
+    fireEvent.click(await main().findByRole('link', { name: 'Grundlagen öffnen' }, WAIT));
+    fireEvent.click(await main().findByRole('button', { name: 'Leitungsvorgaben: Eintrag 1 bearbeiten' }, WAIT));
+    await main().findByRole('option', { name: 'Nord · SSP Nord · Bürgerantrag' }, WAIT);
+    fireEvent.click(main().getByRole('button', { name: 'Neue Version anlegen…' }));
+  };
+  await openVersion();
+  await chooseNord();
+  await act(() => router.navigate(-1));
+  current = { ...NORD, savedAt: '2026-11-03T00:00:00.000Z', verbundSavedAt: '2026-11-04T00:00:00.000Z' };
+  await openVersion();
+  fireEvent.click(main().getByRole('button', { name: 'Neue Version speichern' }));
+  await main().findByText(/Wählen Sie den Geschäftsprozess erneut/, {}, WAIT);
+  expect(saveScopeItem).toHaveBeenCalledWith(scope.scopeId, scope.savedAt, expect.anything(), { savedAt: NORD.savedAt, verbundSavedAt: NORD.verbundSavedAt });
+});
+
+it('führt die Konfliktliste im offenen Rahmenentwurf auch ohne weitere Formulareingabe nach', async () => {
+  const peer = vorlage(NORD.processes[0].uuid);
+  const frame = {
+    itemId: crypto.randomUUID(), category: 'leadership-input', details: { purpose: 'other', riskFramework: emptyRiskFramework() },
+    evidenceIds: [], conflictsWith: [peer.itemId], supersedes: [],
+  } satisfies ScopeContextItem;
+  const scope = { ...SCOPE, items: [peer, frame] };
+  const written = { ...scope, savedAt: '2026-11-20T00:00:00.000Z', items: [peer, { ...frame, conflictsWith: [] }] };
+  const port = fakePort({ listScopes: () => ok([scope]), saveScopeItem: () => ok(written) });
+  renderAppShell([buildScopeFoundationsUrl(scope.scopeId)], {
+    shell: () => (
+      <CatalogContext.Provider value={EMPTY_CATALOG_STATE}>
+        <WorkspaceProvider open={() => ok(port)}>
+          <Probe capture={value => { workspace = value; }} /><AppShell />
+        </WorkspaceProvider>
+      </CatalogContext.Provider>
+    ),
+  });
+  fireEvent.click(await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT));
+  change('Prüfen bis (optional)', '2027-02-01');
+  const draft = () => workspace.foundationDrafts.get(scope.scopeId)?.get(frame.itemId);
+  expect(draft()?.input.conflictsWith).toEqual([peer.itemId]);
+  fireEvent.click(main().getByRole('button', { name: /Kennzeichnung aufheben/ }));
+  await waitFor(() => expect(draft()).toMatchObject({ base: written.savedAt, input: { conflictsWith: [], reviewDueAt: '2027-02-01' } }));
 });

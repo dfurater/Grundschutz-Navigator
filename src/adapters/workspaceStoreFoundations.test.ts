@@ -27,3 +27,23 @@ it('ersetzt nur den aktiven Rahmen und entfernt beide Konfliktkanten in derselbe
   });
   expect(saved.items[2]).toMatchObject({ itemId: next.itemId, supersedes: [frame.itemId] });
 });
+
+it('sperrt Belegänderungen einer ersetzten Fassung auch mit aktuellem Bereichsstempel', async () => {
+  const scope = await readStore(store => store.createScope('Betrieb'));
+  const entry = { itemId: crypto.randomUUID(), category: 'document-control', details: {}, evidenceIds: [], conflictsWith: [], supersedes: [] } satisfies ScopeContextItem;
+  const { scopeId } = scope;
+  const original = await readStore(store => store.saveScopeItem(scopeId, scope.savedAt, entry));
+  const input = { title: 'Verfahren', sourceVersion: '1', target: { kind: 'external', locator: 'DMS' } } as const;
+  const linked = await readStore(store => store.addScopeEvidence(scopeId, { savedAt: original.savedAt }, entry.itemId, input));
+  const current = await readStore(store => store.saveScopeItem(scopeId, linked.savedAt, {
+    ...entry, itemId: crypto.randomUUID(), supersedes: [entry.itemId.toUpperCase()],
+  }));
+  const id = current.evidence[0].evidenceId;
+  const rejected = { ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } };
+  const scopes = await readStore(async store => {
+    expect(await store.addScopeEvidence(scopeId, { savedAt: current.savedAt }, entry.itemId, input, [id])).toMatchObject(rejected);
+    expect(await store.assignScopeEvidence(scopeId, current.savedAt, entry.itemId, id, false)).toMatchObject(rejected);
+    return store.listScopes();
+  });
+  expect(scopes).toEqual([current]);
+});

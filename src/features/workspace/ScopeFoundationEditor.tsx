@@ -116,7 +116,7 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
   const [selection, setSelection] = useState<ProcessSelection | undefined>(() => {
     if (!initialProcess) return undefined;
     const option = options.find(row => row.key === processKey(initialProcess));
-    if (version && option) return { key: option.key, choice: { process: option.process, expected: { savedAt: option.ssp.savedAt, verbundSavedAt: option.ssp.verbundSavedAt } } };
+    if (version && !opened.process && option) return { key: option.key, choice: { process: option.process, expected: { savedAt: option.ssp.savedAt, verbundSavedAt: option.ssp.verbundSavedAt } } };
     const unchanged = storedProcess && processKey(storedProcess) === processKey(initialProcess);
     return { key: processKey(initialProcess), choice: unchanged ? { process: storedProcess } : { process: initialProcess, ...(opened.process ? { expected: opened.process } : {}) } };
   });
@@ -201,7 +201,9 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
   // Belege gehören zum gespeicherten Eintrag. Ein Belegschreibvorgang schreibt den Bereich fort; war er auf dem Vergleichsstand, rückt dieser nach.
   const stored = item && foundationIndex(scope.items).active.find(row => uuidKey(row.itemId) === uuidKey(item.itemId));
   if (choosing && !stored) setChoosing(false);
-  const pick = useEvidencePick();
+  const pick = useEvidencePick(Boolean(stored));
+  const lostNotice = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => { if (pick.targetLost) lostNotice.current?.focus(); }, [pick.targetLost]);
   const rebase = (expected: string, written: WorkspaceScope) => {
     if (comparison.base !== expected) return;
     // Ohne erneutes Lesen des Formulars: Ein gesperrtes Feld fehlt in `FormData`.
@@ -209,7 +211,7 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
     const current = drafts?.get(key);
     const row = written.items.find(entry => entry.itemId === opened.itemId);
     if (!row || row.category === 'scope') return;
-    if (drafts && current) drafts.set(key, { ...current, base: written.savedAt, input: { ...current.input, conflictsWith: row.conflictsWith } });
+    if (drafts && current) drafts.set(key, { ...current, base: written.savedAt, input: { ...current.input, evidenceIds: row.evidenceIds, conflictsWith: row.conflictsWith } });
     setComparison({ ...comparison, base: written.savedAt, input: row });
   };
   const closePick = (expected?: string, written?: WorkspaceScope) => {
@@ -227,6 +229,9 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
           {foundationEditorTitle(FOUNDATION_LABELS[category], Boolean(item), version)}
         </h1>
         <WorkspaceNotices />
+        {pick.targetLost && <p ref={lostNotice} tabIndex={-1} role="alert" className="text-sm text-[var(--color-warning-text)]">
+          Der Eintrag ist nicht mehr aktiv. Die Belegauswahl wurde beendet. Die Eingabe bleibt erhalten.
+        </p>}
       </div>
       <form ref={formRef} {...foundationFormProps(choosing, version)} onSubmit={event => void save(event)}
         onChange={event => { if (writable && !busy) remember(event.currentTarget); }}>

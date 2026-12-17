@@ -79,7 +79,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
     setEdit({ category, trigger, ...(item && isEditableItem(item) ? { item } : {}) });
   // Die Belegauswahl gilt dem gespeicherten Stand des Eintrags; entfällt er, etwa durch einen Restore in einem anderen Tab, endet sie.
   // „Beleg neu zuordnen…“ ersetzt die beim Öffnen zugeordneten Belege in derselben Transaktion wie die neue Zuordnung.
-  const picked = pick && scope.items.find((row): row is ScopeContextItem => uuidKey(row.itemId) === uuidKey(pick.itemId) && row.category !== 'scope');
+  const picked = pick && states.flatMap(state => state.entries).find(({ item }) => uuidKey(item.itemId) === uuidKey(pick.itemId))?.item;
   if (pick && !picked) setPick(undefined);
   const closePick = () => {
     returnTo.current = pick?.trigger ?? null;

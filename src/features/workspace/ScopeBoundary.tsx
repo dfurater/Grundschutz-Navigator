@@ -128,7 +128,8 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
   };
   // Belege gehören zur gespeicherten Abgrenzung; ihre Writer schreiben den Bereich fort, `boundaryDraftBase` übernimmt den neuen Stempel.
   const stored = scope && boundaryItem(scope.items);
-  const pick = useEvidencePick();
+  const pick = useEvidencePick(Boolean(stored));
+  useLayoutEffect(() => { if (pick.targetLost) heading.current?.focus(); }, [pick.targetLost]);
 
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
@@ -136,6 +137,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
       <div hidden={pick.picking} className="space-y-4">
       <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{boundaryAction(writable, scope !== undefined && boundaryItem(scope.items) !== undefined)}</h1>
       <WorkspaceNotices />
+      {pick.targetLost && <output>Die Abgrenzung ist nicht mehr vorhanden. Die Belegauswahl wurde beendet.</output>}
       <form className="max-w-3xl space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={!writable || busy || !draft} className="space-y-4">
           <section aria-labelledby="abgrenzung-inhalt" className={`${PANEL} space-y-3 p-4`}>

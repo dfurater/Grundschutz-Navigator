@@ -198,6 +198,7 @@ it('überträgt die Eingabe eines neuen Rahmens in den inzwischen angelegten Rah
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openCreate();
   fillSlot('Risikoappetit');
+  fireEvent.change(main().getByLabelText('Prüfen bis (optional)'), { target: { value: '2027-02-01' } });
   const current = (await readStore(store => store.listScopes()))[0];
   await readStore(store => store.saveRiskFramework(current.scopeId, current.savedAt, frameworkInput(crypto.randomUUID(), {
     ...emptyRiskFramework(), roles: storedSlot({ content: 'Rollen aus anderem Tab' }),
@@ -218,6 +219,7 @@ it('überträgt die Eingabe eines neuen Rahmens in den inzwischen angelegten Rah
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
   const saved = (await readStore(store => store.listScopes()))[0].items.filter(hasRiskFramework);
   expect(saved).toHaveLength(1);
+  expect(saved[0].reviewDueAt).toBe('2027-02-01');
   expect(hasRiskFramework(saved[0]) && saved[0].details.riskFramework.appetite?.content).toBe(`Risikoappetit ${SENTINEL}`);
   view.unmount();
 });
@@ -483,7 +485,10 @@ it('ersetzt den Rahmen samt sieben Slots ohne alte Belege oder Prüffrist', asyn
   expect(await main().findByText('Prüfen bis: 01.01.2027', {}, WAIT)).toBeVisible();
   await click('Als Vergleichsstand übernehmen');
   await click('Neue Version speichern');
-  await main().findByText('Frühere Versionen 1', {}, WAIT);
+  fireEvent.click(await main().findByText('Frühere Versionen 1', {}, WAIT));
+  const treatment = main().getByText('Verfahren zur Risikobehandlung', { selector: 'dt' }).nextElementSibling;
+  expect(treatment).toHaveTextContent('Belege: Verfahren Behandlung');
+  expect(treatment).not.toHaveTextContent('Verfahren Bewertung');
   const [old, current] = (await readStore(store => store.listScopes()))[0].items.filter(hasRiskFramework);
   expect(old.reviewDueAt).toBe('2027-01-01');
   expect(old.evidenceIds).toHaveLength(2);

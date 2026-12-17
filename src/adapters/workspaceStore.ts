@@ -162,7 +162,7 @@ function updatedScopeItems(items: readonly ScopeItem[], current: ScopeItem | und
 
 function scopeItemOf(scope: WorkspaceScope, itemId: string): ScopeItem {
   const item = scope.items.find(row => uuidKey(row.itemId) === uuidKey(itemId));
-  if (!item) reject('WORKSPACE_SCOPE_INVALID');
+  if (!item || scope.items.some(row => row.supersedes.some(id => uuidKey(id) === uuidKey(itemId)))) reject('WORKSPACE_SCOPE_INVALID');
   return item;
 }
 
