@@ -1,0 +1,83 @@
+import 'fake-indexeddb/auto';
+import { fireEvent, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installFakeLocks } from '@/test/fakeLocks';
+import { buildScopeFoundationsUrl } from '@/app/routes';
+import { offsetDateTimeText } from '@/features/workspace/RiskReviewSections';
+import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
+import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
+
+vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
+vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/workspaceNodeWorkers')).inProcessImportGate());
+vi.mock('@/adapters/workspaceBackup', async () => (await import('@/test/workspaceNodeWorkers')).inProcessBackupParser());
+
+const WAIT = { timeout: 4000 };
+const main = () => within(mainLandmark());
+const section = (title: string) => within(main().getByRole('heading', { name: title, level: 2 }).closest('section') as HTMLElement);
+const set = (scope: ReturnType<typeof section>, label: string, value: string) => fireEvent.change(scope.getByLabelText(label), { target: { value } });
+
+beforeEach(installFakeLocks);
+afterEach(async () => { vi.restoreAllMocks(); await resetWorkspace(); });
+
+it('zeigt Zeitpunkte im dokumentierten Offset', () => {
+  expect(offsetDateTimeText('2026-11-01T00:30:00+01:00')).toBe('01.11.2026, 00:30:00 (UTC+01:00)');
+  expect(offsetDateTimeText('2026-11-01T00:30:00.5Z')).toBe('01.11.2026, 00:30:00 (UTC)');
+  expect(offsetDateTimeText('kein Zeitpunkt')).toBe('kein Zeitpunkt');
+});
+
+it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sperrt das Entfernen des abgedeckten Anlasses und hält Texte aus URL und Titel', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+
+  const changes = section('Wesentliche Änderungen');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  expect(changes.getByLabelText('Art')).toHaveFocus();
+  fireEvent.click(changes.getByRole('button', { name: 'Abbrechen' }));
+  expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toHaveFocus();
+
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass speichern' }));
+  expect(changes.getByRole('alert')).toHaveFocus();
+  set(changes, 'Art', 'occurred-material-change');
+  set(changes, 'Zeitpunkt (geplant oder eingetreten)', '2026-10-15T09:00');
+  set(changes, 'Offset zu UTC', '+02:00');
+  set(changes, 'Beschreibung', `Umzug ${SENTINEL}`);
+  set(changes, 'Quelle', 'Änderungsantrag');
+  set(changes, 'Rolle', 'ISB');
+  set(changes, 'Zuständige Stelle', 'Stabsstelle');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass speichern' }));
+  await waitFor(() => expect(main().getByRole('heading', { name: 'Wesentliche Änderungen', level: 2 })).toHaveFocus(), WAIT);
+  expect(changes.getByText('Noch durch keinen Prüfbeleg abgedeckt')).toBeVisible();
+
+  const reviews = section('Überprüfungen');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  // Ohne erfassten Rahmen ist „Ohne Rahmen“ vorgewählt; ohne Offset wird nichts gespeichert.
+  expect(reviews.getByRole('radio', { name: 'Ohne Rahmen' })).toBeChecked();
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  set(reviews, 'Offset zu UTC', '');
+  set(reviews, 'Rolle', 'ISB');
+  set(reviews, 'Zuständige Stelle', 'Stabsstelle');
+  set(reviews, 'Beschreibung', 'keine neuen Risiken identifiziert; Suchumfang: alle Prozesse des Anwendungsbereichs');
+  fireEvent.click(reviews.getByRole('checkbox', { name: /Umzug/ }));
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  expect(reviews.getByRole('alert')).toHaveFocus();
+  set(reviews, 'Offset zu UTC', '+01:00');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  await waitFor(() => expect(main().getByRole('heading', { name: 'Überprüfungen', level: 2 })).toHaveFocus(), WAIT);
+  expect(reviews.getByText('Gesamtprüfung vom 01.11.2026, 00:30:00 (UTC+01:00)')).toBeVisible();
+  expect(changes.getByText('Abgedeckt durch: Prüfbeleg vom 01.11.2026, 00:30:00 (UTC+01:00)')).toBeVisible();
+  expect(changes.getByRole('button', { name: /^Eingetretene wesentliche Änderung .* entfernen$/ })).toBeDisabled();
+
+  const [stored] = await readStore(store => store.listScopes());
+  expect(stored.riskReviews?.[0]).toMatchObject({ reviewedAt: '2026-11-01T00:30:00+01:00', frameworkItemId: null, coveredChanges: [stored.riskChanges?.[0].changeId] });
+  expect(JSON.stringify(view.router.state.location) + document.title).not.toContain(SENTINEL);
+
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg vom 01.11.2026, 00:30:00 (UTC+01:00) entfernen' }));
+  fireEvent.click(reviews.getByRole('button', { name: 'Entfernen bestätigen' }));
+  await waitFor(() => expect(reviews.getByText('Noch kein Prüfbeleg erfasst.')).toBeVisible(), WAIT);
+  expect(changes.getByRole('button', { name: /^Eingetretene wesentliche Änderung .* entfernen$/ })).toBeEnabled();
+  view.unmount();
+});

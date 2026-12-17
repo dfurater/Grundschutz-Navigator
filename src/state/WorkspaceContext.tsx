@@ -142,6 +142,9 @@ export interface WorkspaceContextValue {
   readonly assignScopeEvidence: WorkspacePort['assignScopeEvidence'];
   readonly removeScopeEvidence: WorkspacePort['removeScopeEvidence'];
   readonly refreshScopeEvidence: WorkspacePort['refreshScopeEvidence'];
+  readonly addRiskRecord: WorkspacePort['addRiskRecord'];
+  readonly removeRiskRecord: WorkspacePort['removeRiskRecord'];
+  readonly listScopeRiskLog: WorkspacePort['listScopeRiskLog'];
   /** Stand der Gesamtlöschung; `pending` heißt: Der gestartete Löschrequest wartet auf eine andere Verbindung. */
   readonly deletion: 'idle' | 'deleting' | 'pending' | 'failed';
   /** Prüft unter exklusiver Koordination auf weitere Arbeitsbereich-Tabs; `granted` sperrt neue Sitzungen bis zum Verlassen. */
@@ -229,6 +232,9 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   assignScopeEvidence: unavailable,
   removeScopeEvidence: unavailable,
   refreshScopeEvidence: unavailable,
+  addRiskRecord: unavailable,
+  removeRiskRecord: unavailable,
+  listScopeRiskLog: unavailable,
   deletion: 'idle',
   enterWorkspaceDeletion: () => Promise.resolve('unavailable'),
   leaveWorkspaceDeletion: () => undefined,
@@ -767,6 +773,10 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     assignScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.assignScopeEvidence(scopeId, expected, ...args)), expected),
     removeScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.removeScopeEvidence(scopeId, expected, ...args)), expected),
     refreshScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.refreshScopeEvidence(scopeId, expected, ...args)), expected.savedAt),
+    // Prüfbelege und Änderungsanlässe ändern keine Einträge; offene Grundlagenentwürfe auf genau diesem Stand rücken mit.
+    addRiskRecord: async (scopeId, expected, record) => keepScope(await writeMembership((store) => store.addRiskRecord(scopeId, expected, record)), expected),
+    removeRiskRecord: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.removeRiskRecord(scopeId, expected, ...args)), expected),
+    listScopeRiskLog: (scopeId) => quiet((store) => store.listScopeRiskLog(scopeId)),
     deletion,
     enterWorkspaceDeletion,
     leaveWorkspaceDeletion,

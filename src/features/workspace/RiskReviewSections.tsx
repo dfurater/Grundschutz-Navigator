@@ -1,0 +1,399 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { Button } from '@/components/Button';
+import { parseTimestamp } from '@/domain/evidenceReadModel';
+import {
+  RISK_CHANGE_TYPES, addressKey, resolveRiskLogAddress, validRiskRecords,
+  type RiskChange, type RiskChangeType, type RiskLogAddress, type RiskLogRow, type RiskReview,
+} from '@/domain/riskReviews';
+import { normalizeText } from '@/domain/scopeBoundary';
+import { foundationIndex } from '@/domain/scopeFoundations';
+import { hasRiskFramework, uuidKey } from '@/domain/scopeItems';
+import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { FOUNDATION_PANEL } from '@/features/workspace/ScopeFoundationsSummary';
+import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
+import { useWorkspace } from '@/hooks/useWorkspace';
+
+const CHANGE_TYPE_LABELS: Readonly<Record<RiskChangeType, string>> = {
+  'planned-material-change': 'Geplante wesentliche Änderung',
+  'occurred-material-change': 'Eingetretene wesentliche Änderung',
+};
+const ROOT_LABELS: Readonly<Record<RiskLogRow['rootType'], string>> = { 'assessment-results': 'Assessment Results', 'plan-of-action-and-milestones': 'POA&M' };
+const CHOICE = 'flex min-h-touch items-start gap-2 py-1 text-sm desktop:min-h-0';
+const CHOICE_INPUT = `mt-0.5 shrink-0 accent-[var(--color-accent-default)] ${FOCUS_RING}`;
+const MUTED = 'text-[var(--color-text-secondary)]';
+const OFFSET = /^(Z|[+-]\d{2}:\d{2})$/;
+
+/** Der gespeicherte Zeitpunkt im dokumentierten Offset, ohne Umrechnung in die Zeitzone des Geräts. */
+export function offsetDateTimeText(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if (!match) return value;
+  const [, year, month, day, time, offset] = match;
+  const zone = offset === 'Z' ? 'UTC' : 'UTC' + offset;
+  return `${day}.${month}.${year}, ${time} (${zone})`;
+}
+
+/** Offset der Gerätezeit als Vorbelegung; die ISB kann ihn überschreiben. */
+function deviceOffset(): string {
+  const minutes = -new Date().getTimezoneOffset();
+  const abs = Math.abs(minutes);
+  const sign = minutes < 0 ? '-' : '+';
+  return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+
+function raw(form: FormData, name: string): string {
+  const entry = form.get(name);
+  return typeof entry === 'string' ? entry : '';
+}
+
+/** Zeitpunkt aus Datum/Uhrzeit und Offset; ein fehlender oder ungültiger Offset ergibt `undefined`. */
+function readDateTime(form: FormData): string | undefined {
+  const local = raw(form, 'at');
+  const offset = normalizeText(raw(form, 'offset'));
+  const seconds = /T\d{2}:\d{2}$/.test(local) ? ':00' : '';
+  const value = local + seconds + offset;
+  return OFFSET.test(offset) && !Number.isNaN(parseTimestamp(value)) ? value : undefined;
+}
+
+function text(form: FormData, name: string): string {
+  return normalizeText(raw(form, name));
+}
+
+function addressText(address: RiskLogAddress): string {
+  return [address.rootUuid, address.resultUuid ?? '–', address.riskUuid, address.logEntryUuid].join(' / ');
+}
+
+function rowText(row: RiskLogRow): string {
+  const start = row.start ? ` (Beginn ${row.start})` : '';
+  return `${row.riskTitle ?? 'Risiko ohne Titel'} · ${row.entryTitle ?? 'Protokolleintrag'}${start}`;
+}
+
+function documentText(row: RiskLogRow): string {
+  return `${row.documentTitle ?? 'Dokument ohne Titel'} (${ROOT_LABELS[row.rootType]}, ${row.verbundName})`;
+}
+
+type RiskLog = readonly RiskLogRow[] | 'loading' | 'failed';
+
+/** Auflösung einer Adresse gegen die gelesenen Risikoprotokolle; die Adresse bleibt bei Verlust sichtbar. */
+function AddressState({ address, log }: Readonly<{ address: RiskLogAddress; log: RiskLog }>) {
+  if (log === 'loading') return <>Wird geprüft: {addressText(address)}</>;
+  if (log === 'failed') return <>Nicht prüfbar: {addressText(address)}</>;
+  const resolution = resolveRiskLogAddress(address, log);
+  if (resolution.kind === 'resolved') return <>Vorhanden: {documentText(resolution.row)} · {rowText(resolution.row)}</>;
+  return <>{resolution.kind === 'missing' ? 'Nicht auflösbar' : 'Mehrdeutig'}: Adresse {addressText(address)}</>;
+}
+
+function Field({ name, label, type = 'text', value, hint }: Readonly<{
+  name: string; label: string; type?: 'text' | 'date' | 'datetime-local' | 'multiline'; value?: string; hint?: string;
+}>) {
+  const id = useId();
+  const hintId = useId();
+  const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`, ...(hint ? { 'aria-describedby': hintId } : {}) };
+  return <div className="min-w-0">
+    <label htmlFor={id} className={`text-xs font-medium ${MUTED}`}>{label}</label>
+    {type === 'multiline' ? <textarea {...common} rows={3} /> : <input {...common} type={type} step={type === 'datetime-local' ? 1 : undefined} />}
+    {hint && <p id={hintId} className={`mt-1 text-xs ${MUTED}`}>{hint}</p>}
+  </div>;
+}
+
+function TimeFields({ label }: Readonly<{ label: string }>) {
+  return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+    <Field name="at" label={label} type="datetime-local" />
+    <Field name="offset" label="Offset zu UTC" value={deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." />
+  </div>;
+}
+
+type Failure = 'invalid' | 'conflict' | 'failed';
+const FAILURE_TEXT: Readonly<Record<Failure, string>> = {
+  invalid: 'Angaben unvollständig oder ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.',
+  conflict: 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Nichts gespeichert. Prüfen Sie den aktuellen Stand und speichern Sie erneut.',
+  failed: 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.',
+};
+function failureOf(code: string): Failure {
+  if (code === 'WORKSPACE_SAVE_CONFLICT') return 'conflict';
+  return code === 'WORKSPACE_SCOPE_INVALID' ? 'invalid' : 'failed';
+}
+
+type FocusTarget = 'form' | 'trigger' | 'heading';
+
+/** Gemeinsamer Ablauf beider Abschnitte: Formular öffnen und schließen, Schreiben unter CAS, Entfernen mit Bestätigung. */
+function useRecordSection(scope: WorkspaceScope, onWritten: (expected: string, written: WorkspaceScope) => void) {
+  const { writable, addRiskRecord, removeRiskRecord } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Failure>();
+  const [removing, setRemoving] = useState<string>();
+  const [base, setBase] = useState(scope.savedAt);
+  // Jede Anforderung ist ein neues Objekt, damit derselbe Fokusort erneut greift.
+  const [focus, setFocus] = useState<{ readonly target: FocusTarget }>();
+  const start = () => { setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' }); };
+  const close = () => { setOpen(false); setFailure(undefined); setFocus({ target: 'trigger' }); };
+  const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(undefined); setRemoving(id); };
+  async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: () => void) {
+    // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem inzwischen gelesenen Stand.
+    const compared = failure === 'conflict' ? scope.savedAt : base;
+    setBase(compared);
+    setBusy(true);
+    const result = await write(compared);
+    setBusy(false);
+    if (!result.ok) { setFailure(failureOf(result.diagnostic.code)); return; }
+    onWritten(compared, result.value);
+    setFailure(undefined);
+    done();
+    setFocus({ target: 'heading' });
+  }
+  const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), () => setOpen(false));
+  const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
+  return { writable, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
+}
+
+function Section({ id, title, count, section, addLabel, children, form }: Readonly<{
+  id: string; title: string; count: number; section: ReturnType<typeof useRecordSection>; addLabel: string; children: ReactNode; form: ReactNode;
+}>) {
+  const root = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const { focus, failure } = section;
+  useLayoutEffect(() => {
+    if (focus?.target === 'form') root.current?.querySelector<HTMLElement>('form input, form select, form textarea')?.focus();
+    else if (focus?.target === 'trigger') trigger.current?.focus();
+    else if (focus?.target === 'heading') heading.current?.focus();
+  }, [focus]);
+  useLayoutEffect(() => { if (failure) alert.current?.focus(); }, [failure]);
+  return <section ref={root} className={`${FOUNDATION_PANEL} max-w-3xl space-y-3 text-sm`} aria-labelledby={id}>
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id={id} ref={heading} tabIndex={-1} className="text-base font-semibold focus:outline-none">{title}</h2>
+      <span className={`text-xs font-medium tabular-nums ${MUTED}`}>{count}</span>
+    </div>
+    {children}
+    {failure && <p ref={alert} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">{FAILURE_TEXT[failure]}</p>}
+    {section.open ? form : section.writable && <Button ref={trigger} variant="secondary" className={ROW_BUTTON} disabled={section.busy}
+      onClick={section.start}>{addLabel}</Button>}
+  </section>;
+}
+
+function RemoveControl({ section, kind, id, label, blocked }: Readonly<{
+  section: ReturnType<typeof useRecordSection>; kind: 'review' | 'change'; id: string; label: string; blocked?: boolean;
+}>) {
+  if (!section.writable) return null;
+  if (section.removing !== id) {
+    return <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.open || blocked} aria-label={`${label} entfernen`}
+      onClick={() => section.beginRemove(id)}>Entfernen</Button>;
+  }
+  return <span className="flex flex-wrap items-center gap-2">
+    <span>{label} endgültig entfernen?</span>
+    <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy} onClick={() => void section.remove(kind, id)}>Entfernen bestätigen</Button>
+    <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy} onClick={() => section.setRemoving(undefined)}>Abbrechen</Button>
+  </span>;
+}
+
+function FormButtons({ section, submit }: Readonly<{ section: ReturnType<typeof useRecordSection>; submit: string }>) {
+  return <div className="flex flex-wrap gap-2">
+    <Button type="submit" className={ROW_BUTTON} disabled={section.busy}>{submit}</Button>
+    <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy} onClick={section.close}>Abbrechen</Button>
+  </div>;
+}
+
+function byTime<T>(rows: readonly T[], time: (row: T) => string): T[] {
+  return [...rows].sort((a, b) => parseTimestamp(time(a)) - parseTimestamp(time(b)));
+}
+
+function changeText(change: RiskChange): string {
+  return `${CHANGE_TYPE_LABELS[change.type]} vom ${offsetDateTimeText(change.occurredAt)}`;
+}
+
+function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; log: RiskLog; section: ReturnType<typeof useRecordSection> }>) {
+  const frameworks = foundationIndex(scope.items).active.filter(hasRiskFramework);
+  const changes = scope.riskChanges ?? [];
+  const rows = Array.isArray(log) ? log : [];
+  const groups = new Map<string, RiskLogRow[]>();
+  rows.forEach(row => groups.set(row.localId, [...(groups.get(row.localId) ?? []), row]));
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (section.busy) return;
+    const form = new FormData(event.currentTarget);
+    const reviewedAt = readDateTime(form);
+    const framework = raw(form, 'framework');
+    const picked = new Set(form.getAll('entry').map(String));
+    const review: RiskReview = {
+      reviewId: crypto.randomUUID(), reviewedAt: reviewedAt ?? '',
+      responsibility: { role: text(form, 'role'), party: text(form, 'party') }, description: text(form, 'description'),
+      frameworkItemId: framework || null,
+      coveredChanges: form.getAll('change').map(String),
+      riskReviews: rows.filter(row => picked.has(addressKey(row.address))).map(row => row.address),
+    };
+    if (!validRiskRecords([...(scope.riskReviews ?? []), review], changes, scope.items)) { section.setFailure('invalid'); return; }
+    void section.add({ review });
+  }
+  return <form noValidate onSubmit={submit} className="space-y-3" aria-label="Prüfbeleg erfassen">
+    <fieldset disabled={section.busy} className="space-y-3">
+      <TimeFields label="Zeitpunkt der Prüfung" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field name="role" label="Rolle" />
+        <Field name="party" label="Zuständige Stelle" />
+      </div>
+      <Field name="description" label="Beschreibung" type="multiline"
+        hint="Alle Phasen: Rahmen, Identifikation, Bewertung, Behandlung. Ohne Einzelprüfung Suchumfang und Ergebnis nennen, ohne Rahmen erklären, warum keiner erfasst ist." />
+      <fieldset className="space-y-1">
+        <legend className={`text-xs font-medium ${MUTED}`}>Bezug auf den Risikorahmen</legend>
+        {frameworks.map(item => <label key={item.itemId} className={CHOICE}>
+          <input type="radio" name="framework" value={item.itemId} defaultChecked className={CHOICE_INPUT} />
+          <span>Institutioneller Risikorahmen (erfasster Stand)</span>
+        </label>)}
+        <label className={CHOICE}>
+          <input type="radio" name="framework" value="" defaultChecked={frameworks.length === 0} className={CHOICE_INPUT} />
+          <span>Ohne Rahmen</span>
+        </label>
+      </fieldset>
+      <fieldset className="space-y-1">
+        <legend className={`text-xs font-medium ${MUTED}`}>Abgedeckte wesentliche Änderungen</legend>
+        {changes.length === 0 && <p className={MUTED}>Keine Änderungsanlässe erfasst.</p>}
+        {byTime(changes, change => change.occurredAt).map(change => <label key={change.changeId} className={CHOICE}>
+          <input type="checkbox" name="change" value={change.changeId} className={CHOICE_INPUT} />
+          <span className="wrap-anywhere">{changeText(change)}: {change.description}</span>
+        </label>)}
+      </fieldset>
+      <fieldset className="space-y-1">
+        <legend className={`text-xs font-medium ${MUTED}`}>Einzelprüfungen im Risikoprotokoll</legend>
+        {log === 'loading' && <p className={MUTED}>Risikoprotokolle werden gelesen.</p>}
+        {log === 'failed' && <p className={MUTED}>Risikoprotokolle konnten nicht gelesen werden.</p>}
+        {Array.isArray(log) && log.length === 0 && <p className={MUTED}>Kein gespeichertes Assessment-Results- oder POA&amp;M-Dokument des Anwendungsbereichs enthält Risikoprotokolleinträge.</p>}
+        {[...groups.values()].map(group => <fieldset key={group[0].localId} className="space-y-1 pt-1">
+          <legend className="wrap-anywhere font-medium">{documentText(group[0])}</legend>
+          {group.map(row => <label key={addressKey(row.address)} className={CHOICE}>
+            <input type="checkbox" name="entry" value={addressKey(row.address)} className={CHOICE_INPUT} />
+            <span className="wrap-anywhere">{rowText(row)}</span>
+          </label>)}
+        </fieldset>)}
+      </fieldset>
+    </fieldset>
+    <FormButtons section={section} submit="Prüfbeleg speichern" />
+  </form>;
+}
+
+function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; section: ReturnType<typeof useRecordSection> }>) {
+  const typeId = useId();
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (section.busy) return;
+    const form = new FormData(event.currentTarget);
+    const version = text(form, 'sourceVersion');
+    const issuedAt = text(form, 'sourceIssuedAt');
+    const change: RiskChange = {
+      changeId: crypto.randomUUID(), occurredAt: readDateTime(form) ?? '', type: raw(form, 'type') as RiskChangeType,
+      description: text(form, 'description'),
+      source: { label: text(form, 'sourceLabel'), ...(version ? { version } : {}), ...(issuedAt ? { issuedAt } : {}) },
+      responsibility: { role: text(form, 'role'), party: text(form, 'party') },
+    };
+    if (!validRiskRecords(scope.riskReviews ?? [], [...(scope.riskChanges ?? []), change], scope.items)) { section.setFailure('invalid'); return; }
+    void section.add({ change });
+  }
+  return <form noValidate onSubmit={submit} className="space-y-3" aria-label="Änderungsanlass erfassen">
+    <fieldset disabled={section.busy} className="space-y-3">
+      <div className="min-w-0">
+        <label htmlFor={typeId} className={`text-xs font-medium ${MUTED}`}>Art</label>
+        <select id={typeId} name="type" defaultValue="" className={`mt-1 ${INPUT}`}>
+          <option value="">Bitte auswählen</option>
+          {RISK_CHANGE_TYPES.map(type => <option key={type} value={type}>{CHANGE_TYPE_LABELS[type]}</option>)}
+        </select>
+      </div>
+      <TimeFields label="Zeitpunkt (geplant oder eingetreten)" />
+      <Field name="description" label="Beschreibung" type="multiline" />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field name="sourceLabel" label="Quelle" />
+        <Field name="sourceVersion" label="Version" />
+        <Field name="sourceIssuedAt" label="Datum" type="date" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field name="role" label="Rolle" />
+        <Field name="party" label="Zuständige Stelle" />
+      </div>
+    </fieldset>
+    <FormButtons section={section} submit="Änderungsanlass speichern" />
+  </form>;
+}
+
+/** Risikoprotokolleinträge der gespeicherten Dokumente des Bereichs; neu gelesen bei jedem Bereichs- oder Verbundstand. */
+function useRiskLog(scopeId: string, savedAt: string): RiskLog {
+  const { listScopeRiskLog, verbuende } = useWorkspace();
+  const [log, setLog] = useState<RiskLog>('loading');
+  useEffect(() => {
+    let live = true;
+    void listScopeRiskLog(scopeId as WorkspaceScope['scopeId']).then(result => { if (live) setLog(result.ok ? result.value : 'failed'); });
+    return () => { live = false; };
+  }, [listScopeRiskLog, scopeId, savedAt, verbuende]);
+  return log;
+}
+
+function coveredChangeText(change: RiskChange | undefined): string {
+  return change ? `${changeText(change)}: ${change.description}` : 'Anlass';
+}
+
+function coverageText(covering: readonly RiskReview[]): string {
+  if (covering.length === 0) return 'Noch durch keinen Prüfbeleg abgedeckt';
+  return 'Abgedeckt durch: ' + covering.map(review => 'Prüfbeleg vom ' + offsetDateTimeText(review.reviewedAt)).join('; ');
+}
+
+function frameworkText(scope: WorkspaceScope, frameworkItemId: string | null): string {
+  if (frameworkItemId === null) return 'Ohne Rahmen';
+  const active = foundationIndex(scope.items).active.some(item => uuidKey(item.itemId) === uuidKey(frameworkItemId));
+  return active ? 'Institutioneller Risikorahmen' : 'Institutioneller Risikorahmen (frühere Version)';
+}
+
+/**
+ * Abschnitte „Überprüfungen“ und „Wesentliche Änderungen“ der Editoransicht „Risikorahmen“ (BSI-Standard 300-1 Anhang 3 Nr. 35):
+ * Listen mit Formular zum Anlegen und Entfernen unter CAS auf den Anwendungsbereich. `onWritten` meldet jeden erfolgreichen Schreibvorgang.
+ */
+export function RiskReviewSections({ scope, onWritten }: Readonly<{ scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void }>) {
+  const log = useRiskLog(scope.scopeId, scope.savedAt);
+  const reviews = useRecordSection(scope, onWritten);
+  const changes = useRecordSection(scope, onWritten);
+  const changeRows = scope.riskChanges ?? [];
+  const reviewRows = scope.riskReviews ?? [];
+  const coveringReviews = (changeId: string) => reviewRows.filter(review => review.coveredChanges.some(entry => typeof entry === 'string' && uuidKey(entry) === uuidKey(changeId)));
+  const changeById = (changeId: string) => changeRows.find(change => uuidKey(change.changeId) === uuidKey(changeId));
+  return <>
+    <Section id="risk-reviews" title="Überprüfungen" count={reviewRows.length} section={reviews} addLabel="Prüfbeleg erfassen"
+      form={<ReviewForm scope={scope} log={log} section={reviews} />}>
+      {reviewRows.length === 0 && <p className={MUTED}>Noch kein Prüfbeleg erfasst.</p>}
+      <ul className="space-y-3">
+        {byTime(reviewRows, review => review.reviewedAt).map(review => <li key={review.reviewId} className="space-y-1 border-t border-[var(--color-border-default)] pt-2 first:border-t-0 first:pt-0">
+          <p className="font-medium">Gesamtprüfung vom {offsetDateTimeText(review.reviewedAt)}</p>
+          <p className={MUTED}>Zuständigkeit: {review.responsibility.role}, {review.responsibility.party} · Rahmen: {frameworkText(scope, review.frameworkItemId)}</p>
+          <p className="wrap-anywhere whitespace-pre-line">{review.description}</p>
+          <p className={MUTED}>Abgedeckte Änderungen{review.coveredChanges.length === 0 ? ': keine' : ':'}</p>
+          {review.coveredChanges.length > 0 && <ul className="list-disc pl-5">
+            {review.coveredChanges.map(entry => typeof entry === 'string'
+              ? <li key={entry} className="wrap-anywhere">{coveredChangeText(changeById(entry))}</li>
+              : <li key={addressKey(entry)} className="wrap-anywhere"><AddressState address={entry} log={log} /></li>)}
+          </ul>}
+          <p className={MUTED}>Einzelprüfungen im Risikoprotokoll{review.riskReviews.length === 0 ? ': keine' : ':'}</p>
+          {review.riskReviews.length > 0 && <ul className="list-disc pl-5">
+            {review.riskReviews.map(address => <li key={addressKey(address)} className="wrap-anywhere"><AddressState address={address} log={log} /></li>)}
+          </ul>}
+          <RemoveControl section={reviews} kind="review" id={review.reviewId} label={`Prüfbeleg vom ${offsetDateTimeText(review.reviewedAt)}`} />
+        </li>)}
+      </ul>
+    </Section>
+    <Section id="risk-changes" title="Wesentliche Änderungen" count={changeRows.length} section={changes} addLabel="Änderungsanlass erfassen"
+      form={<ChangeForm scope={scope} section={changes} />}>
+      {changeRows.length === 0 && <p className={MUTED}>Noch kein Änderungsanlass erfasst.</p>}
+      <ul className="space-y-3">
+        {byTime(changeRows, change => change.occurredAt).map(change => {
+          const covering = coveringReviews(change.changeId);
+          return <li key={change.changeId} className="space-y-1 border-t border-[var(--color-border-default)] pt-2 first:border-t-0 first:pt-0">
+            <p className="font-medium">{changeText(change)}</p>
+            <p className="wrap-anywhere whitespace-pre-line">{change.description}</p>
+            <p className={MUTED}>
+              Quelle: {[change.source.label, change.source.version, change.source.issuedAt].filter(Boolean).join(', ')} ·
+              Zuständigkeit: {change.responsibility.role}, {change.responsibility.party}
+            </p>
+            <p className={MUTED}>{coverageText(covering)}</p>
+            <RemoveControl section={changes} kind="change" id={change.changeId} label={changeText(change)} blocked={covering.length > 0} />
+          </li>;
+        })}
+      </ul>
+    </Section>
+  </>;
+}

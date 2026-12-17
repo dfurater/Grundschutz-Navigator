@@ -6,13 +6,14 @@ import { CONTENT_HASH_ALGORITHM, CONTENT_HASH_VERSION } from '@/domain/reviewTra
 import { bindsEnvelopeSource, withinSourceLimits } from '@/adapters/workspaceDraftSource';
 import { SCOPE_BOUNDARY_DETAILS } from '@/domain/scopeBoundary';
 import { scopeEvidenceConsistent, validScopeEvidence } from '@/domain/scopeEvidence';
+import { validRiskRecords } from '@/domain/riskReviews';
 import { hasRiskFramework, isNormalizedText as normalized, scopeItemsConsistent, uuidSet, validItemResponsibility, validItemSource, validScopeItem, type ScopeItem } from '@/domain/scopeItems';
 import {
   REQUIREMENT_PACKAGE_ROOTS, STORAGE_SCHEMA_VERSION, isVerbundName,
   type DocumentSnapshot, type WorkspaceBackup, type WorkspaceBackupFile, type WorkspaceScope, type WorkspaceVerbund, type WorkspaceVerbundBackup,
 } from '@/domain/workspaceModel';
 
-type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -106,11 +107,18 @@ function validEvidence(evidence: unknown, version: StorageVersion): boolean {
   return evidence.every(validScopeEvidence) && scopeEvidenceConsistent(evidence);
 }
 
+/** Prüfbelege und Änderungsanlässe ab Schemaversion 12; eine fehlende Liste ist leer, davor fehlen beide. */
+function validRiskLists(row: Record<string, unknown>, version: StorageVersion): boolean {
+  if (version < 12) return !Object.hasOwn(row, 'riskReviews') && !Object.hasOwn(row, 'riskChanges');
+  return validRiskRecords(row.riskReviews ?? [], row.riskChanges ?? [], row.items as ScopeItem[]);
+}
+
 export function validWorkspaceScope(row: unknown, version: StorageVersion = STORAGE_SCHEMA_VERSION): row is WorkspaceScope {
-  return fields(row, ['scopeId', 'name', 'createdAt', 'savedAt', 'items', 'evidence'], ['backupSavedAt'])
+  return fields(row, ['scopeId', 'name', 'createdAt', 'savedAt', 'items', 'evidence'], ['backupSavedAt', 'riskReviews', 'riskChanges'])
     && uuid(row.scopeId) && isVerbundName(row.name) && times(row) && validBackupSavedAt(row.backupSavedAt)
     && validScopeItems(row.items, version)
     && validEvidence(row.evidence, version)
+    && validRiskLists(row, version)
     && row.name.length <= CLASS_2_IMPORT_LIMITS.maxBytes
     && new TextEncoder().encode(serializeWorkspaceJson(row)).byteLength <= CLASS_2_IMPORT_LIMITS.maxBytes;
 }
@@ -405,13 +413,13 @@ export function validVerbundBackupStructure(value: unknown): value is WorkspaceV
 export function adoptWorkspaceBackup(value: unknown): WorkspaceBackupFile | null {
   if (validWorkspaceBackupStructure(value)) return value;
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10) && validBackupStructure(value, 'gspp-workspace', version)
+  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10 || version === 11) && validBackupStructure(value, 'gspp-workspace', version)
     ? value as WorkspaceBackupFile : null;
 }
 
 export function adoptVerbundBackup(value: unknown): WorkspaceVerbundBackup | null {
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10) && validBackupStructure(value, 'gspp-workspace-verbund', version))
+  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10 || version === 11) && validBackupStructure(value, 'gspp-workspace-verbund', version))
     ? value as WorkspaceVerbundBackup : null;
 }
 

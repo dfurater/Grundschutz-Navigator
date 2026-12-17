@@ -13,6 +13,7 @@ import { FoundationActions, VERSION_SESSION_MESSAGE, VersionNotice, FoundationFo
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, EvidenceStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
 import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, evidenceName, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { RiskReviewSections } from '@/features/workspace/RiskReviewSections';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -318,6 +319,8 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
     setFramework(previous => previous && withinEvidence(previous, evidenceIds));
     if (moved) setBase(written.savedAt);
   };
+  // Prüfbelege und Änderungsanlässe ändern keine Einträge; ein Rahmenentwurf auf genau diesem Stand rückt mit.
+  const advance = (expected: string, written: WorkspaceScope) => { if (base === expected) setBase(written.savedAt); };
   const closePick = (expected?: string, written?: WorkspaceScope) => {
     if (expected !== undefined && written) rebase(expected, written);
     pick.close();
@@ -384,6 +387,9 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
           </section>}
         </FoundationFooter>
       </form>
+      {!version && <div hidden={choosing} className="space-y-4">
+        <RiskReviewSections scope={scope} onWritten={advance} />
+      </div>}
     </div>
   </>;
 }
