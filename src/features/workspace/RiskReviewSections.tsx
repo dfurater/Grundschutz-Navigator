@@ -118,7 +118,7 @@ function failureOf(code: string): Failure {
 type FocusTarget = 'form' | 'trigger' | 'heading';
 
 /** Gemeinsamer Ablauf beider Abschnitte: Formular öffnen und schließen, Schreiben unter CAS, Entfernen mit Bestätigung. */
-function useRecordSection(scope: WorkspaceScope, onWritten: (expected: string, written: WorkspaceScope) => void) {
+function useRecordSection(scope: WorkspaceScope, onWritten: (expected: string, written: WorkspaceScope) => void, locked: boolean) {
   const { writable, addRiskRecord, removeRiskRecord } = useWorkspace();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -145,7 +145,7 @@ function useRecordSection(scope: WorkspaceScope, onWritten: (expected: string, w
   }
   const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), () => setOpen(false));
   const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
-  return { writable, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
+  return { writable, locked, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
 }
 
 function Section({ id, title, count, section, addLabel, children, form }: Readonly<{
@@ -169,7 +169,7 @@ function Section({ id, title, count, section, addLabel, children, form }: Readon
     </div>
     {children}
     {failure && <p ref={alert} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">{FAILURE_TEXT[failure]}</p>}
-    {section.open ? form : section.writable && <Button ref={trigger} variant="secondary" className={ROW_BUTTON} disabled={section.busy}
+    {section.open ? form : section.writable && <Button ref={trigger} variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.locked}
       onClick={section.start}>{addLabel}</Button>}
   </section>;
 }
@@ -179,7 +179,7 @@ function RemoveControl({ section, kind, id, label, blocked }: Readonly<{
 }>) {
   if (!section.writable) return null;
   if (section.removing !== id) {
-    return <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.open || blocked} aria-label={`${label} entfernen`}
+    return <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.locked || section.open || blocked} aria-label={`${label} entfernen`}
       onClick={() => section.beginRemove(id)}>Entfernen</Button>;
   }
   return <span className="flex flex-wrap items-center gap-2">
@@ -206,8 +206,19 @@ function changeText(change: RiskChange): string {
 
 function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; log: RiskLog; section: ReturnType<typeof useRecordSection> }>) {
   const frameworks = foundationIndex(scope.items).active.filter(hasRiskFramework);
+  // Rahmenbezug und Auswahl gehören zur Eingabe: Ein inzwischen ersetzter Rahmen oder ein nicht mehr gelesener Eintrag bleibt gewählt.
+  const [framework, setFramework] = useState(() => frameworks[0]?.itemId ?? '');
+  const [picked, setPicked] = useState<ReadonlyMap<string, RiskLogAddress>>(() => new Map());
+  const keptFramework = framework !== '' && !frameworks.some(item => item.itemId === framework);
   const changes = scope.riskChanges ?? [];
   const rows = Array.isArray(log) ? log : [];
+  const unread = [...picked.entries()].filter(([key]) => !rows.some(row => addressKey(row.address) === key));
+  const toggle = (address: RiskLogAddress) => setPicked(previous => {
+    const next = new Map(previous);
+    const key = addressKey(address);
+    if (!next.delete(key)) next.set(key, address);
+    return next;
+  });
   const groups = new Map<string, RiskLogRow[]>();
   rows.forEach(row => groups.set(row.localId, [...(groups.get(row.localId) ?? []), row]));
   function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -215,14 +226,12 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
     if (section.busy) return;
     const form = new FormData(event.currentTarget);
     const reviewedAt = readDateTime(form);
-    const framework = raw(form, 'framework');
-    const picked = new Set(form.getAll('entry').map(String));
     const review: RiskReview = {
       reviewId: crypto.randomUUID(), reviewedAt: reviewedAt ?? '',
       responsibility: { role: text(form, 'role'), party: text(form, 'party') }, description: text(form, 'description'),
       frameworkItemId: framework || null,
       coveredChanges: form.getAll('change').map(String),
-      riskReviews: rows.filter(row => picked.has(addressKey(row.address))).map(row => row.address),
+      riskReviews: [...picked.values()],
     };
     if (!validRiskRecords([...(scope.riskReviews ?? []), review], changes, scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ review });
@@ -239,11 +248,15 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
       <fieldset className="space-y-1">
         <legend className={`text-xs font-medium ${MUTED}`}>Bezug auf den Risikorahmen</legend>
         {frameworks.map(item => <label key={item.itemId} className={CHOICE}>
-          <input type="radio" name="framework" value={item.itemId} defaultChecked className={CHOICE_INPUT} />
+          <input type="radio" name="framework" value={item.itemId} checked={framework === item.itemId} onChange={() => setFramework(item.itemId)} className={CHOICE_INPUT} />
           <span>Institutioneller Risikorahmen (erfasster Stand)</span>
         </label>)}
+        {keptFramework && <label className={CHOICE}>
+          <input type="radio" name="framework" value={framework} checked readOnly className={CHOICE_INPUT} />
+          <span>Institutioneller Risikorahmen (frühere Version)</span>
+        </label>}
         <label className={CHOICE}>
-          <input type="radio" name="framework" value="" defaultChecked={frameworks.length === 0} className={CHOICE_INPUT} />
+          <input type="radio" name="framework" value="" checked={framework === ''} onChange={() => setFramework('')} className={CHOICE_INPUT} />
           <span>Ohne Rahmen</span>
         </label>
       </fieldset>
@@ -263,10 +276,17 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
         {[...groups.values()].map(group => <fieldset key={group[0].localId} className="space-y-1 pt-1">
           <legend className="wrap-anywhere font-medium">{documentText(group[0])}</legend>
           {group.map(row => <label key={addressKey(row.address)} className={CHOICE}>
-            <input type="checkbox" name="entry" value={addressKey(row.address)} className={CHOICE_INPUT} />
+            <input type="checkbox" name="entry" value={addressKey(row.address)} checked={picked.has(addressKey(row.address))} onChange={() => toggle(row.address)} className={CHOICE_INPUT} />
             <span className="wrap-anywhere">{rowText(row)}</span>
           </label>)}
         </fieldset>)}
+        {unread.length > 0 && <fieldset className="space-y-1 pt-1">
+          <legend className="font-medium">Ausgewählt, im aktuellen Stand nicht gelesen</legend>
+          {unread.map(([key, address]) => <label key={key} className={CHOICE}>
+            <input type="checkbox" name="entry" value={key} checked onChange={() => toggle(address)} className={CHOICE_INPUT} />
+            <span className="wrap-anywhere"><AddressState address={address} log={log} /></span>
+          </label>)}
+        </fieldset>}
       </fieldset>
     </fieldset>
     <FormButtons section={section} submit="Prüfbeleg speichern" />
@@ -318,13 +338,16 @@ function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; sectio
 /** Risikoprotokolleinträge der gespeicherten Dokumente des Bereichs; neu gelesen bei jedem Bereichs- oder Verbundstand. */
 function useRiskLog(scopeId: string, savedAt: string): RiskLog {
   const { listScopeRiskLog, verbuende } = useWorkspace();
-  const [log, setLog] = useState<RiskLog>('loading');
+  // Ein Ergebnis gilt nur für den Stand, für den es gelesen wurde; bis zum neuen Ergebnis bestätigt die Anzeige keine Auflösung.
+  const [read, setRead] = useState<{ readonly stand: readonly unknown[]; readonly log: RiskLog }>();
   useEffect(() => {
     let live = true;
-    void listScopeRiskLog(scopeId as WorkspaceScope['scopeId']).then(result => { if (live) setLog(result.ok ? result.value : 'failed'); });
+    const stand = [scopeId, savedAt, verbuende];
+    void listScopeRiskLog(scopeId as WorkspaceScope['scopeId']).then(result => { if (live) setRead({ stand, log: result.ok ? result.value : 'failed' }); });
     return () => { live = false; };
   }, [listScopeRiskLog, scopeId, savedAt, verbuende]);
-  return log;
+  const current = read && read.stand[0] === scopeId && read.stand[1] === savedAt && read.stand[2] === verbuende;
+  return current ? read.log : 'loading';
 }
 
 function coveredChangeText(change: RiskChange | undefined): string {
@@ -345,14 +368,14 @@ function frameworkText(scope: WorkspaceScope, frameworkItemId: string | null): s
 /**
  * Abschnitte „Überprüfungen“ und „Wesentliche Änderungen“ der Editoransicht „Risikorahmen“ (BSI-Standard 300-1 Anhang 3 Nr. 35):
  * Listen mit Formular zum Anlegen und Entfernen unter CAS auf den Anwendungsbereich. `onWritten` meldet jeden erfolgreichen Schreibvorgang,
- * `onPending` ein offenes Formular oder einen laufenden Schreibvorgang.
+ * `onPending` ein offenes Formular oder einen laufenden Schreibvorgang; `locked` sperrt das Öffnen und Entfernen, solange der Rahmen speichert.
  */
-export function RiskReviewSections({ scope, onWritten, onPending }: Readonly<{
-  scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void; onPending: (pending: boolean) => void;
+export function RiskReviewSections({ scope, onWritten, onPending, locked }: Readonly<{
+  scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void; onPending: (pending: boolean) => void; locked: boolean;
 }>) {
   const log = useRiskLog(scope.scopeId, scope.savedAt);
-  const reviews = useRecordSection(scope, onWritten);
-  const changes = useRecordSection(scope, onWritten);
+  const reviews = useRecordSection(scope, onWritten, locked);
+  const changes = useRecordSection(scope, onWritten, locked);
   // Ein offenes Formular oder ein laufender Schreibvorgang hält den Editor offen, damit keine Eingabe ungespeichert verloren geht.
   const pending = reviews.open || reviews.busy || changes.open || changes.busy;
   useEffect(() => { onPending(pending); }, [onPending, pending]);

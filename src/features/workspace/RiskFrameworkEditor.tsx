@@ -364,7 +364,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
           {stored && <EvidenceSection scope={scope} item={stored} label="Risikorahmen" onPick={pick.open} onWritten={rebase} locked={busy} onBusy={setEvidenceBusy} />}
         </div>
         {stored && onVersion && <FoundationActions scope={scope} item={stored} base={base}
-          dirty={dirty} locked={busy || evidenceBusy || conflict} onBusy={setEvidenceBusy} onWritten={rebase}
+          dirty={dirty} locked={busy || evidenceBusy || sectionsPending || conflict} onBusy={setEvidenceBusy} onWritten={rebase}
           picking={choosing} setPicking={setChoosing} onVersion={onVersion} />}
         <FoundationFooter choosing={choosing} version={version} busy={busy || evidenceBusy || sectionsPending} conflict={conflict}
           onCancel={() => { discard(); onClose(); }}>
@@ -389,7 +389,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
         </FoundationFooter>
       </form>
       {!version && <div hidden={choosing} className="space-y-4">
-        <RiskReviewSections scope={scope} onWritten={advance} onPending={setSectionsPending} />
+        <RiskReviewSections scope={scope} onWritten={advance} onPending={setSectionsPending} locked={busy} />
       </div>}
     </div>
   </>;

@@ -60,7 +60,7 @@ function closed(value: unknown, required: readonly string[], optional: readonly 
 
 const text = (value: unknown): value is string => isNormalizedText(value, false);
 
-/** RFC 3339 mit Sekunden und Offset (`Z` oder `±hh:mm`) eines existierenden Kalendertags. */
+/** RFC 3339 mit Sekunden eines existierenden Kalendertags und einem Offset, den `DateTimeWithTimezoneDatatype` der gepinnten OSCAL-Schemas zulässt. */
 export function isOffsetDateTime(value: unknown): value is string {
   return !Number.isNaN(parseTimestamp(value));
 }
