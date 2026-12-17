@@ -313,7 +313,7 @@ src/                              # Anwendungsquellcode
 │   ├── workspaceProfileAnalysis.ts   # Schnappschuss und Ableitung der Profilanalyse
 │   ├── workspaceProfileAnalysisSession.ts # Sitzungscache und abbrechbare Vorbereitung der Editoranalyse
 │   ├── workspaceRestore.ts           # Offene Sitzungseingaben eines Restore-Zielbereichs und ihre Verwerfung
-│   ├── workspaceSession.ts           # Web-Locks-Koordination der Tabs: Sitzungsanmeldung und exklusive Gesamtlöschung
+│   ├── workspaceSession.ts           # Web Locks für Sitzungsanmeldung, Versionswechsel von Grundlagen und exklusive Gesamtlöschung
 │   └── workspaceVerbundView.ts       # Verbundansicht aus Speicher und Dokumentgraph
 ├── hooks/                        # Wiederverwendbare React Hooks
 │   ├── breakpointQueries.ts          # Media Queries der Breakpoints: rem-Grenzen und Desktop-Bedingung mit Eingabemöglichkeit

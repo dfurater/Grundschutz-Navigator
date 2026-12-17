@@ -8,6 +8,8 @@ import { FOUNDATION_LABELS, FOUNDATION_PANEL, foundationName, foundationOptionLa
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
+export const VERSION_SESSION_MESSAGE = 'Die neue Version wurde nicht gespeichert. Schließen Sie ältere Tabs des Navigators und versuchen Sie es erneut. Der Browser muss die Prüfung offener Tabs unterstützen. Ihre Eingabe bleibt erhalten.';
+
 const VERSION_BAR = 'sticky bottom-0 z-10 mt-auto flex flex-wrap gap-2 bg-[var(--color-surface-base)] py-2 pb-safe sm:[&>button]:w-auto [&>button]:w-full desktop:static';
 
 const ACTION = `${ROW_BUTTON} w-full sm:w-auto`;

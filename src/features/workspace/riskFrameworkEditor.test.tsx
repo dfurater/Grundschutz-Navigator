@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installFakeLocks } from '@/test/fakeLocks';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { RISK_FRAMEWORK_SLOTS, emptyRiskFramework, type RiskFramework, type RiskFrameworkSlot } from '@/domain/riskFramework';
 import { hasRiskFramework, type ScopeContextItem } from '@/domain/scopeItems';
@@ -17,6 +18,7 @@ const main = () => within(mainLandmark());
 const slotSection = (title: string) => main().getByRole('heading', { name: title, level: 2 }).closest('section') as HTMLElement;
 const row = () => main().getByRole('heading', { name: 'Leitungsvorgaben', level: 3 }).parentElement as HTMLElement;
 
+beforeEach(installFakeLocks);
 afterEach(async () => { vi.restoreAllMocks(); await resetWorkspace(); });
 
 async function openCreate() {

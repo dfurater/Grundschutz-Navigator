@@ -1,6 +1,7 @@
 // Prozesswahl einer Leitungsvorgabe unter Neulesen, Konflikten, Vergleichsübernahme und Navigation (GSPP-736).
 import { act, fireEvent, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installFakeLocks } from '@/test/fakeLocks';
 import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
@@ -22,6 +23,7 @@ const main = () => within(mainLandmark());
 const change = (label: string, value: string) => fireEvent.change(main().getByLabelText(label), { target: { value } });
 const add = () => main().getByRole('button', { name: 'Leitungsvorgaben: Eintrag hinzufügen' });
 
+beforeEach(installFakeLocks);
 afterEach(() => { vi.restoreAllMocks(); });
 
 async function openAdd() {
@@ -320,4 +322,22 @@ it('führt die Konfliktliste im offenen Rahmenentwurf auch ohne weitere Formular
   expect(draft()?.input.conflictsWith).toEqual([peer.itemId]);
   fireEvent.click(main().getByRole('button', { name: /Kennzeichnung aufheben/ }));
   await waitFor(() => expect(draft()).toMatchObject({ base: written.savedAt, input: { conflictsWith: [], reviewDueAt: '2027-02-01' } }));
+});
+
+it('bindet den vorbelegten Prozess einer Folgeversion beim ersten erfolgreichen Lesen', async () => {
+  const scope = { ...SCOPE, items: [vorlage(NORD.processes[0].uuid)] };
+  const saveScopeItem = vi.fn(() => ok(scope));
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([scope]), listScopeProcesses: () => pending.then(() => ok([NORD])) as never, saveScopeItem,
+  }), buildScopeFoundationsUrl(scope.scopeId));
+  fireEvent.click(await main().findByRole('button', { name: 'Leitungsvorgaben: Eintrag 1 bearbeiten' }, WAIT));
+  fireEvent.click(main().getByRole('button', { name: 'Neue Version anlegen…' }));
+  change('Quelle', 'Richtlinie');
+  await act(async () => { finish(); await pending; });
+  await main().findByRole('option', { name: 'Nord · SSP Nord · Bürgerantrag' }, WAIT);
+  await act(async () => { fireEvent.click(main().getByRole('button', { name: 'Neue Version speichern' })); });
+  expect(saveScopeItem).toHaveBeenCalledWith(scope.scopeId, scope.savedAt, expect.objectContaining({ supersedes: [scope.items[0].itemId] }),
+    { savedAt: NORD.savedAt, verbundSavedAt: NORD.verbundSavedAt });
 });

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { act, fireEvent, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installFakeLocks } from '@/test/fakeLocks';
 import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
@@ -14,6 +15,7 @@ vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/reviewTr
 vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTrailFixtures')).reviewTrailWorkMock());
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 
+beforeEach(installFakeLocks);
 afterEach(async () => { await resetWorkspace(); });
 
 const LOCATOR = 'DMS / ISMS / Leitlinie / v1.3';
@@ -262,6 +264,11 @@ it('kennzeichnet einen Widerspruch und ersetzt eine Leitlinie ohne Übernahme vo
   expect(main().getByLabelText('Prüfen bis (optional)')).toHaveValue('');
   expect(main().getByLabelText('Version')).toHaveValue('v1.3');
   change('Version', 'v1.4');
+  await navigator.locks.request(`gspp-workspace-session-${crypto.randomUUID()}`, async () => {
+    click('Neue Version speichern');
+    expect(await main().findByText(/Schließen Sie ältere Tabs/)).toHaveFocus();
+    expect(main().getByLabelText('Version')).toHaveValue('v1.4');
+  });
   click('Neue Version speichern');
   fireEvent.click(await main().findByText('Frühere Versionen 1'));
   expect(main().getByText(/Ersetzt durch .*v1.4/)).toBeVisible();

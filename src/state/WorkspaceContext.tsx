@@ -29,6 +29,13 @@ import { createWorkspaceSession, type ExclusiveEntry, type WorkspaceSession } fr
 /** `existing`: nur einen vorhandenen Speicher öffnen; ein fehlender ergibt `null`, statt angelegt zu werden. */
 export type OpenWorkspace = (existing?: boolean) => Promise<WorkspaceResult<WorkspacePort | null>>;
 
+async function saveFoundationVersion(session: WorkspaceSession, save: () => Promise<WorkspaceResult<WorkspaceScope>>) {
+  const entry = await session.enterExclusive('foundation-version');
+  if (entry.status !== 'granted') return failure(new StorageFailure('WORKSPACE_VERSION_SESSION_BLOCKED'));
+  try { return await save(); }
+  finally { entry.release(); }
+}
+
 // Speicher und Dokumentgraph laden als eigene Chunks: Der Katalogpfad lädt sie nie.
 // Ein nicht geladener Chunk oder ein Wurf wird zur redigierten Speicherdiagnose.
 const storageFailed = () => failure(new StorageFailure('WORKSPACE_STORAGE_FAILED'));
@@ -678,7 +685,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     },
     saveScopeItem: (scopeId, expected, input, expectedProcess) => {
       const changed = new Set([input.itemId, ...input.supersedes].map(id => uuidKey(id.trim())));
-      const run = write((store) => store.saveScopeItem(scopeId, expected, input, ...(expectedProcess ? [expectedProcess] : []))).catch(storageFailed).then(written => {
+      const save = () => write(store => store.saveScopeItem(scopeId, expected, input, ...(expectedProcess ? [expectedProcess] : [])));
+      const replacing = input.supersedes.length > 0 && !scopes?.find(scope => scope.scopeId === scopeId)?.items.some(row => uuidKey(row.itemId) === uuidKey(input.itemId));
+      const run = (replacing ? saveFoundationVersion(session, save) : save()).catch(storageFailed).then(written => {
         const result = keepScope(written, expected, changed);
         if (result.ok) {
           const drafts = foundationDrafts.get(scopeId);
@@ -863,7 +872,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     evidencePickDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
+  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

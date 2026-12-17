@@ -1,5 +1,5 @@
 import type { EvidenceLabel } from '@/domain/scopeEvidence';
-import { riskFrameworkMissing, withoutSlotEvidence } from '@/domain/riskFramework';
+import { riskFrameworkMissing, filterSlotEvidence } from '@/domain/riskFramework';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { SCOPE_ITEM_DETAILS, hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 import { resolveScopeProcess, type ScopeProcessExpectation, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
@@ -163,6 +163,6 @@ export function nextFoundationVersion(item: ScopeContextItem, itemId: string): S
   const next = { ...item, itemId, supersedes: [item.itemId], evidenceIds: [], conflictsWith: [] };
   delete next.reviewDueAt;
   if (!hasRiskFramework(item)) return next;
-  const riskFramework = item.evidenceIds.reduce((slots, id) => withoutSlotEvidence(slots, id, uuidKey), item.details.riskFramework);
+  const riskFramework = filterSlotEvidence(item.details.riskFramework);
   return { ...next, category: 'leadership-input', details: { ...item.details, riskFramework } };
 }

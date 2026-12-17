@@ -25,7 +25,7 @@ import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, normalizeText, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
 import { validScopeEvidence, type LocalEvidenceResolution, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput, type ScopeEvidenceTarget, type EvidenceCandidate } from '@/domain/scopeEvidence';
-import { RISK_FRAMEWORK_SUBJECT, withoutSlotEvidence } from '@/domain/riskFramework';
+import { RISK_FRAMEWORK_SUBJECT, filterSlotEvidence } from '@/domain/riskFramework';
 import { hasRiskFramework, isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
@@ -141,9 +141,9 @@ function pickEntryFields(item: ScopeContextItem): Partial<Pick<ScopeContextItem,
 
 /** Der Eintrag eines Bereichs über seine `itemId` ohne Rücksicht auf die Schreibweise. */
 /** Entzieht den Slots eines Risikorahmens die genannten Belege; andere Einträge bleiben unverändert. */
-function withoutRiskSlotEvidence(item: ScopeItem, removed: readonly string[]): ScopeItem {
-  if (removed.length === 0 || !hasRiskFramework(item)) return item;
-  const riskFramework = removed.reduce((framework, evidenceId) => withoutSlotEvidence(framework, evidenceId, uuidKey), item.details.riskFramework);
+function withoutRiskSlotEvidence(item: ScopeItem, removed: ReadonlySet<string>): ScopeItem {
+  if (removed.size === 0 || !hasRiskFramework(item)) return item;
+  const riskFramework = filterSlotEvidence(item.details.riskFramework, id => !removed.has(uuidKey(id)));
   return { ...item, details: { ...item.details, riskFramework } };
 }
 
@@ -669,7 +669,7 @@ export class WorkspaceStore {
         if (!validScopeEvidence(evidence)) reject('WORKSPACE_EVIDENCE_INVALID');
         const replaced = new Set(replaces.map(id => uuidKey(id)));
         const kept = (id: string) => !replaced.has(uuidKey(id));
-        const items = scope.items.map(row => row === item ? { ...withoutRiskSlotEvidence(row, replaces), evidenceIds: [...row.evidenceIds.filter(kept), evidence.evidenceId] } : row);
+        const items = scope.items.map(row => row === item ? { ...withoutRiskSlotEvidence(row, replaced), evidenceIds: [...row.evidenceIds.filter(kept), evidence.evidenceId] } : row);
         return this.putScopeItems(scope, items, stamp, [...scope.evidence, evidence]);
       });
     } catch (error) { return failure(error); }
@@ -688,16 +688,16 @@ export class WorkspaceStore {
       const key = uuidKey(evidenceId);
       const present = item.evidenceIds.some(id => uuidKey(id) === key);
       if (present === assigned) return scope;
-      let evidenceIds = item.evidenceIds.filter(id => uuidKey(id) !== key);
+      const removed = new Set(assigned ? replaces.map(id => uuidKey(id)) : [key]);
+      const evidenceIds = item.evidenceIds.filter(id => !removed.has(uuidKey(id)));
       // Ein entzogener oder ersetzter Beleg verlässt mit dem Eintrag auch jeden Slot des Risikorahmens (Mengeninvariante);
       // der neue Beleg kommt in keinen Slot.
-      const updated = withoutRiskSlotEvidence(item, assigned ? replaces : [evidenceId]);
+      const updated = withoutRiskSlotEvidence(item, removed);
       if (assigned) {
         const evidence = scope.evidence.find(row => uuidKey(row.evidenceId) === key);
         if (!evidence || evidence.unavailableReason !== undefined) reject('WORKSPACE_EVIDENCE_INVALID');
         if (evidence.target.kind === 'local-document') await this.reassignableTarget(scopeId, evidence.target, target);
-        const replaced = new Set(replaces.map(id => uuidKey(id)));
-        evidenceIds = [...item.evidenceIds.filter(id => !replaced.has(uuidKey(id))), evidence.evidenceId];
+        evidenceIds.push(evidence.evidenceId);
       }
       return this.putScopeItems(scope, scope.items.map(row => row === item ? { ...updated, evidenceIds } : row), stamp);
     });

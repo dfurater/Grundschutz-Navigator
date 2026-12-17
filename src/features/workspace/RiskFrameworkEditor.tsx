@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
 import {
-  PROCEDURE_SLOTS, RISK_FRAMEWORK_SLOTS, RISK_FRAMEWORK_SUBJECT, isReferencePeriod, riskFrameworkMissing, riskFrameworkSlotMissing,
+  PROCEDURE_SLOTS, RISK_FRAMEWORK_SLOTS, RISK_FRAMEWORK_SUBJECT, filterSlotEvidence, isReferencePeriod, riskFrameworkMissing, riskFrameworkSlotMissing,
   type RiskFramework, type RiskFrameworkSlot, type RiskFrameworkSlotName,
 } from '@/domain/riskFramework';
 import { normalizeText } from '@/domain/scopeBoundary';
@@ -9,7 +9,7 @@ import { evidenceLabel, type EvidenceFinding, type EvidenceLabel } from '@/domai
 import { foundationIndex, type FoundationDraft } from '@/domain/scopeFoundations';
 import { hasRiskFramework, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
-import { FoundationActions, VersionNotice, FoundationFooter, foundationEditorTitle, foundationFormProps } from '@/features/workspace/FoundationActions';
+import { FoundationActions, VERSION_SESSION_MESSAGE, VersionNotice, FoundationFooter, foundationEditorTitle, foundationFormProps } from '@/features/workspace/FoundationActions';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, EvidenceStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
 import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, evidenceName, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
@@ -117,15 +117,12 @@ function draftFramework(item: RiskFrameworkItem | undefined, itemId: string, for
   };
 }
 
-const FAILURES: Partial<Record<string, 'conflict' | 'exists'>> = { WORKSPACE_SAVE_CONFLICT: 'conflict', WORKSPACE_RISK_FRAMEWORK_EXISTS: 'exists' };
+const FAILURES: Partial<Record<string, 'conflict' | 'exists' | 'session'>> = { WORKSPACE_VERSION_SESSION_BLOCKED: 'session', WORKSPACE_SAVE_CONFLICT: 'conflict', WORKSPACE_RISK_FRAMEWORK_EXISTS: 'exists' };
 
 /** Der Rahmen mit Slotbelegen nur aus `evidenceIds`; entspricht der Bereinigung des Writers beim Entziehen eines Belegs. */
 function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]): RiskFramework {
   const keys = new Set(evidenceIds.map(id => uuidKey(id)));
-  return Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => {
-    const slot = framework[name];
-    return [name, slot && { ...slot, evidenceIds: slot.evidenceIds.filter(id => keys.has(uuidKey(id))) }];
-  })) as RiskFramework;
+  return filterSlotEvidence(framework, id => keys.has(uuidKey(id)));
 }
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */
@@ -238,7 +235,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
   const [busy, setBusy] = useState(false);
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   // Eine übertragene Eingabe steht dem vorhandenen Rahmen gegenüber, bis sie verglichen ist.
-  const [failure, setFailure] = useState<'conflict' | 'failed' | 'period' | 'exists' | undefined>(transferred ? 'conflict' : undefined);
+  const [failure, setFailure] = useState<'conflict' | 'failed' | 'period' | 'exists' | 'session' | undefined>(transferred ? 'conflict' : undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const error = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -370,6 +367,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
           {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
             {failure === 'period' && 'Der Bezugszeitraum ist ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
             {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
+            {failure === 'session' && VERSION_SESSION_MESSAGE}
             {failure === 'failed' && 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
             {failure === 'exists' && 'Im Anwendungsbereich besteht bereits ein Risikorahmen. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
           </p>}

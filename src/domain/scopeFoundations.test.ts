@@ -94,13 +94,14 @@ it('zählt Paare einmal, trennt frühere Kanten und prüft Fristen nur gegen den
 });
 
 it('übernimmt beim Ersetzen eines Rahmens den Slotinhalt ohne dessen Belege', () => {
-  const slot = { content: 'Bewertung', evidenceIds: ['ABC'] };
-  const item = { ...common, category: 'leadership-input', itemId: 'alt', evidenceIds: ['abc'], conflictsWith: ['peer'],
+  const ids = Array.from({ length: 10_000 }, (_, index) => String(index));
+  const slot = { content: 'Bewertung', anchoring: 'Richtlinie', evidenceIds: ids };
+  const item = { ...common, category: 'leadership-input', itemId: 'alt', evidenceIds: ids, conflictsWith: ['peer'],
     reviewDueAt: '2026-12-01', details: { purpose: 'other', riskFramework: { ...emptyRiskFramework(), treatmentProcedure: slot } },
   } satisfies ScopeContextItem;
   const next = nextFoundationVersion(item, 'neu');
   expect(next).toMatchObject({ itemId: 'neu', supersedes: ['alt'], conflictsWith: [], evidenceIds: [],
-    details: { riskFramework: { treatmentProcedure: { content: 'Bewertung', evidenceIds: [] } } } });
+    details: { riskFramework: { criteria: null, treatmentProcedure: { content: 'Bewertung', anchoring: 'Richtlinie', evidenceIds: [] } } } });
   expect(next.reviewDueAt).toBeUndefined();
-  expect(slot.evidenceIds).toEqual(['ABC']);
+  expect(slot.evidenceIds).toHaveLength(10_000);
 });

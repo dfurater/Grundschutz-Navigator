@@ -1,13 +1,15 @@
 /**
  * Koordiniert Arbeitsbereich-Sitzungen mehrerer Tabs über Web Locks (docs/PERSISTENCE.md §12).
  * Jede Sitzung hält einen eigenen Anwesenheits-Lock; Registrierung (geteilt) und exklusive
- * Datenaktion laufen über denselben Tor-Lock. Die Lock-Namen tragen nur eine zufällige Sitzungskennung.
+ * Datenaktion laufen über denselben Tor-Lock. Die Lock-Namen enthalten eine Protokollkennung und eine zufällige Sitzungskennung.
  */
 export const WORKSPACE_GATE_LOCK = 'gspp-workspace-gate';
 export const WORKSPACE_SESSION_LOCK_PREFIX = 'gspp-workspace-session-';
 
+const VERSION_SESSION_PREFIX = `${WORKSPACE_SESSION_LOCK_PREFIX}versions-`;
+
 export type ExclusiveEntry =
-  /** Keine andere Sitzung; bis `release` kann sich keine neue registrieren. */
+  /** Keine blockierende Sitzung; bis `release` kann sich keine neue registrieren. */
   | { readonly status: 'granted'; readonly release: () => void }
   | { readonly status: 'other-sessions' }
   /** Web Locks fehlen oder die Prüfung ist gescheitert; die Aktion bleibt gesperrt. */
@@ -19,7 +21,8 @@ export interface WorkspaceSession {
    * dieses Warten: Die Anmeldung kommt dann erst nach dem Ende dieser Datenaktion durch.
    */
   readonly register: (onWait?: () => void) => Promise<boolean>;
-  readonly enterExclusive: () => Promise<ExclusiveEntry>;
+  /** Beim Versionswechsel dürfen Sitzungen mit Schutz historischer Belege offen bleiben. */
+  readonly enterExclusive: (action?: 'foundation-version') => Promise<ExclusiveEntry>;
   /** Beendet die Anwesenheit dieser Sitzung. */
   readonly leave: () => void;
 }
@@ -37,7 +40,7 @@ function hold(locks: LockManager, name: string, options: LockOptions = {}): Prom
 }
 
 export function createWorkspaceSession(locks: LockManager | undefined = globalThis.navigator?.locks): WorkspaceSession {
-  const name = `${WORKSPACE_SESSION_LOCK_PREFIX}${crypto.randomUUID()}`;
+  const name = `${VERSION_SESSION_PREFIX}${crypto.randomUUID()}`;
   let presence: Release | null = null;
   let registering: Promise<boolean> | null = null;
   // Zählt jedes Verlassen: Eine davor begonnene Anmeldung gibt ihren später erhaltenen Lock sofort frei.
@@ -67,7 +70,7 @@ export function createWorkspaceSession(locks: LockManager | undefined = globalTh
       })();
       return registering;
     },
-    enterExclusive: async () => {
+    enterExclusive: async action => {
       if (!locks || !presence) return { status: 'unavailable' };
       let gate: Release | null = null;
       try {
@@ -76,7 +79,9 @@ export function createWorkspaceSession(locks: LockManager | undefined = globalTh
         if (!gate) return { status: 'other-sessions' };
         // Unter dem Tor kann keine Sitzung hinzukommen; der Schnappschuss ist deshalb belastbar.
         const { held = [], pending = [] } = await locks.query();
-        if ([...held, ...pending].some((lock) => lock.name?.startsWith(WORKSPACE_SESSION_LOCK_PREFIX) && lock.name !== name)) {
+        const blocks = (lock: LockInfo) => lock.name?.startsWith(WORKSPACE_SESSION_LOCK_PREFIX) && lock.name !== name
+          && (action !== 'foundation-version' || !lock.name.startsWith(VERSION_SESSION_PREFIX));
+        if ([...held, ...pending].some(blocks)) {
           gate();
           return { status: 'other-sessions' };
         }

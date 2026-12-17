@@ -132,11 +132,10 @@ export function emptyRiskFramework(): RiskFramework {
   return Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(slot => [slot, null])) as RiskFramework;
 }
 
-/** Entzieht eine Beleg-ID allen Slots; hält die Mengeninvariante, wenn der Eintrag den Beleg verliert. */
-export function withoutSlotEvidence(framework: RiskFramework, evidenceId: string, key: (id: string) => string): RiskFramework {
-  const target = key(evidenceId);
+/** Ohne Filter beginnt die Folgeversion in jedem vorhandenen Slot mit leerer Belegliste. */
+export function filterSlotEvidence(framework: RiskFramework, keep?: (id: string) => boolean): RiskFramework {
   return Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => {
     const slot = framework[name];
-    return [name, slot && { ...slot, evidenceIds: slot.evidenceIds.filter(id => key(id) !== target) }];
+    return [name, slot && { ...slot, evidenceIds: keep ? slot.evidenceIds.filter(keep) : [] }];
   })) as RiskFramework;
 }
