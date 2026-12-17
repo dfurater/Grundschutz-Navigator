@@ -48,6 +48,15 @@ export interface RiskChange {
   readonly responsibility: RiskResponsibility;
 }
 
+/** Offene Eingabe eines Formulars „Prüfbeleg erfassen“ oder „Änderungsanlass erfassen“: Formularwerte, Auswahl der Protokolleinträge und Vergleichsstand. */
+export interface RiskRecordDraft {
+  readonly base: string;
+  readonly values: readonly (readonly [string, string])[];
+  readonly picked?: ReadonlyMap<string, RiskLogAddress>;
+}
+/** Offene Eingaben je `scopeId` und Abschnitt. */
+export type RiskRecordDrafts = Map<string, Map<'review' | 'change', RiskRecordDraft>>;
+
 /** Die beiden Listen einer Scopezeile; eine fehlende Liste ist leer. */
 export interface RiskRecords {
   readonly riskReviews?: readonly RiskReview[];

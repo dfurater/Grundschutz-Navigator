@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { Button } from '@/components/Button';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import {
-  RISK_CHANGE_TYPES, addressKey, resolveRiskLogAddress, validRiskRecords,
+  RISK_CHANGE_TYPES, addressKey, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
   type RiskChange, type RiskChangeType, type RiskLogAddress, type RiskLogRow, type RiskReview,
 } from '@/domain/riskReviews';
 import { normalizeText } from '@/domain/scopeBoundary';
@@ -104,17 +104,7 @@ function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionD
   </div>;
 }
 
-/** Offene Eingabe eines Abschnitts: Formularwerte, Auswahl der Protokolleinträge und Vergleichsstand. */
-interface SectionDraft {
-  readonly base: string;
-  readonly values: readonly (readonly [string, string])[];
-  readonly picked?: ReadonlyMap<string, RiskLogAddress>;
-}
-/**
- * Offene Eingaben je Anwendungsbereich und Abschnitt; sie überdauern das Verlassen der Ansicht innerhalb der Sitzung
- * und enden mit Speichern oder Abbrechen.
- */
-const sectionDrafts = new Map<string, SectionDraft>();
+type SectionDraft = RiskRecordDraft;
 
 function draftValue(draft: SectionDraft | undefined, name: string): string | undefined {
   return draft?.values.find(([key]) => key === name)?.[1];
@@ -141,10 +131,25 @@ type FocusTarget = 'form' | 'trigger' | 'heading';
 
 /** Gemeinsamer Ablauf beider Abschnitte: Formular öffnen und schließen, Schreiben unter CAS, Entfernen mit Bestätigung. */
 function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWritten: (expected: string, written: WorkspaceScope) => void, locked: boolean) {
-  const { writable, addRiskRecord, removeRiskRecord } = useWorkspace();
-  const draftKey = `${scope.scopeId}:${kind}`;
-  // Eine erhaltene Eingabe öffnet das Formular wieder auf ihrem Vergleichsstand.
-  const [draft] = useState(() => sectionDrafts.get(draftKey));
+  const { writable, addRiskRecord, removeRiskRecord, riskRecordDrafts } = useWorkspace();
+  // Offene Eingaben liegen in der Sitzungsablage des Arbeitsbereichs: Sie überdauern das Verlassen der Ansicht,
+  // enden mit Speichern oder Abbrechen und gehen mit Löschen oder Ersetzen des Bereichs.
+  const stored = () => riskRecordDrafts.get(scope.scopeId)?.get(kind);
+  const store = (next: SectionDraft) => {
+    const drafts = riskRecordDrafts.get(scope.scopeId) ?? new Map<'review' | 'change', SectionDraft>();
+    drafts.set(kind, next);
+    riskRecordDrafts.set(scope.scopeId, drafts);
+  };
+  // Verwirft nur den angegebenen Inhalt; eine inzwischen weitergeführte Eingabe bleibt offen.
+  const forget = (content = stored()) => {
+    const drafts = riskRecordDrafts.get(scope.scopeId);
+    const current = drafts?.get(kind);
+    if (!drafts || !current || !content || current.values !== content.values || current.picked !== content.picked) return;
+    drafts.delete(kind);
+    if (!drafts.size) riskRecordDrafts.delete(scope.scopeId);
+  };
+  // Eine erhaltene Eingabe öffnet das Formular wieder auf ihrem Vergleichsstand; ein neuer Vorgang beginnt leer.
+  const [draft, setDraft] = useState(stored);
   const [open, setOpen] = useState(draft !== undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure>();
@@ -152,35 +157,36 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const [base, setBase] = useState(draft?.base ?? scope.savedAt);
   // Jede Anforderung ist ein neues Objekt, damit derselbe Fokusort erneut greift.
   const [focus, setFocus] = useState<{ readonly target: FocusTarget }>();
-  const remember = (next: Partial<SectionDraft>) => { sectionDrafts.set(draftKey, { base, values: [], ...sectionDrafts.get(draftKey), ...next }); };
-  const forget = () => { sectionDrafts.delete(draftKey); };
+  const remember = (next: Partial<SectionDraft>) => { store({ base, values: [], ...stored(), ...next }); };
   // Ein Schreibvorgang eines Abschnitts auf genau diesem Stand rückt den Vergleichsstand des anderen mit.
   const advance = (expected: string, savedAt: string) => {
     if (base !== expected) return;
     setBase(savedAt);
-    if (sectionDrafts.has(draftKey)) remember({ base: savedAt });
+    if (stored()) remember({ base: savedAt });
   };
   const start = () => {
-    setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' });
-    sectionDrafts.set(draftKey, { base: scope.savedAt, values: [] });
+    const fresh = { base: scope.savedAt, values: [] };
+    store(fresh);
+    setDraft(fresh); setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' });
   };
-  const close = () => { forget(); setOpen(false); setFailure(undefined); setFocus({ target: 'trigger' }); };
+  const close = () => { forget(); setDraft(undefined); setOpen(false); setFailure(undefined); setFocus({ target: 'trigger' }); };
   const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(undefined); setRemoving(id); };
-  async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: () => void) {
+  async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void) {
     // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem inzwischen gelesenen Stand.
     const compared = failure === 'conflict' ? scope.savedAt : base;
     setBase(compared);
-    if (sectionDrafts.has(draftKey)) remember({ base: compared });
+    if (stored()) remember({ base: compared });
+    const submitted = stored();
     setBusy(true);
     const result = await write(compared);
     setBusy(false);
     if (!result.ok) { setFailure(failureOf(result.diagnostic.code)); return; }
     onWritten(compared, result.value);
     setFailure(undefined);
-    done();
+    done(submitted);
     setFocus({ target: 'heading' });
   }
-  const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), () => { forget(); setOpen(false); });
+  const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), submitted => { forget(submitted); setDraft(undefined); setOpen(false); });
   const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
   return { writable, locked, draft, remember, advance, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
 }

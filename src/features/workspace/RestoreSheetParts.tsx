@@ -50,6 +50,7 @@ export function inputKey(entry: RestoreInput): string {
   if (entry.kind === 'boundary') return `boundary-${entry.scope.scopeId}`;
   if (entry.kind === 'foundation') return `foundation-${entry.scope.scopeId}-${entry.key}`;
   if (entry.kind === 'evidence') return `evidence-${entry.scope.scopeId}-${entry.itemId}`;
+  if (entry.kind === 'risk') return `risk-${entry.scope.scopeId}-${entry.key}`;
   if (entry.kind !== 'rename') return `import-${entry.localId}`;
   return entry.row ? `rename-row-${entry.verbundId}` : `rename-${entry.verbundId}`;
 }
@@ -229,7 +230,8 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
     ? `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`
     : undefined;
   const evidenceName = entry.kind === 'evidence' ? evidenceInputName(entry) : undefined;
-  const actionName = foundationName ?? evidenceName;
+  const riskName = entry.kind === 'risk' ? `${entry.key === 'review' ? 'Prüfbeleg' : 'Änderungsanlass'} · ${entry.scope.name}` : undefined;
+  const actionName = foundationName ?? evidenceName ?? riskName;
   let label: ReactNode;
   if (entry.kind === 'rename') label = <><span className="font-semibold">Umbenennung</span> · „{entry.name}“ → „{entry.draft}“</>;
   else if (entry.kind === 'import') label = <><span className="font-semibold">Importzuordnung</span> · {ROOT_TYPE_LABELS[entry.rootType]} in „{verbundName}“ · {plural(entry.count, 'Verweis', 'Verweise')}</>;
@@ -241,6 +243,7 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
       {summary && <span className="wrap-anywhere"> · {summary}</span>}
     </>;
   }
+  else if (entry.kind === 'risk') label = <><span className="font-semibold wrap-anywhere">{riskName}</span> · nicht gespeichert</>;
   else if (entry.kind === 'boundary') label = <><span className="font-semibold">Abgrenzung</span> · „{entry.scope.name}“ · nicht gespeichert</>;
   else if (entry.kind === 'foundation') {
     const { input } = entry.draft;

@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installFakeLocks } from '@/test/fakeLocks';
-import { buildScopeFoundationsUrl } from '@/app/routes';
+import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import { offsetDateTimeText } from '@/features/workspace/RiskReviewSections';
 import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
@@ -86,27 +86,33 @@ it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sper
 
 it('erhält eine offene Eingabe beim Verlassen der Ansicht und verwirft sie erst mit Abbrechen', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
-  const open = async () => {
-    const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const openEditor = async () => {
     const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
     await waitFor(() => expect(create).toBeEnabled());
     fireEvent.click(create);
-    return view;
   };
-  const first = await open();
+  const leaveAndReturn = async () => {
+    await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+    await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
+    await openEditor();
+  };
+  await openEditor();
   fireEvent.click(section('Wesentliche Änderungen').getByRole('button', { name: 'Änderungsanlass erfassen' }));
   set(section('Wesentliche Änderungen'), 'Beschreibung', 'Umzug');
-  first.unmount();
 
-  const second = await open();
+  await leaveAndReturn();
   const changes = section('Wesentliche Änderungen');
   expect(changes.getByLabelText('Beschreibung')).toHaveValue('Umzug');
   fireEvent.click(changes.getByRole('button', { name: 'Abbrechen' }));
-  second.unmount();
+  // Direktes Wiederöffnen beginnt leer.
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  expect(changes.getByLabelText('Beschreibung')).toHaveValue('');
+  fireEvent.click(changes.getByRole('button', { name: 'Abbrechen' }));
 
-  const third = await open();
+  await leaveAndReturn();
   expect(section('Wesentliche Änderungen').getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeVisible();
-  third.unmount();
+  view.unmount();
 });
 
 it('speichert nach einem Änderungsanlass ein bereits offenes Prüfbelegformular ohne Konflikt', async () => {
