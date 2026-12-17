@@ -154,6 +154,12 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const [focus, setFocus] = useState<{ readonly target: FocusTarget }>();
   const remember = (next: Partial<SectionDraft>) => { sectionDrafts.set(draftKey, { base, values: [], ...sectionDrafts.get(draftKey), ...next }); };
   const forget = () => { sectionDrafts.delete(draftKey); };
+  // Ein Schreibvorgang eines Abschnitts auf genau diesem Stand rückt den Vergleichsstand des anderen mit.
+  const advance = (expected: string, savedAt: string) => {
+    if (base !== expected) return;
+    setBase(savedAt);
+    if (sectionDrafts.has(draftKey)) remember({ base: savedAt });
+  };
   const start = () => {
     setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' });
     sectionDrafts.set(draftKey, { base: scope.savedAt, values: [] });
@@ -176,7 +182,7 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   }
   const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), () => { forget(); setOpen(false); });
   const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
-  return { writable, locked, draft, remember, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
+  return { writable, locked, draft, remember, advance, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
 }
 
 function Section({ id, title, count, section, addLabel, children, form }: Readonly<{
@@ -380,8 +386,8 @@ function useRiskLog(scopeId: string, savedAt: string): RiskLog {
     void listScopeRiskLog(scopeId as WorkspaceScope['scopeId']).then(result => { if (live) setRead({ stand, log: result.ok ? result.value : 'failed' }); });
     return () => { live = false; };
   }, [listScopeRiskLog, scopeId, savedAt, verbuende]);
-  const current = read && read.stand[0] === scopeId && read.stand[1] === savedAt && read.stand[2] === verbuende;
-  return current ? read.log : 'loading';
+  const [readScope, readSavedAt, readVerbuende] = read?.stand ?? [];
+  return read && readScope === scopeId && readSavedAt === savedAt && readVerbuende === verbuende ? read.log : 'loading';
 }
 
 function coveredChangeText(change: RiskChange | undefined): string {
@@ -408,8 +414,13 @@ export function RiskReviewSections({ scope, onWritten, onPending, locked }: Read
   scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void; onPending: (pending: boolean) => void; locked: boolean;
 }>) {
   const log = useRiskLog(scope.scopeId, scope.savedAt);
-  const reviews = useRecordSection(scope, 'review', onWritten, locked);
-  const changes = useRecordSection(scope, 'change', onWritten, locked);
+  const reviews = useRecordSection(scope, 'review', written, locked);
+  const changes = useRecordSection(scope, 'change', written, locked);
+  function written(expected: string, scopeRow: WorkspaceScope) {
+    onWritten(expected, scopeRow);
+    reviews.advance(expected, scopeRow.savedAt);
+    changes.advance(expected, scopeRow.savedAt);
+  }
   // Ein offenes Formular oder ein laufender Schreibvorgang hält den Editor offen, damit keine Eingabe ungespeichert verloren geht.
   const pending = reviews.open || reviews.busy || changes.open || changes.busy;
   useEffect(() => { onPending(pending); }, [onPending, pending]);

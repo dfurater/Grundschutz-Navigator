@@ -108,3 +108,34 @@ it('erhält eine offene Eingabe beim Verlassen der Ansicht und verwirft sie erst
   expect(section('Wesentliche Änderungen').getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeVisible();
   third.unmount();
 });
+
+it('speichert nach einem Änderungsanlass ein bereits offenes Prüfbelegformular ohne Konflikt', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const reviews = section('Überprüfungen');
+  const changes = section('Wesentliche Änderungen');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  set(changes, 'Art', 'planned-material-change');
+  set(changes, 'Zeitpunkt (geplant oder eingetreten)', '2027-03-01T08:00');
+  set(changes, 'Offset zu UTC', '+01:00');
+  set(changes, 'Beschreibung', 'Neues Leitstellensystem');
+  set(changes, 'Quelle', 'Projektauftrag');
+  set(changes, 'Rolle', 'Projektleitung');
+  set(changes, 'Zuständige Stelle', 'IT-Betrieb');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass speichern' }));
+  await waitFor(() => expect(changes.getByText('Noch durch keinen Prüfbeleg abgedeckt')).toBeVisible(), WAIT);
+
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  set(reviews, 'Offset zu UTC', '+01:00');
+  set(reviews, 'Rolle', 'ISB');
+  set(reviews, 'Zuständige Stelle', 'Stabsstelle');
+  set(reviews, 'Beschreibung', 'keine neuen Risiken identifiziert');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  await waitFor(() => expect(reviews.getByText('Gesamtprüfung vom 01.11.2026, 00:30:00 (UTC+01:00)')).toBeVisible(), WAIT);
+  expect(reviews.queryByRole('alert')).toBeNull();
+  view.unmount();
+});
