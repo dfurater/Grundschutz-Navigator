@@ -76,11 +76,12 @@ type RiskLog = readonly RiskLogRow[] | 'loading' | 'failed';
 
 /** Auflösung einer Adresse gegen die gelesenen Risikoprotokolle; die Adresse bleibt bei Verlust sichtbar. */
 function AddressState({ address, log }: Readonly<{ address: RiskLogAddress; log: RiskLog }>) {
-  if (log === 'loading') return <>Wird geprüft: {addressText(address)}</>;
-  if (log === 'failed') return <>Nicht prüfbar: {addressText(address)}</>;
+  const shown = <span className="font-mono">{addressText(address)}</span>;
+  if (log === 'loading') return <>Wird geprüft: {shown}</>;
+  if (log === 'failed') return <>Nicht prüfbar: {shown}</>;
   const resolution = resolveRiskLogAddress(address, log);
   if (resolution.kind === 'resolved') return <>Vorhanden: {documentText(resolution.row)} · {rowText(resolution.row)}</>;
-  return <>{resolution.kind === 'missing' ? 'Nicht auflösbar' : 'Mehrdeutig'}: Adresse {addressText(address)}</>;
+  return <>{resolution.kind === 'missing' ? 'Nicht auflösbar' : 'Mehrdeutig'}: Adresse {shown}</>;
 }
 
 function Field({ name, label, type = 'text', value, hint }: Readonly<{
@@ -343,12 +344,18 @@ function frameworkText(scope: WorkspaceScope, frameworkItemId: string | null): s
 
 /**
  * Abschnitte „Überprüfungen“ und „Wesentliche Änderungen“ der Editoransicht „Risikorahmen“ (BSI-Standard 300-1 Anhang 3 Nr. 35):
- * Listen mit Formular zum Anlegen und Entfernen unter CAS auf den Anwendungsbereich. `onWritten` meldet jeden erfolgreichen Schreibvorgang.
+ * Listen mit Formular zum Anlegen und Entfernen unter CAS auf den Anwendungsbereich. `onWritten` meldet jeden erfolgreichen Schreibvorgang,
+ * `onPending` ein offenes Formular oder einen laufenden Schreibvorgang.
  */
-export function RiskReviewSections({ scope, onWritten }: Readonly<{ scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void }>) {
+export function RiskReviewSections({ scope, onWritten, onPending }: Readonly<{
+  scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void; onPending: (pending: boolean) => void;
+}>) {
   const log = useRiskLog(scope.scopeId, scope.savedAt);
   const reviews = useRecordSection(scope, onWritten);
   const changes = useRecordSection(scope, onWritten);
+  // Ein offenes Formular oder ein laufender Schreibvorgang hält den Editor offen, damit keine Eingabe ungespeichert verloren geht.
+  const pending = reviews.open || reviews.busy || changes.open || changes.busy;
+  useEffect(() => { onPending(pending); }, [onPending, pending]);
   const changeRows = scope.riskChanges ?? [];
   const reviewRows = scope.riskReviews ?? [];
   const coveringReviews = (changeId: string) => reviewRows.filter(review => review.coveredChanges.some(entry => typeof entry === 'string' && uuidKey(entry) === uuidKey(changeId)));

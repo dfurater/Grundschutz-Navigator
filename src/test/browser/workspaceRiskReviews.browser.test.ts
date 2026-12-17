@@ -48,6 +48,7 @@ it('transportiert beide Listen im Gesamt- und Verbundbackup, behält beim Verbun
     scope => { scope.riskReviews[0].coveredChanges = [crypto.randomUUID()]; },
     scope => { scope.riskReviews[0].reviewedAt = '2026-11-01T00:30:00'; },
     scope => { scope.riskReviews[0].description = ' '; },
+    scope => { (scope as Record<string, unknown>).riskChanges = null; },
   ];
   const variants = (text: string) => mutations.map(mutate => {
     const copy = JSON.parse(text);

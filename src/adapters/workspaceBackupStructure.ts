@@ -110,7 +110,9 @@ function validEvidence(evidence: unknown, version: StorageVersion): boolean {
 /** Prüfbelege und Änderungsanlässe ab Schemaversion 12; eine fehlende Liste ist leer, davor fehlen beide. */
 function validRiskLists(row: Record<string, unknown>, version: StorageVersion): boolean {
   if (version < 12) return !Object.hasOwn(row, 'riskReviews') && !Object.hasOwn(row, 'riskChanges');
-  return validRiskRecords(row.riskReviews ?? [], row.riskChanges ?? [], row.items as ScopeItem[]);
+  // Eine fehlende Liste ist leer; ein vorhandener Wert muss eine Liste sein.
+  const list = (key: string) => Object.hasOwn(row, key) ? row[key] : [];
+  return validRiskRecords(list('riskReviews'), list('riskChanges'), row.items as ScopeItem[]);
 }
 
 export function validWorkspaceScope(row: unknown, version: StorageVersion = STORAGE_SCHEMA_VERSION): row is WorkspaceScope {

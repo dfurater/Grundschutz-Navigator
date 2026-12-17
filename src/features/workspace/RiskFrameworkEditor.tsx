@@ -235,6 +235,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
   const [dirty, setDirty] = useState(() => foundationDrafts.get(scope.scopeId)?.has(key) ?? false);
   const [busy, setBusy] = useState(false);
   const [evidenceBusy, setEvidenceBusy] = useState(false);
+  const [sectionsPending, setSectionsPending] = useState(false);
   // Eine übertragene Eingabe steht dem vorhandenen Rahmen gegenüber, bis sie verglichen ist.
   const [failure, setFailure] = useState<'conflict' | 'failed' | 'period' | 'exists' | 'session' | undefined>(transferred ? 'conflict' : undefined);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -265,7 +266,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
 
   async function save(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (choosing || !writable || busy || evidenceBusy || conflict) return;
+    if (choosing || !writable || busy || evidenceBusy || sectionsPending || conflict) return;
     const draft = remember(event.currentTarget);
     const period = draft.input.category === 'leadership-input' ? draft.input.details.riskFramework?.criteria?.referencePeriod : undefined;
     if (period !== undefined && !isReferencePeriod(period)) { setFailure('period'); return; }
@@ -365,7 +366,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
         {stored && onVersion && <FoundationActions scope={scope} item={stored} base={base}
           dirty={dirty} locked={busy || evidenceBusy || conflict} onBusy={setEvidenceBusy} onWritten={rebase}
           picking={choosing} setPicking={setChoosing} onVersion={onVersion} />}
-        <FoundationFooter choosing={choosing} version={version} busy={busy || evidenceBusy} conflict={conflict}
+        <FoundationFooter choosing={choosing} version={version} busy={busy || evidenceBusy || sectionsPending} conflict={conflict}
           onCancel={() => { discard(); onClose(); }}>
           {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
             {failure === 'period' && 'Der Bezugszeitraum ist ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
@@ -388,7 +389,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
         </FoundationFooter>
       </form>
       {!version && <div hidden={choosing} className="space-y-4">
-        <RiskReviewSections scope={scope} onWritten={advance} />
+        <RiskReviewSections scope={scope} onWritten={advance} onPending={setSectionsPending} />
       </div>}
     </div>
   </>;

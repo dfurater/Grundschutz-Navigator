@@ -35,6 +35,8 @@ it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sper
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
   expect(changes.getByLabelText('Art')).toHaveFocus();
+  // Solange ein Abschnittsformular offen ist, schließt der Rahmeneditor nicht.
+  expect(main().getByRole('button', { name: 'Speichern' })).toBeDisabled();
   fireEvent.click(changes.getByRole('button', { name: 'Abbrechen' }));
   expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toHaveFocus();
 
