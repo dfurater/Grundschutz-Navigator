@@ -205,13 +205,17 @@ it('führt begonnene Prüfbeleg- und Änderungseingaben nur beim Gesamt-Restore 
     scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', items: [], evidence: [],
   };
   const begun: RiskRecordDraft = { base: 's2', values: [['description', 'Umzug']] };
-  const offsetOnly: RiskRecordDraft = { base: 's2', values: [['offset', '+01:00'], ['framework', '']] };
+  const untouched: RiskRecordDraft = { base: 's2', values: [] };
   const options = {
     renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope],
-    riskRecordDrafts: new Map([[scope.scopeId, new Map<'review' | 'change', RiskRecordDraft>([['change', begun], ['review', offsetOnly]])]]),
+    riskRecordDrafts: new Map([[scope.scopeId, new Map<'review' | 'change', RiskRecordDraft>([['change', begun], ['review', untouched]])]]),
   };
   expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toEqual([
     { kind: 'risk', scope: { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' }, key: 'change', draft: begun },
   ]);
+  // Eine ausdrückliche Umstellung auf „Ohne Rahmen“ ist ebenfalls offene Eingabe.
+  const withoutFramework: RiskRecordDraft = { base: 's2', values: [['offset', '+01:00'], ['framework', '']] };
+  options.riskRecordDrafts.get(scope.scopeId)!.set('review', withoutFramework);
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toHaveLength(2);
   expect(collectRestoreInputs({ ...options, scope: { kind: 'verbund', verbundId: target.verbundId, documents: [] } })).toEqual([]);
 });

@@ -149,10 +149,11 @@ function foundationInputs(drafts: Readonly<FoundationDrafts>, scopes: readonly W
   })));
 }
 
-/** Prüfbeleg- und Änderungsentwürfe gespeicherter Bereiche mit Text oder Auswahl; ein vorbelegter Offset allein zählt nicht. */
+/** Prüfbeleg- und Änderungsentwürfe gespeicherter Bereiche, in deren Formular die Person etwas geändert oder ausgewählt hat. */
 function riskInputs(drafts: Readonly<RiskRecordDrafts>, scopes: readonly WorkspaceScope[]): RestoreInput[] {
   return scopes.flatMap(({ scopeId, name, savedAt }) => [...(drafts.get(scopeId) ?? [])]
-    .filter(([, draft]) => (draft.picked?.size ?? 0) > 0 || draft.values.some(([key, value]) => key !== 'offset' && key !== 'framework' && value.trim() !== ''))
+    // Formularwerte entstehen erst mit einer Änderung; unveränderte Vorbelegungen wie Offset und Rahmen stehen nicht im Entwurf.
+    .filter(([, draft]) => (draft.picked?.size ?? 0) > 0 || draft.values.length > 0)
     .map(([key, draft]): RestoreInput => ({ kind: 'risk', scope: { scopeId, name, savedAt }, key, draft })));
 }
 

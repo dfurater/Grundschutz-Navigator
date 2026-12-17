@@ -84,23 +84,28 @@ function AddressState({ address, log }: Readonly<{ address: RiskLogAddress; log:
   return <>{resolution.kind === 'missing' ? 'Nicht auflösbar' : 'Mehrdeutig'}: Adresse {shown}</>;
 }
 
-function Field({ name, label, type = 'text', value, hint }: Readonly<{
-  name: string; label: string; type?: 'text' | 'date' | 'datetime-local' | 'multiline'; value?: string; hint?: string;
+function Field({ name, label, type = 'text', value, hint, required = false }: Readonly<{
+  name: string; label: string; type?: 'text' | 'date' | 'datetime-local' | 'multiline'; value?: string; hint?: string; required?: boolean;
 }>) {
   const id = useId();
   const hintId = useId();
-  const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`, ...(hint ? { 'aria-describedby': hintId } : {}) };
+  const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`, 'aria-required': required || undefined, ...(hint ? { 'aria-describedby': hintId } : {}) };
   return <div className="min-w-0">
-    <label htmlFor={id} className={`text-xs font-medium ${MUTED}`}>{label}</label>
+    <label htmlFor={id} className={`text-xs font-medium ${MUTED}`}>{label}</label>{required && <RequiredMark />}
     {type === 'multiline' ? <textarea {...common} rows={3} /> : <input {...common} type={type} step={type === 'datetime-local' ? 1 : undefined} />}
     {hint && <p id={hintId} className={`mt-1 text-xs ${MUTED}`}>{hint}</p>}
   </div>;
 }
 
+/** Sichtbare Pflichtkennzeichnung neben der Beschriftung; `aria-required` am Feld trägt sie für Screenreader. */
+function RequiredMark() {
+  return <span aria-hidden="true" className={`text-xs ${MUTED}`}> (Pflicht)</span>;
+}
+
 function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionDraft }>) {
   return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-    <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} />
-    <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." />
+    <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} required />
+    <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." required />
   </div>;
 }
 
@@ -108,9 +113,6 @@ type SectionDraft = RiskRecordDraft;
 
 function draftValue(draft: SectionDraft | undefined, name: string): string | undefined {
   return draft?.values.find(([key]) => key === name)?.[1];
-}
-function draftChecked(draft: SectionDraft | undefined, name: string, value: string): boolean {
-  return draft?.values.some(([key, entry]) => key === name && entry === value) ?? false;
 }
 function formValues(form: HTMLFormElement): [string, string][] {
   return [...new FormData(form)].flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry] as [string, string]] : []);
@@ -256,6 +258,14 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
   useEffect(() => { remember({ picked }); }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps -- remember schreibt nur den Entwurfsspeicher
   const keptFramework = framework !== '' && !frameworks.some(item => item.itemId === framework);
   const changes = scope.riskChanges ?? [];
+  // Ein ausgewählter, inzwischen entfernter Änderungsanlass bleibt sichtbar gewählt, bis die Person ihn abwählt.
+  const [covered, setCovered] = useState<ReadonlySet<string>>(() => new Set(draft?.values.flatMap(([key, value]) => key === 'change' ? [value] : [])));
+  const removedChanges = [...covered].filter(id => !changes.some(change => change.changeId === id));
+  const cover = (changeId: string) => setCovered(previous => {
+    const next = new Set(previous);
+    if (!next.delete(changeId)) next.add(changeId);
+    return next;
+  });
   const rows = Array.isArray(log) ? log : [];
   const unread = [...picked.entries()].filter(([key]) => !rows.some(row => addressKey(row.address) === key));
   const toggle = (address: RiskLogAddress) => setPicked(previous => {
@@ -285,10 +295,10 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
     <fieldset disabled={section.busy} className="space-y-3">
       <TimeFields label="Zeitpunkt der Prüfung" draft={draft} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} />
-        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} />
+        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} required />
+        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} required />
       </div>
-      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')}
+      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} required
         hint="Alle Phasen: Rahmen, Identifikation, Bewertung, Behandlung. Ohne Einzelprüfung Suchumfang und Ergebnis nennen, ohne Rahmen erklären, warum keiner erfasst ist." />
       <fieldset className="space-y-1">
         <legend className={`text-xs font-medium ${MUTED}`}>Bezug auf den Risikorahmen</legend>
@@ -309,8 +319,12 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
         <legend className={`text-xs font-medium ${MUTED}`}>Abgedeckte wesentliche Änderungen</legend>
         {changes.length === 0 && <p className={MUTED}>Keine Änderungsanlässe erfasst.</p>}
         {byTime(changes, change => change.occurredAt).map(change => <label key={change.changeId} className={CHOICE}>
-          <input type="checkbox" name="change" value={change.changeId} defaultChecked={draftChecked(draft, 'change', change.changeId)} className={CHOICE_INPUT} />
+          <input type="checkbox" name="change" value={change.changeId} checked={covered.has(change.changeId)} onChange={() => cover(change.changeId)} className={CHOICE_INPUT} />
           <span className="wrap-anywhere">{changeText(change)}: {change.description}</span>
+        </label>)}
+        {removedChanges.map(changeId => <label key={changeId} className={CHOICE}>
+          <input type="checkbox" name="change" value={changeId} checked onChange={() => cover(changeId)} className={CHOICE_INPUT} />
+          <span>Ausgewählt, nicht mehr erfasst</span>
         </label>)}
       </fieldset>
       <fieldset className="space-y-1">
@@ -359,22 +373,22 @@ function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; sectio
   return <form noValidate onSubmit={submit} onChange={event => remember({ values: formValues(event.currentTarget) })} className="space-y-3" aria-label="Änderungsanlass erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
       <div className="min-w-0">
-        <label htmlFor={typeId} className={`text-xs font-medium ${MUTED}`}>Art</label>
-        <select id={typeId} name="type" defaultValue={draftValue(draft, 'type') ?? ''} className={`mt-1 ${INPUT}`}>
+        <label htmlFor={typeId} className={`text-xs font-medium ${MUTED}`}>Art</label><RequiredMark />
+        <select id={typeId} name="type" defaultValue={draftValue(draft, 'type') ?? ''} aria-required className={`mt-1 ${INPUT}`}>
           <option value="">Bitte auswählen</option>
           {RISK_CHANGE_TYPES.map(type => <option key={type} value={type}>{CHANGE_TYPE_LABELS[type]}</option>)}
         </select>
       </div>
       <TimeFields label="Zeitpunkt (geplant oder eingetreten)" draft={draft} />
-      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} />
+      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} required />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field name="sourceLabel" label="Quelle" value={draftValue(draft, 'sourceLabel')} />
+        <Field name="sourceLabel" label="Quelle" value={draftValue(draft, 'sourceLabel')} required />
         <Field name="sourceVersion" label="Version" value={draftValue(draft, 'sourceVersion')} />
         <Field name="sourceIssuedAt" label="Datum" type="date" value={draftValue(draft, 'sourceIssuedAt')} />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} />
-        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} />
+        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} required />
+        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} required />
       </div>
     </fieldset>
     <FormButtons section={section} submit="Änderungsanlass speichern" />

@@ -145,3 +145,37 @@ it('speichert nach einem Änderungsanlass ein bereits offenes Prüfbelegformular
   expect(reviews.queryByRole('alert')).toBeNull();
   view.unmount();
 });
+
+it('hält einen ausgewählten, inzwischen entfernten Änderungsanlass gewählt und kennzeichnet Pflichtfelder', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const reviews = section('Überprüfungen');
+  const changes = section('Wesentliche Änderungen');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  expect(changes.getByLabelText('Art')).toHaveAttribute('aria-required', 'true');
+  expect(changes.getByLabelText('Version')).not.toHaveAttribute('aria-required');
+  set(changes, 'Art', 'planned-material-change');
+  set(changes, 'Zeitpunkt (geplant oder eingetreten)', '2027-03-01T08:00');
+  set(changes, 'Offset zu UTC', '+01:00');
+  set(changes, 'Beschreibung', 'Neues Leitstellensystem');
+  set(changes, 'Quelle', 'Projektauftrag');
+  set(changes, 'Rolle', 'Projektleitung');
+  set(changes, 'Zuständige Stelle', 'IT-Betrieb');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass speichern' }));
+  await waitFor(() => expect(changes.getByText('Noch durch keinen Prüfbeleg abgedeckt')).toBeVisible(), WAIT);
+
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  expect(reviews.getByLabelText('Rolle')).toHaveAttribute('aria-required', 'true');
+  fireEvent.click(reviews.getByRole('checkbox', { name: /Neues Leitstellensystem/ }));
+  fireEvent.click(changes.getByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ }));
+  fireEvent.click(changes.getByRole('button', { name: 'Entfernen bestätigen' }));
+  await waitFor(() => expect(changes.queryByText('Neues Leitstellensystem', { exact: false })).toBeNull(), WAIT);
+  const kept = reviews.getByRole('checkbox', { name: 'Ausgewählt, nicht mehr erfasst' });
+  expect(kept).toBeChecked();
+  fireEvent.click(kept);
+  expect(reviews.queryByRole('checkbox', { name: 'Ausgewählt, nicht mehr erfasst' })).toBeNull();
+  view.unmount();
+});
