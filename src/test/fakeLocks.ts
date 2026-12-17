@@ -31,3 +31,13 @@ export function fakeLocks(): LockManager {
     query: () => Promise.resolve({ held: held.map(({ name, mode }) => ({ name, mode })), pending: queue.map(({ name, mode }) => ({ name, mode })) }),
   } as LockManager;
 }
+
+/** Vitest-Setup mit unverändertem jsdom-Navigator und isolierten Locks je Test. */
+export function installFakeLocks() {
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: fakeLocks() });
+  return () => {
+    if (previous) Object.defineProperty(navigator, 'locks', previous);
+    else Reflect.deleteProperty(navigator, 'locks');
+  };
+}

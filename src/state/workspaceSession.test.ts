@@ -5,6 +5,22 @@ import { createWorkspaceSession } from '@/state/workspaceSession';
 import { fakeLocks } from '@/test/fakeLocks';
 
 describe('Arbeitsbereich-Sitzungen', () => {
+  it('sperrt die Ablösung nur für Sitzungen ohne Schutz historischer Zuordnungen', async () => {
+    const locks = fakeLocks();
+    const own = createWorkspaceSession(locks);
+    const peer = createWorkspaceSession(locks);
+    await Promise.all([own.register(), peer.register()]);
+    await locks.request(`gspp-workspace-session-${crypto.randomUUID()}`, async () => {
+      expect(await own.enterExclusive('foundation-version')).toEqual({ status: 'other-sessions' });
+    });
+    const entry = await own.enterExclusive('foundation-version');
+    expect(entry.status).toBe('granted');
+    if (entry.status === 'granted') entry.release();
+    expect(await own.enterExclusive()).toEqual({ status: 'other-sessions' });
+    peer.leave();
+    own.leave();
+  });
+
   it('gibt die exklusive Datenaktion nur ohne weitere Sitzung frei und erkennt deren Ende', async () => {
     const locks = fakeLocks();
     const own = createWorkspaceSession(locks);

@@ -7,11 +7,11 @@ import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { PackageChip } from '@/features/workspace/RequirementPackageState';
 import { EvidenceStateChip, ScopeStatusChip, Stand, evidenceText, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
-import { FOUNDATION_LABELS, FOUNDATION_PANEL, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { FOUNDATION_LABELS, FoundationReasons, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
-/** Kategorien mit eigenem Panel nach Zielbild Ansicht 12; ihre Zeile in „Alle Voraussetzungen“ bleibt eine Zusammenfassung. */
+/** Kategoriezeilen mit eigenen Belegangaben innerhalb von „Alle Voraussetzungen“. */
 export const PANEL_FOUNDATIONS = ['policy', 'document-control'] as const;
 type PanelCategory = typeof PANEL_FOUNDATIONS[number];
 
@@ -34,7 +34,7 @@ function StatusRow({ scope, state }: Readonly<{ scope: WorkspaceScope; state: Fo
 
 function MissingRow({ missing }: Readonly<{ missing: readonly string[] }>) {
   if (missing.length === 0) return null;
-  return <Row term="Offene Angaben">{missing.map(path => foundationFieldLabel(path)).join(', ')}</Row>;
+  return <Row term="Offene Angaben">Fehlt: <span>{missing.map(path => foundationFieldLabel(path)).join(', ')}</span></Row>;
 }
 
 interface PanelProps {
@@ -48,27 +48,30 @@ function EditButton({ category, item, onEdit }: Readonly<{ category: PanelCatego
   const { writable } = useWorkspace();
   if (!writable) return null;
   const label = FOUNDATION_LABELS[category];
-  return <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label} ${item ? 'bearbeiten' : 'erfassen'}`}
+  return <Button id={item && `edit-${item.itemId}`} variant="secondary" className={ROW_BUTTON} aria-label={`${label} ${item ? 'bearbeiten' : 'erfassen'}`}
     onClick={event => onEdit(event.currentTarget, item)}>{item ? 'Bearbeiten' : 'Erfassen'}</Button>;
 }
 
-/** Panel „Leitlinie“: Status, Quelle und Stand, Zuständigkeit und zugeordnete Belege mit Fundort; ein Fundort bleibt passiver Text. */
+/** Zeile „Leitlinie“: Status, Quelle und Stand, Zuständigkeit und zugeordnete Belege mit Fundort; ein Fundort bleibt passiver Text. */
 export function PolicyPanel({ scope, state, onEdit }: PanelProps) {
   const entry = state.entries[0];
   const item = entry?.item;
   const findings = useEvidenceFindings(scope, item);
   const source = scopeBoundarySourceText(item?.source);
   const responsibility = [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
-  return <section aria-labelledby="panel-policy" className={`${FOUNDATION_PANEL} space-y-3`}>
-    <h2 id="panel-policy" className="text-base font-semibold">{FOUNDATION_LABELS.policy}</h2>
-    <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[11rem_1fr]">
-      <StatusRow scope={scope} state={state} />
-      {source && <Row term="Quelle und Stand">{source}</Row>}
-      {responsibility && <Row term="Zuständigkeit">{responsibility}</Row>}
-      <Findings item={item} findings={findings} />
-      {entry && <MissingRow missing={entry.missing} />}
-    </dl>
-    <EditButton category="policy" item={item} onEdit={onEdit} />
+  return <section aria-labelledby="panel-policy" className="grid gap-2 sm:grid-cols-[11rem_1fr] sm:gap-x-5">
+    <h3 id="panel-policy" className="font-semibold">{FOUNDATION_LABELS.policy}</h3>
+    <div className="min-w-0 space-y-2">
+      {item && <FoundationReasons scope={scope} item={item} />}
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[11rem_1fr]">
+        <StatusRow scope={scope} state={state} />
+        {source && <Row term="Quelle und Stand">{source}</Row>}
+        {responsibility && <Row term="Zuständigkeit">{responsibility}</Row>}
+        <Findings item={item} findings={findings} />
+        {entry && <MissingRow missing={entry.missing} />}
+      </dl>
+      <EditButton category="policy" item={item} onEdit={onEdit} />
+    </div>
   </section>;
 }
 
@@ -102,7 +105,7 @@ function Findings({ item, findings }: Readonly<{ item?: ScopeContextItem; findin
   return findings.map(finding => <AssignedEvidence key={finding.kind === 'orphan' ? finding.evidenceId : finding.evidence.evidenceId} finding={finding} />);
 }
 
-/** Panel „Dokumentenlenkung“: Status, zugeordneter Beleg und aktuelle Quelle, Neuzuordnung über die Belegauswahl. */
+/** Zeile „Dokumentenlenkung“: Status, zugeordneter Beleg und aktuelle Quelle, Neuzuordnung über die Belegauswahl. */
 export function DocumentControlPanel({ scope, state, onEdit, onPick }: PanelProps & Readonly<{
   /** Öffnet die Belegauswahl für den gespeicherten Eintrag. */
   onPick: (trigger: HTMLButtonElement, item: ScopeContextItem) => void;
@@ -111,17 +114,20 @@ export function DocumentControlPanel({ scope, state, onEdit, onPick }: PanelProp
   const entry = state.entries[0];
   const item = entry?.item;
   const findings = useEvidenceFindings(scope, item);
-  return <section aria-labelledby="panel-document-control" className={`${FOUNDATION_PANEL} space-y-3`}>
-    <h2 id="panel-document-control" className="text-base font-semibold">{FOUNDATION_LABELS['document-control']}</h2>
-    <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[11rem_1fr]">
-      <StatusRow scope={scope} state={state} />
-      <Findings item={item} findings={findings} />
-      {entry && <MissingRow missing={entry.missing} />}
-    </dl>
-    <div className="flex flex-wrap gap-2">
-      {writable && item && <Button variant="secondary" className={ROW_BUTTON}
-        onClick={event => onPick(event.currentTarget, item)}>{findings.length > 0 ? 'Beleg neu zuordnen…' : 'Beleg zuordnen…'}</Button>}
-      <EditButton category="document-control" item={item} onEdit={onEdit} />
+  return <section aria-labelledby="panel-document-control" className="grid gap-2 sm:grid-cols-[11rem_1fr] sm:gap-x-5">
+    <h3 id="panel-document-control" className="font-semibold">{FOUNDATION_LABELS['document-control']}</h3>
+    <div className="min-w-0 space-y-2">
+      {item && <FoundationReasons scope={scope} item={item} />}
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[11rem_1fr]">
+        <StatusRow scope={scope} state={state} />
+        <Findings item={item} findings={findings} />
+        {entry && <MissingRow missing={entry.missing} />}
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        {writable && item && <Button variant="secondary" className={ROW_BUTTON}
+          onClick={event => onPick(event.currentTarget, item)}>{findings.length > 0 ? 'Beleg neu zuordnen…' : 'Beleg zuordnen…'}</Button>}
+        <EditButton category="document-control" item={item} onEdit={onEdit} />
+      </div>
     </div>
   </section>;
 }

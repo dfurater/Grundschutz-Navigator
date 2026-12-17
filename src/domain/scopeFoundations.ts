@@ -1,4 +1,5 @@
-import { riskFrameworkMissing } from '@/domain/riskFramework';
+import type { EvidenceLabel } from '@/domain/scopeEvidence';
+import { riskFrameworkMissing, filterSlotEvidence } from '@/domain/riskFramework';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { SCOPE_ITEM_DETAILS, hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory } from '@/domain/scopeItems';
 import { resolveScopeProcess, type ScopeProcessExpectation, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
@@ -74,8 +75,7 @@ function missingFields(item: ScopeContextItem, ssps: readonly ScopeProcessSsp[] 
  * Leitungsvorgaben lösen gegen `ssps` auf (siehe `processCause`).
  */
 export function deriveScopeFoundations(items: readonly ScopeItem[], ssps: readonly ScopeProcessSsp[] | null): readonly FoundationState[] {
-  const replaced = new Set(items.flatMap(item => item.supersedes.map(uuidKey)));
-  const active = items.filter((item): item is ScopeContextItem => item.category !== 'scope' && !replaced.has(uuidKey(item.itemId)));
+  const active = foundationIndex(items).active.filter((item): item is ScopeContextItem => item.category !== 'scope');
   const categories = Object.keys(SCOPE_ITEM_DETAILS) as ScopeItemCategory[];
   return categories.map(category => {
     const entries = active.filter(item => item.category === category).map(item => ({ item, missing: missingFields(item, ssps) }));
@@ -87,4 +87,82 @@ export function deriveScopeFoundations(items: readonly ScopeItem[], ssps: readon
     const complete = missingSides.length === 0 && entries.every(entry => entry.missing.length === 0);
     return { category, status: complete ? 'complete' : 'open', entries, missingSides };
   });
+}
+
+/** Alle gespeicherten Kanten einlesen, auch die ersetzter Versionen. So enthält
+ * replaced auch mittelbar ersetzte Einträge. Konflikte sind ungerichtet. */
+function indexFoundations(items: readonly ScopeItem[]) {
+  const byId = new Map(items.map(item => [uuidKey(item.itemId), item]));
+  const replaced = new Set(items.flatMap(item => item.supersedes.map(uuidKey)));
+  const active = items.filter(item => !replaced.has(uuidKey(item.itemId)));
+  const peers = new Map(items.map(item => [item, new Set<ScopeItem>()]));
+  let count = 0;
+  for (const item of items) {
+    for (const id of item.conflictsWith) {
+      const peer = byId.get(uuidKey(id));
+      if (!peer || peers.get(item)?.has(peer)) continue;
+      peers.get(item)?.add(peer);
+      peers.get(peer)?.add(item);
+      if (!replaced.has(uuidKey(item.itemId)) && !replaced.has(uuidKey(id))) count++;
+    }
+  }
+  function findings(item: ScopeItem, day?: string) {
+    const historical = replaced.has(uuidKey(item.itemId));
+    const conflicts: ScopeItem[] = [];
+    const former: ScopeItem[] = [];
+    for (const peer of peers.get(item) ?? []) {
+      if (historical || replaced.has(uuidKey(peer.itemId))) former.push(peer);
+      else conflicts.push(peer);
+    }
+    const overdue = Boolean(day && item.category !== 'scope' && item.reviewDueAt && item.reviewDueAt < day);
+    return { historical, conflicts, former, overdue };
+  }
+  function history(item: ScopeItem) {
+    const result = new Map<ScopeContextItem, ScopeItem>();
+    const queue = [item];
+    for (const successor of queue) {
+      for (const id of successor.supersedes) {
+        const old = byId.get(uuidKey(id));
+        if (old && old.category !== 'scope' && !result.has(old)) {
+          result.set(old, successor);
+          queue.push(old);
+        }
+      }
+    }
+    return result;
+  }
+  function label(entries: readonly ScopeItem[], evidence: EvidenceLabel, day?: string): EvidenceLabel | 'conflict' {
+    const results = entries.map(item => findings(item, day));
+    if (results.some(row => row.conflicts.length)) return 'conflict';
+    if (evidence !== 'unresolved' && results.some(row => row.overdue || row.historical)) return 'stale';
+    return evidence;
+  }
+  return { active, count, findings, history, label };
+}
+
+const indexes = new WeakMap<readonly ScopeItem[], ReturnType<typeof indexFoundations>>();
+export function foundationIndex(items: readonly ScopeItem[]) {
+  const index = indexes.get(items) ?? indexFoundations(items);
+  indexes.set(items, index);
+  return index;
+}
+
+/** Immer am speichernden Ende ändern, auch bei eingehender Kennzeichnung. */
+export function changeConflict(item: ScopeContextItem, peer: ScopeItem, remove: boolean): ScopeContextItem {
+  const incoming = peer.category !== 'scope' && peer.conflictsWith.some(id => uuidKey(id) === uuidKey(item.itemId));
+  const owner = incoming ? peer : item;
+  const target = incoming ? item : peer;
+  const conflictsWith = remove
+    ? owner.conflictsWith.filter(id => uuidKey(id) !== uuidKey(target.itemId))
+    : [...owner.conflictsWith, target.itemId];
+  return { ...owner, conflictsWith };
+}
+
+/** Nur explizit neu zugeordnete Belege dürfen für die neue Version gelten. */
+export function nextFoundationVersion(item: ScopeContextItem, itemId: string): ScopeContextItem {
+  const next = { ...item, itemId, supersedes: [item.itemId], evidenceIds: [], conflictsWith: [] };
+  delete next.reviewDueAt;
+  if (!hasRiskFramework(item)) return next;
+  const riskFramework = filterSlotEvidence(item.details.riskFramework);
+  return { ...next, category: 'leadership-input', details: { ...item.details, riskFramework } };
 }

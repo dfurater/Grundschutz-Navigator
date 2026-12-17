@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  RISK_FRAMEWORK_SLOTS, emptyRiskFramework, isBareFileName, isReferencePeriod, riskFrameworkMissing, withoutSlotEvidence,
+  RISK_FRAMEWORK_SLOTS, emptyRiskFramework, isBareFileName, isReferencePeriod, riskFrameworkMissing, filterSlotEvidence,
   type RiskFramework, type RiskFrameworkSlot,
 } from '@/domain/riskFramework';
 import { deriveScopeFoundations } from '@/domain/scopeFoundations';
@@ -144,12 +144,12 @@ describe('riskFrameworkMissing', () => {
   });
 });
 
-describe('withoutSlotEvidence', () => {
+describe('filterSlotEvidence', () => {
   it('entzieht die Beleg-ID jedem Slot ohne Rücksicht auf die Schreibweise', () => {
-    const framework = withoutSlotEvidence(complete(), ID(11).toUpperCase(), uuidKey);
+    const framework = filterSlotEvidence(complete(), id => uuidKey(id) !== uuidKey(ID(11).toUpperCase()));
     expect(framework.identificationAssessmentProcedure?.evidenceIds).toEqual([]);
     expect(framework.treatmentProcedure?.evidenceIds).toEqual([ID(12)]);
-    expect(withoutSlotEvidence(emptyRiskFramework(), ID(11), uuidKey)).toEqual(emptyRiskFramework());
+    expect(filterSlotEvidence(emptyRiskFramework())).toEqual(emptyRiskFramework());
   });
 });
 

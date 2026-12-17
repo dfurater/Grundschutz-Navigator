@@ -1,3 +1,5 @@
+import { foundationIndex } from '@/domain/scopeFoundations';
+import { ConflictLink } from '@/features/workspace/ScopeFoundationsSummary';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import {
@@ -33,6 +35,7 @@ function boundaryAction(writable: boolean, present: boolean): string {
 export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope: WorkspaceScope; writable: boolean; onEdit: (trigger: HTMLButtonElement) => void }>) {
   const item = boundaryItem(scope.items);
   const state = scopeBoundaryState(item);
+  const conflicts = item ? foundationIndex(scope.items).findings(item).conflicts : [];
   const findings = useEvidenceFindings(scope, item);
   const source = scopeBoundarySourceText(item?.source);
   const responsibility = [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
@@ -42,15 +45,16 @@ export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope:
       {item?.content && <p className="whitespace-pre-line break-words text-sm text-[var(--color-text-primary)]">{item.content}</p>}
       <dl className="grid gap-x-6 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr] sm:gap-y-2">
         <Row term="Abgrenzung">
-          {state.kind === 'missing' ? <ScopeStatusChip kind="missing" /> : <ItemStateChip findings={findings} missing={state.kind === 'open' ? state.missing.length : 0} />}
+          {state.kind === 'missing' ? <ScopeStatusChip kind="missing" /> : <ItemStateChip scope={scope} item={item} findings={findings} missing={state.kind === 'open' ? state.missing.length : 0} />}
           {source && <span>{source}</span>}
         </Row>
         {state.kind === 'open' && <Row term="Noch offen">{state.missing.join(', ')}</Row>}
+        {conflicts.length > 0 && <Row term="Widerspruch mit">{conflicts.map(peer => <ConflictLink key={peer.itemId} scope={scope} peer={peer} short />)}</Row>}
         {item && <Row term="Belege"><div className="w-full"><EvidenceSummary findings={findings} /></div></Row>}
         <Row term="Zuständigkeit">{responsibility ? <span>{responsibility}</span> : <ScopeStatusChip kind="missing" />}</Row>
       </dl>
       {/* Bei Schreibsperre bleibt eine vorhandene Abgrenzung im schreibgeschützten Editor lesbar. */}
-      <button type="button" disabled={!writable && !item} onClick={(event) => onEdit(event.currentTarget)}
+      <button type="button" id={item && `edit-${item.itemId}`} disabled={!writable && !item} onClick={(event) => onEdit(event.currentTarget)}
         className={`flex min-h-touch items-center rounded text-sm font-semibold catalog-prose-link disabled:cursor-not-allowed disabled:opacity-60 desktop:min-h-0 ${FOCUS_RING}`}>
         {boundaryAction(writable, item !== undefined)}<span aria-hidden="true">&nbsp;→</span>
       </button>
@@ -124,7 +128,8 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
   };
   // Belege gehören zur gespeicherten Abgrenzung; ihre Writer schreiben den Bereich fort, `boundaryDraftBase` übernimmt den neuen Stempel.
   const stored = scope && boundaryItem(scope.items);
-  const pick = useEvidencePick();
+  const pick = useEvidencePick(Boolean(stored));
+  useLayoutEffect(() => { if (pick.targetLost) heading.current?.focus(); }, [pick.targetLost]);
 
   return (
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
@@ -132,6 +137,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
       <div hidden={pick.picking} className="space-y-4">
       <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{boundaryAction(writable, scope !== undefined && boundaryItem(scope.items) !== undefined)}</h1>
       <WorkspaceNotices />
+      {pick.targetLost && <output>Die Abgrenzung ist nicht mehr vorhanden. Die Belegauswahl wurde beendet.</output>}
       <form className="max-w-3xl space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={!writable || busy || !draft} className="space-y-4">
           <section aria-labelledby="abgrenzung-inhalt" className={`${PANEL} space-y-3 p-4`}>

@@ -101,7 +101,8 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
   // Ansichtswechsel setzt den Fokus auf die Seitenüberschrift.
   const { state: locationState } = useLocation();
   useEffect(() => {
-    if (locationState?.focusFoundations !== true) heading.current?.focus();
+    if (locationState?.focusItem) document.getElementById(`edit-${locationState.focusItem}`)?.focus();
+    else if (locationState?.focusFoundations !== true) heading.current?.focus();
   }, [scope.scopeId, locationState]);
   useEffect(() => {
     if (renaming || !restoreFocus.current) return;

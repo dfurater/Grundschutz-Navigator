@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installFakeLocks } from '@/test/fakeLocks';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { RISK_FRAMEWORK_SLOTS, emptyRiskFramework, type RiskFramework, type RiskFrameworkSlot } from '@/domain/riskFramework';
 import { hasRiskFramework, type ScopeContextItem } from '@/domain/scopeItems';
@@ -17,6 +18,7 @@ const main = () => within(mainLandmark());
 const slotSection = (title: string) => main().getByRole('heading', { name: title, level: 2 }).closest('section') as HTMLElement;
 const row = () => main().getByRole('heading', { name: 'Leitungsvorgaben', level: 3 }).parentElement as HTMLElement;
 
+beforeEach(installFakeLocks);
 afterEach(async () => { vi.restoreAllMocks(); await resetWorkspace(); });
 
 async function openCreate() {
@@ -198,6 +200,7 @@ it('überträgt die Eingabe eines neuen Rahmens in den inzwischen angelegten Rah
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openCreate();
   fillSlot('Risikoappetit');
+  fireEvent.change(main().getByLabelText('Prüfen bis (optional)'), { target: { value: '2027-02-01' } });
   const current = (await readStore(store => store.listScopes()))[0];
   await readStore(store => store.saveRiskFramework(current.scopeId, current.savedAt, frameworkInput(crypto.randomUUID(), {
     ...emptyRiskFramework(), roles: storedSlot({ content: 'Rollen aus anderem Tab' }),
@@ -218,6 +221,7 @@ it('überträgt die Eingabe eines neuen Rahmens in den inzwischen angelegten Rah
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
   const saved = (await readStore(store => store.listScopes()))[0].items.filter(hasRiskFramework);
   expect(saved).toHaveLength(1);
+  expect(saved[0].reviewDueAt).toBe('2027-02-01');
   expect(hasRiskFramework(saved[0]) && saved[0].details.riskFramework.appetite?.content).toBe(`Risikoappetit ${SENTINEL}`);
   view.unmount();
 });
@@ -464,4 +468,34 @@ it('speichert einen bewusst entfernten Zeilenumbruch als Bearbeitung', async () 
   const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;
   expect(stored.details.riskFramework.roles?.responsibility?.party).toBe('TeamNord');
   view.unmount();
+});
+
+it('ersetzt den Rahmen samt sieben Slots ohne alte Belege oder Prüffrist', async () => {
+  const { scope, itemId } = await completeStoredFramework();
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const click = async (name: string) => fireEvent.click(await main().findByRole('button', { name }, WAIT));
+  await click('Risikorahmen bearbeiten');
+  fireEvent.change(main().getByLabelText('Prüfen bis (optional)'), { target: { value: '2026-11-27' } });
+  expect(main().getByRole('button', { name: 'Neue Version anlegen…' })).toBeDisabled();
+  await click('Speichern');
+  await click('Risikorahmen bearbeiten');
+  await click('Neue Version anlegen…');
+  const [latest] = await readStore(store => store.listScopes());
+  const original = latest.items.find(hasRiskFramework)!;
+  await readStore(store => store.saveScopeItem(scope.scopeId, latest.savedAt, { ...original, reviewDueAt: '2027-01-01' }));
+  await click('Neue Version speichern');
+  expect(await main().findByText('Prüfen bis: 01.01.2027', {}, WAIT)).toBeVisible();
+  await click('Als Vergleichsstand übernehmen');
+  await click('Neue Version speichern');
+  fireEvent.click(await main().findByText('Frühere Versionen 1', {}, WAIT));
+  const treatment = main().getByText('Verfahren zur Risikobehandlung', { selector: 'dt' }).nextElementSibling;
+  expect(treatment).toHaveTextContent('Belege: Verfahren Behandlung');
+  expect(treatment).not.toHaveTextContent('Verfahren Bewertung');
+  const [old, current] = (await readStore(store => store.listScopes()))[0].items.filter(hasRiskFramework);
+  expect(old.reviewDueAt).toBe('2027-01-01');
+  expect(old.evidenceIds).toHaveLength(2);
+  expect(current).toMatchObject({ supersedes: [itemId], evidenceIds: [], conflictsWith: [] });
+  expect(current.reviewDueAt).toBeUndefined();
+  expect(current.details.riskFramework.criteria).toEqual(old.details.riskFramework.criteria);
+  expect(current.details.riskFramework.treatmentProcedure?.evidenceIds).toEqual([]);
 });

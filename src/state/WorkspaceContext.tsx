@@ -10,7 +10,7 @@ import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { evidenceStateKey, type EvidencePickDrafts, type LocalEvidenceResolution } from '@/domain/scopeEvidence';
-import type { FoundationDrafts } from '@/domain/scopeFoundations';
+import type { FoundationDraft, FoundationDrafts } from '@/domain/scopeFoundations';
 import { uuidKey } from '@/domain/scopeItems';
 import type { ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import {
@@ -29,6 +29,13 @@ import { createWorkspaceSession, type ExclusiveEntry, type WorkspaceSession } fr
 /** `existing`: nur einen vorhandenen Speicher öffnen; ein fehlender ergibt `null`, statt angelegt zu werden. */
 export type OpenWorkspace = (existing?: boolean) => Promise<WorkspaceResult<WorkspacePort | null>>;
 
+async function saveFoundationVersion(session: WorkspaceSession, save: () => Promise<WorkspaceResult<WorkspaceScope>>) {
+  const entry = await session.enterExclusive('foundation-version');
+  if (entry.status !== 'granted') return failure(new StorageFailure('WORKSPACE_VERSION_SESSION_BLOCKED'));
+  try { return await save(); }
+  finally { entry.release(); }
+}
+
 // Speicher und Dokumentgraph laden als eigene Chunks: Der Katalogpfad lädt sie nie.
 // Ein nicht geladener Chunk oder ein Wurf wird zur redigierten Speicherdiagnose.
 const storageFailed = () => failure(new StorageFailure('WORKSPACE_STORAGE_FAILED'));
@@ -40,6 +47,18 @@ const loadView = (port: WorkspacePort, verbundId: VerbundId, class1: readonly Wo
     .catch(storageFailed);
 
 const byName = (a: { readonly name: string }, b: { readonly name: string }) => a.name.localeCompare(b.name, 'de');
+
+function rebaseFoundationDrafts(drafts: Map<string, FoundationDraft>, written: WorkspaceScope, expected: string, changed?: ReadonlySet<string>) {
+  // Der Schreibvorgang hat genau diesen Stand geprüft und die übrigen Grundlagen erhalten.
+  for (const [key, draft] of drafts) {
+    if (draft.base !== expected) continue;
+    if (changed && [draft.input.itemId, ...draft.input.supersedes].some(id => changed.has(uuidKey(id)))) continue;
+    // Beim Aufheben eines Widerspruchs kann auch der Rückverweis im Gegeneintrag entfallen.
+    const stored = written.items.find(row => uuidKey(row.itemId) === uuidKey(draft.input.itemId));
+    if (stored && draft.input.conflictsWith.some(id => !stored.conflictsWith.some(peer => uuidKey(peer) === uuidKey(id)))) continue;
+    drafts.set(key, { ...draft, base: written.savedAt });
+  }
+}
 
 /** Verwirft Namens- und Eintragsentwürfe zu Bereichen, die der gelesene Bestand nicht mehr kennt. */
 function pruneScopeDrafts(scopes: readonly WorkspaceScope[], ...scopeDrafts: readonly Map<string, unknown>[]): void {
@@ -614,12 +633,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       setScopes((current) => [...(current ?? []).filter((entry) => entry.scopeId !== written.scopeId), written].sort(byName));
       const drafts = foundationDrafts.get(written.scopeId);
       if (drafts && expected !== undefined && expected !== written.savedAt) {
-        // Der Schreibvorgang hat genau diesen Stand geprüft und die übrigen Grundlagen erhalten.
-        for (const [key, draft] of drafts) {
-          if (draft.base === expected && !changed?.has(uuidKey(draft.input.itemId))) {
-            drafts.set(key, { ...draft, base: written.savedAt });
-          }
-        }
+        rebaseFoundationDrafts(drafts, written, expected, changed);
       }
     }
     return result;
@@ -671,7 +685,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     },
     saveScopeItem: (scopeId, expected, input, expectedProcess) => {
       const changed = new Set([input.itemId, ...input.supersedes].map(id => uuidKey(id.trim())));
-      const run = write((store) => store.saveScopeItem(scopeId, expected, input, ...(expectedProcess ? [expectedProcess] : []))).catch(storageFailed).then(written => {
+      const save = () => write(store => store.saveScopeItem(scopeId, expected, input, ...(expectedProcess ? [expectedProcess] : [])));
+      const replacing = input.supersedes.length > 0 && !scopes?.find(scope => scope.scopeId === scopeId)?.items.some(row => uuidKey(row.itemId) === uuidKey(input.itemId));
+      const run = (replacing ? saveFoundationVersion(session, save) : save()).catch(storageFailed).then(written => {
         const result = keepScope(written, expected, changed);
         if (result.ok) {
           const drafts = foundationDrafts.get(scopeId);
@@ -856,7 +872,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     evidencePickDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
+  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

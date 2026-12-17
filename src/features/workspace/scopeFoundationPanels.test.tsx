@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { installFakeLocks } from '@/test/fakeLocks';
 import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceResult, WorkspaceScope } from '@/domain/workspaceModel';
@@ -14,6 +15,7 @@ vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/reviewTr
 vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTrailFixtures')).reviewTrailWorkMock());
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 
+beforeEach(installFakeLocks);
 afterEach(async () => { await resetWorkspace(); });
 
 const LOCATOR = 'DMS / ISMS / Leitlinie / v1.3';
@@ -44,7 +46,7 @@ const panel = (name: string) => within(main().getByRole('region', { name }));
 const change = (label: string, value: string) => fireEvent.change(main().getByLabelText(label), { target: { value } });
 const done = <T,>(value: T): WorkspaceResult<T> => ({ ok: true, value });
 
-it('erfasst die Leitlinie mit externem Fundort, zeigt sie im Panel ohne Leitungsfreigabe und erhält sie nach Reload', async () => {
+it('erfasst die Leitlinie mit externem Fundort, zeigt sie in der Kategoriezeile ohne Leitungsfreigabe und erhält sie nach Reload', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const network = vi.spyOn(globalThis, 'fetch');
   const first = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
@@ -100,7 +102,7 @@ it('nennt fehlende Felder der Leitlinie und bewertet mehrere Rollenzeilen einzel
   expect(leitlinie.getByText('Offen')).toBeVisible();
   expect(leitlinie.getByText('Verpflichtung der Leitung')).toBeVisible();
   const list = within(main().getByRole('region', { name: /Alle Voraussetzungen/ }));
-  expect(list.getByText('Fehlt: Verpflichtung der Leitung')).toBeVisible();
+  expect(list.getByRole('region', { name: 'Leitlinie' })).toBeVisible();
   const rows = list.getAllByRole('button', { name: /^Rollen: Eintrag \d bearbeiten$/ }).map(button => within(button.closest('li')!));
   expect(rows).toHaveLength(2);
   expect(rows[0].getByText('Erfasst')).toBeVisible();
@@ -202,7 +204,7 @@ it('zeigt die Dokumentenlenkung nach Änderung des Belegdokuments als überholt 
   expect(main().getByRole('button', { name: 'Beleg neu zuordnen…' })).toHaveFocus();
 });
 
-it('zeigt die Panels bei Schreibsperre lesbar ohne Bearbeitung', async () => {
+it('zeigt die Kategoriezeilen bei Schreibsperre lesbar ohne Bearbeitung', async () => {
   renderWorkspaceWithPort(fakePort({
     listScopes: () => ok([{ ...SCOPE, items: [POLICY, DOCUMENT_CONTROL] }]),
     schemaStatus: () => ok('newer'),
@@ -228,7 +230,7 @@ it.each(['WORKSPACE_SAVE_CONFLICT', 'WORKSPACE_STORAGE_FAILED'] as const)('behä
   expect(saveScopeItem).toHaveBeenCalledTimes(1);
 });
 
-it('zeigt im Panel jeden zugeordneten Beleg und verwaiste Referenzen auch bei Schreibsperre', async () => {
+it('zeigt in der Kategoriezeile jeden zugeordneten Beleg und verwaiste Referenzen auch bei Schreibsperre', async () => {
   const orphan = ids(9);
   const evidence = { evidenceId: ids(8), title: 'Leitlinie', sourceVersion: 'v1.3', recordedAt: '2026-11-14T00:00:00.000Z', target: { kind: 'external', locator: LOCATOR } } as const;
   renderWorkspaceWithPort(fakePort({
@@ -240,4 +242,81 @@ it('zeigt im Panel jeden zugeordneten Beleg und verwaiste Referenzen auch bei Sc
   expect(leitlinie.getByText('Leitlinie · v1.3')).toBeVisible();
   expect(leitlinie.getByText(LOCATOR)).toBeVisible();
   expect(leitlinie.getByText('Verwaiste Referenz').nextElementSibling).toHaveTextContent(orphan);
+});
+
+it('kennzeichnet einen Widerspruch und ersetzt eine Leitlinie ohne Übernahme von Kennzeichnung und Frist', async () => {
+  const created = await readStore(store => store.createScope('Leitstelle'));
+  const saved = await readStore(store => store.saveScopeItem(created.scopeId, created.savedAt, { ...POLICY, reviewDueAt: '2020-01-01' }));
+  await readStore(store => store.saveScopeItem(created.scopeId, saved.savedAt, ROLE));
+  renderWorkspaceArea(buildScopeFoundationsUrl(created.scopeId));
+  const click = (name: string) => fireEvent.click(main().getByRole('button', { name }));
+  fireEvent.click(await main().findByRole('button', { name: 'Leitlinie bearbeiten' }));
+  click('Widerspruch kennzeichnen…');
+  expect(main().getByRole('heading', { name: 'Widerspruch kennzeichnen' })).toHaveFocus();
+  fireEvent.click(main().getByRole('radio', { name: /Rollen/ }));
+  click('Widerspruch kennzeichnen');
+  await waitFor(() => expect(main().getByRole('button', { name: 'Widerspruch kennzeichnen…' })).toHaveFocus());
+  click('Abbrechen');
+  expect(main().getByText(/0 von 8 erfasst · 1 Widerspruch/)).toBeVisible();
+  expect(panel('Leitlinie').getByText(/Prüffrist überschritten/)).toBeVisible();
+  click('Leitlinie bearbeiten');
+  click('Neue Version anlegen…');
+  expect(main().getByLabelText('Prüfen bis (optional)')).toHaveValue('');
+  expect(main().getByLabelText('Version')).toHaveValue('v1.3');
+  change('Version', 'v1.4');
+  await navigator.locks.request(`gspp-workspace-session-${crypto.randomUUID()}`, async () => {
+    click('Neue Version speichern');
+    expect(await main().findByText(/Schließen Sie ältere Tabs/)).toHaveFocus();
+    expect(main().getByLabelText('Version')).toHaveValue('v1.4');
+  });
+  click('Neue Version speichern');
+  fireEvent.click(await main().findByText('Frühere Versionen 1'));
+  expect(main().getByText(/Ersetzt durch .*v1.4/)).toBeVisible();
+  expect(main().getByText(/Frühere Kennzeichnung: Widerspruch mit Rollen/)).toBeVisible();
+  expect(main().getByText('2 von 8 erfasst')).toBeVisible();
+});
+
+it('öffnet den Versionsentwurf erneut und vergleicht den geänderten Vorgänger vor der Ablösung', async () => {
+  const created = await readStore(store => store.createScope('Leitstelle'));
+  await readStore(store => store.saveScopeItem(created.scopeId, created.savedAt, POLICY));
+  const path = buildScopeFoundationsUrl(created.scopeId);
+  const { router } = renderWorkspaceArea(path);
+  const click = async (name: string) => fireEvent.click(await main().findByRole('button', { name }));
+  await click('Leitlinie bearbeiten');
+  await click('Neue Version anlegen…');
+  change('Version', 'v2');
+  await act(() => router.navigate(buildScopeUrl(created.scopeId)));
+  await act(() => router.navigate(path));
+  await click('Leitlinie bearbeiten');
+  change('Version', 'v1.5');
+  await click('Speichern');
+  await click('Leitlinie bearbeiten');
+  await click('Neue Version anlegen…');
+  expect(main().getByLabelText('Version')).toHaveValue('v2');
+  await click('Neue Version speichern');
+  const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' });
+  expect(await within(panel).findByText(/v1.5/)).toBeVisible();
+  await click('Als Vergleichsstand übernehmen');
+  await click('Neue Version speichern');
+  await main().findByText('Frühere Versionen 1');
+  const rows = (await readStore(store => store.listScopes()))[0].items;
+  expect(rows[1]).toMatchObject({ supersedes: [POLICY.itemId], source: { version: 'v2' } });
+});
+
+it('aktualisiert Prüffrist und Zählstand um lokale Mitternacht', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 17, 23, 59, 59));
+    const scope = { ...SCOPE, items: [{ ...POLICY, reviewDueAt: '2026-12-17' }] };
+    renderWorkspaceWithPort(fakePort({ listScopes: () => ok([scope]) }), buildScopeFoundationsUrl(scope.scopeId));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(main().getByText(/Stand 17.12.2026/)).toBeVisible();
+    expect(main().getByText('1 von 8 erfasst')).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(main().getByText(/Stand 18.12.2026/)).toBeVisible();
+    expect(main().getByText('0 von 8 erfasst')).toBeVisible();
+    expect(main().getByText(/Prüffrist überschritten/)).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });

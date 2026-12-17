@@ -1,17 +1,18 @@
 import { useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
 import {
-  PROCEDURE_SLOTS, RISK_FRAMEWORK_SLOTS, RISK_FRAMEWORK_SUBJECT, isReferencePeriod, riskFrameworkMissing, riskFrameworkSlotMissing,
+  PROCEDURE_SLOTS, RISK_FRAMEWORK_SLOTS, RISK_FRAMEWORK_SUBJECT, filterSlotEvidence, isReferencePeriod, riskFrameworkMissing, riskFrameworkSlotMissing,
   type RiskFramework, type RiskFrameworkSlot, type RiskFrameworkSlotName,
 } from '@/domain/riskFramework';
 import { normalizeText } from '@/domain/scopeBoundary';
 import { evidenceLabel, type EvidenceFinding, type EvidenceLabel } from '@/domain/scopeEvidence';
-import type { FoundationDraft } from '@/domain/scopeFoundations';
+import { foundationIndex, type FoundationDraft } from '@/domain/scopeFoundations';
 import { hasRiskFramework, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { FoundationActions, VERSION_SESSION_MESSAGE, VersionNotice, FoundationFooter, foundationEditorTitle, foundationFormProps } from '@/features/workspace/FoundationActions';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, EvidenceStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
-import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, evidenceName, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -100,50 +101,28 @@ function readSlot(name: RiskFrameworkSlotName, form: FormData, previous: RiskFra
 
 function draftFramework(item: RiskFrameworkItem | undefined, itemId: string, form: FormData, shown: RiskFramework | undefined): RiskFrameworkItem {
   // Die Belegauswahl steht nur bei einem gespeicherten Rahmen im Formular.
+  const reviewDueAt = form.get('reviewDueAt');
   const riskFramework = Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => [name, readSlot(name, form, shown?.[name] ?? null, item !== undefined)])) as RiskFramework;
   return {
+    ...(item?.content ? { content: item.content } : {}),
+    ...(item?.source ? { source: item.source } : {}),
+    ...(item?.responsibility ? { responsibility: item.responsibility } : {}),
     itemId,
+    ...(typeof reviewDueAt === 'string' && reviewDueAt ? { reviewDueAt } : {}),
     category: 'leadership-input',
-    details: { purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT, riskFramework },
+    details: { ...item?.details, purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT, riskFramework },
     evidenceIds: item?.evidenceIds ?? [],
     conflictsWith: item?.conflictsWith ?? [],
     supersedes: item?.supersedes ?? [],
   };
 }
 
-const FAILURES: Partial<Record<string, 'conflict' | 'exists'>> = { WORKSPACE_SAVE_CONFLICT: 'conflict', WORKSPACE_RISK_FRAMEWORK_EXISTS: 'exists' };
+const FAILURES: Partial<Record<string, 'conflict' | 'exists' | 'session'>> = { WORKSPACE_VERSION_SESSION_BLOCKED: 'session', WORKSPACE_SAVE_CONFLICT: 'conflict', WORKSPACE_RISK_FRAMEWORK_EXISTS: 'exists' };
 
 /** Der Rahmen mit Slotbelegen nur aus `evidenceIds`; entspricht der Bereinigung des Writers beim Entziehen eines Belegs. */
 function withinEvidence(framework: RiskFramework, evidenceIds: readonly string[]): RiskFramework {
   const keys = new Set(evidenceIds.map(id => uuidKey(id)));
-  return Object.fromEntries(RISK_FRAMEWORK_SLOTS.map(name => {
-    const slot = framework[name];
-    return [name, slot && { ...slot, evidenceIds: slot.evidenceIds.filter(id => keys.has(uuidKey(id))) }];
-  })) as RiskFramework;
-}
-
-/** Ein Titel so, wie er sichtbar und als zugänglicher Name erscheint: Leerraum zusammengefasst, Ränder entfernt. */
-/** Endet der Titel auf `(ID …)` ohne schließende Klammer in der ID? Prüft mit zwei Suchen statt eines Musters, also in linearer Zeit. */
-function endsWithIdSuffix(title: string): boolean {
-  const start = title.lastIndexOf('(ID ');
-  return start >= 0 && title.indexOf(')', start) === title.length - 1;
-}
-
-function shownTitle(title: string): string {
-  return title.replaceAll(/\s+/g, ' ').trim();
-}
-
-/**
- * Belegname für Vergleich und Auswahl. Belege mit gleichem sichtbarem Titel unterscheidet ihre vollständige `evidenceId`, ebenso jede
- * verwaiste Referenz und jeden Beleg, dessen Titel selbst auf `(ID …)` endet; so endet jeder erzeugte Name auf die eigene ID, kein Titel
- * gleicht einem erzeugten Namen, und jede ID trägt in Auswahl und Konfliktvergleich einen eigenen Namen.
- */
-function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
-  const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
-  if (!row) return `Verwaiste Referenz (ID ${evidenceId})`;
-  const title = shownTitle(row.title);
-  const twins = evidence.filter(entry => shownTitle(entry.title) === title).length > 1;
-  return twins || endsWithIdSuffix(title) ? `${title} (ID ${row.evidenceId})` : title;
+  return filterSlotEvidence(framework, id => keys.has(uuidKey(id)));
 }
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */
@@ -220,13 +199,22 @@ function SlotSection({ name, slot, scope, stored }: Readonly<{
   </section>;
 }
 
+function frameworkComparison(scope: WorkspaceScope, item?: RiskFrameworkItem, version = false) {
+  const active = foundationIndex(scope.items).active.filter(hasRiskFramework);
+  if (!item) return { stored: undefined, current: active[0], rival: active[0] };
+  // Bei einer Folgeversion ist nur der Vorgänger vergleichbar, seine Belege gehören nicht zum Entwurf.
+  const id = version ? item.supersedes[0] : item.itemId;
+  const current = active.find(row => id && uuidKey(row.itemId) === uuidKey(id));
+  return { stored: version ? undefined : current, current, rival: undefined };
+}
+
 /**
  * Editoransicht „Risikorahmen“: sieben Slots mit Inhalt, Quelle/Stand, Zuständigkeit und Belegen, die Verfahrensslots mit Verankerung
  * und Verfahrensbeleg, die Kriterien mit Bezugszeitraum. Gespeichert wird unter CAS auf den Anwendungsbereich; der offene Entwurf
  * überdauert einen Konflikt im Arbeitsspeicher des Tabs.
  */
-export function RiskFrameworkEditor({ scope, item, transferred = false, onClose, onSwitch }: Readonly<{
-  scope: WorkspaceScope; item?: RiskFrameworkItem; transferred?: boolean; onClose: () => void; onSwitch?: (item: RiskFrameworkItem) => void;
+export function RiskFrameworkEditor({ version, onVersion, scope, item, transferred = false, onClose, onSwitch }: Readonly<{
+  scope: WorkspaceScope; item?: RiskFrameworkItem; transferred?: boolean; version?: boolean; onVersion?: () => void; onClose: (savedId?: string) => void; onSwitch?: (item: RiskFrameworkItem) => void;
 }>) {
   const { writable, saveScopeItem, foundationDrafts } = useWorkspace();
   const key = item?.itemId ?? NEW_RISK_FRAMEWORK_KEY;
@@ -237,34 +225,29 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
   });
   const [base, setBase] = useState(opened.base);
   const [framework, setFramework] = useState<RiskFramework | undefined>(opened.input?.details.riskFramework);
-  // Ein ersetzter Rahmen ist nicht mehr aktiv und gilt wie in der Übersicht nicht als gespeicherter Stand.
-  const replaced = new Set(scope.items.flatMap(row => row.supersedes.map(id => uuidKey(id))));
-  const stored = item && scope.items.find((row): row is RiskFrameworkItem =>
-    uuidKey(row.itemId) === uuidKey(item.itemId) && hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)));
+  const { stored, current, rival } = frameworkComparison(scope, item, version);
   // Ohne gespeicherten Rahmen tragen die Slotbelege des erhaltenen Entwurfs den Gesamtzustand.
   const findings = useEvidenceFindings(scope, stored ?? (framework && { evidenceIds: slotEvidenceIds(framework) }));
   const missing = framework ? riskFrameworkMissing(framework) : [];
   const overall: FrameworkLabel = framework ? frameworkLabel(findings, missing.length) : 'missing';
+  const [choosing, setChoosing] = useState(false);
+  const [dirty, setDirty] = useState(() => foundationDrafts.get(scope.scopeId)?.has(key) ?? false);
   const [busy, setBusy] = useState(false);
   const [evidenceBusy, setEvidenceBusy] = useState(false);
   // Eine übertragene Eingabe steht dem vorhandenen Rahmen gegenüber, bis sie verglichen ist.
-  const [failure, setFailure] = useState<'conflict' | 'failed' | 'period' | 'exists' | undefined>(transferred ? 'conflict' : undefined);
+  const [failure, setFailure] = useState<'conflict' | 'failed' | 'period' | 'exists' | 'session' | undefined>(transferred ? 'conflict' : undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const error = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
   useLayoutEffect(() => { if (failure) error.current?.focus(); }, [failure]);
-  const pick = useEvidencePick();
-  // Entfällt der gespeicherte Rahmen während der Belegauswahl, endet sie; der Editor mit Entwurf und Hinweis wird wieder sichtbar.
-  const [targetLost, setTargetLost] = useState(false);
-  if (pick.picking && !stored) {
-    pick.close();
-    setTargetLost(true);
-  }
-  useLayoutEffect(() => { if (targetLost) heading.current?.focus(); }, [targetLost]);
+  const pick = useEvidencePick(Boolean(stored));
+  if (choosing && !stored) setChoosing(false);
+  useLayoutEffect(() => { if (pick.targetLost) heading.current?.focus(); }, [pick.targetLost]);
 
   const remember = (form: HTMLFormElement, compared = base): FoundationDraft => {
-    const input = draftFramework(stored, opened.itemId, new FormData(form), framework);
+    setDirty(true);
+    const input = draftFramework(stored ?? (version ? item : undefined), opened.itemId, new FormData(form), framework);
     const draft = { base: compared, input };
     const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
     drafts.set(key, draft);
@@ -281,23 +264,21 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
 
   async function save(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!writable || busy || evidenceBusy || conflict) return;
+    if (choosing || !writable || busy || evidenceBusy || conflict) return;
     const draft = remember(event.currentTarget);
     const period = draft.input.category === 'leadership-input' ? draft.input.details.riskFramework?.criteria?.referencePeriod : undefined;
     if (period !== undefined && !isReferencePeriod(period)) { setFailure('period'); return; }
     setBusy(true);
     const result = await saveScopeItem(scope.scopeId, draft.base, draft.input);
     setBusy(false);
-    if (result.ok) onClose();
+    if (result.ok) onClose(opened.itemId);
     else setFailure(FAILURES[result.diagnostic.code] ?? 'failed');
   }
   // Bei einem neuen Rahmen: ein inzwischen in einem anderen Tab angelegter aktiver Rahmen des Bereichs.
-  const rival = item ? undefined : scope.items.find((row): row is RiskFrameworkItem => hasRiskFramework(row) && !replaced.has(uuidKey(row.itemId)));
-  const current = stored ?? rival;
   // Erst der nachgelesene Stand des Bereichs ist ein neuer Vergleichsstand; ein bestehender Rahmen muss darin noch aktiv vorliegen,
   // und ein neuer Rahmen darf keinem inzwischen angelegten gegenüberstehen.
   const reread = conflict && scope.savedAt !== base;
-  const canCompare = reread && (item ? stored !== undefined : rival === undefined);
+  const canCompare = reread && (item ? current !== undefined : rival === undefined);
   const acceptComparison = () => {
     if (!writable || !canCompare || !formRef.current) return;
     remember(formRef.current, scope.savedAt);
@@ -314,7 +295,7 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
     const own = draft.input.category === 'leadership-input' ? draft.input.details.riskFramework : undefined;
     if (own) {
       const drafts = foundationDrafts.get(scope.scopeId) ?? new Map<string, FoundationDraft>();
-      drafts.set(rival.itemId, { base: draft.base, input: { ...rival, details: { ...rival.details, riskFramework: withinEvidence(own, rival.evidenceIds) } } });
+      drafts.set(rival.itemId, { base: draft.base, input: { ...rival, ...(draft.input.reviewDueAt && { reviewDueAt: draft.input.reviewDueAt }), details: { ...rival.details, riskFramework: withinEvidence(own, rival.evidenceIds) } } });
       foundationDrafts.set(scope.scopeId, drafts);
     }
     onSwitch?.(rival);
@@ -323,14 +304,15 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
   // Ein entzogener Beleg verschwindet auch aus den Slots von Formularzustand und Entwurf, wie der Writer ihn den gespeicherten Slots entzieht.
   const rebase = (expected: string, written: WorkspaceScope) => {
     const row = written.items.find((entry): entry is RiskFrameworkItem => uuidKey(entry.itemId) === uuidKey(opened.itemId) && hasRiskFramework(entry));
-    const evidenceIds = row?.evidenceIds ?? [];
+    if (!row) return;
+    const { evidenceIds, conflictsWith } = row;
     const drafts = foundationDrafts.get(scope.scopeId);
     const current = drafts?.get(key);
     const moved = base === expected;
     if (drafts && current && hasRiskFramework(current.input)) {
       drafts.set(key, {
         base: moved ? written.savedAt : current.base,
-        input: { ...current.input, evidenceIds, details: { ...current.input.details, riskFramework: withinEvidence(current.input.details.riskFramework, evidenceIds) } },
+        input: { ...current.input, evidenceIds, conflictsWith, details: { ...current.input.details, riskFramework: withinEvidence(current.input.details.riskFramework, evidenceIds) } },
       });
     }
     setFramework(previous => previous && withinEvidence(previous, evidenceIds));
@@ -345,20 +327,22 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
   return <>
     {pick.picking && stored && <EvidencePickPage scope={scope} item={stored} label="Risikorahmen" onClose={() => closePick()} onSaved={closePick} />}
     <div hidden={pick.picking} className="space-y-4">
-      <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">Risikorahmen {item ? 'bearbeiten' : 'erfassen'}</h1>
-      <WorkspaceNotices />
-      {targetLost && !stored && <output className="block max-w-3xl text-sm text-[var(--color-warning-text)]">
-        Der Rahmen ist im aktuellen Speicherstand nicht mehr aktiv. Die Belegauswahl wurde beendet. Die Eingabe bleibt erhalten.
-      </output>}
-      <section className={`${FOUNDATION_PANEL} max-w-3xl space-y-2 text-sm`} aria-labelledby="risk-framework-state">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="risk-framework-state" className="text-base font-semibold">{RISK_FRAMEWORK_SUBJECT}</h2>
-          <StateChip label={overall} />
-        </div>
-        {missingText.length > 0 && <p className="wrap-anywhere text-[var(--color-text-secondary)]">Offene Angaben: {missingText.join(', ')}</p>}
-        <p className="text-[var(--color-text-secondary)]">Rahmenautorisierung: nicht nachgewiesen</p>
-      </section>
-      <form ref={formRef} className="max-w-3xl space-y-4" noValidate onSubmit={event => void save(event)}
+      <div hidden={choosing} className="space-y-4">
+        <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{foundationEditorTitle('Risikorahmen', Boolean(item), version)}</h1>
+        <WorkspaceNotices />
+        {pick.targetLost && <output className="block max-w-3xl text-sm text-[var(--color-warning-text)]">
+          Der Rahmen ist im aktuellen Speicherstand nicht mehr aktiv. Die Belegauswahl wurde beendet. Die Eingabe bleibt erhalten.
+        </output>}
+        <section className={`${FOUNDATION_PANEL} max-w-3xl space-y-2 text-sm`} aria-labelledby="risk-framework-state">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="risk-framework-state" className="text-base font-semibold">{RISK_FRAMEWORK_SUBJECT}</h2>
+            <StateChip label={overall} />
+          </div>
+          {missingText.length > 0 && <p className="wrap-anywhere text-[var(--color-text-secondary)]">Offene Angaben: {missingText.join(', ')}</p>}
+          <p className="text-[var(--color-text-secondary)]">Rahmenautorisierung: nicht nachgewiesen</p>
+        </section>
+      </div>
+      <form ref={formRef} {...foundationFormProps(choosing, version)} noValidate onSubmit={event => void save(event)}
         onChange={event => {
           if (!writable || busy) return;
           const { input } = remember(event.currentTarget);
@@ -366,30 +350,39 @@ export function RiskFrameworkEditor({ scope, item, transferred = false, onClose,
           const period = input.category === 'leadership-input' ? input.details.riskFramework?.criteria?.referencePeriod : undefined;
           if (failure === 'period' && (period === undefined || isReferencePeriod(period))) setFailure(undefined);
         }}>
-        <fieldset disabled={!writable || busy} className="space-y-4">
-          {RISK_FRAMEWORK_SLOTS.map(name => <SlotSection key={name} name={name} slot={framework?.[name] ?? null} scope={scope} stored={stored} />)}
-        </fieldset>
-        {stored && <EvidenceSection scope={scope} item={stored} label="Risikorahmen" onPick={pick.open} onWritten={rebase} locked={busy} onBusy={setEvidenceBusy} />}
-        {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
-          {failure === 'period' && 'Der Bezugszeitraum ist ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
-          {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
-          {failure === 'failed' && 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
-          {failure === 'exists' && 'Im Anwendungsbereich besteht bereits ein Risikorahmen. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
-        </p>}
-        {conflict && <section aria-labelledby="risk-framework-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
-          <h2 id="risk-framework-current" className="text-base font-semibold">Aktueller Speicherstand</h2>
-          {reread && current?.details.riskFramework && <CurrentFramework framework={current.details.riskFramework} evidence={scope.evidence} />}
-          {reread && rival && <p>Im Anwendungsbereich ist inzwischen ein Risikorahmen angelegt. Ein zweiter wird nicht gespeichert; übertragen Sie Ihre Eingabe in diesen Rahmen.</p>}
-          {reread && rival && onSwitch && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={switchToRival}>Eingabe in vorhandenen Rahmen übertragen</Button>}
-          {canCompare && !current && <p>Der neue Rahmen ist noch offen.</p>}
-          {!reread && <p>Ein neuerer aktiver Stand ist für diesen Rahmen noch nicht verfügbar.</p>}
-          {reread && item && !stored && <p>Dieser Rahmen ist im aktuellen Speicherstand nicht mehr aktiv.</p>}
-          {canCompare && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={acceptComparison}>Als Vergleichsstand übernehmen</Button>}
-        </section>}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || evidenceBusy || conflict}>Speichern</Button>
-          <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
+        <div hidden={choosing} className="space-y-4">
+          {version && item && <VersionNotice item={item} />}
+          <fieldset disabled={!writable || busy} className="space-y-4">
+            {RISK_FRAMEWORK_SLOTS.map(name => <SlotSection key={name} name={name} slot={framework?.[name] ?? null} scope={scope} stored={stored} />)}
+            <Field name="reviewDueAt" label="Prüfen bis (optional)" type="date" value={opened.input?.reviewDueAt} />
+          </fieldset>
+          {version && <section className={FOUNDATION_PANEL}><h2 className="font-semibold">Belege</h2>Belege werden nach dem Speichern zugeordnet.</section>}
+          {stored && <EvidenceSection scope={scope} item={stored} label="Risikorahmen" onPick={pick.open} onWritten={rebase} locked={busy} onBusy={setEvidenceBusy} />}
         </div>
+        {stored && onVersion && <FoundationActions scope={scope} item={stored} base={base}
+          dirty={dirty} locked={busy || evidenceBusy || conflict} onBusy={setEvidenceBusy} onWritten={rebase}
+          picking={choosing} setPicking={setChoosing} onVersion={onVersion} />}
+        <FoundationFooter choosing={choosing} version={version} busy={busy || evidenceBusy} conflict={conflict}
+          onCancel={() => { discard(); onClose(); }}>
+          {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
+            {failure === 'period' && 'Der Bezugszeitraum ist ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
+            {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
+            {failure === 'session' && VERSION_SESSION_MESSAGE}
+            {failure === 'failed' && 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.'}
+            {failure === 'exists' && 'Im Anwendungsbereich besteht bereits ein Risikorahmen. Nichts gespeichert. Die Eingabe bleibt erhalten.'}
+          </p>}
+          {conflict && <section aria-labelledby="risk-framework-current" className={`${FOUNDATION_PANEL} space-y-3 text-sm`}>
+            <h2 id="risk-framework-current" className="text-base font-semibold">Aktueller Speicherstand</h2>
+            {reread && current && <p>Prüfen bis: {current.reviewDueAt?.split('-').reverse().join('.') ?? 'nicht gesetzt'}</p>}
+            {reread && current?.details.riskFramework && <CurrentFramework framework={current.details.riskFramework} evidence={scope.evidence} />}
+            {reread && rival && <p>Im Anwendungsbereich ist inzwischen ein Risikorahmen angelegt. Ein zweiter wird nicht gespeichert; übertragen Sie Ihre Eingabe in diesen Rahmen.</p>}
+            {reread && rival && onSwitch && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={switchToRival}>Eingabe in vorhandenen Rahmen übertragen</Button>}
+            {canCompare && !current && <p>Der neue Rahmen ist noch offen.</p>}
+            {!reread && <p>Ein neuerer aktiver Stand ist für diesen Rahmen noch nicht verfügbar.</p>}
+            {reread && item && !current && <p>Dieser Rahmen ist im aktuellen Speicherstand nicht mehr aktiv.</p>}
+            {canCompare && <Button variant="secondary" className={ROW_BUTTON} disabled={!writable} onClick={acceptComparison}>Als Vergleichsstand übernehmen</Button>}
+          </section>}
+        </FoundationFooter>
       </form>
     </div>
   </>;

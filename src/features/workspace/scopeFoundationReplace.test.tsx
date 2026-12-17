@@ -55,6 +55,24 @@ describe('trennt Hinzufügen und Ersetzen bei mehreren Belegen', () => {
     fireEvent.change(pick.getByLabelText('Fundort'), { target: { value: `DMS / ${title}` } });
     fireEvent.change(pick.getByLabelText('Version'), { target: { value: 'v2' } });
   };
+  it.each([true, false])('beendet die Belegauswahl nach Ersetzung in einem anderen Tab (Neuzuordnung %s)', async replacing => {
+    const original: ScopeContextItem = { ...DOCUMENT_CONTROL, evidenceIds: [A.evidenceId] };
+    const scope = { ...SCOPE, evidence: [A], items: [original] };
+    renderWorkspaceWithPort(fakePort({ listScopes: () => ok([{ ...scope, items: [...scope.items] }]), listEvidenceCandidates: () => ok([]) }),
+      buildScopeFoundationsUrl(scope.scopeId));
+    if (replacing) await openReplace();
+    else await openAdd();
+    scope.items.push({ ...original, itemId: ids(5), supersedes: [original.itemId], evidenceIds: [] });
+    const channel = new BroadcastChannel('gspp-workspace-change');
+    channel.postMessage('anderer-tab');
+    channel.close();
+    if (replacing) expect(await main().findByRole('heading', { name: 'Gemeinsame Grundlagen' })).toHaveFocus();
+    else {
+      expect(await main().findByText(/Die Belegauswahl wurde beendet/)).toHaveFocus();
+      expect(main().getByRole('button', { name: 'Abbrechen' })).toBeVisible();
+    }
+  });
+
   const lastReplaces = (spy: ReturnType<typeof vi.fn>) => spy.mock.calls.at(-1)!.at(-1);
 
   it('übernimmt einen Entwurf zum Hinzufügen nicht in die Neuzuordnung und ersetzt erst nach ausdrücklicher Wahl', async () => {

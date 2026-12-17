@@ -63,3 +63,20 @@ test('ein während der Datenaktion nachrückender Tab meldet sich erst nach dere
   expect(registered).toBe(true);
   expect(await own.enterExclusive()).toEqual({ status: 'other-sessions' });
 });
+
+test('ein alter Sitzungs-Lock sperrt neue Versionen, ein aktueller Tab nur die Löschung', async () => {
+  const own = ownTab();
+  const second = otherTab();
+  expect(await own.register()).toBe(true);
+  expect(await second.session.register()).toBe(true);
+  const legacy = document.createElement('iframe');
+  document.body.append(legacy);
+  frames.push(legacy);
+  await legacy.contentWindow!.navigator.locks.request(`gspp-workspace-session-${crypto.randomUUID()}`, async () => {
+    expect(await own.enterExclusive('foundation-version')).toEqual({ status: 'other-sessions' });
+  });
+  const entry = await own.enterExclusive('foundation-version');
+  expect(entry.status).toBe('granted');
+  if (entry.status === 'granted') entry.release();
+  expect(await own.enterExclusive()).toEqual({ status: 'other-sessions' });
+});
