@@ -476,10 +476,16 @@ it('ersetzt den Rahmen samt sieben Slots ohne alte Belege oder Prüffrist', asyn
   await click('Speichern');
   await click('Risikorahmen bearbeiten');
   await click('Neue Version anlegen…');
+  const [latest] = await readStore(store => store.listScopes());
+  const original = latest.items.find(hasRiskFramework)!;
+  await readStore(store => store.saveScopeItem(scope.scopeId, latest.savedAt, { ...original, reviewDueAt: '2027-01-01' }));
+  await click('Neue Version speichern');
+  expect(await main().findByText('Prüfen bis: 01.01.2027', {}, WAIT)).toBeVisible();
+  await click('Als Vergleichsstand übernehmen');
   await click('Neue Version speichern');
   await main().findByText('Frühere Versionen 1', {}, WAIT);
   const [old, current] = (await readStore(store => store.listScopes()))[0].items.filter(hasRiskFramework);
-  expect(old.reviewDueAt).toBe('2026-11-27');
+  expect(old.reviewDueAt).toBe('2027-01-01');
   expect(old.evidenceIds).toHaveLength(2);
   expect(current).toMatchObject({ supersedes: [itemId], evidenceIds: [], conflictsWith: [] });
   expect(current.reviewDueAt).toBeUndefined();

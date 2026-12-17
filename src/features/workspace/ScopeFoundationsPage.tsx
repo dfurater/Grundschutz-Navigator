@@ -22,6 +22,11 @@ import { WorkspaceStatePage } from '@/features/workspace/WorkspaceStatePage';
 import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
+function readOnlyTarget(writable: boolean, id?: string) {
+  if (!writable && id) return { id: `edit-${id}`, tabIndex: -1 };
+  return {};
+}
+
 interface Edit {
   readonly version?: boolean;
   readonly category: EditableCategory;
@@ -43,7 +48,7 @@ function isEditableItem(item: ScopeContextItem): item is EditableFoundation {
 }
 
 function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
-  const { writable, verbuende } = useWorkspace();
+  const { writable, verbuende, foundationDrafts } = useWorkspace();
   const { state, key } = useLocation();
   const from = verbuende?.find(row => row.verbundId === state?.fromVerbund && row.scopeId === scope.scopeId);
   const [edit, setEdit] = useState<Edit>();
@@ -84,7 +89,11 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
     if (!edit?.item) return;
     const original = scope.items.find(row => row.itemId === edit.item?.itemId);
     if (!original || original.category === 'scope') return;
-    setEdit({ ...edit, version: true, item: nextFoundationVersion(original, crypto.randomUUID()) });
+    const drafts = foundationDrafts.get(scope.scopeId);
+    const pending = Array.from(drafts?.values() ?? []).find(({ input }) =>
+      input.supersedes.some(id => uuidKey(id) === uuidKey(original.itemId)) &&
+      !scope.items.some(row => uuidKey(row.itemId) === uuidKey(input.itemId)));
+    setEdit({ ...edit, version: true, item: pending?.input ?? nextFoundationVersion(original, crypto.randomUUID()) });
   };
   return <>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
@@ -107,7 +116,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
             {states.map(categoryState => {
               const { category, entries } = categoryState;
               const label = FOUNDATION_LABELS[category];
-              if (hasPanel(category)) return <li key={category} className="space-y-2 py-3">
+              if (hasPanel(category)) return <li key={category} {...readOnlyTarget(writable, entries[0]?.item.itemId)} className="space-y-2 py-3">
                 {category === 'policy'
                   ? <PolicyPanel scope={scope} state={categoryState} onEdit={openEditor(category)} />
                   : <DocumentControlPanel scope={scope} state={categoryState} onEdit={openEditor(category)}
@@ -127,7 +136,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                   {listed && <>
                     {entries.length > 0 && <ul className="divide-y divide-[var(--color-border-subtle)]">
                       {entries.map(({ item, missing }, index) => isEditableItem(item) && (
-                        <li key={item.itemId} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                        <li key={item.itemId} {...readOnlyTarget(writable, item.itemId)} className="flex flex-wrap items-start justify-between gap-2 py-2">
                           <FoundationEntry scope={scope} item={item} missing={missing} ssps={ssps} />
                           {writable && <Button id={`edit-${item.itemId}`} variant="secondary" className={ROW_BUTTON}
                             aria-label={hasRiskFramework(item) ? 'Risikorahmen bearbeiten' : `${label}: Eintrag ${index + 1} bearbeiten`}

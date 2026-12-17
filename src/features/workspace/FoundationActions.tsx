@@ -1,5 +1,5 @@
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { changeConflict, foundationIndex } from '@/domain/scopeFoundations';
 import type { ScopeContextItem, ScopeItem } from '@/domain/scopeItems';
@@ -8,9 +8,34 @@ import { FOUNDATION_LABELS, FOUNDATION_PANEL, foundationName, foundationOptionLa
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
-export const VERSION_BAR = 'sticky bottom-0 z-10 mt-auto flex flex-wrap gap-2 bg-[var(--color-surface-base)] py-2 pb-safe sm:[&>button]:w-auto [&>button]:w-full desktop:static';
+const VERSION_BAR = 'sticky bottom-0 z-10 mt-auto flex flex-wrap gap-2 bg-[var(--color-surface-base)] py-2 pb-safe sm:[&>button]:w-auto [&>button]:w-full desktop:static';
 
 const ACTION = `${ROW_BUTTON} w-full sm:w-auto`;
+
+export function foundationEditorTitle(label: string, editing: boolean, version = false) {
+  if (version) return `Neue Version · ${label}`;
+  return `${label} ${editing ? 'bearbeiten' : 'erfassen'}`;
+}
+
+export function foundationFormProps(choosing: boolean, version = false) {
+  return {
+    'aria-describedby': version ? 'version-note' : undefined,
+    className: choosing ? 'flex min-h-[calc(100dvh-6rem)] max-w-3xl flex-col gap-4 desktop:min-h-0' : 'max-w-3xl space-y-4',
+  };
+}
+
+export function FoundationFooter({ choosing, version, busy, conflict, onCancel, children }: Readonly<{
+  choosing: boolean; version?: boolean; busy: boolean; conflict: boolean; onCancel: () => void; children: ReactNode;
+}>) {
+  const { writable } = useWorkspace();
+  return <div hidden={choosing} className={version && !choosing ? 'contents' : 'space-y-4'}>
+    {children}
+    <div className={version ? VERSION_BAR : 'flex flex-wrap gap-2'}>
+      {writable && <Button type="submit" className={ROW_BUTTON} disabled={busy || conflict}>{version ? 'Neue Version speichern' : 'Speichern'}</Button>}
+      <Button variant="secondary" className={ROW_BUTTON} disabled={busy} onClick={onCancel}>Abbrechen</Button>
+    </div>
+  </div>;
+}
 
 export function FoundationField({ name, label, value = '', type = 'text', options, onValueChange }: Readonly<{
   name: string; label: string; value?: string; type?: 'text' | 'date' | 'multiline'; options?: readonly string[];
@@ -53,8 +78,8 @@ export function FoundationActions({ scope, item, base, dirty, locked, onBusy, on
   onVersion: () => void; picking: boolean; setPicking: (open: boolean) => void;
 }>) {
   const { writable, saveScopeItem } = useWorkspace();
-  const [choice, select] = useState<ScopeItem>();
-  const [error, fail] = useState('');
+  const [choice, setChoice] = useState<ScopeItem>();
+  const [error, setError] = useState('');
   const title = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const restore = useRef(false);
@@ -70,8 +95,8 @@ export function FoundationActions({ scope, item, base, dirty, locked, onBusy, on
   const { conflicts, former } = index.findings(item);
   const close = () => {
     restore.current = true;
-    select(undefined);
-    fail('');
+    setChoice(undefined);
+    setError('');
     setPicking(false);
   };
   async function write(peer: ScopeItem, remove: boolean) {
@@ -82,7 +107,7 @@ export function FoundationActions({ scope, item, base, dirty, locked, onBusy, on
     if (result.ok) {
       onWritten(base, result.value);
       close();
-    } else fail(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT'
+    } else setError(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT'
       ? 'Anwendungsbereich inzwischen geändert. Nichts gespeichert.'
       : 'Kennzeichnung nicht gespeichert: Der gewählte Gegeneintrag ist nicht zulässig.');
   }
@@ -103,7 +128,7 @@ export function FoundationActions({ scope, item, base, dirty, locked, onBusy, on
         <legend>{category === 'scope' ? 'Abgrenzung' : FOUNDATION_LABELS[category]} · {rows.length}</legend>
         {rows.map(peer => <label key={peer.itemId} className="flex min-h-touch items-center gap-2 wrap-anywhere">
           <input type="radio" name="peer" disabled={conflicts.includes(peer)} checked={choice === peer}
-            onChange={event => { event.stopPropagation(); select(peer); }} />
+            onChange={event => { event.stopPropagation(); setChoice(peer); }} />
           <span>{foundationName(peer)}
             <span className="block text-sm text-[var(--color-text-secondary)]">
               {conflicts.includes(peer) ? 'bereits gekennzeichnet' : scopeBoundarySourceText(peer.source)}
@@ -131,7 +156,7 @@ export function FoundationActions({ scope, item, base, dirty, locked, onBusy, on
       {former.map(peer => <p key={peer.itemId}>Frühere Kennzeichnung: Widerspruch mit {foundationName(peer)} · nicht mehr wirksam</p>)}
       {alert}
       {writable && <Button ref={trigger} className={ACTION} variant="secondary" disabled={locked}
-        onClick={() => { fail(''); setPicking(true); }}>Widerspruch kennzeichnen…</Button>}
+        onClick={() => { setError(''); setPicking(true); }}>Widerspruch kennzeichnen…</Button>}
     </section>
     <section className={`${FOUNDATION_PANEL} space-y-2`}>
       <h2 className="font-semibold">Versionen</h2>

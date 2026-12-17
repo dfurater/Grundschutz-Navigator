@@ -9,7 +9,7 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, processReferenceText,
 } from '@/features/workspace/ScopeFoundationsSummary';
-import { FoundationActions, FoundationField, VersionNotice, VERSION_BAR } from '@/features/workspace/FoundationActions';
+import { FoundationActions, FoundationField, VersionNotice, FoundationFooter, foundationEditorTitle, foundationFormProps } from '@/features/workspace/FoundationActions';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, useEvidencePick } from '@/features/workspace/ScopeEvidence';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
@@ -89,6 +89,15 @@ function draftItem(category: EditableCategory, item: ScopeContextItem | undefine
   };
 }
 
+function foundationComparison(scope: WorkspaceScope, ssps: readonly ScopeProcessSsp[] | null, category: EditableCategory,
+  item: EditableFoundation | undefined, conflict: boolean, base: string, version = false) {
+  if (!conflict || scope.savedAt === base) return { latest: undefined, canCompare: false };
+  const id = version ? item?.supersedes[0] : item?.itemId;
+  const latest = deriveScopeFoundations(scope.items, ssps).find(state => state.category === category)?.entries
+    .find(entry => id && uuidKey(entry.item.itemId) === uuidKey(id));
+  return { latest, canCompare: !item || latest !== undefined };
+}
+
 export function ScopeFoundationEditor({ version, onVersion, scope, category, item, ssps, onClose }: Readonly<{
   scope: WorkspaceScope; category: EditableCategory; item?: EditableFoundation; ssps: readonly ScopeProcessSsp[] | null; version?: boolean; onVersion?: () => void; onClose: (savedId?: string) => void;
 }>) {
@@ -160,11 +169,7 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
   const conflict = failure?.kind === 'conflict' && !targetConflict;
   // Nach einem Zielkonflikt gilt die gesendete Wahl nicht mehr, bis die Person neu wählt; bei einem Bereichskonflikt bleibt sie stehen.
   const shown = targetConflict && selection === failure.chosen ? undefined : selection;
-  const latest = conflict && scope.savedAt !== comparison.base
-    ? deriveScopeFoundations(scope.items, ssps).find(state => state.category === category)?.entries
-      .find(entry => uuidKey(entry.item.itemId) === uuidKey(opened.itemId))
-    : undefined;
-  const canCompare = conflict && scope.savedAt !== comparison.base && (!item || latest !== undefined);
+  const { latest, canCompare } = foundationComparison(scope, ssps, category, item, conflict, comparison.base, version);
   const heading = useRef<HTMLHeadingElement>(null);
   const error = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
@@ -187,7 +192,7 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
   const formRef = useRef<HTMLFormElement>(null);
   const acceptComparison = () => {
     if (!writable || !canCompare || !formRef.current) return;
-    const updated = { base: scope.savedAt, input: latest?.item, stored: latest?.item };
+    const updated = version ? { ...comparison, base: scope.savedAt } : { base: scope.savedAt, input: latest?.item, stored: latest?.item };
     remember(formRef.current, updated);
     setComparison(updated);
     setFailure(undefined);
@@ -219,11 +224,11 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
     <div hidden={pick.picking} className="space-y-4">
       <div hidden={choosing} className="space-y-4">
         <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">
-          {version ? `Neue Version · ${FOUNDATION_LABELS[category]}` : `${FOUNDATION_LABELS[category]} ${item ? 'bearbeiten' : 'erfassen'}`}
+          {foundationEditorTitle(FOUNDATION_LABELS[category], Boolean(item), version)}
         </h1>
         <WorkspaceNotices />
       </div>
-      <form aria-describedby={version ? 'version-note' : undefined} ref={formRef} className={choosing ? 'flex min-h-[calc(100dvh-6rem)] max-w-3xl flex-col gap-4 desktop:min-h-0' : 'max-w-3xl space-y-4'} onSubmit={event => void save(event)}
+      <form ref={formRef} {...foundationFormProps(choosing, version)} onSubmit={event => void save(event)}
         onChange={event => { if (writable && !busy) remember(event.currentTarget); }}>
         <div hidden={choosing} className="space-y-4">
           {version && item && <VersionNotice item={item} />}
@@ -269,7 +274,8 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
         {stored && stored.category !== 'scope' && onVersion && <FoundationActions scope={scope} item={stored} base={comparison.base}
           dirty={dirty} locked={busy || evidenceBusy || conflict} onBusy={setEvidenceBusy} onWritten={rebase}
           picking={choosing} setPicking={setChoosing} onVersion={onVersion} />}
-        <div hidden={choosing} className={version && !choosing ? 'contents' : 'space-y-4'}>
+        <FoundationFooter choosing={choosing} version={version} busy={busy || evidenceBusy} conflict={conflict}
+          onCancel={() => { discard(); onClose(); }}>
           {failure && <p ref={error} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">
             {targetConflict && 'Die gewählte SSP oder ihr Verbund wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Wählen Sie den Geschäftsprozess erneut und speichern Sie.'}
             {conflict && 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Die Eingabe bleibt erhalten. Prüfen Sie den aktuellen Speicherstand vor dem nächsten Speichern.'}
@@ -284,11 +290,7 @@ export function ScopeFoundationEditor({ version, onVersion, scope, category, ite
               Als Vergleichsstand übernehmen
             </Button>}
           </section>}
-          <div className={version ? VERSION_BAR : 'flex flex-wrap gap-2'}>
-            {writable && <Button type="submit" className={ROW_BUTTON} disabled={busy || evidenceBusy || conflict}>{version ? 'Neue Version speichern' : 'Speichern'}</Button>}
-            <Button variant="secondary" className={ROW_BUTTON} disabled={busy || evidenceBusy} onClick={() => { discard(); onClose(); }}>Abbrechen</Button>
-          </div>
-        </div>
+        </FoundationFooter>
       </form>
     </div>
   </>;

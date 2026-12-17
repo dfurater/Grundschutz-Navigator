@@ -10,7 +10,7 @@ import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { evidenceStateKey, type EvidencePickDrafts, type LocalEvidenceResolution } from '@/domain/scopeEvidence';
-import type { FoundationDrafts } from '@/domain/scopeFoundations';
+import type { FoundationDraft, FoundationDrafts } from '@/domain/scopeFoundations';
 import { uuidKey } from '@/domain/scopeItems';
 import type { ScopeBoundaryDraft } from '@/domain/scopeBoundary';
 import {
@@ -40,6 +40,18 @@ const loadView = (port: WorkspacePort, verbundId: VerbundId, class1: readonly Wo
     .catch(storageFailed);
 
 const byName = (a: { readonly name: string }, b: { readonly name: string }) => a.name.localeCompare(b.name, 'de');
+
+function rebaseFoundationDrafts(drafts: Map<string, FoundationDraft>, written: WorkspaceScope, expected: string, changed?: ReadonlySet<string>) {
+  // Der Schreibvorgang hat genau diesen Stand geprüft und die übrigen Grundlagen erhalten.
+  for (const [key, draft] of drafts) {
+    if (draft.base !== expected) continue;
+    if (changed && [draft.input.itemId, ...draft.input.supersedes].some(id => changed.has(uuidKey(id)))) continue;
+    // Beim Aufheben eines Widerspruchs kann auch der Rückverweis im Gegeneintrag entfallen.
+    const stored = written.items.find(row => uuidKey(row.itemId) === uuidKey(draft.input.itemId));
+    if (stored && draft.input.conflictsWith.some(id => !stored.conflictsWith.some(peer => uuidKey(peer) === uuidKey(id)))) continue;
+    drafts.set(key, { ...draft, base: written.savedAt });
+  }
+}
 
 /** Verwirft Namens- und Eintragsentwürfe zu Bereichen, die der gelesene Bestand nicht mehr kennt. */
 function pruneScopeDrafts(scopes: readonly WorkspaceScope[], ...scopeDrafts: readonly Map<string, unknown>[]): void {
@@ -614,12 +626,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       setScopes((current) => [...(current ?? []).filter((entry) => entry.scopeId !== written.scopeId), written].sort(byName));
       const drafts = foundationDrafts.get(written.scopeId);
       if (drafts && expected !== undefined && expected !== written.savedAt) {
-        // Der Schreibvorgang hat genau diesen Stand geprüft und die übrigen Grundlagen erhalten.
-        for (const [key, draft] of drafts) {
-          if (draft.base === expected && !changed?.has(uuidKey(draft.input.itemId))) {
-            drafts.set(key, { ...draft, base: written.savedAt });
-          }
-        }
+        rebaseFoundationDrafts(drafts, written, expected, changed);
       }
     }
     return result;

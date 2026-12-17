@@ -10,7 +10,7 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
-import { reviewDay, EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
+import { useReviewDay, EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
 
 export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
@@ -157,6 +157,7 @@ export const FOUNDATION_PANEL = 'rounded-md border border-[var(--color-border-de
 export const FOUNDATION_LINK = `inline-flex min-h-touch items-center rounded text-sm font-semibold catalog-prose-link desktop:min-h-0 ${FOCUS_RING}`;
 
 function FoundationCount({ scope, states }: Readonly<{ scope: WorkspaceScope; states: readonly FoundationState[] }>) {
+  const day = useReviewDay();
   const labels = useFoundationLabels(scope, states);
   const { evidenceStates } = useWorkspace();
   // Ohne gelesenen Stand eines zugeordneten lokalen Belegs ist die Zählbasis unbekannt.
@@ -169,6 +170,7 @@ function FoundationCount({ scope, states }: Readonly<{ scope: WorkspaceScope; st
   if (unread) return null;
   return <span className="text-sm tabular-nums text-[var(--color-text-secondary)]">
     {labels.filter(label => label === 'complete').length} von {states.length} erfasst{count > 0 && ` · ${count} ${count === 1 ? 'Widerspruch' : 'Widersprüche'}`}
+    {active.some(row => row.category !== 'scope' && row.reviewDueAt) && <span> · Stand {day.split('-').reverse().join('.')}</span>}
   </span>;
 }
 
@@ -246,8 +248,9 @@ export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope
 
 export function foundationName(item: ScopeItem) {
   const category = item.category === 'scope' ? 'Abgrenzung' : FOUNDATION_LABELS[item.category];
-  const title = item.content || Object.entries(item.details).find(([key, value]) =>
-    !['side', 'kind', 'purpose', 'designation'].includes(key) && typeof value === 'string' && value)?.[1] || item.source?.label || item.itemId;
+  const detail = Object.entries(item.details).find(([key, value]) =>
+    !['side', 'kind', 'purpose', 'designation'].includes(key) && typeof value === 'string' && value)?.[1];
+  const title = item.content || (typeof detail === 'string' && detail) || item.source?.label || item.itemId;
   return `${category} · ${title}`;
 }
 
@@ -261,7 +264,7 @@ export function ConflictLink({ scope, peer, short }: Readonly<{ scope: Workspace
 }
 
 export function FoundationReasons({ scope, item, compact }: Readonly<{ scope: WorkspaceScope; item: ScopeItem; compact?: boolean }>) {
-  const { conflicts, former, overdue } = foundationIndex(scope.items).findings(item, reviewDay());
+  const { conflicts, former, overdue } = foundationIndex(scope.items).findings(item, useReviewDay());
   return <>
     {conflicts.map(peer => <div key={peer.itemId}><ConflictLink scope={scope} peer={peer} /></div>)}
     {!compact && former.map(peer => <p key={peer.itemId}>Frühere Kennzeichnung: Widerspruch mit {foundationName(peer)} · nicht mehr wirksam</p>)}

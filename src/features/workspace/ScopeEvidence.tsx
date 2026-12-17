@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useSyncExternalStore, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
@@ -39,17 +39,52 @@ export function useEvidenceFindings(scope: WorkspaceScope, item: Pick<ScopeItem,
   return item ? itemEvidenceFindings(item.evidenceIds, scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence))) : [];
 }
 
-export function reviewDay() {
+const subscribers = new Set<() => void>();
+let midnight: ReturnType<typeof globalThis.setTimeout>;
+
+function scheduleMidnight() {
+  const next = new Date();
+  next.setHours(24, 0, 0, 0);
+  midnight = globalThis.setTimeout(refreshDay, next.getTime() - Date.now());
+}
+
+function refreshDay() {
+  globalThis.clearTimeout(midnight);
+  scheduleMidnight();
+  subscribers.forEach(notify => notify());
+}
+
+function subscribeDay(notify: () => void) {
+  subscribers.add(notify);
+  if (subscribers.size === 1) {
+    scheduleMidnight();
+    document.addEventListener('visibilitychange', refreshDay);
+  }
+  return () => {
+    subscribers.delete(notify);
+    if (!subscribers.size) {
+      globalThis.clearTimeout(midnight);
+      document.removeEventListener('visibilitychange', refreshDay);
+    }
+  };
+}
+
+export function useReviewDay() {
+  return useSyncExternalStore(subscribeDay, reviewDay);
+}
+
+function reviewDay() {
   return new Date().toLocaleDateString('sv-SE');
 }
 
 /** Statuswort je Grundlagenkategorie: „Fehlt“ ohne Eintrag, sonst die Rangfolge über die Belege aller Einträge der Kategorie. */
 export function useFoundationLabels(scope: WorkspaceScope, states: readonly FoundationState[]): readonly ('missing' | 'conflict' | EvidenceLabel)[] {
   const { evidenceStates } = useWorkspace();
+  const day = useReviewDay();
   return states.map(state => {
     if (state.status === 'missing') return 'missing';
     const findings = itemEvidenceFindings(state.entries.flatMap(entry => entry.item.evidenceIds), scope.evidence, evidence => evidenceStates?.get(evidenceStateKey(scope.scopeId, evidence)));
-    return foundationIndex(scope.items).label(state.entries.map(row => row.item), evidenceLabel(findings, state.status === 'open' ? 1 : 0), reviewDay());
+    return foundationIndex(scope.items).label(state.entries.map(row => row.item), evidenceLabel(findings, state.status === 'open' ? 1 : 0), day);
   });
 }
 
@@ -67,8 +102,9 @@ export function EvidenceStateChip({ label }: Readonly<{ label: EvidenceLabel | '
 
 /** Chip eines vorhandenen Eintrags aus Belegbefunden und fehlenden Feldern. */
 export function ItemStateChip({ findings, missing, scope, item }: Readonly<{ scope?: WorkspaceScope; item?: ScopeItem; findings: readonly EvidenceFinding[]; missing: number }>) {
+  const day = useReviewDay();
   const label = evidenceLabel(findings, missing);
-  return <EvidenceStateChip label={scope && item ? foundationIndex(scope.items).label([item], label, reviewDay()) : label} />;
+  return <EvidenceStateChip label={scope && item ? foundationIndex(scope.items).label([item], label, day) : label} />;
 }
 
 /** Titel und erklärter Quellenstand eines Belegs. */

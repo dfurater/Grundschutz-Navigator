@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import type { ScopeContextItem } from '@/domain/scopeItems';
@@ -267,4 +267,49 @@ it('kennzeichnet einen Widerspruch und ersetzt eine Leitlinie ohne Übernahme vo
   expect(main().getByText(/Ersetzt durch .*v1.4/)).toBeVisible();
   expect(main().getByText(/Frühere Kennzeichnung: Widerspruch mit Rollen/)).toBeVisible();
   expect(main().getByText('2 von 8 erfasst')).toBeVisible();
+});
+
+it('öffnet den Versionsentwurf erneut und vergleicht den geänderten Vorgänger vor der Ablösung', async () => {
+  const created = await readStore(store => store.createScope('Leitstelle'));
+  await readStore(store => store.saveScopeItem(created.scopeId, created.savedAt, POLICY));
+  const path = buildScopeFoundationsUrl(created.scopeId);
+  const { router } = renderWorkspaceArea(path);
+  const click = async (name: string) => fireEvent.click(await main().findByRole('button', { name }));
+  await click('Leitlinie bearbeiten');
+  await click('Neue Version anlegen…');
+  change('Version', 'v2');
+  await act(() => router.navigate(buildScopeUrl(created.scopeId)));
+  await act(() => router.navigate(path));
+  await click('Leitlinie bearbeiten');
+  change('Version', 'v1.5');
+  await click('Speichern');
+  await click('Leitlinie bearbeiten');
+  await click('Neue Version anlegen…');
+  expect(main().getByLabelText('Version')).toHaveValue('v2');
+  await click('Neue Version speichern');
+  const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' });
+  expect(await within(panel).findByText(/v1.5/)).toBeVisible();
+  await click('Als Vergleichsstand übernehmen');
+  await click('Neue Version speichern');
+  await main().findByText('Frühere Versionen 1');
+  const rows = (await readStore(store => store.listScopes()))[0].items;
+  expect(rows[1]).toMatchObject({ supersedes: [POLICY.itemId], source: { version: 'v2' } });
+});
+
+it('aktualisiert Prüffrist und Zählstand um lokale Mitternacht', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 17, 23, 59, 59));
+    const scope = { ...SCOPE, items: [{ ...POLICY, reviewDueAt: '2026-12-17' }] };
+    renderWorkspaceWithPort(fakePort({ listScopes: () => ok([scope]) }), buildScopeFoundationsUrl(scope.scopeId));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(main().getByText(/Stand 17.12.2026/)).toBeVisible();
+    expect(main().getByText('1 von 8 erfasst')).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(main().getByText(/Stand 18.12.2026/)).toBeVisible();
+    expect(main().getByText('0 von 8 erfasst')).toBeVisible();
+    expect(main().getByText(/Prüffrist überschritten/)).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
