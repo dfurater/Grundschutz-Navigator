@@ -776,7 +776,7 @@ export class WorkspaceStore {
       const rows: RiskLogRow[] = [];
       for (const verbund of await this.verbuende.filter(row => row.scopeId === scopeId).toArray()) {
         await this.documents.where('verbundId').equals(verbund.verbundId).each(document => {
-          rows.push(...riskLogRows({ verbundId: verbund.verbundId, verbundName: verbund.name, localId: document.localId }, document));
+          for (const row of riskLogRows({ verbundId: verbund.verbundId, verbundName: verbund.name, localId: document.localId }, document)) rows.push(row);
         });
       }
       return rows;

@@ -74,6 +74,10 @@ describe('Prüfbelege und Änderungsanlässe', () => {
     const poamRows = riskLogRows({ ...origin, localId: 'poam' as LocalId }, { rootType: 'plan-of-action-and-milestones', source: poam });
     expect(poamRows.map(row => row.address)).toEqual([{ ...address, resultUuid: null }]);
     expect(riskLogRows(origin, { rootType: 'catalog', source: {} })).toEqual([]);
+    for (const uuid of [undefined, 'keine-uuid']) {
+      const source = { 'plan-of-action-and-milestones': { ...poam['plan-of-action-and-milestones'], uuid } };
+      expect(riskLogRows(origin, { rootType: 'plan-of-action-and-milestones', source })).toEqual([]);
+    }
     expect(resolveRiskLogAddress({ ...address, riskUuid: address.riskUuid.toUpperCase() }, rows)).toMatchObject({ kind: 'resolved' });
     expect(resolveRiskLogAddress(address, [])).toEqual({ kind: 'missing' });
     expect(resolveRiskLogAddress(address, [...rows, ...rows])).toEqual({ kind: 'ambiguous' });

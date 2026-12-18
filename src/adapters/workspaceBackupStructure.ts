@@ -122,12 +122,12 @@ export function validWorkspaceScope(row: unknown, version: StorageVersion = STOR
     && validEvidence(row.evidence, version)
     && validRiskLists(row, version)
     && row.name.length <= CLASS_2_IMPORT_LIMITS.maxBytes
-    && new TextEncoder().encode(serializeWorkspaceJson(exportedScope(row))).byteLength <= CLASS_2_IMPORT_LIMITS.maxBytes;
+    && new TextEncoder().encode(serializeWorkspaceJson(withoutStamps(row))).byteLength <= CLASS_2_IMPORT_LIMITS.maxBytes;
 }
 
-/** Maßgeblich für die Größe ist die Exportform: Speicherstempel einer Wiederherstellung machen einen angenommenen Bereich nicht ungültig. */
-function exportedScope({ backupSavedAt, ...row }: Record<string, unknown>): Record<string, unknown> {
-  return backupSavedAt === undefined ? row : { ...row, savedAt: backupSavedAt };
+/** Restore und Export tauschen nur diese Stempel; ohne sie ist die gemessene Größe in Datei, Speicher und Export dieselbe. */
+function withoutStamps(row: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'savedAt' && key !== 'backupSavedAt'));
 }
 
 function collectScopes(context: BundleContext, rows: readonly unknown[]): boolean {

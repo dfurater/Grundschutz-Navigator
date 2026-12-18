@@ -335,12 +335,12 @@ describe('Kontexteinträge im Anwendungsbereich (v7)', () => {
     }
   });
 
-  it('misst die Größengrenze an der Exportform, damit ein wiederhergestellter Bereich an der Grenze gültig bleibt', () => {
-    const row = { ...scope([]), savedAt: '2026-10-16T12:00:00Z' };
-    const full = { ...row, name: 'x'.repeat(10 * 1024 * 1024 - new TextEncoder().encode(JSON.stringify(row)).byteLength + row.name.length) };
-    const validator = createWorkspaceStructureValidator(11);
-    expect(validator.methodikScopes(full)).toBe(true);
-    expect(createWorkspaceStructureValidator(11).methodikScopes({ ...full, savedAt: timestamp, backupSavedAt: full.savedAt })).toBe(true);
+  it('misst die Größengrenze ohne Speicherstempel, damit sie in Datei, Speicher und Export gleich ausfällt', () => {
+    const row = scope([]);
+    const full = { ...row, name: 'x'.repeat(10 * 1024 * 1024 - new TextEncoder().encode(JSON.stringify({ ...row, savedAt: undefined })).byteLength + row.name.length) };
+    for (const stamps of [{}, { savedAt: '2026-10-16T12:00:00Z' }, { backupSavedAt: '2026-10-16T12:00:00Z' }, { savedAt: '2026-10-16T12:00:00Z', backupSavedAt: timestamp }]) {
+      expect(createWorkspaceStructureValidator(11).methodikScopes({ ...full, ...stamps })).toBe(true);
+    }
     expect(createWorkspaceStructureValidator(11).methodikScopes({ ...full, name: `${full.name}x` })).toBe(false);
   });
 });

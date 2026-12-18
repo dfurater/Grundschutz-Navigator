@@ -13,7 +13,7 @@ export function CurrentFramework({ framework, evidence }: Readonly<{ framework: 
         `Inhalt: ${slot.content ?? 'keiner'}`,
         ...(slot.anchoring ? [`Verankerung: ${slot.anchoring}`] : []),
         ...(slot.referencePeriod ? [`Bezugszeitraum: ${slot.referencePeriod}`] : []),
-        ...(slot.source ? [`Quelle: ${[slot.source.label, slot.source.version, slot.source.issuedAt].filter(Boolean).join(', ')}`] : []),
+        ...(slot.source ? [`Quelle: ${[slot.source.label, slot.source.version, slot.source.issuedAt?.split('-').reverse().join('.')].filter(Boolean).join(', ')}`] : []),
         ...(slot.responsibility ? [`Zuständigkeit: ${[slot.responsibility.role, slot.responsibility.party].filter(Boolean).join(', ')}`] : []),
         slot.evidenceIds.length === 0 ? 'Belege: keine' : `Belege: ${slot.evidenceIds.map(title).join('; ')}`,
       ];

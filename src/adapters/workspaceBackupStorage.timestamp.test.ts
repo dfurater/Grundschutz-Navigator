@@ -77,20 +77,21 @@ it('lehnt einen Neubeitritt ab, dessen fortgeschriebene Scopezeile keine wiederh
   }
 });
 
-it('lehnt jedes Fortschreiben einer Scopezeile ab, die danach die Bytegrenze überschritte', async () => {
+it('hält eine Scopezeile an der Bytegrenze bei jedem Schreibstempel gültig, exportierbar und wieder einlesbar', async () => {
   const scope = value(await store.createScope('Bereich'));
   const joining = value(await store.createVerbund('Beitritt', scope));
   const file = value(await store.exportVerbundBackup(joining.verbundId));
   const full = JSON.parse(value(await store.exportBackup()));
   full.verbuende = full.verbuende.filter((row: WorkspaceVerbund) => row.verbundId !== joining.verbundId);
-  // Ohne Millisekunden genau an der Grenze; jeder Schreibstempel trägt Millisekunden und verlängert die Zeile um vier Bytes.
+  // Ohne Stempel genau an der Grenze; jeder Schreibstempel trägt Millisekunden und ist vier Bytes länger als der Dateiwert.
   const row = { ...full.methodikScopes[0], savedAt: '2026-01-01T00:00:00Z', name: '' };
-  row.name = 'x'.repeat(CLASS_2_IMPORT_LIMITS.maxBytes - bytes(serializeWorkspaceJson(row)).byteLength);
-  full.methodikScopes = [row];
-  value(await restoreWorkspaceBackup(store, bytes(JSON.stringify(full))));
-  const before = value(await store.exportBackup());
-  expect(await restoreVerbundBackup(store, bytes(file))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
+  const unstamped = Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'savedAt'));
+  row.name = 'x'.repeat(CLASS_2_IMPORT_LIMITS.maxBytes - bytes(serializeWorkspaceJson(unstamped)).byteLength);
+  const restore = (name: string) => restoreWorkspaceBackup(store, bytes(JSON.stringify({ ...full, methodikScopes: [{ ...row, name }] })));
+  expect((await restore(`${row.name}x`)).ok).toBe(false);
+  value(await restore(row.name));
+  value(await restoreVerbundBackup(store, bytes(file)));
   const [stored] = value(await store.listScopes());
-  expect(await store.createVerbund('Neu', stored)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } });
-  expect(value(await store.exportBackup())).toBe(before);
+  value(await store.createVerbund('Neu', stored));
+  value(await restoreWorkspaceBackup(store, bytes(value(await store.exportBackup()))));
 });

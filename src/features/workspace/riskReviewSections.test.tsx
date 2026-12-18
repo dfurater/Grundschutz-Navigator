@@ -417,3 +417,33 @@ it('beendet eine Löschbestätigung bei einem Konflikt und gibt mit einer Konfli
   expect(await reviews.findByText(/^Gesamtprüfung vom/, {}, WAIT)).toBeVisible();
   view.unmount();
 });
+
+it('ordnet jedem abgelehnten Feld beider Formulare seinen Fehlertext zu und nimmt ihn mit der Eingabe zurück', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+
+  const changes = section('Wesentliche Änderungen');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass speichern' }));
+  for (const label of ['Art', 'Zeitpunkt (geplant oder eingetreten)', 'Beschreibung', 'Quelle', 'Rolle', 'Zuständige Stelle']) {
+    expect(changes.getByLabelText(label)).toBeInvalid();
+    expect(changes.getByLabelText(label)).toHaveAccessibleDescription('Angabe fehlt.');
+  }
+  for (const label of ['Offset zu UTC', 'Version', 'Datum']) expect(changes.getByLabelText(label)).toBeValid();
+  set(changes, 'Art', 'planned-material-change');
+  expect(changes.getByLabelText('Art')).toBeValid();
+  expect(changes.getByLabelText('Quelle')).toBeInvalid();
+
+  const reviews = section('Überprüfungen');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  set(reviews, 'Offset zu UTC', '+99:99');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  expect(reviews.getByLabelText('Offset zu UTC')).toBeInvalid();
+  expect(reviews.getByLabelText('Offset zu UTC')).toHaveAccessibleDescription(/^Kein gültiger Offset\. Z oder/);
+  expect(reviews.getByLabelText('Beschreibung')).toHaveAccessibleDescription(/^Angabe fehlt\. Alle Phasen/);
+  expect(reviews.getByRole('alert')).toHaveFocus();
+  view.unmount();
+});

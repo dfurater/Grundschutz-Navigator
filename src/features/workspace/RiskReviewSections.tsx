@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, 
 import { Button } from '@/components/Button';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import {
-  RISK_CHANGE_TYPES, addressKey, frameworkDigestOf, riskFrameworkDigest, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
+  RISK_CHANGE_TYPES, addressKey, frameworkDigestOf, isOffsetDateTime, riskFrameworkDigest, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
   type RiskChange, type RiskChangeType, type RiskLogAddress, type RiskLogRow, type RiskReview,
 } from '@/domain/riskReviews';
 import type { RiskFramework } from '@/domain/riskFramework';
@@ -86,15 +86,41 @@ function AddressState({ address, log }: Readonly<{ address: RiskLogAddress; log:
   return <>{resolution.kind === 'missing' ? 'Nicht auflösbar' : 'Mehrdeutig'}: Adresse {shown}</>;
 }
 
-function Field({ name, label, type = 'text', value, hint, required = false }: Readonly<{
-  name: string; label: string; type?: 'text' | 'date' | 'datetime-local' | 'multiline'; value?: string; hint?: string; required?: boolean;
+type FieldErrors = Readonly<Record<string, string>>;
+
+/** Fehlertext je abgelehntem Feld: leere Pflichtfelder, dazu Zeitpunkt und Offset außerhalb der zulässigen Form. */
+function fieldErrors(form: FormData, required: readonly string[]): FieldErrors {
+  const errors: Record<string, string> = {};
+  for (const name of ['at', 'offset', ...required]) if (!text(form, name)) errors[name] = 'Angabe fehlt.';
+  const offsetValid = isOffsetDateTime(`2026-01-01T00:00:00${text(form, 'offset')}`);
+  if (!errors.offset && !offsetValid) errors.offset = 'Kein gültiger Offset.';
+  if (!errors.at && offsetValid && !isOffsetDateTime(readDateTime(form))) errors.at = 'Kein gültiger Zeitpunkt.';
+  return errors;
+}
+
+/** Fehler des letzten Absendens; eine Änderung am Feld nimmt seinen Fehler zurück. */
+function useFieldErrors() {
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const clear = (name: string) => { if (errors[name]) setErrors(Object.fromEntries(Object.entries(errors).filter(([key]) => key !== name))); };
+  return { errors, setErrors, clear };
+}
+
+function FieldError({ id, error }: Readonly<{ id: string; error?: string }>) {
+  return error ? <p id={id} className="mt-1 text-xs text-[var(--color-danger-text)]">{error}</p> : null;
+}
+
+function Field({ name, label, type = 'text', value, hint, required = false, error }: Readonly<{
+  name: string; label: string; type?: 'text' | 'date' | 'datetime-local' | 'multiline'; value?: string; hint?: string; required?: boolean; error?: string;
 }>) {
   const id = useId();
   const hintId = useId();
-  const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`, 'aria-required': required || undefined, ...(hint ? { 'aria-describedby': hintId } : {}) };
+  const errorId = useId();
+  const describedBy = [...(error ? [errorId] : []), ...(hint ? [hintId] : [])].join(' ');
+  const common = { id, name, defaultValue: value, autoComplete: 'off', spellCheck: false, className: `mt-1 ${INPUT}`, 'aria-required': required || undefined, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy || undefined };
   return <div className="min-w-0">
     <label htmlFor={id} className={`text-xs font-medium ${MUTED}`}>{label}</label>{required && <RequiredMark />}
     {type === 'multiline' ? <textarea {...common} rows={3} /> : <input {...common} type={type} step={type === 'datetime-local' ? 1 : undefined} />}
+    <FieldError id={errorId} error={error} />
     {hint && <p id={hintId} className={`mt-1 text-xs ${MUTED}`}>{hint}</p>}
   </div>;
 }
@@ -104,7 +130,7 @@ function RequiredMark() {
   return <span aria-hidden="true" className={`text-xs ${MUTED}`}> (Pflicht)</span>;
 }
 
-function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionDraft }>) {
+function TimeFields({ label, draft, errors }: Readonly<{ label: string; draft?: SectionDraft; errors: FieldErrors }>) {
   // Der vorbelegte Offset folgt dem eingegebenen Zeitpunkt (Sommer- oder Winterzeit), bis die Person ihn selbst ändert.
   // Das Merkmal steht im Entwurf (`offsetManual`), damit es Routenwechsel übersteht.
   const manual = draftValue(draft, 'offsetManual') === '1';
@@ -121,8 +147,8 @@ function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionD
     else if (target.name === 'at' && flag.value !== '1' && !Number.isNaN(new Date(target.value).getTime())) offset.value = deviceOffset(new Date(target.value));
   };
   return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]" onChange={follow}>
-    <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} required />
-    <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." required />
+    <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} required error={errors.at} />
+    <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." required error={errors.offset} />
     <input ref={flagRef} type="hidden" name="offsetManual" />
   </div>;
 }
@@ -301,6 +327,7 @@ function changeText(change: RiskChange): string {
 function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceScope; shown?: RiskFramework; log: RiskLog; section: ReturnType<typeof useRecordSection> }>) {
   const frameworks = foundationIndex(scope.items).active.filter(hasRiskFramework);
   const { draft, remember } = section;
+  const { errors, setErrors, clear } = useFieldErrors();
   // Rahmenbezug und Auswahl gehören zur Eingabe: Ein inzwischen ersetzter Rahmen oder ein nicht mehr gelesener Eintrag bleibt gewählt.
   const [framework, setFramework] = useState(() => draftValue(draft, 'framework') ?? frameworks[0]?.itemId ?? '');
   // Geprüft ist der Rahmenstand bei der Auswahl; ein danach geänderter Rahmen muss erneut gewählt werden.
@@ -341,12 +368,18 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
     return next;
   });
   const groups = new Map<string, RiskLogRow[]>();
-  rows.forEach(row => groups.set(row.localId, [...(groups.get(row.localId) ?? []), row]));
+  rows.forEach(row => {
+    const group = groups.get(row.localId);
+    if (group) group.push(row);
+    else groups.set(row.localId, [row]);
+  });
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (section.busy) return;
     const form = new FormData(event.currentTarget);
     const reviewedAt = readDateTime(form);
+    const found = fieldErrors(form, ['role', 'party', 'description']);
+    setErrors(found);
     if (stale) { section.setFailure('framework'); return; }
     const review: RiskReview = {
       reviewId: crypto.randomUUID(), reviewedAt: reviewedAt ?? '',
@@ -356,17 +389,17 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
       coveredChanges: form.getAll('change').map(String),
       riskReviews: [...picked.values()],
     };
-    if (!validRiskRecords([...(scope.riskReviews ?? []), review], changes, scope.items)) { section.setFailure('invalid'); return; }
+    if (Object.keys(found).length > 0 || !validRiskRecords([...(scope.riskReviews ?? []), review], changes, scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ review });
   }
-  return <form ref={formRef} noValidate onSubmit={submit} onChange={event => remember({ values: formValues(event.currentTarget) })} className="space-y-3" aria-label="Prüfbeleg erfassen">
+  return <form ref={formRef} noValidate onSubmit={submit} onChange={event => { clear((event.target as EventTarget as HTMLInputElement).name); remember({ values: formValues(event.currentTarget) }); }} className="space-y-3" aria-label="Prüfbeleg erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
-      <TimeFields label="Zeitpunkt der Prüfung" draft={draft} />
+      <TimeFields label="Zeitpunkt der Prüfung" draft={draft} errors={errors} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} required />
-        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} required />
+        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} required error={errors.role} />
+        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} required error={errors.party} />
       </div>
-      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} required
+      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} required error={errors.description}
         hint="Alle Phasen: Rahmen, Identifikation, Bewertung, Behandlung. Ohne Einzelprüfung Suchumfang und Ergebnis nennen, ohne Rahmen erklären, warum keiner erfasst ist." />
       <fieldset className="space-y-1">
         <legend className={`text-xs font-medium ${MUTED}`}>Bezug auf den Risikorahmen</legend>
@@ -404,7 +437,7 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
         <legend className={`text-xs font-medium ${MUTED}`}>Einzelprüfungen im Risikoprotokoll</legend>
         {log === 'loading' && <p className={MUTED}>Risikoprotokolle werden gelesen.</p>}
         {log === 'failed' && <p className={MUTED}>Risikoprotokolle konnten nicht gelesen werden.</p>}
-        {Array.isArray(log) && log.length === 0 && <p className={MUTED}>Kein gespeichertes Assessment-Results- oder POA&amp;M-Dokument des Anwendungsbereichs enthält Risikoprotokolleinträge.</p>}
+        {Array.isArray(log) && log.length === 0 && <p className={MUTED}>Keine auswählbaren Risikoprotokolleinträge in den gespeicherten Assessment-Results- und POA&amp;M-Dokumenten des Anwendungsbereichs.</p>}
         {[...groups.values()].map(group => <fieldset key={group[0].localId} className="space-y-1 pt-1">
           <legend className="wrap-anywhere font-medium">{documentText(group[0])}</legend>
           {group.map(row => <label key={addressKey(row.address)} className={CHOICE}>
@@ -428,10 +461,14 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
 function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; section: ReturnType<typeof useRecordSection> }>) {
   const typeId = useId();
   const { draft, remember } = section;
+  const { errors, setErrors, clear } = useFieldErrors();
+  const typeErrorId = useId();
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (section.busy) return;
     const form = new FormData(event.currentTarget);
+    const found = fieldErrors(form, ['type', 'description', 'sourceLabel', 'role', 'party']);
+    setErrors(found);
     const version = text(form, 'sourceVersion');
     const issuedAt = text(form, 'sourceIssuedAt');
     const change: RiskChange = {
@@ -440,28 +477,29 @@ function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; sectio
       source: { label: text(form, 'sourceLabel'), ...(version ? { version } : {}), ...(issuedAt ? { issuedAt } : {}) },
       responsibility: { role: text(form, 'role'), party: text(form, 'party') },
     };
-    if (!validRiskRecords(scope.riskReviews ?? [], [...(scope.riskChanges ?? []), change], scope.items)) { section.setFailure('invalid'); return; }
+    if (Object.keys(found).length > 0 || !validRiskRecords(scope.riskReviews ?? [], [...(scope.riskChanges ?? []), change], scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ change });
   }
-  return <form noValidate onSubmit={submit} onChange={event => remember({ values: formValues(event.currentTarget) })} className="space-y-3" aria-label="Änderungsanlass erfassen">
+  return <form noValidate onSubmit={submit} onChange={event => { clear((event.target as EventTarget as HTMLInputElement).name); remember({ values: formValues(event.currentTarget) }); }} className="space-y-3" aria-label="Änderungsanlass erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
       <div className="min-w-0">
         <label htmlFor={typeId} className={`text-xs font-medium ${MUTED}`}>Art</label><RequiredMark />
-        <select id={typeId} name="type" defaultValue={draftValue(draft, 'type') ?? ''} aria-required className={`mt-1 ${INPUT}`}>
+        <select id={typeId} name="type" defaultValue={draftValue(draft, 'type') ?? ''} aria-required aria-invalid={errors.type ? true : undefined} aria-describedby={errors.type ? typeErrorId : undefined} className={`mt-1 ${INPUT}`}>
           <option value="">Bitte auswählen</option>
           {RISK_CHANGE_TYPES.map(type => <option key={type} value={type}>{CHANGE_TYPE_LABELS[type]}</option>)}
         </select>
+        <FieldError id={typeErrorId} error={errors.type} />
       </div>
-      <TimeFields label="Zeitpunkt (geplant oder eingetreten)" draft={draft} />
-      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} required />
+      <TimeFields label="Zeitpunkt (geplant oder eingetreten)" draft={draft} errors={errors} />
+      <Field name="description" label="Beschreibung" type="multiline" value={draftValue(draft, 'description')} required error={errors.description} />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field name="sourceLabel" label="Quelle" value={draftValue(draft, 'sourceLabel')} required />
+        <Field name="sourceLabel" label="Quelle" value={draftValue(draft, 'sourceLabel')} required error={errors.sourceLabel} />
         <Field name="sourceVersion" label="Version" value={draftValue(draft, 'sourceVersion')} />
         <Field name="sourceIssuedAt" label="Datum" type="date" value={draftValue(draft, 'sourceIssuedAt')} />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} required />
-        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} required />
+        <Field name="role" label="Rolle" value={draftValue(draft, 'role')} required error={errors.role} />
+        <Field name="party" label="Zuständige Stelle" value={draftValue(draft, 'party')} required error={errors.party} />
       </div>
     </fieldset>
     <FormButtons section={section} submit="Änderungsanlass speichern" />
