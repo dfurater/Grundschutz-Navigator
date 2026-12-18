@@ -339,10 +339,11 @@ Zwingende Schritte für ein Produktartefakt:
    `sourceRegistry.mjs` zuordnen, die seine bisherige Versionserwartung trägt.
    `resolveSourceRegistry(snapshotSha)` liefert für jede in
    `LEGACY_SNAPSHOT_SHAS` geführte SHA das Legacy-Register und für jede andere
-   SHA das aktuelle `SOURCE_REGISTRY`.
+   SHA das aktuelle `SOURCE_REGISTRY`. Das Legacy-Register trägt genau einen
+   Stand; ein Snapshot mit anderen Erwartungen braucht eine eigene Variante.
 5. `oscalVersion` des Eintrags in `SOURCE_REGISTRY` aktualisieren, den
-   Erwartungswert im Kompatibilitätstest mitziehen und die Versionsprüfung an
-   beiden Snapshot-SHAs ausführen.
+   Erwartungswert im Kompatibilitätstest mitziehen und die Versionsprüfung am
+   neuen Snapshot und an jedem weiter unterstützten ausführen.
 6. Bei einem `supported`-Artefakt zusätzlich den vollständigen Fetch-Lauf und
    die Integritätskette prüfen.
 

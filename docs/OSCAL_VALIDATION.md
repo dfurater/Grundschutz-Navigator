@@ -1078,7 +1078,8 @@ Ergebnisgraphen.
 **Versionsregel des Importgraphen:** `buildProfileResolutionPlan` in
 `src/domain/profileResolutionImportGraph.ts` lässt jedes Dokument mit einer
 gepinnten, für den Root-Typ möglichen Version derselben Major-Version wie beim
-steuernden Profil zu; jede andere Version, auch am steuernden Profil, ergibt
+steuernden Profil zu. Ein führendes kleines `v` bindet dabei wie beim
+Root-Dispatch lokaler Dokumente. Jede andere Version, auch am steuernden Profil, ergibt
 `PROFILE_RESOLUTION_VERSION_MISMATCH`. Jedes aufgelöste Profil trägt als
 `metadata.oscal-version` die neueste Version aus eigener Deklaration und seinen
 aufgelösten Importen und wird gegen das Katalogschema dieser Version geprüft.
@@ -1181,8 +1182,9 @@ werden.
   die SHA-256-Werte aller Eingabedokumente gebunden (steuerndes Profil,
   aufgelöste Quellkataloge, veröffentlichter Katalog), nicht an den
   BSI-Snapshot. Ein neuer Snapshot ohne Änderung dieser Bytes besteht deshalb
-  ohne neue Registrierung; jede Byteänderung an einem Eingabedokument oder am
-  Resolver-Ergebnis lässt den Vergleich fehlschlagen. Je Katalog gibt es ein
+  ohne neue Registrierung. Jede Byteänderung an einem Eingabedokument lässt den
+  Vergleich fehlschlagen, ebenso jede Änderung am Resolver-Ergebnis, die nach
+  dem Entfernen volatiler Felder bestehen bleibt. Je Katalog gibt es ein
   Paar für die Eingaben am Snapshot `088a667621cf62632dfc729ed541e4ded7ef932f`
   und eines für die Eingaben am Snapshot
   `6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5`. Der

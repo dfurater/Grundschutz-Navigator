@@ -67,7 +67,7 @@ export type ProfileResolutionPlan =
     /** Bei der Planaufnahme geprüftes Root-Modell je erreichbarem Artefakt. */
     readonly rootTypesByArtifactKey: ReadonlyMap<string, ProfileResolutionRootType>;
     /**
-     * Version je Artefakt: bei Katalogen die deklarierte, bei Profilen die
+     * Gepinnte Version je Artefakt: bei Katalogen die deklarierte, bei Profilen die
      * neueste aus eigener Deklaration und aufgelösten Importen
      * (NIST `req-meta-oscal-version`).
      */
@@ -128,6 +128,15 @@ function declaredOscalVersion(document: unknown): string | null {
   return typeof version === 'string' && version.length > 0 ? version : null;
 }
 
+/**
+ * Gepinnte Version einer Deklaration oder `null`. Ein führendes `v` zählt wie
+ * beim Root-Dispatch lokaler Dokumente; Klasse-1-Artefakte mit Präfix scheitern
+ * schon am Fetch.
+ */
+function pinnedVersion(declared: string): string | null {
+  return toPinnedOscalVersion(declared, { acceptVersionPrefix: true });
+}
+
 function versionParts(version: string): readonly number[] {
   return version.split('.').map(Number);
 }
@@ -171,13 +180,13 @@ function admitDocument(
   if (root?.[0] !== 'catalog' && root?.[0] !== 'profile') {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.ROOT_TYPE_MISMATCH);
   }
-  const version = declaredOscalVersion(document);
-  if (version === null) return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
-  const pinned = toPinnedOscalVersion(version);
+  const declared = declaredOscalVersion(document);
+  if (declared === null) return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
+  const version = pinnedVersion(declared);
   if (
-    pinned === null ||
-    isImpossibleCombination(root[0], pinned) ||
-    versionParts(pinned)[0] !== versionParts(topVersion)[0]
+    version === null ||
+    isImpossibleCombination(root[0], version) ||
+    versionParts(version)[0] !== versionParts(topVersion)[0]
   ) {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
   }
@@ -205,11 +214,12 @@ export function buildProfileResolutionPlan(
   if (topRoot?.[0] !== 'profile') {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.ROOT_TYPE_MISMATCH);
   }
-  const topVersion = declaredOscalVersion(topDocument);
-  if (topVersion === null) {
+  const declaredTopVersion = declaredOscalVersion(topDocument);
+  if (declaredTopVersion === null) {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
   }
-  if (toPinnedOscalVersion(topVersion) === null) {
+  const topVersion = pinnedVersion(declaredTopVersion);
+  if (topVersion === null) {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
   }
 
