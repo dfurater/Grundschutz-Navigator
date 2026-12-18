@@ -172,10 +172,10 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const start = () => {
     const fresh = { base: scope.savedAt, values: [] };
     store(fresh);
-    setDraft(fresh); setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' });
+    setDraft(fresh); setBase(scope.savedAt); setFailure(); setOpen(true); setFocus({ target: 'form' });
   };
-  const close = () => { forget(); setDraft(undefined); setOpen(false); setFailure(undefined); setFocus({ target: 'trigger' }); };
-  const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(undefined); setRemoving(id); setFocus({ target: 'confirm' }); };
+  const close = () => { forget(); setDraft(undefined); setOpen(false); setFailure(); setFocus({ target: 'trigger' }); };
+  const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(); setRemoving(id); setFocus({ target: 'confirm' }); };
   // Abbrechen oder eine inzwischen entstandene Sperre beendet die Bestätigung; der Fokus kehrt zum Auslöser der Zeile zurück.
   const cancelRemove = (id: string) => { setRemoving(undefined); setFocus({ target: `remove:${id}` }); };
   // Endet die Bestätigung ohne bedienbaren Auslöser, weil die Zeile gesperrt oder entfernt ist, geht der Fokus auf die Überschrift.
@@ -195,7 +195,7 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
     setBusy(false);
     if (!result.ok) { setFailure(failureOf(result.diagnostic.code)); return; }
     onWritten(compared, result.value);
-    setFailure(undefined);
+    setFailure();
     done(submitted);
     setFocus({ target: 'heading' });
   }
