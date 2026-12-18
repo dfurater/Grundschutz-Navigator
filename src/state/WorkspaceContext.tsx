@@ -817,6 +817,8 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     },
     restoreBackup: async (preview) => {
       if (!port) return storageFailed();
+      // Eine erst während des Schreibens begonnene Eingabe war nicht Teil der Bestätigung und bleibt offen; ihr Vergleichsstand schützt den neuen Bestand.
+      const confirmed = [...riskRecordDrafts].flatMap(([scopeId, drafts]) => [...drafts].map(([key, draft]) => ({ scopeId, key, draft })));
       const result = await (preview.kind === 'workspace' ? port.restoreBackup(preview) : port.restoreVerbundBackup(preview)).catch(storageFailed);
       if (!result.ok) {
         if (result.diagnostic.code === 'WORKSPACE_SCHEMA_NEWER') report(result.diagnostic);
@@ -829,7 +831,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         boundaryDrafts.clear();
         foundationDrafts.clear();
         evidencePickDrafts.clear();
-        riskRecordDrafts.clear();
+        for (const { scopeId, key, draft } of confirmed) discardScopedDraft(riskRecordDrafts, scopeId, key, draft);
       }
       setLoaded((current) => preview.kind === 'workspace' || current?.verbundId === preview.verbundId ? null : current);
       reread();

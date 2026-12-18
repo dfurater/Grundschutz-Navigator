@@ -335,7 +335,7 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
   const choose = (itemId: string) => { setFramework(itemId); setChosenDigest(itemId && (frameworkDigestOf(scope.items, itemId) ?? '')); };
   const stale = framework !== '' && frameworkDigestOf(scope.items, framework) !== chosenDigest;
   // Weicht der gespeicherte Rahmen von den Feldern des Editors ab, steht sein Inhalt neben der Auswahl; sonst bestätigte sie einen ungesehenen Stand.
-  const selected = scope.items.filter(hasRiskFramework).find(item => item.itemId === framework)?.details.riskFramework;
+  const selected = scope.items.filter(hasRiskFramework).find(item => framework !== '' && uuidKey(item.itemId) === uuidKey(framework))?.details.riskFramework;
   const unseen = selected && (!shown || riskFrameworkDigest(shown) !== riskFrameworkDigest(selected)) ? selected : undefined;
   const storedId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -348,15 +348,15 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
   }, [chosenDigest]); // eslint-disable-line react-hooks/exhaustive-deps -- remember schreibt nur den Entwurfsspeicher
   const [picked, setPicked] = useState<ReadonlyMap<string, RiskLogAddress>>(() => draft?.picked ?? new Map());
   useEffect(() => { remember({ picked }); }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps -- remember schreibt nur den Entwurfsspeicher
-  const keptFramework = framework !== '' && !frameworks.some(item => item.itemId === framework);
+  const keptFramework = framework !== '' && !frameworks.some(item => uuidKey(item.itemId) === uuidKey(framework));
   const keptNotes = [...(keptFramework ? ['frühere Version'] : []), ...(stale ? ['seit der Auswahl geändert'] : [])].join(', ');
   const changes = scope.riskChanges ?? [];
   // Ein ausgewählter, inzwischen entfernter Änderungsanlass bleibt sichtbar gewählt, bis die Person ihn abwählt.
-  const [covered, setCovered] = useState<ReadonlySet<string>>(() => new Set(draft?.values.flatMap(([key, value]) => key === 'change' ? [value] : [])));
-  const removedChanges = [...covered].filter(id => !changes.some(change => change.changeId === id));
+  const [covered, setCovered] = useState<ReadonlySet<string>>(() => new Set(draft?.values.flatMap(([key, value]) => key === 'change' ? [uuidKey(value)] : [])));
+  const removedChanges = [...covered].filter(id => !changes.some(change => uuidKey(change.changeId) === id));
   const cover = (changeId: string) => setCovered(previous => {
     const next = new Set(previous);
-    if (!next.delete(changeId)) next.add(changeId);
+    if (!next.delete(uuidKey(changeId))) next.add(uuidKey(changeId));
     return next;
   });
   const rows = Array.isArray(log) ? log : [];
@@ -404,7 +404,7 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
       <fieldset className="space-y-1">
         <legend className={`text-xs font-medium ${MUTED}`}>Bezug auf den Risikorahmen</legend>
         {frameworks.map(item => <label key={item.itemId} className={CHOICE}>
-          <input type="radio" name="framework" value={item.itemId} checked={framework === item.itemId && !stale} onChange={() => choose(item.itemId)} className={CHOICE_INPUT} />
+          <input type="radio" name="framework" value={item.itemId} checked={framework !== '' && uuidKey(framework) === uuidKey(item.itemId) && !stale} onChange={() => choose(item.itemId)} className={CHOICE_INPUT} />
           <span>Institutioneller Risikorahmen (erfasster Stand)</span>
         </label>)}
         {keptNotes && <label className={CHOICE}>
@@ -425,7 +425,7 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
         <legend className={`text-xs font-medium ${MUTED}`}>Abgedeckte wesentliche Änderungen</legend>
         {changes.length === 0 && <p className={MUTED}>Keine Änderungsanlässe erfasst.</p>}
         {byTime(changes, change => change.occurredAt).map(change => <label key={change.changeId} className={CHOICE}>
-          <input type="checkbox" name="change" value={change.changeId} checked={covered.has(change.changeId)} onChange={() => cover(change.changeId)} className={CHOICE_INPUT} />
+          <input type="checkbox" name="change" value={change.changeId} checked={covered.has(uuidKey(change.changeId))} onChange={() => cover(change.changeId)} className={CHOICE_INPUT} />
           <span className="wrap-anywhere">{changeText(change)}: {change.description}</span>
         </label>)}
         {removedChanges.map(changeId => <label key={changeId} className={CHOICE}>

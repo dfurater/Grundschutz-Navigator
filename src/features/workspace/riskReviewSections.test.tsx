@@ -447,3 +447,26 @@ it('ordnet jedem abgelehnten Feld beider Formulare seinen Fehlertext zu und nimm
   expect(reviews.getByRole('alert')).toHaveFocus();
   view.unmount();
 });
+
+it('erkennt einen ausgewählten Änderungsanlass auch in anderer UUID-Schreibweise wieder', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const change = { changeId: 'abcdef00-0000-4000-8000-000000000000', occurredAt: '2027-03-01T08:00:00+01:00', type: 'planned-material-change' as const, description: 'Umzug',
+    source: { label: 'Projektauftrag' }, responsibility: { role: 'Projektleitung', party: 'IT-Betrieb' } };
+  const added = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change }));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const reviews = section('Überprüfungen');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  fireEvent.click(reviews.getByRole('checkbox', { name: /Umzug$/ }));
+
+  const removed = await readStore(store => store.removeRiskRecord(scope.scopeId, added.savedAt, 'change', change.changeId));
+  await readStore(store => store.addRiskRecord(scope.scopeId, removed.savedAt, { change: { ...change, changeId: change.changeId.toUpperCase(), description: 'Umzug neu gelesen' } }));
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer-tab');
+  channel.close();
+  expect(await reviews.findByRole('checkbox', { name: /Umzug neu gelesen$/ }, WAIT)).toBeChecked();
+  expect(reviews.queryByRole('checkbox', { name: 'Ausgewählt, nicht mehr erfasst' })).toBeNull();
+  view.unmount();
+});

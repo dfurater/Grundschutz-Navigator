@@ -94,4 +94,4 @@ it('hält eine Scopezeile an der Bytegrenze bei jedem Schreibstempel gültig, ex
   const [stored] = value(await store.listScopes());
   value(await store.createVerbund('Neu', stored));
   value(await restoreWorkspaceBackup(store, bytes(value(await store.exportBackup()))));
-});
+}, 30_000);

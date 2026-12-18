@@ -464,6 +464,20 @@ describe('Sicherung wiederherstellen', () => {
     expect(restoreBackup).not.toHaveBeenCalled();
   });
 
+  it('behält eine erst während der Gesamtwiederherstellung begonnene Risikoeingabe', async () => {
+    let finish = () => {};
+    const restoreBackup = vi.fn<WorkspacePort['restoreBackup']>(() => new Promise(resolve => { finish = () => resolve({ ok: true, value: undefined }); }));
+    renderWith(fakePort({ listScopes: () => ok([SCOPE]), restoreBackup }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    const draft = (description: string) => ({ base: SCOPE.savedAt, values: [['description', description]] as [string, string][] });
+    workspace.riskRecordDrafts.set(SCOPE.scopeId, new Map([['change', draft('bestätigt')]]));
+    const running = workspace.restoreBackup(workspacePreview);
+    const later = draft('währenddessen begonnen');
+    workspace.riskRecordDrafts.get(SCOPE.scopeId)!.set('review', later);
+    await act(async () => { finish(); await running; });
+    expect([...workspace.riskRecordDrafts.get(SCOPE.scopeId)!]).toEqual([['review', later]]);
+  });
+
   it('speichert Name, Abgrenzung und Grundlagen eines Bereichs nacheinander', async () => {
     const initial: WorkspaceScope = { ...SCOPE, savedAt: '2026-11-14T00:00:00.000Z' };
     const afterRename = '2026-11-14T00:01:00.000Z';
