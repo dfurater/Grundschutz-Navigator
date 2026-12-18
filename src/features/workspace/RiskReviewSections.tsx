@@ -178,6 +178,12 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(undefined); setRemoving(id); setFocus({ target: 'confirm' }); };
   // Abbrechen oder eine inzwischen entstandene Sperre beendet die Bestätigung; der Fokus kehrt zum Auslöser der Zeile zurück.
   const cancelRemove = (id: string) => { setRemoving(undefined); setFocus({ target: `remove:${id}` }); };
+  // Endet die Bestätigung ohne bedienbaren Auslöser, weil die Zeile gesperrt oder entfernt ist, geht der Fokus auf die Überschrift.
+  const endRemove = () => { setRemoving(undefined); setFocus({ target: 'heading' }); };
+  const ids = kind === 'review' ? (scope.riskReviews ?? []).map(row => row.reviewId) : (scope.riskChanges ?? []).map(row => row.changeId);
+  const confirmedGone = removing !== undefined && !busy && !ids.some(id => uuidKey(id) === uuidKey(removing));
+  // Anpassung während des Renderns: Die Bestätigung endet im selben Durchlauf, in dem der Datensatz aus dem Bestand fällt.
+  if (confirmedGone) endRemove();
   async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void) {
     // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem inzwischen gelesenen Stand.
     const compared = failure === 'conflict' ? scope.savedAt : base;
@@ -195,7 +201,7 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   }
   const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), submitted => { forget(submitted); setDraft(undefined); setOpen(false); });
   const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
-  return { writable, locked, draft, remember, advance, open, busy, failed, failure, setFailure, removing, beginRemove, cancelRemove, focus, start, close, add, remove };
+  return { writable, locked, draft, remember, advance, open, busy, failed, failure, setFailure, removing, beginRemove, cancelRemove, endRemove, focus, start, close, add, remove };
 }
 
 function Section({ id, title, count, section, addLabel, children, form }: Readonly<{
@@ -231,9 +237,9 @@ function RemoveControl({ section, kind, id, label, blocked }: Readonly<{
   section: ReturnType<typeof useRecordSection>; kind: 'review' | 'change'; id: string; label: string; blocked?: boolean;
 }>) {
   const confirming = section.removing === id;
-  const { cancelRemove, busy } = section;
+  const { cancelRemove, endRemove, busy } = section;
   // Deckt inzwischen ein Prüfbeleg den Anlass ab, endet die offene Bestätigung.
-  useEffect(() => { if (confirming && blocked && !busy) cancelRemove(id); }, [confirming, blocked, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- cancelRemove setzt nur Abschnittszustand
+  useEffect(() => { if (confirming && blocked && !busy) endRemove(); }, [confirming, blocked, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- endRemove setzt nur Abschnittszustand
   if (!section.writable) return null;
   if (!confirming) {
     return <Button variant="secondary" className={ROW_BUTTON} data-remove={id} disabled={section.busy || section.locked || section.open || section.removing !== undefined || blocked} aria-label={`${label} entfernen`}

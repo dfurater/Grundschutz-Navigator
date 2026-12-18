@@ -230,7 +230,33 @@ it('beendet eine offene Löschbestätigung bei neuer Abdeckung und führt den Fo
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
   await waitFor(() => expect(changes.getByText(/^Abgedeckt durch:/)).toBeVisible(), WAIT);
   expect(changes.queryByRole('button', { name: 'Entfernen bestätigen' })).toBeNull();
+  expect(main().getByRole('heading', { name: 'Wesentliche Änderungen', level: 2 })).toHaveFocus();
   expect(changes.getByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ })).toBeDisabled();
+  expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeEnabled();
+  view.unmount();
+});
+
+it('beendet eine Löschbestätigung, deren Datensatz ein anderer Tab entfernt hat', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const change = {
+    changeId: crypto.randomUUID(), occurredAt: '2027-03-01T08:00:00+01:00', type: 'planned-material-change' as const, description: 'Neues Leitstellensystem',
+    source: { label: 'Projektauftrag' }, responsibility: { role: 'Projektleitung', party: 'IT-Betrieb' },
+  };
+  const written = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change }));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const changes = section('Wesentliche Änderungen');
+  fireEvent.click(await changes.findByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ }, WAIT));
+  expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeDisabled();
+
+  await readStore(store => store.removeRiskRecord(scope.scopeId, written.savedAt, 'change', change.changeId));
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer-tab');
+  channel.close();
+  await waitFor(() => expect(changes.queryByRole('button', { name: 'Entfernen bestätigen' })).toBeNull(), WAIT);
+  expect(main().getByRole('heading', { name: 'Wesentliche Änderungen', level: 2 })).toHaveFocus();
   expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeEnabled();
   view.unmount();
 });
