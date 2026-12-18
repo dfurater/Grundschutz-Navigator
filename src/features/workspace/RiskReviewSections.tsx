@@ -129,7 +129,7 @@ function failureOf(code: string): Failure {
   return code === 'WORKSPACE_SCOPE_INVALID' ? 'invalid' : 'failed';
 }
 
-type FocusTarget = 'form' | 'trigger' | 'heading';
+type FocusTarget = 'form' | 'trigger' | 'heading' | 'confirm' | `remove:${string}`;
 
 /** Gemeinsamer Ablauf beider Abschnitte: Formular öffnen und schließen, Schreiben unter CAS, Entfernen mit Bestätigung. */
 function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWritten: (expected: string, written: WorkspaceScope) => void, locked: boolean) {
@@ -154,7 +154,10 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const [draft, setDraft] = useState(stored);
   const [open, setOpen] = useState(draft !== undefined);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Failure>();
+  // Jede Meldung ist ein neues Objekt, damit auch eine wiederholte gleiche Ablehnung den Fokus erneut setzt.
+  const [failed, setFailed] = useState<{ readonly kind: Failure }>();
+  const failure = failed?.kind;
+  const setFailure = (kind?: Failure) => setFailed(kind && { kind });
   const [removing, setRemoving] = useState<string>();
   const [base, setBase] = useState(draft?.base ?? scope.savedAt);
   // Jede Anforderung ist ein neues Objekt, damit derselbe Fokusort erneut greift.
@@ -172,7 +175,9 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
     setDraft(fresh); setBase(scope.savedAt); setFailure(undefined); setOpen(true); setFocus({ target: 'form' });
   };
   const close = () => { forget(); setDraft(undefined); setOpen(false); setFailure(undefined); setFocus({ target: 'trigger' }); };
-  const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(undefined); setRemoving(id); };
+  const beginRemove = (id: string) => { setBase(scope.savedAt); setFailure(undefined); setRemoving(id); setFocus({ target: 'confirm' }); };
+  // Abbrechen oder eine inzwischen entstandene Sperre beendet die Bestätigung; der Fokus kehrt zum Auslöser der Zeile zurück.
+  const cancelRemove = (id: string) => { setRemoving(undefined); setFocus({ target: `remove:${id}` }); };
   async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void) {
     // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem inzwischen gelesenen Stand.
     const compared = failure === 'conflict' ? scope.savedAt : base;
@@ -190,7 +195,7 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   }
   const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), submitted => { forget(submitted); setDraft(undefined); setOpen(false); });
   const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
-  return { writable, locked, draft, remember, advance, open, busy, failure, setFailure, removing, setRemoving, beginRemove, focus, start, close, add, remove };
+  return { writable, locked, draft, remember, advance, open, busy, failed, failure, setFailure, removing, beginRemove, cancelRemove, focus, start, close, add, remove };
 }
 
 function Section({ id, title, count, section, addLabel, children, form }: Readonly<{
@@ -200,13 +205,16 @@ function Section({ id, title, count, section, addLabel, children, form }: Readon
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
-  const { focus, failure } = section;
+  const { focus, failed, failure } = section;
   useLayoutEffect(() => {
-    if (focus?.target === 'form') root.current?.querySelector<HTMLElement>('form input, form select, form textarea')?.focus();
-    else if (focus?.target === 'trigger') trigger.current?.focus();
-    else if (focus?.target === 'heading') heading.current?.focus();
+    const target = focus?.target;
+    if (target === 'form') root.current?.querySelector<HTMLElement>('form input, form select, form textarea')?.focus();
+    else if (target === 'trigger') trigger.current?.focus();
+    else if (target === 'heading') heading.current?.focus();
+    else if (target === 'confirm') root.current?.querySelector<HTMLElement>('[data-remove-cancel]')?.focus();
+    else if (target?.startsWith('remove:')) root.current?.querySelector<HTMLElement>(`[data-remove="${CSS.escape(target.slice('remove:'.length))}"]`)?.focus();
   }, [focus]);
-  useLayoutEffect(() => { if (failure) alert.current?.focus(); }, [failure]);
+  useLayoutEffect(() => { if (failed) alert.current?.focus(); }, [failed]);
   return <section ref={root} className={`${FOUNDATION_PANEL} max-w-3xl space-y-3 text-sm`} aria-labelledby={id}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 id={id} ref={heading} tabIndex={-1} className="text-base font-semibold focus:outline-none">{title}</h2>
@@ -214,7 +222,7 @@ function Section({ id, title, count, section, addLabel, children, form }: Readon
     </div>
     {children}
     {failure && <p ref={alert} role="alert" tabIndex={-1} className="text-sm text-[var(--color-danger-text)]">{FAILURE_TEXT[failure]}</p>}
-    {section.open ? form : section.writable && <Button ref={trigger} variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.locked}
+    {section.open ? form : section.writable && <Button ref={trigger} variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.locked || section.removing !== undefined}
       onClick={section.start}>{addLabel}</Button>}
   </section>;
 }
@@ -222,15 +230,19 @@ function Section({ id, title, count, section, addLabel, children, form }: Readon
 function RemoveControl({ section, kind, id, label, blocked }: Readonly<{
   section: ReturnType<typeof useRecordSection>; kind: 'review' | 'change'; id: string; label: string; blocked?: boolean;
 }>) {
+  const confirming = section.removing === id;
+  const { cancelRemove, busy } = section;
+  // Deckt inzwischen ein Prüfbeleg den Anlass ab, endet die offene Bestätigung.
+  useEffect(() => { if (confirming && blocked && !busy) cancelRemove(id); }, [confirming, blocked, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- cancelRemove setzt nur Abschnittszustand
   if (!section.writable) return null;
-  if (section.removing !== id) {
-    return <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.locked || section.open || blocked} aria-label={`${label} entfernen`}
+  if (!confirming) {
+    return <Button variant="secondary" className={ROW_BUTTON} data-remove={id} disabled={section.busy || section.locked || section.open || section.removing !== undefined || blocked} aria-label={`${label} entfernen`}
       onClick={() => section.beginRemove(id)}>Entfernen</Button>;
   }
   return <span className="flex flex-wrap items-center gap-2">
     <span>{label} endgültig entfernen?</span>
-    <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy} onClick={() => void section.remove(kind, id)}>Entfernen bestätigen</Button>
-    <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy} onClick={() => section.setRemoving(undefined)}>Abbrechen</Button>
+    <Button variant="secondary" className={ROW_BUTTON} disabled={section.busy || section.locked || blocked} onClick={() => void section.remove(kind, id)}>Entfernen bestätigen</Button>
+    <Button variant="secondary" className={ROW_BUTTON} data-remove-cancel disabled={section.busy} onClick={() => cancelRemove(id)}>Abbrechen</Button>
   </span>;
 }
 
@@ -442,7 +454,7 @@ export function RiskReviewSections({ scope, onWritten, onPending, locked }: Read
     changes.advance(expected, scopeRow.savedAt);
   }
   // Ein offenes Formular oder ein laufender Schreibvorgang hält den Editor offen, damit keine Eingabe ungespeichert verloren geht.
-  const pending = reviews.open || reviews.busy || changes.open || changes.busy;
+  const pending = reviews.open || reviews.busy || reviews.removing !== undefined || changes.open || changes.busy || changes.removing !== undefined;
   useEffect(() => { onPending(pending); }, [onPending, pending]);
   const changeRows = scope.riskChanges ?? [];
   const reviewRows = scope.riskReviews ?? [];

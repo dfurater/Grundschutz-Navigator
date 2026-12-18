@@ -179,3 +179,58 @@ it('hält einen ausgewählten, inzwischen entfernten Änderungsanlass gewählt u
   expect(reviews.queryByRole('checkbox', { name: 'Ausgewählt, nicht mehr erfasst' })).toBeNull();
   view.unmount();
 });
+
+it('beendet eine offene Löschbestätigung bei neuer Abdeckung und führt den Fokus durch Bestätigung und wiederholte Ablehnung', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const reviews = section('Überprüfungen');
+  const changes = section('Wesentliche Änderungen');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  set(changes, 'Art', 'planned-material-change');
+  set(changes, 'Zeitpunkt (geplant oder eingetreten)', '2027-03-01T08:00');
+  set(changes, 'Offset zu UTC', '+01:00');
+  set(changes, 'Beschreibung', 'Neues Leitstellensystem');
+  set(changes, 'Quelle', 'Projektauftrag');
+  set(changes, 'Rolle', 'Projektleitung');
+  set(changes, 'Zuständige Stelle', 'IT-Betrieb');
+  fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass speichern' }));
+  await waitFor(() => expect(changes.getByText('Noch durch keinen Prüfbeleg abgedeckt')).toBeVisible(), WAIT);
+
+  // Bestätigung öffnen: Fokus auf „Abbrechen“, konkurrierende Aktionen gesperrt; Abbrechen führt zum Auslöser zurück.
+  const trigger = changes.getByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ });
+  trigger.focus();
+  fireEvent.click(trigger);
+  expect(changes.getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
+  expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeDisabled();
+  expect(main().getByRole('button', { name: 'Speichern' })).toBeDisabled();
+  fireEvent.click(changes.getByRole('button', { name: 'Abbrechen' }));
+  expect(changes.getByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ })).toHaveFocus();
+
+  // Wiederholt ungültiges Absenden fokussiert die Meldung jedes Mal.
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  const save = reviews.getByRole('button', { name: 'Prüfbeleg speichern' });
+  fireEvent.click(save);
+  expect(reviews.getByRole('alert')).toHaveFocus();
+  save.focus();
+  fireEvent.click(save);
+  expect(reviews.getByRole('alert')).toHaveFocus();
+
+  // Bestätigung offen, dann deckt ein Prüfbeleg den Anlass ab: Die Bestätigung endet.
+  fireEvent.click(changes.getByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ }));
+  expect(changes.getByRole('button', { name: 'Entfernen bestätigen' })).toBeEnabled();
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  set(reviews, 'Offset zu UTC', '+01:00');
+  set(reviews, 'Rolle', 'ISB');
+  set(reviews, 'Zuständige Stelle', 'Stabsstelle');
+  set(reviews, 'Beschreibung', 'keine neuen Risiken identifiziert');
+  fireEvent.click(reviews.getByRole('checkbox', { name: /Neues Leitstellensystem/ }));
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  await waitFor(() => expect(changes.getByText(/^Abgedeckt durch:/)).toBeVisible(), WAIT);
+  expect(changes.queryByRole('button', { name: 'Entfernen bestätigen' })).toBeNull();
+  expect(changes.getByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ })).toBeDisabled();
+  expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeEnabled();
+  view.unmount();
+});
