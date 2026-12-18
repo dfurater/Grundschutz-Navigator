@@ -106,6 +106,9 @@ function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionD
   // Der vorbelegte Offset folgt dem eingegebenen Zeitpunkt (Sommer- oder Winterzeit), bis die Person ihn selbst ändert.
   // Das Merkmal steht im Entwurf (`offsetManual`), damit es Routenwechsel übersteht.
   const manual = draftValue(draft, 'offsetManual') === '1';
+  // Das Feld gehört nach dem Einsetzen allein dem DOM, damit kein Rendern eine manuelle Wahl zurücksetzt.
+  const flagRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => { if (flagRef.current) flagRef.current.value = manual ? '1' : ''; }, []); // eslint-disable-line react-hooks/exhaustive-deps -- nur der Anfangswert aus dem Entwurf
   const follow = (event: ChangeEvent<HTMLDivElement>) => {
     const target = event.target as HTMLInputElement;
     const elements = target.form?.elements;
@@ -118,7 +121,7 @@ function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionD
   return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]" onChange={follow}>
     <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} required />
     <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." required />
-    <input type="hidden" name="offsetManual" defaultValue={manual ? '1' : ''} />
+    <input ref={flagRef} type="hidden" name="offsetManual" />
   </div>;
 }
 

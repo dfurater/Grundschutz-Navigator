@@ -216,6 +216,15 @@ it('führt begonnene Prüfbeleg- und Änderungseingaben nur beim Gesamt-Restore 
   // Eine ausdrückliche Umstellung auf „Ohne Rahmen“ ist ebenfalls offene Eingabe.
   const withoutFramework: RiskRecordDraft = { base: 's2', values: [['offset', '+01:00'], ['framework', '']] };
   options.riskRecordDrafts.get(scope.scopeId)!.set('review', withoutFramework);
-  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toHaveLength(2);
+  const ref = { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' };
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toEqual([
+    { kind: 'risk', scope: ref, key: 'change', draft: begun },
+    { kind: 'risk', scope: ref, key: 'review', draft: withoutFramework },
+  ]);
+  // Eine Auswahl im Risikoprotokoll ohne weitere Eingabe zählt ebenfalls.
+  const address = { rootUuid: scope.scopeId, resultUuid: null, riskUuid: scope.scopeId, logEntryUuid: scope.scopeId };
+  const pickedOnly: RiskRecordDraft = { base: 's2', values: [], picked: new Map([['eintrag', address]]) };
+  options.riskRecordDrafts.get(scope.scopeId)!.set('review', pickedOnly);
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toContainEqual({ kind: 'risk', scope: ref, key: 'review', draft: pickedOnly });
   expect(collectRestoreInputs({ ...options, scope: { kind: 'verbund', verbundId: target.verbundId, documents: [] } })).toEqual([]);
 });

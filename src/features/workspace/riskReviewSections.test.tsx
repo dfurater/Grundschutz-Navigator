@@ -348,6 +348,11 @@ it('lässt den vorbelegten Offset dem eingegebenen Zeitpunkt folgen, bis die Per
   set(back, 'Zeitpunkt der Prüfung', '2026-07-01T00:30');
   expect(back.getByLabelText('Offset zu UTC')).toHaveValue('+02:00');
   set(back, 'Offset zu UTC', 'Z');
+  // Ein Rendern zwischen Offsetwahl und Zeitpunktänderung, hier durch eine abgelehnte Eingabe, setzt die Wahl nicht zurück.
+  fireEvent.click(back.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  expect(back.getByRole('alert')).toBeVisible();
+  set(back, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  expect(back.getByLabelText('Offset zu UTC')).toHaveValue('Z');
   await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
   await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
   const again = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
