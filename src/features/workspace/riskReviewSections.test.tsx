@@ -338,10 +338,23 @@ it('lässt den vorbelegten Offset dem eingegebenen Zeitpunkt folgen, bis die Per
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
   set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
   expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('+01:00');
-  set(reviews, 'Zeitpunkt der Prüfung', '2026-07-01T00:30');
-  expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('+02:00');
-  set(reviews, 'Offset zu UTC', 'Z');
-  set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
-  expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('Z');
+  await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+  await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
+  const reopen = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(reopen).toBeEnabled());
+  fireEvent.click(reopen);
+  // Nach dem Routenwechsel folgt der unveränderte Offset weiter dem Zeitpunkt.
+  const back = section('Überprüfungen');
+  set(back, 'Zeitpunkt der Prüfung', '2026-07-01T00:30');
+  expect(back.getByLabelText('Offset zu UTC')).toHaveValue('+02:00');
+  set(back, 'Offset zu UTC', 'Z');
+  await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+  await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
+  const again = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(again).toBeEnabled());
+  fireEvent.click(again);
+  const reviewsAgain = section('Überprüfungen');
+  set(reviewsAgain, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  expect(reviewsAgain.getByLabelText('Offset zu UTC')).toHaveValue('Z');
   view.unmount();
 });

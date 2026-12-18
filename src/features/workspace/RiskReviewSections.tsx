@@ -104,17 +104,21 @@ function RequiredMark() {
 
 function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionDraft }>) {
   // Der vorbelegte Offset folgt dem eingegebenen Zeitpunkt (Sommer- oder Winterzeit), bis die Person ihn selbst ändert.
-  const followsAt = useRef(draftValue(draft, 'offset') === undefined);
+  // Das Merkmal steht im Entwurf (`offsetManual`), damit es Routenwechsel übersteht.
+  const manual = draftValue(draft, 'offsetManual') === '1';
   const follow = (event: ChangeEvent<HTMLDivElement>) => {
     const target = event.target as HTMLInputElement;
-    const offset = target.form?.elements.namedItem('offset');
-    if (!(offset instanceof HTMLInputElement)) return;
-    if (target === offset) followsAt.current = false;
-    else if (target.name === 'at' && followsAt.current && !Number.isNaN(new Date(target.value).getTime())) offset.value = deviceOffset(new Date(target.value));
+    const elements = target.form?.elements;
+    const offset = elements?.namedItem('offset');
+    const flag = elements?.namedItem('offsetManual');
+    if (!(offset instanceof HTMLInputElement) || !(flag instanceof HTMLInputElement)) return;
+    if (target === offset) flag.value = '1';
+    else if (target.name === 'at' && flag.value !== '1' && !Number.isNaN(new Date(target.value).getTime())) offset.value = deviceOffset(new Date(target.value));
   };
   return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]" onChange={follow}>
     <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} required />
     <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." required />
+    <input type="hidden" name="offsetManual" defaultValue={manual ? '1' : ''} />
   </div>;
 }
 
