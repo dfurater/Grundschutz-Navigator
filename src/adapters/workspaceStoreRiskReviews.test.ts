@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it } from 'vitest';
 import { emptyRiskFramework } from '@/domain/riskFramework';
-import type { RiskChange, RiskReview } from '@/domain/riskReviews';
+import { riskFrameworkDigest, type RiskChange, type RiskReview } from '@/domain/riskReviews';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixtures';
 import { readStore, resetWorkspace, value } from '@/test/workspaceAreaFixture';
@@ -25,7 +25,7 @@ function review(frameworkItemId: string | null, extra: Partial<RiskReview> = {})
   return {
     reviewId: crypto.randomUUID(), reviewedAt: '2026-11-01T00:30:00+01:00', responsibility: { role: 'ISB', party: 'Stabsstelle' },
     description: 'keine neuen Risiken identifiziert; Suchumfang: alle Prozesse des Anwendungsbereichs', frameworkItemId,
-    coveredChanges: [], riskReviews: [], ...extra,
+    frameworkDigest: frameworkItemId === null ? null : riskFrameworkDigest(emptyRiskFramework()), coveredChanges: [], riskReviews: [], ...extra,
   };
 }
 
@@ -49,6 +49,8 @@ it('speichert Prüfbeleg und Änderungsanlass unter CAS, lehnt Dubletten und unb
     expect(await store.addRiskRecord(scopeId, changed.savedAt, { change: { ...anlass, changeId: anlass.changeId.toUpperCase() } })).toMatchObject(rejected('WORKSPACE_SCOPE_INVALID'));
     expect(await store.addRiskRecord(scopeId, changed.savedAt, { review: review(null, { coveredChanges: [crypto.randomUUID()] }) })).toMatchObject(rejected('WORKSPACE_SCOPE_INVALID'));
     expect(await store.addRiskRecord(scopeId, changed.savedAt, { review: review(crypto.randomUUID()) })).toMatchObject(rejected('WORKSPACE_SCOPE_INVALID'));
+    // Eine Prüfsumme, die nicht zum gespeicherten Rahmenstand passt, hält keinen geprüften Stand fest.
+    expect(await store.addRiskRecord(scopeId, changed.savedAt, { review: review(frame.itemId, { frameworkDigest: '0'.repeat(40) }) })).toMatchObject(rejected('WORKSPACE_SCOPE_INVALID'));
     expect(await store.addRiskRecord(scopeId, changed.savedAt, { review: review(null, { reviewedAt: '2026-11-01T00:30:00' }) })).toMatchObject(rejected('WORKSPACE_SCOPE_INVALID'));
     expect(value(await store.listScopes())).toEqual([changed]);
     return store.addRiskRecord(scopeId, changed.savedAt, { review: covering });

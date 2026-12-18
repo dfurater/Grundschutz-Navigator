@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installFakeLocks } from '@/test/fakeLocks';
 import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import { offsetDateTimeText } from '@/features/workspace/RiskReviewSections';
+import { emptyRiskFramework } from '@/domain/riskFramework';
+import { riskFrameworkDigest } from '@/domain/riskReviews';
+import type { ScopeContextItem } from '@/domain/scopeItems';
 import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
@@ -258,5 +261,29 @@ it('beendet eine Löschbestätigung, deren Datensatz ein anderer Tab entfernt ha
   await waitFor(() => expect(changes.queryByRole('button', { name: 'Entfernen bestätigen' })).toBeNull(), WAIT);
   expect(main().getByRole('heading', { name: 'Wesentliche Änderungen', level: 2 })).toHaveFocus();
   expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeEnabled();
+  view.unmount();
+});
+
+it('kennzeichnet einen Prüfbeleg, dessen Rahmen seit der Prüfung unter derselben ID geändert wurde', async () => {
+  const created = await readStore(store => store.createScope('Netzbetrieb'));
+  const frame = { itemId: crypto.randomUUID(), category: 'leadership-input', details: { purpose: 'other', riskFramework: emptyRiskFramework() },
+    evidenceIds: [], conflictsWith: [], supersedes: [] } satisfies ScopeContextItem;
+  const framed = await readStore(store => store.saveRiskFramework(created.scopeId, created.savedAt, frame));
+  const reviewed = await readStore(store => store.addRiskRecord(created.scopeId, framed.savedAt, { review: {
+    reviewId: crypto.randomUUID(), reviewedAt: '2026-11-01T00:30:00+01:00', responsibility: { role: 'ISB', party: 'Stabsstelle' },
+    description: 'keine neuen Risiken identifiziert', frameworkItemId: frame.itemId, frameworkDigest: riskFrameworkDigest(frame.details.riskFramework),
+    coveredChanges: [], riskReviews: [],
+  } }));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(created.scopeId));
+  fireEvent.click(await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT));
+  const reviews = section('Überprüfungen');
+  expect(await reviews.findByText(/· Rahmen: Institutioneller Risikorahmen$/, {}, WAIT)).toBeVisible();
+
+  const criteria = { content: 'Risiken über 50 000 Euro trägt die Leitung', evidenceIds: [] };
+  await readStore(store => store.saveRiskFramework(created.scopeId, reviewed.savedAt, { ...frame, details: { ...frame.details, riskFramework: { ...emptyRiskFramework(), criteria } } }));
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer-tab');
+  channel.close();
+  expect(await reviews.findByText(/· Rahmen: Institutioneller Risikorahmen \(seit der Prüfung geändert\)$/, {}, WAIT)).toBeVisible();
   view.unmount();
 });

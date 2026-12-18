@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { Button } from '@/components/Button';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import {
-  RISK_CHANGE_TYPES, addressKey, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
+  RISK_CHANGE_TYPES, addressKey, frameworkDigestOf, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
   type RiskChange, type RiskChangeType, type RiskLogAddress, type RiskLogRow, type RiskReview,
 } from '@/domain/riskReviews';
 import { normalizeText } from '@/domain/scopeBoundary';
@@ -303,6 +303,7 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
       reviewId: crypto.randomUUID(), reviewedAt: reviewedAt ?? '',
       responsibility: { role: text(form, 'role'), party: text(form, 'party') }, description: text(form, 'description'),
       frameworkItemId: framework || null,
+      frameworkDigest: (framework && frameworkDigestOf(scope.items, framework)) || null,
       coveredChanges: form.getAll('change').map(String),
       riskReviews: [...picked.values()],
     };
@@ -437,10 +438,12 @@ function coverageText(covering: readonly RiskReview[]): string {
   return 'Abgedeckt durch: ' + covering.map(review => 'Prüfbeleg vom ' + offsetDateTimeText(review.reviewedAt)).join('; ');
 }
 
-function frameworkText(scope: WorkspaceScope, frameworkItemId: string | null): string {
+function frameworkText(scope: WorkspaceScope, review: RiskReview): string {
+  const { frameworkItemId } = review;
   if (frameworkItemId === null) return 'Ohne Rahmen';
   const active = foundationIndex(scope.items).active.some(item => uuidKey(item.itemId) === uuidKey(frameworkItemId));
-  return active ? 'Institutioneller Risikorahmen' : 'Institutioneller Risikorahmen (frühere Version)';
+  const notes = [...(active ? [] : ['frühere Version']), ...(frameworkDigestOf(scope.items, frameworkItemId) === review.frameworkDigest ? [] : ['seit der Prüfung geändert'])];
+  return 'Institutioneller Risikorahmen' + (notes.length === 0 ? '' : ` (${notes.join(', ')})`);
 }
 
 /**
@@ -473,7 +476,7 @@ export function RiskReviewSections({ scope, onWritten, onPending, locked }: Read
       <ul className="space-y-3">
         {byTime(reviewRows, review => review.reviewedAt).map(review => <li key={review.reviewId} className="space-y-1 border-t border-[var(--color-border-default)] pt-2 first:border-t-0 first:pt-0">
           <p className="font-medium">Gesamtprüfung vom {offsetDateTimeText(review.reviewedAt)}</p>
-          <p className={MUTED}>Zuständigkeit: {review.responsibility.role}, {review.responsibility.party} · Rahmen: {frameworkText(scope, review.frameworkItemId)}</p>
+          <p className={MUTED}>Zuständigkeit: {review.responsibility.role}, {review.responsibility.party} · Rahmen: {frameworkText(scope, review)}</p>
           <p className="wrap-anywhere whitespace-pre-line">{review.description}</p>
           <p className={MUTED}>Abgedeckte Änderungen{review.coveredChanges.length === 0 ? ': keine' : ':'}</p>
           {review.coveredChanges.length > 0 && <ul className="list-disc pl-5">

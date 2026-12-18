@@ -7,6 +7,8 @@ import { documentBody } from '@/domain/documentContent';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import { isJsonObject, readArray, readString } from '@/domain/jsonGuards';
 import { normalizeText } from '@/domain/scopeBoundary';
+import type { RiskFramework } from '@/domain/riskFramework';
+import { sha1Bytes } from '@/domain/sha1.mjs';
 import { hasRiskFramework, isNormalizedText, isUuid, uuidKey, validItemSource, type ScopeItem } from '@/domain/scopeItems';
 import type { OscalRootKey } from '@/domain/oscalVersionMatrix';
 import type { LocalId, VerbundId } from '@/domain/workspaceModel';
@@ -30,6 +32,8 @@ export interface RiskReview {
   readonly description: string;
   /** `itemId` eines Risikorahmeneintrags desselben Bereichs, auch einer ersetzten Version, oder `null`. */
   readonly frameworkItemId: string | null;
+  /** Prüfsumme des geprüften Rahmenstands (`riskFrameworkDigest`); `null` genau bei `frameworkItemId: null`. */
+  readonly frameworkDigest: string | null;
   /** Lokale `changeId` oder Adressen von Risikoprotokolleinträgen. */
   readonly coveredChanges: readonly (string | RiskLogAddress)[];
   readonly riskReviews: readonly RiskLogAddress[];
@@ -92,11 +96,33 @@ function uniqueKeys(keys: readonly string[]): boolean {
   return new Set(keys).size === keys.length;
 }
 
+const DIGEST = /^[0-9a-f]{40}$/;
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (isJsonObject(value)) return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  return JSON.stringify(value);
+}
+
+/**
+ * Prüfsumme eines Rahmeninhalts (`details.riskFramework`): SHA-1 über kanonisches JSON mit sortierten Schlüsseln, 40 Hexzeichen.
+ * Sie erkennt eine Änderung des geprüften Stands, ist aber kein Manipulationsschutz.
+ */
+export function riskFrameworkDigest(framework: RiskFramework): string {
+  return Array.from(sha1Bytes(new TextEncoder().encode(canonicalJson(framework))), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Prüfsumme des Risikorahmeneintrags `frameworkItemId` in `items`, auch einer ersetzten Version; `undefined` ohne solchen Eintrag. */
+export function frameworkDigestOf(items: readonly ScopeItem[], frameworkItemId: string): string | undefined {
+  const item = items.filter(hasRiskFramework).find(row => uuidKey(row.itemId) === uuidKey(frameworkItemId));
+  return item && riskFrameworkDigest(item.details.riskFramework);
+}
+
 function validReview(value: unknown): value is RiskReview {
-  if (!closed(value, ['reviewId', 'reviewedAt', 'responsibility', 'description', 'frameworkItemId', 'coveredChanges', 'riskReviews'])) return false;
+  if (!closed(value, ['reviewId', 'reviewedAt', 'responsibility', 'description', 'frameworkItemId', 'frameworkDigest', 'coveredChanges', 'riskReviews'])) return false;
   const { coveredChanges, riskReviews } = value;
   return isUuid(value.reviewId) && isOffsetDateTime(value.reviewedAt) && validResponsibility(value.responsibility) && text(value.description)
-    && (value.frameworkItemId === null || isUuid(value.frameworkItemId))
+    && (value.frameworkItemId === null ? value.frameworkDigest === null : isUuid(value.frameworkItemId) && typeof value.frameworkDigest === 'string' && DIGEST.test(value.frameworkDigest))
     && Array.isArray(coveredChanges) && coveredChanges.every(entry => isUuid(entry) || isRiskLogAddress(entry))
     && uniqueKeys(coveredChanges.map(entry => typeof entry === 'string' ? uuidKey(entry) : addressKey(entry as RiskLogAddress)))
     && Array.isArray(riskReviews) && riskReviews.every(isRiskLogAddress) && uniqueKeys(riskReviews.map(addressKey));

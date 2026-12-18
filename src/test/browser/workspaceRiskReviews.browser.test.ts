@@ -18,7 +18,7 @@ function change(): RiskChange {
 function review(coveredChanges: string[]): RiskReview {
   return {
     reviewId: crypto.randomUUID(), reviewedAt: '2026-11-01T00:30:00+01:00', responsibility: { role: 'ISB', party: 'Stabsstelle' },
-    description: 'keine neuen Risiken identifiziert', frameworkItemId: null, coveredChanges, riskReviews: [address],
+    description: 'keine neuen Risiken identifiziert', frameworkItemId: null, frameworkDigest: null, coveredChanges, riskReviews: [address],
   };
 }
 

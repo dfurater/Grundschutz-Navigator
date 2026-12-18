@@ -26,7 +26,7 @@ import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, normalizeText, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
 import { validScopeEvidence, type LocalEvidenceResolution, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput, type ScopeEvidenceTarget, type EvidenceCandidate } from '@/domain/scopeEvidence';
 import { RISK_FRAMEWORK_SUBJECT, filterSlotEvidence } from '@/domain/riskFramework';
-import { normalizeRiskRecord, riskLogRows, type RiskChange, type RiskLogRow, type RiskReview } from '@/domain/riskReviews';
+import { frameworkDigestOf, normalizeRiskRecord, riskLogRows, type RiskChange, type RiskLogRow, type RiskReview } from '@/domain/riskReviews';
 import { hasRiskFramework, isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
@@ -729,7 +729,8 @@ export class WorkspaceStore {
 
   /**
    * Legt einen Prüfbeleg (`review`) oder einen Änderungsanlass (`change`) unter CAS auf `savedAt` des Anwendungsbereichs an.
-   * Eine vorhandene ID in beliebiger Schreibweise, eine unbekannte lokale `changeId` und ein unbekannter Rahmenbezug melden
+   * Eine vorhandene ID in beliebiger Schreibweise, eine unbekannte lokale `changeId`, ein unbekannter Rahmenbezug und eine
+   * `frameworkDigest`, die nicht dem gespeicherten Stand des benannten Rahmens entspricht, melden
    * `WORKSPACE_SCOPE_INVALID`; Einträge und Belegindex bleiben unverändert.
    */
   addRiskRecord(scopeId: ScopeId, expectedSavedAt: string, record: { readonly review: RiskReview } | { readonly change: RiskChange }): Promise<WorkspaceResult<WorkspaceScope>> {
@@ -737,6 +738,9 @@ export class WorkspaceStore {
       const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
       const reviews = scope.riskReviews ?? [];
       const changes = scope.riskChanges ?? [];
+      // Ein neuer Prüfbeleg hält den Rahmenstand fest, der beim Schreiben gespeichert ist.
+      if ('review' in record && record.review.frameworkItemId !== null
+        && frameworkDigestOf(scope.items, record.review.frameworkItemId) !== record.review.frameworkDigest) reject('WORKSPACE_SCOPE_INVALID');
       return 'review' in record
         ? this.putRiskRecords(scope, [...reviews, normalizeRiskRecord(record.review)], changes, stamp)
         : this.putRiskRecords(scope, reviews, [...changes, normalizeRiskRecord(record.change)], stamp);

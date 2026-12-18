@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyRiskFramework } from '@/domain/riskFramework';
-import { isOffsetDateTime, normalizeRiskRecord, resolveRiskLogAddress, riskLogRows, validRiskRecords, type RiskChange, type RiskReview } from '@/domain/riskReviews';
+import { frameworkDigestOf, isOffsetDateTime, normalizeRiskRecord, riskFrameworkDigest, resolveRiskLogAddress, riskLogRows, validRiskRecords, type RiskChange, type RiskReview } from '@/domain/riskReviews';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { LocalId, VerbundId } from '@/domain/workspaceModel';
 import { AR_UUIDS, makeFullAssessmentResults } from '@/test/fixtures/assessmentResults';
@@ -16,7 +16,7 @@ const change: RiskChange = {
 const review: RiskReview = {
   reviewId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', reviewedAt: '2026-11-01T00:30:00+01:00', responsibility: { role: 'ISB', party: 'Stabsstelle' },
   description: 'keine neuen Risiken identifiziert; Suchumfang: alle Prozesse des Anwendungsbereichs', frameworkItemId: framework.itemId,
-  coveredChanges: [], riskReviews: [],
+  frameworkDigest: riskFrameworkDigest(framework.details.riskFramework), coveredChanges: [], riskReviews: [],
 };
 const address = { rootUuid: AR_UUIDS.results, resultUuid: AR_UUIDS.result, riskUuid: AR_UUIDS.risk, logEntryUuid: AR_UUIDS.logEntry };
 
@@ -28,11 +28,25 @@ describe('Prüfbelege und Änderungsanlässe', () => {
 
   it('nimmt einen Prüfbeleg ohne Einzelrisiko mit und ohne Rahmen an, aber nicht ohne Beschreibung oder Offset', () => {
     expect(validRiskRecords([review], [], [framework])).toBe(true);
-    expect(validRiskRecords([{ ...review, frameworkItemId: null }], [], [])).toBe(true);
-    expect(validRiskRecords([{ ...review, frameworkItemId: null, description: '' }], [], [])).toBe(false);
+    expect(validRiskRecords([{ ...review, frameworkItemId: null, frameworkDigest: null }], [], [])).toBe(true);
+    expect(validRiskRecords([{ ...review, frameworkItemId: null }], [], [])).toBe(false);
+    expect(validRiskRecords([{ ...review, frameworkDigest: null }], [], [framework])).toBe(false);
+    expect(validRiskRecords([{ ...review, frameworkDigest: review.frameworkDigest?.toUpperCase() ?? null }], [], [framework])).toBe(false);
+    expect(validRiskRecords([{ ...review, frameworkItemId: null, frameworkDigest: null, description: '' }], [], [])).toBe(false);
     expect(validRiskRecords([{ ...review, reviewedAt: '2026-11-01T00:30:00' }], [], [framework])).toBe(false);
     expect(validRiskRecords([review], [], [])).toBe(false);
     expect(validRiskRecords([{ ...review, extra: 1 }], [], [framework])).toBe(false);
+  });
+
+  it('bildet die Prüfsumme des Rahmenstands unabhängig von der Schlüsselreihenfolge und erkennt jede Inhaltsänderung', () => {
+    const digest = riskFrameworkDigest(framework.details.riskFramework);
+    expect(digest).toMatch(/^[0-9a-f]{40}$/);
+    const reordered = Object.fromEntries(Object.entries(framework.details.riskFramework).reverse()) as typeof framework.details.riskFramework;
+    expect(riskFrameworkDigest(reordered)).toBe(digest);
+    const edited = { ...framework.details.riskFramework, criteria: { content: 'Risiken über 50 000 Euro trägt die Leitung', evidenceIds: [] } };
+    expect(riskFrameworkDigest(edited)).not.toBe(digest);
+    expect(frameworkDigestOf([framework], framework.itemId.toUpperCase())).toBe(digest);
+    expect(frameworkDigestOf([framework], change.changeId)).toBeUndefined();
   });
 
   it('lehnt doppelte IDs in jeder Schreibweise und unbekannte lokale Anlässe ab', () => {
