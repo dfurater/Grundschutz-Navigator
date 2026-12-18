@@ -26,7 +26,7 @@ describe('Bauzeitvertrag des Schema-Bundles', () => {
     // Jeder `import(` im Modul muss einer dieser 38 Literale sein: Sind beide
     // Zählungen gleich, gibt es keinen weiteren, dynamisch gebauten Ladeweg.
     expect(literalImports).toHaveLength(38);
-    expect(source.match(/\bimport\(/g)).toHaveLength(38);
+    expect(source.match(/\bimport\s*\(/g)).toHaveLength(38);
   });
 
   it('bindet jedes Literal an den vendorPath genau seiner Matrixzelle', async () => {

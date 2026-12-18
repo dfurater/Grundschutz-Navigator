@@ -334,13 +334,16 @@ Zwingende Schritte für ein Produktartefakt:
 2. Prüfen, ob die Zielversion gepinnt ist. Falls nicht, zuerst Fall A
    abarbeiten — niemals gegen eine Nachbarversion ausweichen.
 3. Prüfen, ob die Kombination aus Root-Typ und neuer Version möglich ist.
-4. `oscalVersion` des Eintrags in `sourceRegistry.mjs` aktualisieren und den
-   Erwartungswert im Kompatibilitätstest mitziehen. Bleibt ein älterer, noch
-   gepinnter Snapshot gültig, behält er seine Registervariante:
+4. Den noch gepinnten bisherigen Snapshot absichern, bevor sich
+   `SOURCE_REGISTRY` ändert: seine SHA einer Registervariante in
+   `sourceRegistry.mjs` zuordnen, die seine bisherige Versionserwartung trägt.
    `resolveSourceRegistry(snapshotSha)` liefert für jede in
    `LEGACY_SNAPSHOT_SHAS` geführte SHA das Legacy-Register und für jede andere
    SHA das aktuelle `SOURCE_REGISTRY`.
-5. Bei einem `supported`-Artefakt zusätzlich den vollständigen Fetch-Lauf und
+5. `oscalVersion` des Eintrags in `SOURCE_REGISTRY` aktualisieren, den
+   Erwartungswert im Kompatibilitätstest mitziehen und die Versionsprüfung an
+   beiden Snapshot-SHAs ausführen.
+6. Bei einem `supported`-Artefakt zusätzlich den vollständigen Fetch-Lauf und
    die Integritätskette prüfen.
 
 Eine Konvertierung zwischen OSCAL-Versionen findet nicht statt. Der Navigator
