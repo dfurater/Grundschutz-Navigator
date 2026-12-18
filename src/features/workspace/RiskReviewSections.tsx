@@ -2,13 +2,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, 
 import { Button } from '@/components/Button';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import {
-  RISK_CHANGE_TYPES, addressKey, frameworkDigestOf, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
+  RISK_CHANGE_TYPES, addressKey, frameworkDigestOf, riskFrameworkDigest, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
   type RiskChange, type RiskChangeType, type RiskLogAddress, type RiskLogRow, type RiskReview,
 } from '@/domain/riskReviews';
+import type { RiskFramework } from '@/domain/riskFramework';
 import { normalizeText, scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { hasRiskFramework, uuidKey } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { CurrentFramework } from '@/features/workspace/CurrentFramework';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { FOUNDATION_PANEL } from '@/features/workspace/ScopeFoundationsSummary';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
@@ -296,7 +298,7 @@ function changeText(change: RiskChange): string {
   return `${CHANGE_TYPE_LABELS[change.type]} vom ${offsetDateTimeText(change.occurredAt)}`;
 }
 
-function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; log: RiskLog; section: ReturnType<typeof useRecordSection> }>) {
+function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceScope; shown?: RiskFramework; log: RiskLog; section: ReturnType<typeof useRecordSection> }>) {
   const frameworks = foundationIndex(scope.items).active.filter(hasRiskFramework);
   const { draft, remember } = section;
   // Rahmenbezug und Auswahl gehören zur Eingabe: Ein inzwischen ersetzter Rahmen oder ein nicht mehr gelesener Eintrag bleibt gewählt.
@@ -305,6 +307,10 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
   const [chosenDigest, setChosenDigest] = useState(() => draftValue(draft, 'frameworkDigest') ?? (framework && frameworkDigestOf(scope.items, framework)) ?? '');
   const choose = (itemId: string) => { setFramework(itemId); setChosenDigest(itemId && (frameworkDigestOf(scope.items, itemId) ?? '')); };
   const stale = framework !== '' && frameworkDigestOf(scope.items, framework) !== chosenDigest;
+  // Weicht der gespeicherte Rahmen von den Feldern des Editors ab, steht sein Inhalt neben der Auswahl; sonst bestätigte sie einen ungesehenen Stand.
+  const selected = scope.items.filter(hasRiskFramework).find(item => item.itemId === framework)?.details.riskFramework;
+  const unseen = selected && (!shown || riskFrameworkDigest(shown) !== riskFrameworkDigest(selected)) ? selected : undefined;
+  const storedId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   // Das verborgene Prüfsummenfeld ändert sich erst nach dem Rendern; der Entwurf übernimmt es danach.
   const shownDigest = useRef(chosenDigest);
@@ -377,6 +383,10 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
           <input type="radio" name="framework" value="" checked={framework === ''} onChange={() => choose('')} className={CHOICE_INPUT} />
           <span>Ohne Rahmen</span>
         </label>
+        {unseen && <section aria-labelledby={storedId} className="space-y-2 pt-1">
+          <h3 id={storedId} className="font-medium">Gespeicherter Stand des Risikorahmens</h3>
+          <CurrentFramework framework={unseen} evidence={scope.evidence} />
+        </section>}
       </fieldset>
       <fieldset className="space-y-1">
         <legend className={`text-xs font-medium ${MUTED}`}>Abgedeckte wesentliche Änderungen</legend>
@@ -494,10 +504,11 @@ function frameworkText(scope: WorkspaceScope, review: RiskReview): string {
 /**
  * Abschnitte „Überprüfungen“ und „Wesentliche Änderungen“ der Editoransicht „Risikorahmen“ (BSI-Standard 300-1 Anhang 3 Nr. 35):
  * Listen mit Formular zum Anlegen und Entfernen unter CAS auf den Anwendungsbereich. `onWritten` meldet jeden erfolgreichen Schreibvorgang,
- * `onPending` ein offenes Formular oder einen laufenden Schreibvorgang; `locked` sperrt das Öffnen und Entfernen, solange der Rahmen speichert.
+ * `onPending` ein offenes Formular oder einen laufenden Schreibvorgang; `locked` sperrt das Öffnen und Entfernen, solange der Rahmen speichert;
+ * `shown` ist der Rahmeninhalt in den Feldern des Editors.
  */
-export function RiskReviewSections({ scope, onWritten, onPending, locked }: Readonly<{
-  scope: WorkspaceScope; onWritten: (expected: string, written: WorkspaceScope) => void; onPending: (pending: boolean) => void; locked: boolean;
+export function RiskReviewSections({ scope, shown, onWritten, onPending, locked }: Readonly<{
+  scope: WorkspaceScope; shown?: RiskFramework; onWritten: (expected: string, written: WorkspaceScope) => void; onPending: (pending: boolean) => void; locked: boolean;
 }>) {
   const log = useRiskLog(scope.scopeId, scope.savedAt);
   const reviews = useRecordSection(scope, 'review', written, locked);
@@ -516,7 +527,7 @@ export function RiskReviewSections({ scope, onWritten, onPending, locked }: Read
   const changeById = (changeId: string) => changeRows.find(change => uuidKey(change.changeId) === uuidKey(changeId));
   return <>
     <Section id="risk-reviews" title="Überprüfungen" count={reviewRows.length} section={reviews} addLabel="Prüfbeleg erfassen"
-      form={<ReviewForm scope={scope} log={log} section={reviews} />}>
+      form={<ReviewForm scope={scope} shown={shown} log={log} section={reviews} />}>
       {reviewRows.length === 0 && <p className={MUTED}>Noch kein Prüfbeleg erfasst.</p>}
       <ul className="space-y-3">
         {byTime(reviewRows, review => review.reviewedAt).map(review => <li key={review.reviewId} className="space-y-1 border-t border-[var(--color-border-default)] pt-2 first:border-t-0 first:pt-0">

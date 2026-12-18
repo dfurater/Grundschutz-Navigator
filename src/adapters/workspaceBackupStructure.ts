@@ -122,7 +122,12 @@ export function validWorkspaceScope(row: unknown, version: StorageVersion = STOR
     && validEvidence(row.evidence, version)
     && validRiskLists(row, version)
     && row.name.length <= CLASS_2_IMPORT_LIMITS.maxBytes
-    && new TextEncoder().encode(serializeWorkspaceJson(row)).byteLength <= CLASS_2_IMPORT_LIMITS.maxBytes;
+    && new TextEncoder().encode(serializeWorkspaceJson(exportedScope(row))).byteLength <= CLASS_2_IMPORT_LIMITS.maxBytes;
+}
+
+/** Maßgeblich für die Größe ist die Exportform: Speicherstempel einer Wiederherstellung machen einen angenommenen Bereich nicht ungültig. */
+function exportedScope({ backupSavedAt, ...row }: Record<string, unknown>): Record<string, unknown> {
+  return backupSavedAt === undefined ? row : { ...row, savedAt: backupSavedAt };
 }
 
 function collectScopes(context: BundleContext, rows: readonly unknown[]): boolean {

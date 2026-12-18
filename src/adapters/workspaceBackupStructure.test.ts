@@ -311,4 +311,36 @@ describe('Kontexteinträge im Anwendungsbereich (v7)', () => {
       expect(adoptAnyBackup(partition(row))).toBeNull();
     }
   });
+
+  it('kennt Prüfbelege und Änderungsanlässe erst ab Speicherversion 12, auch als leere Listen', () => {
+    for (const lists of [{ riskReviews: [] }, { riskChanges: [] }]) {
+      for (const backup of [whole(scope(items, lists)), partition(scope(items, lists))]) {
+        expect(adoptAnyBackup(backup)).not.toBeNull();
+        expect(adoptAnyBackup(atVersion(backup, 11))).toBeNull();
+      }
+    }
+    expect(adoptAnyBackup(atVersion(whole(scope(items)), 11))).not.toBeNull();
+    expect(adoptAnyBackup(atVersion(partition(scope(items)), 11))).not.toBeNull();
+  });
+
+  it('lehnt einen Prüfbeleg und einen Änderungsanlass mit derselben ID in beiden Bündeln ab', () => {
+    const responsibility = { role: 'ISB', party: 'Stabsstelle' };
+    const lists = (changeId: string) => ({
+      riskReviews: [{ reviewId: 'abcdef00-0000-4000-8000-000000000000', reviewedAt: timestamp, responsibility, description: 'geprüft', frameworkItemId: null, frameworkDigest: null, coveredChanges: [], riskReviews: [] }],
+      riskChanges: [{ changeId, occurredAt: timestamp, type: 'planned-material-change', description: 'Umzug', source: { label: 'Auftrag' }, responsibility }],
+    });
+    for (const wrap of [whole, partition]) {
+      expect(adoptAnyBackup(wrap(scope(items, lists(ID(9)))))).not.toBeNull();
+      expect(adoptAnyBackup(wrap(scope(items, lists('ABCDEF00-0000-4000-8000-000000000000'))))).toBeNull();
+    }
+  });
+
+  it('misst die Größengrenze an der Exportform, damit ein wiederhergestellter Bereich an der Grenze gültig bleibt', () => {
+    const row = { ...scope([]), savedAt: '2026-10-16T12:00:00Z' };
+    const full = { ...row, name: 'x'.repeat(10 * 1024 * 1024 - new TextEncoder().encode(JSON.stringify(row)).byteLength + row.name.length) };
+    const validator = createWorkspaceStructureValidator(11);
+    expect(validator.methodikScopes(full)).toBe(true);
+    expect(createWorkspaceStructureValidator(11).methodikScopes({ ...full, savedAt: timestamp, backupSavedAt: full.savedAt })).toBe(true);
+    expect(createWorkspaceStructureValidator(11).methodikScopes({ ...full, name: `${full.name}x` })).toBe(false);
+  });
 });

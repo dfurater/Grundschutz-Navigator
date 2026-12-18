@@ -303,6 +303,7 @@ it('übernimmt einen Rahmen, der sich nach der Auswahl geändert hat, erst nach 
   set(reviews, 'Rolle', 'ISB');
   set(reviews, 'Zuständige Stelle', 'Stabsstelle');
   set(reviews, 'Beschreibung', 'keine neuen Risiken identifiziert');
+  expect(reviews.queryByRole('heading', { name: 'Gespeicherter Stand des Risikorahmens' })).toBeNull();
 
   const changed = { ...emptyRiskFramework(), criteria: { content: 'Risiken über 50 000 Euro trägt die Leitung', evidenceIds: [] } };
   await readStore(store => store.saveRiskFramework(created.scopeId, framed.savedAt, { ...frame, details: { ...frame.details, riskFramework: changed } }));
@@ -311,11 +312,16 @@ it('übernimmt einen Rahmen, der sich nach der Auswahl geändert hat, erst nach 
   channel.close();
   const kept = await reviews.findByRole('radio', { name: 'Institutioneller Risikorahmen (seit der Auswahl geändert)' }, WAIT);
   expect(kept).toBeChecked();
+  // Die Felder des Editors zeigen den alten Stand; der neue steht vor und nach der erneuten Auswahl neben ihr.
+  const storedContent = () => reviews.getByText(/Inhalt: Risiken über 50 000 Euro trägt die Leitung/);
+  expect(reviews.getByRole('heading', { name: 'Gespeicherter Stand des Risikorahmens' })).toBeVisible();
+  expect(storedContent()).toBeVisible();
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
   expect(reviews.getByRole('alert')).toHaveTextContent('seit der Auswahl geändert');
   expect(reviews.getByRole('alert')).toHaveFocus();
 
   fireEvent.click(reviews.getByRole('radio', { name: 'Institutioneller Risikorahmen (erfasster Stand)' }));
+  expect(storedContent()).toBeVisible();
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
   // Der erste Versuch nach der fremden Änderung scheitert am Vergleichsstand; erst das erneute Absenden schreibt.
   await waitFor(() => expect(reviews.getByRole('alert')).toHaveTextContent('zwischenzeitlich geändert'), WAIT);

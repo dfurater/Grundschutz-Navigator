@@ -424,6 +424,7 @@ src/                              # Anwendungsquellcode
 │       ├── ScopeMembershipViews.tsx      # Auswahl, Wechsel, Aufheben und Neuanlage von Verbundzuordnungen
 │       ├── ScopeOverviewPage.tsx         # Anlage und Übersicht eines Anwendungsbereichs mit Umbenennen und zugeordneten Verbünden
 │       ├── RiskFrameworkEditor.tsx      # Editoransicht „Risikorahmen“ mit sieben Slots, Slotzuständen und Belegen
+│       ├── CurrentFramework.tsx         # Gespeicherter Risikorahmen ohne Eingabefelder, für Konfliktansicht und Prüfbelegformular
 │       ├── RiskReviewSections.tsx       # Abschnitte „Überprüfungen“ und „Wesentliche Änderungen“ der Editoransicht „Risikorahmen“
 │       ├── FoundationActions.tsx        # Felder, Widerspruchsauswahl und Versionsaktionen der Grundlageneditoren
 │       ├── ScopeFoundationEditor.tsx    # Editor der Grundlagenkategorien, bei Leitungsvorgaben mit Prozessauswahl

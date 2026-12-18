@@ -140,15 +140,15 @@ function validChange(value: unknown): value is RiskChange {
 }
 
 /**
- * Beide Listen in geschlossener Form mit ihren Querregeln, IDs ohne Rücksicht auf die Schreibweise: eindeutige `reviewId` und
- * `changeId`; jede lokale `changeId` in `coveredChanges` steht in `riskChanges`; `frameworkItemId` benennt einen Risikorahmeneintrag
+ * Beide Listen in geschlossener Form mit ihren Querregeln, IDs ohne Rücksicht auf die Schreibweise: `reviewId` und `changeId`
+ * gemeinsam eindeutig; jede lokale `changeId` in `coveredChanges` steht in `riskChanges`; `frameworkItemId` benennt einen Risikorahmeneintrag
  * aus `items`. Adressen von Risikoprotokolleinträgen prüft die Form nur auf UUIDs; ihr Ziel darf fehlen.
  */
 export function validRiskRecords(reviews: unknown, changes: unknown, items: readonly ScopeItem[]): boolean {
   if (!Array.isArray(reviews) || !Array.isArray(changes) || !reviews.every(validReview) || !changes.every(validChange)) return false;
   const changeIds = new Set(changes.map(change => uuidKey(change.changeId)));
   const frameworks = new Set(items.filter(hasRiskFramework).map(item => uuidKey(item.itemId)));
-  return changeIds.size === changes.length && uniqueKeys(reviews.map(review => uuidKey(review.reviewId)))
+  return uniqueKeys([...reviews.map(review => uuidKey(review.reviewId)), ...changes.map(change => uuidKey(change.changeId))])
     && reviews.every(review => (review.frameworkItemId === null || frameworks.has(uuidKey(review.frameworkItemId)))
       && review.coveredChanges.every(entry => typeof entry !== 'string' || changeIds.has(uuidKey(entry))));
 }
