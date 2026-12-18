@@ -363,3 +363,51 @@ it('lässt den vorbelegten Offset dem eingegebenen Zeitpunkt folgen, bis die Per
   expect(reviewsAgain.getByLabelText('Offset zu UTC')).toHaveValue('Z');
   view.unmount();
 });
+
+it('beendet eine Löschbestätigung bei einem Konflikt und gibt mit einer Konfliktmeldung nur den dazu gelesenen Stand frei', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const change = (description: string) => ({
+    changeId: crypto.randomUUID(), occurredAt: '2027-03-01T08:00:00+01:00', type: 'planned-material-change' as const, description,
+    source: { label: 'Projektauftrag' }, responsibility: { role: 'Projektleitung', party: 'IT-Betrieb' },
+  });
+  const signal = () => { const channel = new BroadcastChannel('gspp-workspace-change'); channel.postMessage('anderer-tab'); channel.close(); };
+  let latest = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change: change('Erster') }));
+  const elsewhere = async (description: string) => { latest = await readStore(store => store.addRiskRecord(scope.scopeId, latest.savedAt, { change: change(description) })); };
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const changes = section('Wesentliche Änderungen');
+  fireEvent.click(await changes.findByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ }, WAIT));
+  await elsewhere('Zweiter');
+  fireEvent.click(changes.getByRole('button', { name: 'Entfernen bestätigen' }));
+  await waitFor(() => expect(changes.getByRole('alert')).toHaveTextContent('Nichts entfernt'), WAIT);
+  expect(changes.queryByRole('button', { name: 'Entfernen bestätigen' })).toBeNull();
+
+  const reviews = section('Überprüfungen');
+  signal();
+  expect(await changes.findByText('Zweiter', {}, WAIT)).toBeVisible();
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  set(reviews, 'Rolle', 'ISB');
+  set(reviews, 'Zuständige Stelle', 'Stabsstelle');
+  set(reviews, 'Beschreibung', 'keine neuen Risiken identifiziert');
+  const save = () => fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  await elsewhere('Dritter');
+  save();
+  await waitFor(() => expect(reviews.getByRole('alert')).toHaveTextContent('zwischenzeitlich geändert'), WAIT);
+  signal();
+  expect(await changes.findByText('Dritter', {}, WAIT)).toBeVisible();
+  await elsewhere('Vierter');
+  signal();
+  expect(await changes.findByText('Vierter', {}, WAIT)).toBeVisible();
+  // Die Meldung galt dem dritten Anlass, nicht dem vierten: Das erneute Absenden wird noch einmal abgewiesen.
+  const before = reviews.getByRole('alert');
+  before.blur();
+  save();
+  await waitFor(() => expect(reviews.getByRole('alert')).toHaveFocus(), WAIT);
+  expect((await readStore(store => store.listScopes()))[0].riskReviews ?? []).toEqual([]);
+  save();
+  expect(await reviews.findByText(/^Gesamtprüfung vom/, {}, WAIT)).toBeVisible();
+  view.unmount();
+});

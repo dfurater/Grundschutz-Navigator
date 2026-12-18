@@ -134,10 +134,11 @@ function formValues(form: HTMLFormElement): [string, string][] {
   return [...new FormData(form)].flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry] as [string, string]] : []);
 }
 
-type Failure = 'invalid' | 'conflict' | 'failed' | 'framework';
+type Failure = 'invalid' | 'conflict' | 'removeConflict' | 'failed' | 'framework';
 const FAILURE_TEXT: Readonly<Record<Failure, string>> = {
   invalid: 'Angaben unvollständig oder ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.',
   conflict: 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Nichts gespeichert. Prüfen Sie den aktuellen Stand und speichern Sie erneut.',
+  removeConflict: 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Nichts entfernt. Prüfen Sie den aktuellen Stand und wählen Sie den Eintrag erneut.',
   failed: 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.',
   framework: 'Der gewählte Risikorahmen wurde seit der Auswahl geändert. Nichts gespeichert. Prüfen Sie den aktuellen Stand und wählen Sie den Rahmen erneut.',
 };
@@ -177,6 +178,9 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const setFailure = (kind?: Failure) => setFailed(kind && { kind });
   const [removing, setRemoving] = useState<string>();
   const [base, setBase] = useState(draft?.base ?? scope.savedAt);
+  // Eine Konfliktmeldung gibt nur den ersten danach gelesenen Stand frei; ein weiterer Stand, etwa nach einer Wiederherstellung, meldet erneut.
+  const [accepted, setAccepted] = useState<string>();
+  if (failure === 'conflict' && accepted === undefined && scope.savedAt !== base) setAccepted(scope.savedAt);
   // Jede Anforderung ist ein neues Objekt, damit derselbe Fokusort erneut greift.
   const [focus, setFocus] = useState<{ readonly target: FocusTarget }>();
   const remember = (next: Partial<SectionDraft>) => { store({ base, values: [], ...stored(), ...next }); };
@@ -202,15 +206,23 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   // Anpassung während des Renderns: Die Bestätigung endet im selben Durchlauf, in dem der Datensatz aus dem Bestand fällt.
   if (confirmedGone) endRemove();
   async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void) {
-    // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem inzwischen gelesenen Stand.
-    const compared = failure === 'conflict' ? scope.savedAt : base;
+    // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem dazu gelesenen Stand.
+    const compared = failure === 'conflict' ? accepted ?? base : base;
     setBase(compared);
+    setAccepted(undefined);
     if (stored()) remember({ base: compared });
     const submitted = stored();
     setBusy(true);
     const result = await write(compared);
     setBusy(false);
-    if (!result.ok) { setFailure(failureOf(result.diagnostic.code)); return; }
+    if (!result.ok) {
+      const kind = failureOf(result.diagnostic.code);
+      // Eine Löschbestätigung gilt nur für den Stand, auf dem sie geöffnet wurde.
+      const ended = kind === 'conflict' && removing !== undefined;
+      if (ended) setRemoving(undefined);
+      setFailure(ended ? 'removeConflict' : kind);
+      return;
+    }
     onWritten(compared, result.value);
     setFailure();
     done(submitted);
