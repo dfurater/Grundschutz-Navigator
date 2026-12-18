@@ -122,11 +122,11 @@ function variantsOf(
  * Eine neue gepinnte Version macht damit zuerst den Laufzeitvergleich rot; wer
  * daraufhin nur das Tupel nachzieht, bekommt den Übersetzungsfehler.
  */
-const IMPORT_SELECTION_CONSTRAINED = ['1.2.1', '1.2.2'] as const;
+const IMPORT_SELECTION_CONSTRAINED = ['1.2.1', '1.2.2', '1.2.3'] as const;
 const REQUIRED_IMPORT_HREF = ['1.1.2', '1.1.3'] as const;
-const MERGE_VARIANT_CONSTRAINED = ['1.2.1', '1.2.2'] as const;
-const INSERT_CONTROLS_CONSTRAINED = ['1.2.1', '1.2.2'] as const;
-const MATCHING_REMARKS = ['1.2.1', '1.2.2'] as const;
+const MERGE_VARIANT_CONSTRAINED = ['1.2.1', '1.2.2', '1.2.3'] as const;
+const INSERT_CONTROLS_CONSTRAINED = ['1.2.1', '1.2.2', '1.2.3'] as const;
+const MATCHING_REMARKS = ['1.2.1', '1.2.2', '1.2.3'] as const;
 
 type Equals<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type AssertTrue<T extends true> = T;
@@ -223,7 +223,7 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
       'include-controls',
     ]);
 
-    for (const version of ['1.2.1', '1.2.2'] as const) {
+    for (const version of ['1.2.1', '1.2.2', '1.2.3'] as const) {
       expect(variantsOf(version, 'import'), version).toEqual([
         ['include-all'],
         ['include-controls'],
@@ -237,7 +237,7 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
       // Alle vier Properties koexistieren dort schemaseitig.
       expect(propsOf(version, 'merge'), version).toEqual(['as-is', 'combine', 'custom', 'flat']);
     }
-    for (const version of ['1.2.1', '1.2.2'] as const) {
+    for (const version of ['1.2.1', '1.2.2', '1.2.3'] as const) {
       expect(variantsOf(version, 'merge'), version).toEqual([
         ['flat'],
         ['as-is'],

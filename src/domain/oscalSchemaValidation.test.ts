@@ -24,7 +24,7 @@ const pins = listSchemaPins();
 
 /**
  * Jeder Test in `validateAgainstPinnedSchema`, der über alle Pins läuft,
- * kompiliert nach dem Cache-Reset in `beforeEach` alle 30 Schemas mit Ajv neu. Lokal dauert das ~950ms, auf den
+ * kompiliert nach dem Cache-Reset in `beforeEach` alle 38 Schemas mit Ajv neu. Lokal dauert das ~950ms, auf den
  * GitHub-Actions-Runnern 2,5–5,8s (Runs 32069019414, 32128784915, 35905064302,
  * 36044969109). Der 5000ms-Default reicht dafür nicht zuverlässig; Run
  * 36046990915 (Versuch 1) scheiterte daran mit 5072ms.
@@ -32,11 +32,11 @@ const pins = listSchemaPins();
 const FULL_PIN_COMPILE_TIMEOUT_MS = 20_000;
 
 describe('Schema-Bundle', () => {
-  it('führt exakt die 30 existierenden Matrixzellen', () => {
+  it('führt exakt die 38 existierenden Matrixzellen', () => {
     expect(listOscalSchemaCellKeys().slice().sort()).toEqual(
       pins.map((pin) => toSchemaCellKey(pin.rootKey, pin.oscalVersion)).sort(),
     );
-    expect(pins).toHaveLength(30);
+    expect(pins).toHaveLength(38);
   });
 
   it('lädt jede gepinnte Zelle als draft-07-Schema mit passender $id', async () => {
@@ -57,7 +57,7 @@ describe('validateAgainstPinnedSchema', () => {
   });
 
   it(
-    'kompiliert alle 30 gepinnten Schemas mit der produktiven Konfiguration',
+    'kompiliert alle 38 gepinnten Schemas mit der produktiven Konfiguration',
     async () => {
       // Kompilierfehler enden fail-closed als OSCAL_SCHEMA_UNAVAILABLE; dass
       // keine Zelle diesen Code liefert, ist der Kompilierbeleg.

@@ -37,7 +37,7 @@ const context: OscalDocumentContext = { trustClass: 'class-1-verified-public' };
 /** Versionen ohne `anyOf`-Schranke auf `import` und `merge`. */
 const PERMISSIVE_VERSIONS = ['1.1.2', '1.1.3'] as const;
 /** Versionen mit `anyOf`-Schranke auf `import` und `merge`. */
-const CONSTRAINED_VERSIONS = ['1.2.1', '1.2.2'] as const;
+const CONSTRAINED_VERSIONS = ['1.2.1', '1.2.2', '1.2.3'] as const;
 
 beforeEach(() => {
   resetCompiledSchemaCache();

@@ -40,6 +40,7 @@ const EXPECTED_VERSIONS = [
   '1.1.3',
   '1.2.1',
   '1.2.2',
+  '1.2.3',
 ] as const satisfies readonly PinnedOscalVersion[];
 
 describe('oscalVersionMatrix', () => {
@@ -53,13 +54,13 @@ describe('oscalVersionMatrix', () => {
     expect(Object.isFrozen(OSCAL_ROOT_KEYS)).toBe(true);
   });
 
-  it('pins exactly the four versions found in the BSI corpus', () => {
+  it('pins exactly the five versions found in the BSI corpus', () => {
     expect([...PINNED_OSCAL_VERSIONS]).toEqual([...EXPECTED_VERSIONS]);
     expect(Object.isFrozen(PINNED_OSCAL_VERSIONS)).toBe(true);
   });
 
-  it('pins 30 cells: eight roots over four versions minus the two impossible mapping cells', () => {
-    expect(listSchemaPins()).toHaveLength(8 * 4 - 2);
+  it('pins 38 cells: eight roots over five versions minus the two impossible mapping cells', () => {
+    expect(listSchemaPins()).toHaveLength(8 * 5 - 2);
   });
 
   it('records file name, release tag, $id, vendor path, hash and size for every cell', () => {
@@ -209,10 +210,26 @@ describe('oscalVersionMatrix', () => {
       expect(result).toMatchObject({
         code: VERSION_MATRIX_DIAGNOSTIC_CODES.ROOT_VERSION_UNSUPPORTED,
         oscalVersion: '1.0.4',
-        expected: '1.1.2, 1.1.3, 1.2.1, 1.2.2',
+        expected: '1.1.2, 1.1.3, 1.2.1, 1.2.2, 1.2.3',
       });
       expect(result.ok).toBe(false);
       expect('pin' in result).toBe(false);
+    });
+
+    it('binds catalog 1.2.3 from BSI #129 exactly to its own pin (GSPP-762)', () => {
+      expect(resolveSchemaBinding({ rootType: 'catalog', oscalVersion: '1.2.3' })).toEqual({
+        ok: true,
+        pin: getSchemaPin('catalog', '1.2.3'),
+      });
+      expect(getSchemaPin('catalog', '1.2.3')!.sha256).toBe(
+        'ab95836e9e8dfeb6fde80007f6cc76fa3192f595d427c751a3f3923c3f474fc2',
+      );
+      // Die Nachbarversion liefert weiterhin genau den Ausgangsfehler, den
+      // catalog 1.2.3 vor GSPP-762 lieferte.
+      expect(resolveSchemaBinding({ rootType: 'catalog', oscalVersion: '1.2.4' })).toMatchObject({
+        ok: false,
+        code: VERSION_MATRIX_DIAGNOSTIC_CODES.ROOT_VERSION_UNSUPPORTED,
+      });
     });
 
     it('rejects an unknown root type', () => {
@@ -354,13 +371,13 @@ describe('oscalVersionMatrix', () => {
     it('rejects an unpinned prefixed version instead of choosing a neighbour', () => {
       expect(resolveSchemaBinding({
         rootType: 'catalog',
-        oscalVersion: 'v1.2.3',
+        oscalVersion: 'v1.2.4',
         acceptVersionPrefix: true,
       })).toEqual({
         ok: false,
         code: VERSION_MATRIX_DIAGNOSTIC_CODES.ROOT_VERSION_UNSUPPORTED,
         rootType: 'catalog',
-        oscalVersion: '1.2.3',
+        oscalVersion: '1.2.4',
         expected: PINNED_OSCAL_VERSIONS.join(', '),
       });
     });
@@ -409,7 +426,7 @@ describe('oscalVersionMatrix', () => {
       expect(toPinnedOscalVersion('1.1.3')).toBe('1.1.3');
       expect(toPinnedOscalVersion('v1.2.2')).toBeNull();
       expect(toPinnedOscalVersion('v1.2.2', { acceptVersionPrefix: false })).toBeNull();
-      for (const value of ['v1.2.3', 'V1.2.2', 'vv1.2.2', 'v1.2', '', 122, null, undefined]) {
+      for (const value of ['v1.2.4', 'V1.2.2', 'vv1.2.2', 'v1.2', '', 122, null, undefined]) {
         expect(toPinnedOscalVersion(value, prefixed)).toBeNull();
       }
     });

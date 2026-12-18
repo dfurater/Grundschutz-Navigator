@@ -36,7 +36,7 @@ import type { RawOscalLink, RawOscalMetadata, RawOscalParam, RawOscalPart, RawOs
  * damit unter 1.1.3 gültig und ab 1.2.1 ein Schemabefund — dieselbe Lage wie
  * bei `import-component-definition.remarks` in GSPP-248.
  */
-export type OscalVersionsWithImportSelectionConstraint = '1.2.1' | '1.2.2';
+export type OscalVersionsWithImportSelectionConstraint = '1.2.1' | '1.2.2' | '1.2.3';
 
 /**
  * Versionen, in denen `import.href` Pflichtfeld ist.
@@ -54,16 +54,16 @@ export type OscalVersionsWithRequiredImportHref = '1.1.2' | '1.1.3';
  * Unter 1.1.2 und 1.1.3 sind alle vier Properties optional und dürfen
  * koexistieren.
  */
-export type OscalVersionsWithMergeVariantConstraint = '1.2.1' | '1.2.2';
+export type OscalVersionsWithMergeVariantConstraint = '1.2.1' | '1.2.2' | '1.2.3';
 
 /** Versionen, in denen `matching` ein `remarks` deklariert. */
-export type OscalVersionsWithMatchingRemarks = '1.2.1' | '1.2.2';
+export type OscalVersionsWithMatchingRemarks = '1.2.1' | '1.2.2' | '1.2.3';
 
 /**
  * Versionen, in denen `insert-controls` per `anyOf` genau eine der beiden
  * Selektionsformen verlangt.
  */
-export type OscalVersionsWithInsertControlsConstraint = '1.2.1' | '1.2.2';
+export type OscalVersionsWithInsertControlsConstraint = '1.2.1' | '1.2.2' | '1.2.3';
 
 /**
  * `include-all` ist ein bedeutungstragendes **leeres** Objekt: Es sagt „alle

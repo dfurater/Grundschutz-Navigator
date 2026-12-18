@@ -27,7 +27,9 @@ describe('Profile-Resolution-Korpusorakel', () => {
       expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs, 'zusatz-quelle': '0'.repeat(64) })).toBe('different');
     }
 
-    const [diva, wlan] = BSI_PROFILE_RESOLUTION_DIGESTS;
+    const [diva, wlan, currentDiva] = BSI_PROFILE_RESOLUTION_DIGESTS;
+    // Das Hashpaar eines Registerstands gilt nicht mit den Eingaben des anderen.
+    expect(compareBsiCorpusDigests('diva', currentDiva.actualSha256, currentDiva.expectedSha256, diva.inputSha256)).toBe('different');
     expect(compareBsiCorpusDigests('wlan-gastnetze', diva.actualSha256, diva.expectedSha256, wlan.inputSha256)).toBe('different');
     expect(compareBsiCorpusDigests('diva', wlan.actualSha256, wlan.expectedSha256, diva.inputSha256)).toBe('different');
     expect(compareBsiCorpusDigests('diva', diva.actualSha256, diva.expectedSha256, wlan.inputSha256)).toBe('different');
@@ -35,8 +37,8 @@ describe('Profile-Resolution-Korpusorakel', () => {
     expect(compareBsiCorpusDigests('gspp', diva.expectedSha256, diva.expectedSha256, {})).toBe('equal');
   });
 
-  it('führt je Katalog höchstens ein Vergleichshashpaar mit Eingabebindung', () => {
-    const keys = BSI_PROFILE_RESOLUTION_DIGESTS.map((entry) => entry.corpusKey);
+  it('führt je Katalog und Eingabemenge höchstens ein Vergleichshashpaar', () => {
+    const keys = BSI_PROFILE_RESOLUTION_DIGESTS.map((entry) => `${entry.corpusKey}:${JSON.stringify(entry.inputSha256)}`);
     expect(new Set(keys).size).toBe(keys.length);
     for (const entry of BSI_PROFILE_RESOLUTION_DIGESTS) {
       expect(Object.keys(entry.inputSha256).length).toBeGreaterThan(1);
@@ -109,6 +111,19 @@ describe('Profile-Resolution-Korpusorakel', () => {
     expect(result.cleaned).toEqual(input);
     expect(result.applied).toEqual([]);
     expect(result.missing).not.toContain('lieferkette:KONF.2.4.2:controls:end');
+  });
+
+  it('bindet Link-Differenzen an den Registerstand des Snapshots (GSPP-762)', () => {
+    const input = { catalog: { controls: [] } };
+    const legacy = reconcileBsiKnownDifferences('088a667621cf62632dfc729ed541e4ded7ef932f', 'wlan-gastnetze', input);
+    const current = reconcileBsiKnownDifferences('6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5', 'wlan-gastnetze', input);
+
+    expect(legacy.missing).toContain('wlan-gastnetze:ARCH.2.4:links:#ASST.2.1');
+    expect(legacy.missing.every((key) => !key.includes(':_'))).toBe(true);
+    expect(current.missing).not.toContain('wlan-gastnetze:ARCH.2.4:links:#ASST.2.1');
+    expect(current.missing).toContain(
+      'wlan-gastnetze:_7b2381fe-9617-4b2a-a8da-7972b81a3909:links:#_c07f7e22-1641-41e2-a29c-f1180ff9f601',
+    );
   });
 
   it('meldet eine wirkungslose registrierte Positionsabweichung als fehlend', () => {

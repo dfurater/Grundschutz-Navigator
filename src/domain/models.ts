@@ -575,7 +575,13 @@ export interface TopicVocabularyCoverage {
   orphanCsvEntryCount: number;
   missingCatalogUuidCount: number;
   duplicateCsvUuidCount: number;
+  toleratedUnmatchedCatalogTopicCount: number;
   unmatchedCatalogTopics: Array<{
+    id?: string;
+    practiceId?: string;
+    uuid?: string;
+  }>;
+  toleratedUnmatchedCatalogTopics: Array<{
     id?: string;
     practiceId?: string;
     uuid?: string;

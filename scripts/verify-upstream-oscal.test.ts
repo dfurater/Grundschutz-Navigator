@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { buildUpstreamManifest } from './upstream-artifacts.mjs';
-import { listOscalArtifacts } from '../src/domain/sourceRegistry.mjs';
+import { listOscalArtifacts, resolveSourceRegistry } from '../src/domain/sourceRegistry.mjs';
 import { UNKNOWN_COMPANION_ROOT_TYPE } from './companion-artifacts.mjs';
 import {
   GO_OSCAL_EXECUTION_TIMEOUT_MS,
@@ -185,7 +185,9 @@ describe('manifestgestützter OSCAL-Korpus', () => {
   const manifest = JSON.parse(
     readFileSync(resolve(process.cwd(), 'upstream-manifest.json'), 'utf8'),
   );
-  const productPaths = new Set(listOscalArtifacts().map((entry) => entry.upstreamPath));
+  // Das Register des getrackten Snapshots (GSPP-762), nicht das statische.
+  const registry = listOscalArtifacts(resolveSourceRegistry(manifest.snapshotCommitSha));
+  const productPaths = new Set(registry.map((entry) => entry.upstreamPath));
 
   it('prüft jedes OSCAL-Artefakt des Manifests und überspringt nur die Vokabulare', () => {
     const selection = selectManifestOscalArtifacts(manifest);
@@ -203,12 +205,47 @@ describe('manifestgestützter OSCAL-Korpus', () => {
     const { versionCoverage, oscalArtifacts } = selectManifestOscalArtifacts(manifest);
     const products = oscalArtifacts.filter((artifact) => productPaths.has(artifact.upstreamPath));
 
-    expect(products).toHaveLength(listOscalArtifacts().length);
+    expect(products).toHaveLength(registry.length);
     for (const product of products) {
-      const entry = listOscalArtifacts().find((candidate) => candidate.upstreamPath === product.upstreamPath);
+      const entry = registry.find((candidate) => candidate.upstreamPath === product.upstreamPath);
       expect(product).toMatchObject({ oscalVersion: entry?.oscalVersion, lifecycle: entry?.lifecycle });
     }
     expect(Object.values(versionCoverage).reduce((sum, count) => sum + count, 0)).toBe(products.length);
+  });
+});
+
+describe('Register des Manifest-Snapshots (GSPP-762)', () => {
+  const document = Buffer.from('{}');
+  function manifestFor(snapshotCommitSha: string, registry: ReturnType<typeof listOscalArtifacts>) {
+    return buildUpstreamManifest({
+      repository: 'https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek',
+      snapshotCommitSha,
+      files: registry.map((entry) => ({
+        artifactKey: entry.artifactKey,
+        rootType: entry.expectedRootType,
+        lifecycle: entry.lifecycle,
+        path: entry.upstreamPath,
+        contentSha256: sha256(document),
+        gitBlobSha: gitBlobSha(document),
+      })),
+    });
+  }
+  const legacySha = '088a667621cf62632dfc729ed541e4ded7ef932f';
+  const legacy = listOscalArtifacts(resolveSourceRegistry(legacySha));
+  const current = listOscalArtifacts();
+
+  it('liest die Version jedes Produktartefakts aus dem Register seines Snapshots', () => {
+    const versions = (registry: typeof current, sha: string) => selectManifestOscalArtifacts(manifestFor(sha, registry))
+      .oscalArtifacts.map((artifact) => artifact.oscalVersion);
+    expect(new Set(versions(legacy, legacySha))).toEqual(new Set(['1.1.3']));
+    expect(new Set(versions(current, 'b'.repeat(40)))).toEqual(new Set(['1.1.3', '1.2.3']));
+  });
+
+  it('lehnt die Pfade des einen Stands unter der SHA des anderen ab', () => {
+    expect(() => selectManifestOscalArtifacts(manifestFor(legacySha, current)))
+      .toThrow('Manifest und OSCAL-Quellregister stimmen nicht überein');
+    expect(() => selectManifestOscalArtifacts(manifestFor('b'.repeat(40), legacy)))
+      .toThrow('Manifest und OSCAL-Quellregister stimmen nicht überein');
   });
 });
 

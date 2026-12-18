@@ -369,7 +369,7 @@ describe('normalizeGitTree', () => {
   it.each([
     ['symlink', { mode: '120000', type: 'blob' }],
     ['submodule', { mode: '160000', type: 'commit' }],
-    ['executable file', { mode: '100755', type: 'blob' }],
+    ['subtree with a non-tree mode', { mode: '100644', type: 'tree' }],
   ])('rejects a %s in a monitored root', (_label, kind) => {
     expect(() =>
       normalizeGitTree(
@@ -384,6 +384,15 @@ describe('normalizeGitTree', () => {
       ),
     ).toThrow('not a regular file');
   });
+});
+
+it('accepts an executable regular file in a monitored root (GSPP-762)', () => {
+  const sha = '1'.repeat(40);
+  expect(
+    normalizeGitTree(tree([{ path: 'Mappings/catalog.json', mode: '100755', type: 'blob', sha, size: 3 }]), {
+      monitoredRoots: ['Mappings'],
+    }),
+  ).toEqual([{ path: 'Mappings/catalog.json', gitBlobSha: sha, sizeBytes: 3 }]);
 });
 
 describe('upstream manifest v2', () => {

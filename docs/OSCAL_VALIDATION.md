@@ -37,7 +37,7 @@ den Schema-Pin aus; **angewandt** wird er in Stufe 3.
 [`oscalSchemaValidation.ts`](../src/domain/oscalSchemaValidation.ts) prüft das
 Dokument im Modul-Worker gegen das gepinnte NIST-Schema der von Stufe 2
 gewählten Zelle. Aktiviert sind atomar: `ajv` exakt 8.20.0 als direkte
-Abhängigkeit mit Lockfile-Eintrag, die 30 Schemadateien unter `schemas/oscal/`,
+Abhängigkeit mit Lockfile-Eintrag, die 38 Schemadateien unter `schemas/oscal/`,
 das CI-Gate `npm run verify-oscal-schemas` und die Tests. Einzelheiten unter
 [Umgesetzte Stufe 3](#umgesetzte-stufe-3-ajv-konfiguration-schemazugriff-und-codes).
 
@@ -113,7 +113,7 @@ nur referenziert wird.
 | 2a. Objektgraph-Invariante | **Für Klasse 2 umgesetzt:** gemeinsame objektorientierte Prüfkette in [`oscalObjectGraph.ts`](../src/domain/oscalObjectGraph.ts) und [`oscalObjectPipeline.ts`](../src/domain/oscalObjectPipeline.ts); setzt keine Bytes voraus | Zwei bewusst getrennte terminierende Durchläufe: Der erste prüft vor jeder Wertreflexion die Herkunft aller Container sowie serialisierte Byte- und Knotenuntergrenze. Erst danach prüft der zweite Strukturform, Tiefe, exakte Knotenzahl und eingebettete Base64-Summe mit einer Identitätsmenge über seinen ganzen Lauf (Zyklen und geteilte Containeridentität fail-closed). Positivdefinition: null, Boolean, String, Number außer NaN (±Infinity zulässig), Arrays exakt `Array.prototype` mit dichten Indizes plus `length`, Objekte exakt `Object.prototype`; keine Symbol-Schlüssel; nur voll schreibbare, aufzählbare, konfigurierbare Data-Properties. Kein Serialisieren, kein Klonen; keine Proxy-Erkennungsbehauptung — der Ausschluss entsteht durch den Herkunftsnachweis (unmittelbares `JSON.parse`-Ergebnis oder Builder-Handle). Diagnosen tragen stabile Codes auf der eigenen Stufe `object-structure` und nennen weder Werte noch Property-Namen. Details unter [Die gemeinsame objektorientierte Prüfkette](#die-gemeinsame-objektorientierte-prüfkette). |
 | 2. Root-Erkennung | **Umgesetzt:** `dispatchOscalDocument()` in [`oscalRootDispatch.ts`](../src/domain/oscalRootDispatch.ts), projekteigen und ohne externes Werkzeug | Das Top-Level-Objekt muss genau einen der acht bekannten Root-Keys besitzen. Null, Arrays, mehrere Root-Keys und unbekannte Keys werden abgelehnt. Die optionale Schema-Direktive `$schema` ist die einzige zusätzlich zulässige Top-Level-Property; sie ist kein zweiter Root und **niemals** Versionsautorität. Eine Katalog-Interpretation als Fallback ist verboten. |
 | 3. JSON-Schema | **Für Klasse 2 umgesetzt:** `ajv` 8.20.0 im Modul-Worker, gegen die eingecheckten NIST-Schemas unter `schemas/oscal/`. **CI umgesetzt:** [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) nutzt `go-oscal` 0.7.2 als unabhängiges Schema- und Upgrade-Orakel | Auswahl über die [Versionsbindung der Matrix](OSCAL_VERSION_MATRIX.md#führendes-v-in-metadataoscal-version). Die Schemabytes kommen aus dem eigenen Bundle; der Chunk der ausgewählten Zelle wird zur Laufzeit von derselben Origin nachgeladen, nie von einer fremden. Ihre Integrität trägt der Bauzeitschritt `npm run verify-oscal-schemas`. Ist die Zelle nicht im Bundle oder lässt sich ihr Validator nicht bauen, endet der Import fail-closed mit `OSCAL_SCHEMA_UNAVAILABLE` — Stufe 3 wird weder übersprungen noch als bestanden ausgewiesen. Der CI-Korpuslauf bezieht Dokumente nur aus dem gepinnten BSI-Snapshot und führt weder Schema- noch Dokumentreferenz-Anfragen aus. Für Produktartefakte mit Lifecycle `blocked-by-upstream` erwartet die CI ein negatives Schemaurteil. Produktartefakte mit anderem Lifecycle müssen die Schemaprüfung bestehen. Bei Begleitartefakten meldet die CI ein abweichendes go-oscal-Urteil als `companion-validator-disagreement` und eine nicht vorbereitbare Eingabe als `companion-not-checked`. Bei beiden Befunden läuft die Prüfung weiter. Fehlende oder nicht auswertbare Werkzeugergebnisse bleiben ein eigener fail-closed Werkzeugfehler. |
-| 4. zusätzliche OSCAL-Constraints | **Kein zugelassener Validator** für OSCAL 1.2.2; im Browser und in CI als `not-checked` ausgewiesen | Diese Stufe darf weder übersprungen noch als bestanden dargestellt werden. Die zulässige Konformitätsaussage wird deshalb begrenzt. Das konkrete Mapping-Orakel ist als bekannte Lücke registriert. |
+| 4. zusätzliche OSCAL-Constraints | **Kein zugelassener Validator** für OSCAL 1.2.3; im Browser und in CI als `not-checked` ausgewiesen | Diese Stufe darf weder übersprungen noch als bestanden dargestellt werden. Die zulässige Konformitätsaussage wird deshalb begrenzt. Das konkrete Mapping-Orakel ist als bekannte Lücke registriert. |
 | 5. Referenzen und Projektregeln | **Umgesetzt:** [`referenceResolution.ts`](../src/domain/referenceResolution.ts) ist der gemeinsame, fail-closed Klassifikator; der Referenzgraph darüber steht in [`referenceGraph.ts`](../src/domain/referenceGraph.ts) mit der CI-Politik in [`referenceGraphPolicy.ts`](../src/domain/referenceGraphPolicy.ts) ([GSPP-251](https://linear.app/grundschutz-plus-plus/issue/GSPP-251)) | Prüft UUID-/ID-Eindeutigkeit, interne und dokumentübergreifende Referenzen, URI- und Medientypregeln sowie ausdrücklich benannte GRC-Regeln. Die Schicht klassifiziert externe `https:`-Ziele, relative Ziele und abgelehnte Protokolle ohne sie abzurufen; der Graph konsumiert sie und führt keine zweite Klassifikation ein. Unbekannte Regeln gelten nicht als bestanden. Details unter [Stufe 5 — Referenzgraph](#stufe-5--referenzgraph). |
 
 Der Token-Scanner führt für jedes geöffnete JSON-Objekt eine eigene
@@ -507,7 +507,7 @@ Stufe 4 bleibt `not-checked`.
 
 | Option | Wert | Begründung |
 | --- | --- | --- |
-| Einstieg | Standardexport (draft-07) | Alle 30 gepinnten Schemas deklarieren `http://json-schema.org/draft-07/schema#` und sind selbstenthalten — kein externer `$ref`. Deshalb **nicht** `ajv/dist/2019` oder `ajv/dist/2020`, kein `loadSchema`, kein `addSchema` fremder Dokumente. |
+| Einstieg | Standardexport (draft-07) | Alle 38 gepinnten Schemas deklarieren `http://json-schema.org/draft-07/schema#` und sind selbstenthalten — kein externer `$ref`. Deshalb **nicht** `ajv/dist/2019` oder `ajv/dist/2020`, kein `loadSchema`, kein `addSchema` fremder Dokumente. |
 | `validateFormats` | `false` | In draft-07 ist `format` eine Annotation, keine Assertion. In den Schemas erscheinen `date-time`, `email`, `uri` und `uri-reference`. Eine Formatprüfung bräuchte `ajv-formats` als zweite Lieferkettenabhängigkeit, ohne eine Vertrauensaussage zu begründen. |
 | `allErrors` | `false` | Die erste Verletzung genügt und verkleinert die Leckfläche. |
 | `unicodeRegExp` | Vorgabe `true`, nicht gesetzt | OSCALs `TokenDatatype` lautet `^(\p{L}\|_)(\p{L}\|\p{N}\|[.\-_])*$`. Ohne `u`-Flag liest eine JavaScript-Regex `\p` als `p` und **jedes** OSCAL-Dokument fällt durch. Der Wert wird bewusst nicht gesetzt, damit er nicht versehentlich abgeschaltet werden kann; ein Positivfixture mit der gewöhnlichen `id` `ac-1` ist das billige Negativorakel dafür. |
@@ -526,7 +526,7 @@ ab. Die Tabelle ist ausgeschrieben und wird nicht aus `vendorPath`
 zusammengesetzt: Ein aus Daten gebauter Importpfad wäre zur Bauzeit nicht
 analysierbar, ein aus Dokumentinhalt gebauter eine Pfadinjektion. Geladen wird
 nur die ausgewählte Zelle; `worker.format: 'es'` in `vite.config.ts` hält den
-Modul-Worker code-splitting-fähig, sonst lägen alle 30 Schemas in einer
+Modul-Worker code-splitting-fähig, sonst lägen alle 38 Schemas in einer
 einzigen Worker-Datei. Der kompilierte Validator wird je Zelle im Worker
 zwischengespeichert.
 
@@ -538,7 +538,7 @@ Was das für den Laufzeitbezug heißt, gehört auseinandergehalten:
   zur Laufzeit von außen geholt.
 * **Vorhanden und beabsichtigt:** genau ein Modulabruf **derselben Origin** für
   den Chunk der ausgewählten Zelle. Der `import()` ist lazy, sonst lägen die
-  Bytes aller 30 Zellen im Worker.
+  Bytes aller 38 Zellen im Worker.
 
 Das ist auch die Grenze, die das Egress-Orakel aus
 [GSPP-339](https://linear.app/grundschutz-plus-plus/issue/GSPP-339) zieht:
@@ -607,7 +607,7 @@ erweitert keine Produktfreigabe.
 
 | Artefakt | Root / Version | Schema-Datei und SHA-256 |
 | --- | --- | --- |
-| Alle 30 existierenden Zellen | acht Roots × vier Versionen minus zwei Mapping-Zellen | in `src/domain/oscalVersionMatrix.mjs` gepinnt, siehe [OSCAL_VERSION_MATRIX.md](OSCAL_VERSION_MATRIX.md) |
+| Alle 38 existierenden Zellen | acht Roots × fünf Versionen minus zwei Mapping-Zellen | in `src/domain/oscalVersionMatrix.mjs` gepinnt, siehe [OSCAL_VERSION_MATRIX.md](OSCAL_VERSION_MATRIX.md) |
 
 ## Lieferkettenregeln
 
@@ -628,7 +628,7 @@ Vertrags.
 
 | Artefakt | Verbindliche Herkunft und Pinning | Verifikation |
 | --- | --- | --- |
-| NIST-JSON-Schemas, eingecheckt | Offizielle Releases `v1.1.2`, `v1.1.3`, `v1.2.1` und `v1.2.2`; root-spezifische JSON-Schemadatei, abgelegt unter `schemas/oscal/v<VERSION>/<ASSET>`. CC0 1.0 / Public Domain | Eine maschinenlesbare Allowlist bindet Release, Root, Version, Dateiname und SHA-256. Download ist nur im expliziten Wartungslauf `npm run sync-oscal-schemas` erlaubt. Das netzfreie CI-Gate `npm run verify-oscal-schemas` prüft jede eingecheckte Datei gegen SHA-256, `$id` und draft-07 und lehnt jede Datei ohne Pin ab. Fehlender oder abweichender Hash blockiert den Build. |
+| NIST-JSON-Schemas, eingecheckt | Offizielle Releases `v1.1.2`, `v1.1.3`, `v1.2.1`, `v1.2.2` und `v1.2.3`; root-spezifische JSON-Schemadatei, abgelegt unter `schemas/oscal/v<VERSION>/<ASSET>`. CC0 1.0 / Public Domain | Eine maschinenlesbare Allowlist bindet Release, Root, Version, Dateiname und SHA-256. Download ist nur im expliziten Wartungslauf `npm run sync-oscal-schemas` erlaubt. Das netzfreie CI-Gate `npm run verify-oscal-schemas` prüft jede eingecheckte Datei gegen SHA-256, `$id` und draft-07 und lehnt jede Datei ohne Pin ab. Fehlender oder abweichender Hash blockiert den Build. |
 | Ajv, aktiviert | npm-Paket `ajv` exakt 8.20.0, MIT | Der `package-lock.json` bindet Tarball und SRI-Integrität. Transitiv: `fast-deep-equal`, `fast-uri`, `json-schema-traverse`, `require-from-string`. Konfiguration und Begründung stehen unter [Umgesetzte Stufe 3](#umgesetzte-stufe-3-ajv-konfiguration-schemazugriff-und-codes). |
 | go-oscal, CI aktiviert | Offizielles GitHub-Release `v0.7.2`, Apache-2.0; Namen und SHA-256 aller unterstützten Plattformartefakte sind statisch in [`verify-upstream-oscal.mjs`](../scripts/verify-upstream-oscal.mjs) gepinnt | Vor der Ausführung müssen Tag, direkter Release-URL und GitHub-API-Digest zum statischen Pin passen. Das geladene Binary und die SBOM müssen zusätzlich ihren statischen SHA-256 und den zugehörigen Eintrag aus `checksums.txt` erfüllen. Ausschließlich geworfene Transportfehler und HTTP-5xx erhalten pro HTTP-Aufruf höchstens zwei Wiederholungen; alle Pin- und sonstigen Prüffehler bleiben sofort fail-closed. CI nutzt Linux amd64, schreibt die verifizierte SBOM nur nach `$RUNNER_TEMP` und archiviert sie via SHA-gepinntem `actions/upload-artifact`. Die ausführbare Datei wird weder eingecheckt noch außerhalb des temporären Laufs abgelegt. |
 | Eigene Regeln | App-Quellcode und Tests | Pinning durch Commit-SHA; jede Regel nennt betroffene Root×Version-Paare und stabile Diagnostic-Codes. |
@@ -643,7 +643,7 @@ Aussagegrenzen und Tests.
 
 NIST unterscheidet offiziell JSON-Wohlgeformtheit und Modellvalidität. Das
 OSCAL-Metaschema enthält darüber hinaus Constraints, die nicht vollständig in
-das generierte JSON-Schema gelangen. Für OSCAL 1.2.2 wurde kein allgemein
+das generierte JSON-Schema gelangen. Für OSCAL 1.2.3 wurde kein allgemein
 geeigneter, reproduzierbar gepinnter Constraint-Validator gefunden:
 
 | Kandidat | Belegter Befund | Entscheidung |
@@ -674,10 +674,11 @@ Ein versionsunabhängiger Teil dieser Lücke betrifft die Provenienzträger eine
 durch Profile Resolution erzeugten Katalogs. Alle vier Träger —
 `resolution-tool` und `source-profile-uuid` als `metadata`-`prop`,
 `source-profile` und `source-profile-uuid` als `metadata`-`link` — kommen in
-keinem der vier gepinnten `oscal_catalog_schema.json` und auch nicht in
+keinem der fünf gepinnten `oscal_catalog_schema.json` und auch nicht in
 `oscal_catalog_schema.xsd` 1.2.2 vor. Dasselbe gilt für die übrigen
 target-gebundenen `prop`-Werte `keywords` und `marking`. Geprüft am 2026-08-04
-über alle vier Releases: null Treffer je Begriff und Datei.
+über die Releases 1.1.2 bis 1.2.2 und am 2026-12-18 für 1.2.3: null Treffer je
+Begriff und Datei.
 
 Die Träger existieren ausschließlich als Metaschema-Constraint. Über den
 Schemapfad aus
@@ -867,7 +868,7 @@ Primärquellen sind die
 die [Mapping-Metaschema-Quelle](https://github.com/usnistgov/OSCAL/blob/v1.2.2/src/metaschema/oscal_mapping-common_metaschema.xml#L99-L150)
 und die [Wertelisten für Status und Methode](https://github.com/usnistgov/OSCAL/blob/v1.2.2/src/metaschema/oscal_mapping-common_metaschema.xml#L590-L642).
 
-### Catalog 1.1.2 bis 1.2.2
+### Catalog 1.1.2 bis 1.2.3
 
 Das Catalog-Modell ist das einzige, das der Navigator produktiv verarbeitet.
 Beide `metadata`-Wertebereiche entstehen aus je **drei**
@@ -923,9 +924,9 @@ globale `marking`-Constraint nicht, dessen Target `.[has-oscal-namespace(...)]`
 lautet. `prop/name` besitzt keine Flag-Werteliste und bleibt deshalb ohne jedes
 Enum.
 
-Beide Zeilen gelten unverändert für alle vier gepinnten Versionen: Alle sechs
+Beide Zeilen gelten unverändert für alle fünf gepinnten Versionen: Alle sechs
 beteiligten Constraints sind in den Catalog- und Metadata-Metaschemata von
-1.1.2, 1.1.3, 1.2.1 und 1.2.2 wortgleich; ab 1.2.1 tragen sie zusätzlich stabile
+1.1.2, 1.1.3, 1.2.1, 1.2.2 und 1.2.3 wortgleich; ab 1.2.1 tragen sie zusätzlich stabile
 `@id`s. Primärquellen sind die
 [Katalogreferenz 1.2.2](https://pages.nist.gov/OSCAL-Reference/models/v1.2.2/catalog/json-reference/),
 die [Constraints der `catalog`-Assembly](https://github.com/usnistgov/OSCAL/blob/v1.2.2/src/metaschema/oscal_catalog_metaschema.xml#L53-L60),
@@ -1074,6 +1075,22 @@ mit Root-Key `catalog`, das vollständig über den kontrollierten Builder
 erschaffen wird; Rohobjekte fremder Herkunft gelangen nie in den
 Ergebnisgraphen.
 
+**Versionsregel des Importgraphen:** `buildProfileResolutionPlan` in
+`src/domain/profileResolutionImportGraph.ts` lässt jedes Dokument mit der
+Version des steuernden Profils zu oder mit einer gepinnten, für den Root-Typ
+möglichen Version derselben Major-Version; jede andere Version ergibt
+`PROFILE_RESOLUTION_VERSION_MISMATCH`. Jedes aufgelöste Profil trägt als
+`metadata.oscal-version` die neueste Version aus eigener Deklaration und seinen
+aufgelösten Importen und wird gegen das Katalogschema dieser Version geprüft.
+Das folgt `req-meta-oscal-version` und `req-meta-oscalversion-error` der
+[Profile-Resolution-Spezifikation @ v1.2.3](https://github.com/usnistgov/OSCAL/blob/v1.2.3/src/specifications/profile-resolution/profile-resolution-specml.xml).
+Der NIST-Referenzresolver
+[`oscal-profile-resolve-metadata.xsl` @ v1.2.3](https://github.com/usnistgov/OSCAL/blob/v1.2.3/src/utils/resolver-pipeline/oscal-profile-resolve-metadata.xsl)
+(`opr:oscal-version`) bricht dagegen ab, sobald ein Import eine neuere Version
+trägt als das Profil, und gibt die Profilversion aus. Für ein 1.1.3-Profil mit
+1.2.3-Quellkatalogen liefert der Navigator 1.2.3, wie der veröffentlichte
+BSI-Katalog.
+
 **Phasen (Import → Merge → Modify):**
 1. **Import:** Selektion je Kante gegen das Quelldokument (Selektoren:
    `include-all`, `include-controls` mit `with-ids`/`matching`/`with-child-controls`,
@@ -1149,28 +1166,36 @@ werden.
   das NIST-Orakel (pm-9/pm-24 in LOW fehlen im resolved, Verweise
   bleiben), das BSI-Werkzeug entfernt sie (#SENS.8.6 u. a.). Kein
   Regelwerk erfüllt beide; der Resolver folgt NIST/ADR-2, die BSI-
-  Differenzen stehen im Korpus-Harniss in einer festen, reviewbaren Registry:
-  46 konkrete Linkentfernungen für Lieferkettensicherheit (15), DIVA (27) und
-  WLAN-Einzelplatz und Gastnetze (4). Diese Linkregeln gelten für beide
-  geprüften BSI-Snapshots. Die Positionsregel für `KONF.2.4.2` gilt
-  ausschließlich am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
-- Für DIVA und WLAN-Einzelplatz und Gastnetze akzeptiert der Korpusvergleich je
+  Differenzen stehen im Korpus-Harniss in einer festen, reviewbaren Registry
+  (`src/test/fixtures/bsiProfileResolutionDifferences.ts`). Jede Linkregel
+  trägt den Registerstand aus `resolveSourceRegistry`: am Snapshot
+  `088a667621cf62632dfc729ed541e4ded7ef932f` gelten 46 Linkentfernungen für
+  Lieferkettensicherheit (15), DIVA (27) und WLAN-Gastnetze (4), an jedem
+  anderen Snapshot 57 für Lieferkettensicherheit (17), DIVA (36) und
+  WLAN-Gastnetze (4). Alle Ziele dieser Links fehlen im aufgelösten Katalog.
+  Die Positionsregel für `KONF.2.4.2` gilt ausschließlich am Snapshot
+  `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35`.
+- Für DIVA und WLAN-Gastnetze akzeptiert der Korpusvergleich je Eingabemenge
   ein fest registriertes SHA-256-Paar aus Resolver-Ergebnis und veröffentlichtem
   BSI-Katalog. Ein Paar ist an den Katalog, an beide Vergleichshashes und an
   die SHA-256-Werte aller Eingabedokumente gebunden (steuerndes Profil,
   aufgelöste Quellkataloge, veröffentlichter Katalog), nicht an den
   BSI-Snapshot. Ein neuer Snapshot ohne Änderung dieser Bytes besteht deshalb
   ohne neue Registrierung; jede Byteänderung an einem Eingabedokument oder am
-  Resolver-Ergebnis lässt den Vergleich fehlschlagen. Beide Paare wurden
-  erstmals am Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` beobachtet. Der
+  Resolver-Ergebnis lässt den Vergleich fehlschlagen. Je Katalog gibt es ein
+  Paar für die Eingaben am Snapshot `088a667621cf62632dfc729ed541e4ded7ef932f`
+  und eines für die Eingaben am Snapshot
+  `6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5`. Der
   Test entfernt auf beiden Seiten volatile Felder und wendet die registrierte
   Rekonziliation ausschließlich auf das Resolver-Ergebnis an. Er
   kanonisiert und hasht die beiden Vergleichsformen getrennt. Der
   veröffentlichte DIVA-Katalog enthält zusätzliche oder geänderte Labels und
-  das vom Profil nicht ausgewählte Control `BES.5.10.3.1`. Bei WLAN-Einzelplatz
-  und Gastnetze bildet der Resolver 37 Positionslabels aus UUID-basierten
-  Gruppen-IDs. Der veröffentlichte BSI-Katalog verwendet das Gruppenlabel
-  `WLAN.n` als Basis für diese Control-Labels.
+  ein vom Profil nicht ausgewähltes Kind-Control (`BES.5.10.3.1` bzw.
+  `_ebc08e41-e728-4447-93fa-233fbad7f2fa`; das Profil wählt den Elternteil mit
+  `with-child-controls: no`). Bei WLAN-Gastnetze bildet der Resolver
+  Positionslabels aus UUID-basierten Gruppen-IDs. Der veröffentlichte
+  BSI-Katalog verwendet das Gruppenlabel `WLAN.n` als Basis für diese
+  Control-Labels.
   Ein abweichender Hash oder der Wegfall der registrierten Differenz lässt den
   Korpuslauf fehlschlagen.
 - NIST-Whitespace-Artefakte (XML-Rest) werden ausschließlich in `prose`,
@@ -1212,10 +1237,10 @@ Der Wartungssync `scripts/sync-oscal-content-oracle.mjs` begrenzt jeden Download
 
 | Fall | Erwarteter und beobachteter Befund |
 | --- | --- |
-| reales `catalog-gspp`, OSCAL 1.1.3 | Root-/Versionswahl und Schema-Prüfung bestehen. Eine abgeleitete Variante ohne Pflichtfeld `metadata.title` scheitert an der Schema-Stufe. |
+| reales `catalog-gspp`, OSCAL 1.1.3 am Snapshot `088a667621cf62632dfc729ed541e4ded7ef932f`, OSCAL 1.2.3 an jedem anderen Snapshot | Root-/Versionswahl und Schema-Prüfung bestehen. Eine abgeleitete Variante ohne Pflichtfeld `metadata.title` scheitert an der Schema-Stufe. |
 | reales ISO→Grundschutz++-Mapping, OSCAL 1.2.2 | Das unveränderte Artefakt bleibt schema-invalid und ist als `blocked-by-upstream` ein erwarteter Sperrbefund. |
 | ITGS→Grundschutz++-Mapping am Snapshot `dc44ea4fb5815ef84b941a8b5bcc4eaf363daf35` | Das Artefakt deklariert OSCAL 1.2.1. go-oscal 0.7.2 meldet `schema=passed`. Der Manifest-Lifecycle ist `preview`. |
-| ITGS→Grundschutz++-Mapping am Snapshot `685defc38c3ecbe5534bee922244c4b105c7d218` | Das Artefakt deklariert OSCAL 1.2.3. go-oscal 0.7.2 meldet `schema=passed`. Der Manifest-Lifecycle ist `blocked-by-upstream`, weil die App-Versionsmatrix für dieses Format kein gepinntes Schema enthält. Die Korpusprüfung weist dies als `companion-validator-disagreement` aus. |
+| ITGS→Grundschutz++-Mapping am Snapshot `088a667621cf62632dfc729ed541e4ded7ef932f` | Das Artefakt deklariert OSCAL 1.2.3. go-oscal 0.7.2 meldet `schema=passed`. Der Manifest-Lifecycle ist `blocked-by-upstream`, weil `resolveCompanionOscalVersions` an diesem Snapshot nur 1.1.2 bis 1.2.2 bindet. Die Korpusprüfung weist dies als `companion-validator-disagreement` aus. An jedem anderen Snapshot bindet ein schemagültiges 1.2.3-Begleitartefakt als `preview`. |
 | aus dem realen Mapping abgeleitet, `relationship: "maps-to"` | JSON-Schema besteht; die nicht verfügbare allgemeine Constraint-Stufe bleibt als Lücke sichtbar. |
 | aus dem realen Mapping abgeleitet, `status: "veröffentlicht"` | JSON-Schema scheitert. |
 | aus dem realen `catalog-gspp` abgeleitet, `metadata.props` um `{ "name": "erfundener-name" }` **ohne** `ns` ergänzt | JSON-Schema besteht, weil `prop/name` kein Enum trägt. Der Name verletzt den geschlossenen OSCAL-Wertebereich; die nicht verfügbare Constraint-Stufe bleibt als Lücke sichtbar. |
@@ -1225,7 +1250,7 @@ Der Wartungssync `scripts/sync-oscal-content-oracle.mjs` begrenzt jeden Download
 | nicht vorhandenes Root×Version-Paar | Auswahl scheitert ohne Fallback. |
 | Dokument über dem konfigurierten Byte-Limit | Ablehnung erfolgt vor Decoder und Parser. |
 | Klasse-2-Validierung im Browser-Worker | Während Import und Stufe-3-Validierung geht kein Request an eine **fremde** Origin aus — insbesondere keiner an `github.com` (Release-Asset) oder `csrc.nist.gov` (die `$id` des Schemas). Belegt über das Egress-Orakel aus [GSPP-339](https://linear.app/grundschutz-plus-plus/issue/GSPP-339); Chunks derselben Origin sind kein Verstoß und auch der Weg, auf dem die gewählte Schemazelle geladen wird. |
-| schemavalides Minimaldokument je Root-Modell, alle 30 Zellen | Stufe 3 besteht. Mindestens ein Fixture trägt die gewöhnliche `id` `ac-1` und belegt damit, dass die Engine `TokenDatatype` mit `u`-Flag auswertet. |
+| schemavalides Minimaldokument je Root-Modell, alle 38 Zellen | Stufe 3 besteht. Mindestens ein Fixture trägt die gewöhnliche `id` `ac-1` und belegt damit, dass die Engine `TokenDatatype` mit `u`-Flag auswertet. |
 | dasselbe Dokument ohne `metadata.title` | Stufe 3 scheitert mit `OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING` auf `/<root>/metadata`. |
 | Katalog mit einer charakteristischen Zeichenkette zugleich als Wert und als unbekanntem Property-Namen | Stufe 3 scheitert mit `OSCAL_SCHEMA_ADDITIONAL_PROPERTY`; die Zeichenkette erscheint weder in der Diagnose noch in der Konsole, und der Pfad trägt den Platzhalter statt des Namens. |
 | Zelle nicht im Bundle | `OSCAL_SCHEMA_UNAVAILABLE`; kein Ergebnis weist Stufe 3 als bestanden aus. |
@@ -1237,6 +1262,7 @@ Der Wartungssync `scripts/sync-oscal-content-oracle.mjs` begrenzt jeden Download
 
 - [NIST: OSCAL-Validierungsbegriffe](https://pages.nist.gov/OSCAL/learn/concepts/validation/)
 - [NIST: OSCAL-Layer und Modelle](https://pages.nist.gov/OSCAL/learn/concepts/layer/)
+- [NIST: OSCAL 1.2.3 Release](https://github.com/usnistgov/OSCAL/releases/tag/v1.2.3)
 - [NIST: OSCAL 1.2.2 Release](https://github.com/usnistgov/OSCAL/releases/tag/v1.2.2)
 - [NIST: OSCAL 1.2.2 Model Reference](https://pages.nist.gov/OSCAL-Reference/models/v1.2.2/)
 - [NIST: Metaschema-Spezifikation, Constraints](https://pages.nist.gov/metaschema/specification/syntax/constraints/)

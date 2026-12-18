@@ -48,7 +48,7 @@ function validateFixture(artifactKey: string) {
 
 describe('import-component-definition.remarks — derselbe Inhalt, zwei Ergebnisse', () => {
   it('akzeptiert das Feld unter 1.2.1 und 1.2.2', async () => {
-    for (const version of ['1.2.1', '1.2.2'] as const) {
+    for (const version of ['1.2.1', '1.2.2', '1.2.3'] as const) {
       const document = parseComponentDefinitionDocument(
         makeComponentDefinitionWithImportRemarks(version),
         context,

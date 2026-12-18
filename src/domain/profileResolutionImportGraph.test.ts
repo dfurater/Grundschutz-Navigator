@@ -99,12 +99,42 @@ describe('Deterministischer Importgraph der Profile Resolution', () => {
     });
   });
 
-  it('lehnt einen gemischten Versionsgraph vor jeder Semantik ab', () => {
+  it('bindet jedem Profil die neueste Version seines Teilgraphen (GSPP-762, NIST req-meta-oscal-version)', () => {
+    const plan = buildProfileResolutionPlan({
+      topProfileArtifactKey: 'profile-a',
+      documents: new Map<string, unknown>([
+        ['profile-a', profileWithImports('1.1.3', [{ href: '#b' }, { href: '../d.json' }])],
+        ['profile-b', profileWithImports('1.1.3', [{ href: '../c.json' }])],
+        ['catalog-c', catalog('1.2.3')],
+        ['catalog-d', catalog('1.1.2')],
+      ]),
+      edgesByArtifactKey: new Map([
+        ['profile-a', [{ href: '#b', artifactKey: 'profile-b' }, { href: '../d.json', artifactKey: 'catalog-d' }]],
+        ['profile-b', [{ href: '../c.json', artifactKey: 'catalog-c' }]],
+      ]),
+    });
+
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.oscalVersion).toBe('1.2.3');
+    expect(Object.fromEntries(plan.oscalVersionsByArtifactKey)).toEqual({
+      'profile-a': '1.2.3',
+      'profile-b': '1.2.3',
+      'catalog-c': '1.2.3',
+      'catalog-d': '1.1.2',
+    });
+  });
+
+  it.each([
+    ['eine andere Major-Version', '2.0.0'],
+    ['eine nicht gepinnte Minor-Version', '1.2.9'],
+    ['eine Version mit Präfix', 'v1.2.3'],
+  ])('lehnt %s im Graphen vor jeder Semantik ab', (_label, version) => {
     const plan = buildProfileResolutionPlan({
       topProfileArtifactKey: 'profile-a',
       documents: new Map<string, unknown>([
         ['profile-a', profileWithImports('1.1.3', [{ href: '../c.json' }])],
-        ['catalog-c', catalog('1.2.1')],
+        ['catalog-c', catalog(version)],
       ]),
       edgesByArtifactKey: new Map([
         ['profile-a', [{ href: '../c.json', artifactKey: 'catalog-c' }]],
