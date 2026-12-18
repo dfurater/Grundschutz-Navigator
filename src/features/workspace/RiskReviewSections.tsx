@@ -118,11 +118,12 @@ function formValues(form: HTMLFormElement): [string, string][] {
   return [...new FormData(form)].flatMap(([key, entry]) => typeof entry === 'string' ? [[key, entry] as [string, string]] : []);
 }
 
-type Failure = 'invalid' | 'conflict' | 'failed';
+type Failure = 'invalid' | 'conflict' | 'failed' | 'framework';
 const FAILURE_TEXT: Readonly<Record<Failure, string>> = {
   invalid: 'Angaben unvollständig oder ungültig. Nichts gespeichert. Die Eingabe bleibt erhalten.',
   conflict: 'Der Anwendungsbereich wurde zwischenzeitlich geändert. Nichts gespeichert. Prüfen Sie den aktuellen Stand und speichern Sie erneut.',
   failed: 'Lokal speichern fehlgeschlagen. Die Eingabe bleibt erhalten.',
+  framework: 'Der gewählte Risikorahmen wurde seit der Auswahl geändert. Nichts gespeichert. Prüfen Sie den aktuellen Stand und wählen Sie den Rahmen erneut.',
 };
 function failureOf(code: string): Failure {
   if (code === 'WORKSPACE_SAVE_CONFLICT') return 'conflict';
@@ -272,9 +273,22 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
   const { draft, remember } = section;
   // Rahmenbezug und Auswahl gehören zur Eingabe: Ein inzwischen ersetzter Rahmen oder ein nicht mehr gelesener Eintrag bleibt gewählt.
   const [framework, setFramework] = useState(() => draftValue(draft, 'framework') ?? frameworks[0]?.itemId ?? '');
+  // Geprüft ist der Rahmenstand bei der Auswahl; ein danach geänderter Rahmen muss erneut gewählt werden.
+  const [chosenDigest, setChosenDigest] = useState(() => draftValue(draft, 'frameworkDigest') ?? (framework && frameworkDigestOf(scope.items, framework)) ?? '');
+  const choose = (itemId: string) => { setFramework(itemId); setChosenDigest(itemId && (frameworkDigestOf(scope.items, itemId) ?? '')); };
+  const stale = framework !== '' && frameworkDigestOf(scope.items, framework) !== chosenDigest;
+  const formRef = useRef<HTMLFormElement>(null);
+  // Das verborgene Prüfsummenfeld ändert sich erst nach dem Rendern; der Entwurf übernimmt es danach.
+  const shownDigest = useRef(chosenDigest);
+  useEffect(() => {
+    if (shownDigest.current === chosenDigest || !formRef.current) return;
+    shownDigest.current = chosenDigest;
+    remember({ values: formValues(formRef.current) });
+  }, [chosenDigest]); // eslint-disable-line react-hooks/exhaustive-deps -- remember schreibt nur den Entwurfsspeicher
   const [picked, setPicked] = useState<ReadonlyMap<string, RiskLogAddress>>(() => draft?.picked ?? new Map());
   useEffect(() => { remember({ picked }); }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps -- remember schreibt nur den Entwurfsspeicher
   const keptFramework = framework !== '' && !frameworks.some(item => item.itemId === framework);
+  const keptNotes = [...(keptFramework ? ['frühere Version'] : []), ...(stale ? ['seit der Auswahl geändert'] : [])].join(', ');
   const changes = scope.riskChanges ?? [];
   // Ein ausgewählter, inzwischen entfernter Änderungsanlass bleibt sichtbar gewählt, bis die Person ihn abwählt.
   const [covered, setCovered] = useState<ReadonlySet<string>>(() => new Set(draft?.values.flatMap(([key, value]) => key === 'change' ? [value] : [])));
@@ -299,18 +313,19 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
     if (section.busy) return;
     const form = new FormData(event.currentTarget);
     const reviewedAt = readDateTime(form);
+    if (stale) { section.setFailure('framework'); return; }
     const review: RiskReview = {
       reviewId: crypto.randomUUID(), reviewedAt: reviewedAt ?? '',
       responsibility: { role: text(form, 'role'), party: text(form, 'party') }, description: text(form, 'description'),
       frameworkItemId: framework || null,
-      frameworkDigest: (framework && frameworkDigestOf(scope.items, framework)) || null,
+      frameworkDigest: chosenDigest || null,
       coveredChanges: form.getAll('change').map(String),
       riskReviews: [...picked.values()],
     };
     if (!validRiskRecords([...(scope.riskReviews ?? []), review], changes, scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ review });
   }
-  return <form noValidate onSubmit={submit} onChange={event => remember({ values: formValues(event.currentTarget) })} className="space-y-3" aria-label="Prüfbeleg erfassen">
+  return <form ref={formRef} noValidate onSubmit={submit} onChange={event => remember({ values: formValues(event.currentTarget) })} className="space-y-3" aria-label="Prüfbeleg erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
       <TimeFields label="Zeitpunkt der Prüfung" draft={draft} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -322,15 +337,16 @@ function ReviewForm({ scope, log, section }: Readonly<{ scope: WorkspaceScope; l
       <fieldset className="space-y-1">
         <legend className={`text-xs font-medium ${MUTED}`}>Bezug auf den Risikorahmen</legend>
         {frameworks.map(item => <label key={item.itemId} className={CHOICE}>
-          <input type="radio" name="framework" value={item.itemId} checked={framework === item.itemId} onChange={() => setFramework(item.itemId)} className={CHOICE_INPUT} />
+          <input type="radio" name="framework" value={item.itemId} checked={framework === item.itemId && !stale} onChange={() => choose(item.itemId)} className={CHOICE_INPUT} />
           <span>Institutioneller Risikorahmen (erfasster Stand)</span>
         </label>)}
-        {keptFramework && <label className={CHOICE}>
+        {keptNotes && <label className={CHOICE}>
           <input type="radio" name="framework" value={framework} checked readOnly className={CHOICE_INPUT} />
-          <span>Institutioneller Risikorahmen (frühere Version)</span>
+          <span>Institutioneller Risikorahmen ({keptNotes})</span>
         </label>}
+        <input type="hidden" name="frameworkDigest" value={chosenDigest} />
         <label className={CHOICE}>
-          <input type="radio" name="framework" value="" checked={framework === ''} onChange={() => setFramework('')} className={CHOICE_INPUT} />
+          <input type="radio" name="framework" value="" checked={framework === ''} onChange={() => choose('')} className={CHOICE_INPUT} />
           <span>Ohne Rahmen</span>
         </label>
       </fieldset>
@@ -442,7 +458,8 @@ function frameworkText(scope: WorkspaceScope, review: RiskReview): string {
   const { frameworkItemId } = review;
   if (frameworkItemId === null) return 'Ohne Rahmen';
   const active = foundationIndex(scope.items).active.some(item => uuidKey(item.itemId) === uuidKey(frameworkItemId));
-  const notes = [...(active ? [] : ['frühere Version']), ...(frameworkDigestOf(scope.items, frameworkItemId) === review.frameworkDigest ? [] : ['seit der Prüfung geändert'])];
+  const current = frameworkDigestOf(scope.items, frameworkItemId);
+  const notes = [...(active ? [] : ['frühere Version']), ...(current === undefined || current === review.frameworkDigest ? [] : ['seit der Prüfung geändert'])];
   return 'Institutioneller Risikorahmen' + (notes.length === 0 ? '' : ` (${notes.join(', ')})`);
 }
 

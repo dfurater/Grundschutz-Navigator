@@ -100,7 +100,11 @@ const DIGEST = /^[0-9a-f]{40}$/;
 
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (isJsonObject(value)) return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  if (isJsonObject(value)) {
+    // Ordnung nach UTF-16-Codeeinheiten, unabhängig von Gebietsschema und Laufzeit.
+    const keys = Object.keys(value).sort((a, b) => Number(a > b) - Number(a < b));
+    return '{' + keys.map(key => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}';
+  }
   return JSON.stringify(value);
 }
 
