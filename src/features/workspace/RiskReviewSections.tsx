@@ -1,11 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import {
   RISK_CHANGE_TYPES, addressKey, frameworkDigestOf, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
   type RiskChange, type RiskChangeType, type RiskLogAddress, type RiskLogRow, type RiskReview,
 } from '@/domain/riskReviews';
-import { normalizeText } from '@/domain/scopeBoundary';
+import { normalizeText, scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { hasRiskFramework, uuidKey } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
@@ -33,9 +33,9 @@ export function offsetDateTimeText(value: string): string {
   return `${day}.${month}.${year}, ${time} (${zone})`;
 }
 
-/** Offset der Gerätezeit als Vorbelegung; die ISB kann ihn überschreiben. */
-function deviceOffset(): string {
-  const minutes = -new Date().getTimezoneOffset();
+/** Offset der Gerätezeit zum Zeitpunkt `at` als Vorbelegung; die ISB kann ihn überschreiben. */
+function deviceOffset(at = new Date()): string {
+  const minutes = -at.getTimezoneOffset();
   const abs = Math.abs(minutes);
   const sign = minutes < 0 ? '-' : '+';
   return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
@@ -103,7 +103,16 @@ function RequiredMark() {
 }
 
 function TimeFields({ label, draft }: Readonly<{ label: string; draft?: SectionDraft }>) {
-  return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+  // Der vorbelegte Offset folgt dem eingegebenen Zeitpunkt (Sommer- oder Winterzeit), bis die Person ihn selbst ändert.
+  const followsAt = useRef(draftValue(draft, 'offset') === undefined);
+  const follow = (event: ChangeEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLInputElement;
+    const offset = target.form?.elements.namedItem('offset');
+    if (!(offset instanceof HTMLInputElement)) return;
+    if (target === offset) followsAt.current = false;
+    else if (target.name === 'at' && followsAt.current && !Number.isNaN(new Date(target.value).getTime())) offset.value = deviceOffset(new Date(target.value));
+  };
+  return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]" onChange={follow}>
     <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} required />
     <Field name="offset" label="Offset zu UTC" value={draftValue(draft, 'offset') ?? deviceOffset()} hint="Z oder ±hh:mm, zum Beispiel +01:00." required />
   </div>;
@@ -519,7 +528,7 @@ export function RiskReviewSections({ scope, onWritten, onPending, locked }: Read
             <p className="font-medium">{changeText(change)}</p>
             <p className="wrap-anywhere whitespace-pre-line">{change.description}</p>
             <p className={MUTED}>
-              Quelle: {[change.source.label, change.source.version, change.source.issuedAt].filter(Boolean).join(', ')} ·
+              Quelle: {scopeBoundarySourceText(change.source)} ·
               Zuständigkeit: {change.responsibility.role}, {change.responsibility.party}
             </p>
             <p className={MUTED}>{coverageText(covering)}</p>

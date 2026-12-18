@@ -59,6 +59,7 @@ it('speichert Prüfbeleg und Änderungsanlass unter CAS, lehnt Dubletten und unb
   const removed = await readStore(async store => {
     expect(await store.removeRiskRecord(scopeId, both.savedAt, 'change', anlass.changeId)).toMatchObject(rejected('WORKSPACE_SCOPE_INVALID'));
     expect(await store.removeRiskRecord(scopeId, both.savedAt, 'review', crypto.randomUUID())).toMatchObject(rejected('WORKSPACE_SCOPE_INVALID'));
+    expect(await store.removeRiskRecord(scopeId, changed.savedAt, 'review', covering.reviewId)).toMatchObject(rejected('WORKSPACE_SAVE_CONFLICT'));
     const withoutReview = value(await store.removeRiskRecord(scopeId, both.savedAt, 'review', covering.reviewId.toUpperCase()));
     return store.removeRiskRecord(scopeId, withoutReview.savedAt, 'change', anlass.changeId);
   });

@@ -325,3 +325,23 @@ it('übernimmt einen Rahmen, der sich nach der Auswahl geändert hat, erst nach 
   expect(stored.riskReviews?.[0].frameworkDigest).toBe(riskFrameworkDigest(changed));
   view.unmount();
 });
+
+it('lässt den vorbelegten Offset dem eingegebenen Zeitpunkt folgen, bis die Person ihn ändert', async () => {
+  // Gerätezeit mit Sommerzeit von April bis Oktober.
+  vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) { return this.getMonth() >= 3 && this.getMonth() <= 9 ? -120 : -60; });
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const reviews = section('Überprüfungen');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('+01:00');
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-07-01T00:30');
+  expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('+02:00');
+  set(reviews, 'Offset zu UTC', 'Z');
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('Z');
+  view.unmount();
+});
