@@ -33,8 +33,8 @@ export const PROFILE_RESOLUTION_DIAGNOSTIC_CODES = Object.freeze({
   /** Ein Dokument des Graphen deklariert keine `oscal-version`. */
   VERSION_MISSING: 'PROFILE_RESOLUTION_VERSION_MISSING',
   /**
-   * Ein Dokument weicht von der Version des steuernden Profils ab und trägt
-   * keine gepinnte Version derselben Major-Version.
+   * Ein Dokument trägt keine gepinnte Version oder eine andere Major-Version
+   * als das steuernde Profil.
    */
   VERSION_MISMATCH: 'PROFILE_RESOLUTION_VERSION_MISMATCH',
 } as const);
@@ -159,8 +159,8 @@ function newestVersion(
 
 /**
  * Prüft Root-Typ und Versionsbindung eines Dokuments des Graphen. Zulässig
- * ist die Version des steuernden Profils oder eine gepinnte, für den
- * Root-Typ mögliche Version derselben Major-Version
+ * ist eine gepinnte, für den Root-Typ mögliche Version derselben
+ * Major-Version wie beim steuernden Profil
  * (NIST `req-meta-oscalversion-error`).
  */
 function admitDocument(
@@ -173,17 +173,13 @@ function admitDocument(
   }
   const version = declaredOscalVersion(document);
   if (version === null) return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
-  if (version !== topVersion) {
-    const pinned = toPinnedOscalVersion(version);
-    const topPinned = toPinnedOscalVersion(topVersion);
-    if (
-      pinned === null ||
-      topPinned === null ||
-      isImpossibleCombination(root[0], pinned) ||
-      versionParts(pinned)[0] !== versionParts(topPinned)[0]
-    ) {
-      return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
-    }
+  const pinned = toPinnedOscalVersion(version);
+  if (
+    pinned === null ||
+    isImpossibleCombination(root[0], pinned) ||
+    versionParts(pinned)[0] !== versionParts(topVersion)[0]
+  ) {
+    return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
   }
   return { ok: true, rootType: root[0], version };
 }
@@ -212,6 +208,9 @@ export function buildProfileResolutionPlan(
   const topVersion = declaredOscalVersion(topDocument);
   if (topVersion === null) {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
+  }
+  if (toPinnedOscalVersion(topVersion) === null) {
+    return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
   }
 
   const order: string[] = [];

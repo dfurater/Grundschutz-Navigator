@@ -147,6 +147,24 @@ describe('Deterministischer Importgraph der Profile Resolution', () => {
     });
   });
 
+  it('lehnt eine nicht gepinnte Version auch ab, wenn Profil und Ziel sie gemeinsam tragen', () => {
+    const plan = buildProfileResolutionPlan({
+      topProfileArtifactKey: 'profile-a',
+      documents: new Map<string, unknown>([
+        ['profile-a', profileWithImports('1.1.3-rc1', [{ href: '../c.json' }])],
+        ['catalog-c', catalog('1.1.3-rc1')],
+      ]),
+      edgesByArtifactKey: new Map([
+        ['profile-a', [{ href: '../c.json', artifactKey: 'catalog-c' }]],
+      ]),
+    });
+
+    expect(plan).toMatchObject({
+      ok: false,
+      diagnostic: { code: PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH },
+    });
+  });
+
   it('meldet eine fehlende Zielversion als eigene Diagnose statt als Versionskonflikt', () => {
     const plan = buildProfileResolutionPlan({
       topProfileArtifactKey: 'profile-a',

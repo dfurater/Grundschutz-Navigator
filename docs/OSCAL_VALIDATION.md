@@ -1076,9 +1076,9 @@ erschaffen wird; Rohobjekte fremder Herkunft gelangen nie in den
 Ergebnisgraphen.
 
 **Versionsregel des Importgraphen:** `buildProfileResolutionPlan` in
-`src/domain/profileResolutionImportGraph.ts` lässt jedes Dokument mit der
-Version des steuernden Profils zu oder mit einer gepinnten, für den Root-Typ
-möglichen Version derselben Major-Version; jede andere Version ergibt
+`src/domain/profileResolutionImportGraph.ts` lässt jedes Dokument mit einer
+gepinnten, für den Root-Typ möglichen Version derselben Major-Version wie beim
+steuernden Profil zu; jede andere Version, auch am steuernden Profil, ergibt
 `PROFILE_RESOLUTION_VERSION_MISMATCH`. Jedes aufgelöste Profil trägt als
 `metadata.oscal-version` die neueste Version aus eigener Deklaration und seinen
 aufgelösten Importen und wird gegen das Katalogschema dieser Version geprüft.
