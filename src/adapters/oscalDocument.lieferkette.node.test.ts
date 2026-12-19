@@ -10,9 +10,8 @@
 // jeweils gepinnten Snapshot statt gegen fest verdrahtete Werte.
 //
 // Die Eigenheiten dieses Katalogs sind der eigentliche Prüfgegenstand: Er hat
-// **kein** `back-matter`, alle Fragment-Links treffen `control/@id`-Werte
-// desselben Katalogs, und sein Prop-Set ist deutlich schmaler als das des
-// Grundschutz++-Katalogs (kein `label`, keine Schutzziele, keine `threats`).
+// **kein** `back-matter`, und alle Fragment-Links treffen `control/@id`-Werte
+// desselben Katalogs.
 //
 // Ohne `npm run fetch-catalog` fehlt die Datei; die Suite wird dann
 // übersprungen statt fehlzuschlagen.
@@ -26,9 +25,9 @@ import {
   referenceDocumentFromCatalog,
   resolveCatalogControlReferences,
 } from '@/domain/referenceResolution';
-import type { Catalog } from '@/domain/models';
+import type { Catalog, UpstreamManifest } from '@/domain/models';
 import { isJsonObject, readArray, type JsonObject } from '@/domain/jsonGuards';
-import type { CatalogKey } from '@/domain/sourceRegistry';
+import { resolveSourceRegistry, type CatalogKey } from '@/domain/sourceRegistry';
 
 const LIEFERKETTE_KEY = 'lieferkette' as const satisfies CatalogKey;
 const ENTRY_KEY = 'gspp' as const satisfies CatalogKey;
@@ -190,11 +189,15 @@ describe.skipIf(!lieferketteAvailable)('Lieferkettenkatalog am realen Snapshot',
     expect(projectedGroups).toBe(source.groups);
   });
 
-  it('deklariert OSCAL 1.1.3 und gibt metadata.version unverändert wieder', () => {
+  it('deklariert die für den Snapshot registrierte OSCAL-Version und gibt metadata.version unverändert wieder', () => {
     const { document, body } = current();
     const metadata = body.metadata as JsonObject;
 
-    expect(document.view.metadata.oscalVersion).toBe('1.1.3');
+    const manifest = JSON.parse(readFileSync('upstream-manifest.json', 'utf8')) as UpstreamManifest;
+    const entry = resolveSourceRegistry(manifest.snapshotCommitSha)
+      .find((candidate) => candidate.artifactKey === `catalog-${LIEFERKETTE_KEY}`);
+
+    expect(entry).toMatchObject({ kind: 'oscal', oscalVersion: document.view.metadata.oscalVersion });
     expect(document.view.metadata.oscalVersion).toBe(metadata['oscal-version']);
     // Freier String laut Metaschema: unverändert durchgereicht, nicht geparst
     // und nicht sortiert.
