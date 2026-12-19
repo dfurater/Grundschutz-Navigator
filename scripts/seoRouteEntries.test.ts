@@ -91,6 +91,22 @@ describe('listSeoRouteMetadata', () => {
     ]);
   });
 
+  it('titles a control with its label instead of its id', () => {
+    const raw = rawCatalog();
+    raw.controls[0].props.push({ name: 'label', value: 'GC.9.9' });
+    expect(listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY })])).toContainEqual(
+      expect.objectContaining({ path: '/katalog/gspp/kontrolle/root-control', title: 'GC.9.9: Root control | Catalog' }),
+    );
+  });
+
+  it('addresses a group with a UUID-based id through its label', () => {
+    const raw = rawCatalog('Catalog', '_02088622-a3be-4b30-977a-6a2d020760d6');
+    Object.assign(raw.groups[0], { props: [{ name: 'label', value: 'ARCH' }] });
+    const paths = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY })]).map(entry => entry.path);
+    expect(paths).toContain('/katalog/gspp/ARCH');
+    expect(paths.join()).not.toContain('02088622');
+  });
+
   it('uses a dedicated title and a single self-canonical on the Grundschutz++ catalog entry', () => {
     const directory = tempDir();
     writeSeoRouteEntries(directory, listSeoRouteMetadata([catalog(), catalog(SECOND_CATALOG_KEY, 'Anderer Katalog')]), BASE_URL);
@@ -350,6 +366,21 @@ describe('writeSeoRouteEntries', () => {
     const directory = tempDir();
     expect(() => writeSeoRouteEntries(directory, [{ path: first, title: 'One' }, { path: second, title: 'Two' }], BASE_URL)).toThrow(/collision/i);
     expect(readdirSync(directory)).toEqual(['index.html']);
+  });
+
+  it.each([
+    ['zwei UUID-IDs mit gleichem Label', '_11111111-1111-4111-8111-111111111111'],
+    ['ein Label, das einer anderen Gruppen-ID entspricht', 'ARCH'],
+  ])('bricht bei mehrdeutiger Gruppenadresse ab: %s', (_fall, otherId) => {
+    const raw = rawCatalog('Catalog', '_02088622-a3be-4b30-977a-6a2d020760d6');
+    const props = [{ name: 'label', value: 'ARCH' }];
+    Object.assign(raw, { groups: [
+      Object.assign(raw.groups[0], { props }),
+      { id: otherId, title: 'Andere Gruppe', props },
+    ] });
+    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY })]);
+    const directory = tempDir();
+    expect(() => writeSeoRouteEntries(directory, entries, BASE_URL)).toThrow(/collision/i);
   });
 
   it('rejects symlink directories before writing outside the output tree', async () => {

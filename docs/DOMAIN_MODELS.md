@@ -1221,6 +1221,7 @@ type LinkRelationStatus = 'documented' | 'custom' | 'missing';
 
 interface ControlLink {
   targetId: string;
+  targetLabel?: string;          // label-Prop des Ziel-Controls
   href: string;
   rel?: string;
   relStatus: LinkRelationStatus;
@@ -1249,7 +1250,8 @@ interface PropValue {
 
 ```typescript
 interface Control {
-  id: string;                    // e.g. "GC.1.1"
+  id: string;                    // e.g. "GC.1.1" oder "_<UUID>"; interner Schlüssel
+  label?: string;                // label-Prop, e.g. "WLAN.1.1"
   parentId?: string;             // e.g. "GC.5.1" for "GC.5.1.1"
   title: string;
   altIdentifier?: string;        // kanonischer Control-Identifier für URLs
@@ -1257,6 +1259,9 @@ interface Control {
 
   groupId?: string;              // e.g. "GC.1" (Topic); fehlt ohne Gruppen-id
   practiceId?: string;           // e.g. "GC" (Practice); fehlt ohne Gruppen-id
+  parentDisplayId?: string;      // Anzeigekennung des Eltern-Controls
+  groupDisplayId?: string;       // Anzeigekennung der Gruppe unter groupId
+  practiceDisplayId?: string;    // Anzeigekennung der Praktik unter practiceId
 
   securityLevel?: SecurityLevel;
   securityLevelProp?: PropValue;
@@ -1319,6 +1324,22 @@ interface ParamMeta {
 Die `*Prop`-Felder tragen den OSCAL-Namespace (`ns`) der Quell-Prop und
 ermöglichen so die Auflösung gegen die offiziellen BSI-Vokabulare (siehe
 [VOCABULARY.md](./VOCABULARY.md)).
+
+### Anzeigekennung
+
+`src/domain/identifierDisplay.ts` bestimmt die sichtbare Kennung. `control.id` ist der Schlüssel für Auswahl, Referenzauflösung und React-Keys; Control-Adressen verwenden den `altIdentifier`, Adressen von Praktiken und Themen deren Anzeigekennung.
+
+| Objekt | Anzeigekennung | Funktion |
+| --- | --- | --- |
+| Control | `label`, ohne Label die `id` | `controlDisplayId` |
+| Ziel einer Verknüpfung | `targetLabel`, ohne Label die `targetId` | `linkTargetDisplayId` |
+| Thema und Praktik | `id`; bei einer UUID-basierten `id` (`_<UUID>`) das `label` | `groupDisplayId` |
+
+`parseCatalog` liest `label` ohne `ns`, im OSCAL-Namensraum oder im Namensraum `https://bsi.bund.de/ns/sdt`; ein `label` aus einem anderen Namensraum ist keine Kennung.
+
+Bei Gruppen hat eine lesbare `id` Vorrang, weil ein Gruppen-Label nur innerhalb der Elterngruppe eindeutig sein kann: Das Thema `GC.1` kann das Label `1` tragen.
+
+`parseCatalog` setzt `parentDisplayId`, `groupDisplayId` und `practiceDisplayId`, `projectResolvedControlLinks` setzt `targetLabel`. `findGroupByRouteId` löst das Adresssegment einer Gruppe zuerst über die Anzeigekennung und danach über die `id` auf; zwei Gruppen mit derselben Anzeigekennung brechen den Build in `writeSeoRouteEntries` ab (`scripts/seoRouteEntries.ts`). Katalogansichten, Seitentitel, statische SEO-Titel, Sortierung und CSV-Export verwenden die Anzeigekennung.
 
 ### Optionale Gruppen-Identifikatoren
 
