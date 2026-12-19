@@ -4,6 +4,7 @@ import { useLocation } from 'react-router';
 import { CatalogChoiceList, OPEN_TOOLTIP, useCatalogSwitchLoad } from '@/app/CatalogSwitcher';
 import { buildCatalogUrl, buildGroupUrl } from '@/app/routes';
 import { IconChevronDown } from '@/components/icons';
+import { groupDisplayId } from '@/domain/identifierDisplay';
 import type { Catalog, Practice } from '@/domain/models';
 import { ENTRY_CATALOG_KEY } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
@@ -17,7 +18,7 @@ type PickerKind = 'catalog' | 'scope';
 interface CatalogScopePathProps {
   /** Überschrift des Bereichs, z. B. „Strukturmodellierung“ oder „Alle Kontrollen“. */
   readonly title: string;
-  /** ID der aktiven Praktik oder des aktiven Themas; ohne ID die Katalogstartseite. */
+  /** Anzeigekennung der aktiven Praktik oder des aktiven Themas; ohne ID die Katalogstartseite. */
   readonly scopeId?: string;
 }
 
@@ -142,7 +143,8 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
   const addressable = catalog.practices.filter((practice): practice is Practice & { id: string } => practice.id !== undefined);
   const scopeHeading = activeKey === ENTRY_CATALOG_KEY ? 'Praktiken' : 'Bereiche';
   const tipPractice = addressable.find((practice) => practice.id === tooltip.practiceId);
-  const topicPracticeId = scopeId && addressable.find((practice) => practice.topics.some((topic) => topic.id === scopeId))?.id;
+  const topicPracticeId = scopeId
+    && addressable.find((practice) => practice.topics.some((topic) => groupDisplayId(topic) === scopeId))?.id;
 
   // Verlässt der Fokus Pfad und Auswahl, schließt die Auswahl. Ein Vorfahre als Ziel bleibt offen: WebKit
   // fokussiert beim Zeigerklick auf einen Link den nächsten fokussierbaren Vorfahren statt des Links.
@@ -223,11 +225,11 @@ function ScopePathPicker({ title, scopeId, catalog }: CatalogScopePathProps & { 
                 return (
                   <li key={practice.id}>
                     <ScopeChoice
-                      href={buildGroupUrl(activeKey, practice.id)}
+                      href={buildGroupUrl(activeKey, groupDisplayId(practice))}
                       code={practice.label}
                       title={practice.title}
                       count={practice.controlCount}
-                      current={practice.id === scopeId}
+                      current={groupDisplayId(practice) === scopeId}
                       containsTopic={practice.id === topicPracticeId ? scopeId : undefined}
                       practiceId={descriptionId && practice.id}
                       descriptionId={descriptionId}
