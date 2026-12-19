@@ -596,6 +596,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── check-catalog-freshness.d.mts     # Typen der Frischeprüfung
 ├── check-catalog-freshness.mjs       # Frischeprüfung der lokalen Katalogdaten
 ├── check-deploy-idempotency.mjs      # Redundanten Fallback-Deploy desselben Commits verhindern
+├── check-duplication.mjs             # Duplikatanteil neuer Zeilen vor dem Push
 ├── check-seo-titles.d.mts            # Typen der Titelvertragsprüfung
 ├── check-seo-titles.mjs              # Titelvertrag der gebauten HTML-Auslieferung
 ├── cherry-pick-prepare.mjs           # Cherry-Pick-PR develop → main und Guard-CLI
@@ -617,6 +618,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── oscal-domain-bridge.mjs           # Node-Brücke in src/domain/ mit @/-Auflösung
 ├── oscal-schema-vendor.mjs           # Ablageort-Vertrag der gepinnten Schemas
 ├── pr-documentation-contract.mjs     # Dokumentationsvertrag im PR-Body
+├── preflight.mjs                     # Lokaler Vorlauf des Pflichtchecks validate
 ├── profileResolutionCorpusOracle.ts  # Vergleichsorakel des Bauzeitlaufs
 ├── regularFileRead.mjs               # Symlink-sicheres Lesen regulärer Dateien (async und sync)
 ├── release-prepare.mjs               # Release-PR aus einem Vorbereitungsbranch
@@ -1456,6 +1458,14 @@ Weil der Coverage-Lauf damit im Pflichtcheck `validate` liegt, greifen dort auch
 Der Grund ist eine Eigenschaft der Copy-Paste-Erkennung: CPD normalisiert Literale, und die strukturgleichen Tabelleneinträge werden dadurch zwangsläufig als Duplikat gemeldet, ohne dass Verhalten kopiert wäre. Weil `sonar.cpd.exclusions` ausschließlich dateiweit greift, liegen Datentabelle und Generator in getrennten Dateien; Generator, Drift-Guard und CLI bleiben so in der Duplikatsprüfung. Ausgenommen ist allein die Duplikatsmessung auf der Datentabelle.
 
 Die Datei wirkt aus dem PR-Head heraus. Ein PR könnte sich damit selbst eine Gate-Ausnahme erteilen, weshalb sie in `AGENTS.md` zu den Review-Policy-Pfaden zählt: Wer sie anfasst, braucht ein Agenten-Cross-Review. Dasselbe gilt für `.github/workflows/sonar.yml`, `.github/workflows/validate.yml` und `scripts/sonar-token-guard.mjs`. Ob die Analyse überhaupt läuft, entscheidet in beiden Workflows `scripts/sonar-token-guard.mjs`: Fehlt das Secret bei einem Fork-Beitrag, überspringt der Guard die Analyse mit einer sichtbaren Notice; fehlt es im eigenen Repository, schlägt der Lauf fehl.
+
+### Lokaler Vorlauf vor dem Push
+
+`npm run preflight` (`scripts/preflight.mjs`) führt die lokal ausführbaren Prüfungen des Jobs `validate` nacheinander aus: Node-Version, OSCAL-Schemas, Review-Policy, dokumentierte Versionen, Lint, Duplikate, Tests mit Coverage, Browser-Tests, Build und Auslieferungsmanifest. Der Lauf geht nach einem Fehlschlag weiter, nennt am Ende jede fehlgeschlagene Prüfung und endet dann mit Exit-Code 1. Der Umfang folgt `classifyChangedFiles` aus `scripts/ci-scope.mjs`: Bei reinen Dokumentationsänderungen entfallen Build und Auslieferungsmanifest, und Browser-Tests laufen nur beim Umfang `full`. Verglichen wird mit `origin/develop`; `npm run preflight -- --base origin/main` setzt eine andere Basis. Die Konstante `CI_ONLY` nennt die Prüfungen, die nur in der CI laufen, mit ihrem Grund. `scripts/preflight.test.ts` schlägt fehl, wenn `validate.yml` ein npm-Skript aufruft, das weder im Vorlauf noch in `CI_ONLY` steht.
+
+Ein vollständig grüner Lauf auf sauberem Arbeitsbaum schreibt den Tree-Hash von `HEAD` nach `git rev-parse --git-path preflight-tree`. Jeder neue Lauf entfernt die Datei zuerst.
+
+`npm run check:duplication` (`scripts/check-duplication.mjs`) misst mit `jscpd`, welcher Anteil der gegenüber der Merge-Basis hinzugefügten Zeilen in einem Duplikat liegt, und liest die Ausnahmen aus `sonar.cpd.exclusions`. `jscpd` zählt Tokens anders als SonarCloud und kann den Anteil höher ausweisen. Über 4 % schlägt die Prüfung fehl, zwischen 3 % und 4 % gibt sie einen Hinweis aus. Maßgeblich für den Merge ist das Quality Gate von SonarCloud mit höchstens 3 %.
 
 ## Siehe auch
 

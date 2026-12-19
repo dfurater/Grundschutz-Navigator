@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+
+/*
+ * Lokale Vorprüfung der Duplikatbedingung des SonarCloud-Quality-Gates
+ * (höchstens 3 % Duplikate im neuen Code).
+ *
+ * Hier zählt jscpd, welcher Anteil der gegenüber der Merge-Basis hinzugefügten
+ * Zeilen in einem Duplikat liegt. MIN_TOKENS und FAIL_PERCENT sind an 36 Commits
+ * mit bekanntem Sonar-Wert kalibriert (GSPP-812): Beide roten Stände (17,9 %
+ * und 4,2 %) schlagen fehl, dazu einer der 34 grünen (Sonar 2,7 %, hier 4,9 %).
+ * jscpd zählt Tokens anders als Sonar und liegt bis zu 2,5 Prozentpunkte zu
+ * hoch; zwischen SONAR_LIMIT_PERCENT und FAIL_PERCENT gibt es deshalb nur einen
+ * Hinweis.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const SONAR_LIMIT_PERCENT = 3;
+export const FAIL_PERCENT = 4;
+const MIN_TOKENS = 120;
+const MIN_LINES = 10;
+const SOURCE_FILES = /\.(tsx?|mjs|js)$/;
+
+export function readCpdExclusions(properties) {
+  const match = /^sonar\.cpd\.exclusions=(.*)$/m.exec(properties);
+  return match ? match[1].split(',').map((entry) => entry.trim()).filter(Boolean) : [];
+}
+
+/** Liest `git diff -U0` als Map von Pfad auf die Nummern der hinzugefügten Zeilen. */
+export function parseAddedLines(diff) {
+  const added = new Map();
+  let lines;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++ ')) {
+      lines = [];
+      if (line.startsWith('+++ b/')) added.set(line.slice('+++ b/'.length), lines);
+      continue;
+    }
+    const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (!hunk) continue;
+    const start = Number(hunk[1]);
+    const count = Number(hunk[2] ?? 1);
+    for (let offset = 0; offset < count; offset += 1) lines.push(start + offset);
+  }
+  return added;
+}
+
+/** Verschneidet die hinzugefügten Zeilen mit den von jscpd gemeldeten Duplikaten. */
+export function measureNewDuplication(addedLines, duplicates) {
+  const sides = duplicates.flatMap(({ firstFile, secondFile }) => [
+    { own: firstFile, other: secondFile },
+    { own: secondFile, other: firstFile },
+  ]);
+  const findings = new Set();
+  let newLines = 0;
+  let duplicatedLines = 0;
+
+  for (const [file, lines] of addedLines) {
+    const hits = new Set();
+    for (const { own, other } of sides.filter((side) => side.own.name === file)) {
+      const touched = lines.filter((line) => line >= own.start && line <= own.end);
+      for (const line of touched) hits.add(line);
+      if (touched.length > 0) {
+        findings.add(`${own.name}:${own.start}-${own.end} = ${other.name}:${other.start}-${other.end}`);
+      }
+    }
+    newLines += lines.length;
+    duplicatedLines += hits.size;
+  }
+
+  const percent = newLines === 0 ? 0 : (100 * duplicatedLines) / newLines;
+  return { newLines, duplicatedLines, percent, findings: [...findings] };
+}
+
+function runJscpd(exclusions) {
+  const output = mkdtempSync(join(tmpdir(), 'gspp-duplication-'));
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        'node_modules/jscpd/run-jscpd.js',
+        '.',
+        '--min-tokens', String(MIN_TOKENS),
+        '--min-lines', String(MIN_LINES),
+        '--max-lines', '100000',
+        '--max-size', '10mb',
+        '--mode', 'weak',
+        '--ignore-literals',
+        '--format', 'typescript,tsx,javascript',
+        '--ignore', ['public/**', ...exclusions].join(','),
+        '--reporters', 'json',
+        '--output', output,
+        '--silent',
+      ],
+      { stdio: ['ignore', 'ignore', 'inherit'] },
+    );
+    return JSON.parse(readFileSync(join(output, 'jscpd-report.json'), 'utf8')).duplicates;
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
+}
+
+function main() {
+  const base = process.env.PREFLIGHT_BASE ?? 'origin/develop';
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const mergeBase = git('merge-base', base, 'HEAD').trim();
+  const exclusions = readCpdExclusions(readFileSync('sonar-project.properties', 'utf8'));
+
+  const added = parseAddedLines(git('diff', '-U0', '--no-renames', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--'));
+  for (const file of added.keys()) {
+    if (!SOURCE_FILES.test(file) || file.startsWith('public/') || exclusions.includes(file)) added.delete(file);
+  }
+
+  const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, runJscpd(exclusions));
+  console.log(`Duplikate im neuen Code: ${percent.toFixed(1)} % (${duplicatedLines} von ${newLines} Zeilen gegenüber ${base}).`);
+  if (percent <= SONAR_LIMIT_PERCENT) return;
+
+  for (const finding of findings) console.log(`  ${finding}`);
+  if (percent > FAIL_PERCENT) {
+    console.error(`Über ${FAIL_PERCENT} %: SonarCloud lehnt den Stand voraussichtlich ab (Grenze ${SONAR_LIMIT_PERCENT} %).`);
+    process.exitCode = 1;
+  } else {
+    console.log(`Hinweis: nahe an SonarClouds Grenze von ${SONAR_LIMIT_PERCENT} %.`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
