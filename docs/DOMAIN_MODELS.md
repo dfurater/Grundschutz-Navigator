@@ -1247,7 +1247,7 @@ interface Practice {
   title: string;
   label: string;           // e.g. "GC"
   altIdentifier?: string;
-  description?: string;    // unverändertes remarks des label-Props; fehlt ohne nichtleeren Text
+  description?: string;    // Prosa des Parts overview, ersatzweise remarks des label-Props; fehlt ohne nichtleeren Text
   topics: Topic[];
   controlCount: number;
 }
