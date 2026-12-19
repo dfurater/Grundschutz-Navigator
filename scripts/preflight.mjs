@@ -65,7 +65,7 @@ function resolveBase(base) {
 }
 
 function main() {
-  const stamp = git('rev-parse', '--git-path', 'preflight-tree');
+  const stamp = git('rev-parse', '--path-format=absolute', '--git-path', 'preflight-tree');
   rmSync(stamp, { force: true });
 
   const npm = process.env.npm_execpath;
@@ -99,9 +99,9 @@ function main() {
     process.exitCode = 1;
   } else if (isClean() && git('rev-parse', 'HEAD^{tree}') === tree) {
     writeFileSync(stamp, `${tree}\n`);
-    console.log('\nPreflight grün. Der Stand ist für den Push freigegeben.');
+    console.log('\nPreflight grün: Alle lokalen Prüfungen sind bestanden. Verbindlich ist der CI-Job validate.');
   } else {
-    console.log('\nPreflight grün, aber der Arbeitsbaum ist nicht sauber (git status). Für die Push-Freigabe committen und erneut ausführen.');
+    console.log('\nPreflight grün, aber ohne Beleg für HEAD: Der Arbeitsbaum ist nicht sauber (git status). Verbindlich ist der CI-Job validate.');
   }
 }
 

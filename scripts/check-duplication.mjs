@@ -14,7 +14,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -62,6 +62,13 @@ export function parseAddedLines(diff) {
   }
   added.delete('/dev/null');
   return added;
+}
+
+/** Nummeriert die Zeilen eines Dateiinhalts; ein leerer Inhalt hat keine. */
+export function listLineNumbers(content) {
+  const lines = content.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  return lines.map((_line, index) => index + 1);
 }
 
 /** Verschneidet die hinzugefügten Zeilen mit den von jscpd gemeldeten Duplikaten. */
@@ -124,7 +131,11 @@ function main() {
   const mergeBase = runGit('merge-base', base, 'HEAD').trim();
   const exclusions = readCpdExclusions(readFileSync('sonar-project.properties', 'utf8'));
 
-  const added = parseAddedLines(runGit('-c', 'core.quotePath=false', 'diff', '-U0', '--no-renames', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--'));
+  // Die Optionen überstimmen eine persönliche Git-Konfiguration, die das Ausgabeformat ändert.
+  const added = parseAddedLines(runGit(
+    '-c', 'core.quotePath=false', 'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-renames',
+    '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--',
+  ));
   const ignored = ['public/**', ...exclusions];
   const isMeasured = (file) => SOURCE_FILES.test(file) && !ignored.some((pattern) => matchesGlob(file, pattern));
   for (const file of added.keys()) {
@@ -132,7 +143,7 @@ function main() {
   }
   // `git diff` kennt ungetrackte Dateien nicht, jscpd misst sie mit.
   for (const file of runGit('ls-files', '-z', '--others', '--exclude-standard').split('\0').filter(isMeasured)) {
-    added.set(file, readFileSync(file, 'utf8').replace(/\n$/, '').split('\n').map((_line, index) => index + 1));
+    if (lstatSync(file).isFile()) added.set(file, listLineNumbers(readFileSync(file, 'utf8')));
   }
 
   const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, runJscpd(ignored));

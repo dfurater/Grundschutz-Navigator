@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { measureNewDuplication, parseAddedLines, readCpdExclusions } from './check-duplication.mjs';
+import { listLineNumbers, measureNewDuplication, parseAddedLines, readCpdExclusions } from './check-duplication.mjs';
 
 describe('parseAddedLines', () => {
   it('collects added line numbers per file and skips deletions', () => {
@@ -40,6 +40,14 @@ describe('parseAddedLines', () => {
   it('reads paths with spaces and rejects quoted paths', () => {
     expect([...parseAddedLines('+++ b/src/a b.ts\t\n@@ -0,0 +1 @@\n+x')]).toEqual([['src/a b.ts', [1]]]);
     expect(() => parseAddedLines('+++ "b/src/a\\tb.ts"\n@@ -0,0 +1 @@\n+x')).toThrow('Sonderzeichen');
+  });
+});
+
+describe('listLineNumbers', () => {
+  it('ignores the trailing newline and counts no line for an empty file', () => {
+    expect(listLineNumbers('')).toEqual([]);
+    expect(listLineNumbers('x\n')).toEqual([1]);
+    expect(listLineNumbers('x\n\ny')).toEqual([1, 2, 3]);
   });
 });
 
