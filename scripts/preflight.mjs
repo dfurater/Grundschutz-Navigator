@@ -54,10 +54,7 @@ export function runSteps(scope, run) {
 
 const git = (...args) => runGit(...args).trim();
 
-// Ungetrackte Dateien außerhalb von src/ und scripts/ ändern kein Prüfergebnis.
-const isClean = () =>
-  git('status', '--porcelain', '--untracked-files=no') === '' &&
-  git('ls-files', '--others', '--exclude-standard', '--', 'src', 'scripts') === '';
+const isClean = () => git('status', '--porcelain', '--untracked-files=normal') === '';
 
 function resolveBase(base) {
   try {
@@ -68,18 +65,23 @@ function resolveBase(base) {
 }
 
 function main() {
+  const stamp = git('rev-parse', '--git-path', 'preflight-tree');
+  rmSync(stamp, { force: true });
+
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Aufruf: npm run preflight');
   const baseIndex = process.argv.indexOf('--base');
   const base = baseIndex === -1 ? 'origin/develop' : process.argv[baseIndex + 1];
   if (!base) throw new Error('Aufruf: npm run preflight -- --base <Ref>');
   const baseSha = resolveBase(base);
-  const stamp = git('rev-parse', '--git-path', 'preflight-tree');
-  rmSync(stamp, { force: true });
 
   const tree = git('rev-parse', 'HEAD^{tree}');
   const scope = isClean()
-    ? classifyChangedFiles(getChangedFiles({ baseSha, headSha: git('rev-parse', 'HEAD') }))
+    ? classifyChangedFiles(getChangedFiles({
+        baseSha,
+        headSha: git('rev-parse', 'HEAD'),
+        execFile: (_command, args) => runGit(...args),
+      }))
     : SCOPE_FULL;
   console.log(`Preflight gegen ${base}, Umfang ${scope}.`);
 
@@ -99,7 +101,7 @@ function main() {
     writeFileSync(stamp, `${tree}\n`);
     console.log('\nPreflight grün. Der Stand ist für den Push freigegeben.');
   } else {
-    console.log('\nPreflight grün, aber der Arbeitsbaum ist nicht sauber. Für die Push-Freigabe committen und erneut ausführen.');
+    console.log('\nPreflight grün, aber der Arbeitsbaum ist nicht sauber (git status). Für die Push-Freigabe committen und erneut ausführen.');
   }
 }
 

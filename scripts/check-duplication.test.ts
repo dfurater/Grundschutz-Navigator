@@ -36,6 +36,11 @@ describe('parseAddedLines', () => {
 
     expect([...parseAddedLines(diff)]).toEqual([['src/a.ts', [1, 2, 10]]]);
   });
+
+  it('reads paths with spaces and rejects quoted paths', () => {
+    expect([...parseAddedLines('+++ b/src/a b.ts\t\n@@ -0,0 +1 @@\n+x')]).toEqual([['src/a b.ts', [1]]]);
+    expect(() => parseAddedLines('+++ "b/src/a\\tb.ts"\n@@ -0,0 +1 @@\n+x')).toThrow('Sonderzeichen');
+  });
 });
 
 describe('measureNewDuplication', () => {

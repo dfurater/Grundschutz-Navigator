@@ -31,6 +31,12 @@ export function readCpdExclusions(properties) {
   return match ? match[1].split(',').map((entry) => entry.trim()).filter(Boolean) : [];
 }
 
+function readTargetPath(header) {
+  if (header.startsWith('+++ "')) throw new Error(`Dateiname mit Sonderzeichen wird nicht unterstützt: ${header.slice(4)}`);
+  // Hinter einen Pfad mit Leerzeichen setzt Git einen Tabulator.
+  return header.replace(/^\+\+\+ (?:b\/)?/, '').replace(/\t$/, '');
+}
+
 /** Liest `git diff -U0` als Map von Pfad auf die Nummern der hinzugefügten Zeilen. */
 export function parseAddedLines(diff) {
   const added = new Map();
@@ -44,7 +50,7 @@ export function parseAddedLines(diff) {
     }
     if (line.startsWith('+++ ')) {
       lines = [];
-      if (line.startsWith('+++ b/')) added.set(line.slice('+++ b/'.length), lines);
+      added.set(readTargetPath(line), lines);
       continue;
     }
     const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
@@ -54,6 +60,7 @@ export function parseAddedLines(diff) {
     hunkLines = Number(hunk[1] ?? 1) + count;
     for (let offset = 0; offset < count; offset += 1) lines.push(start + offset);
   }
+  added.delete('/dev/null');
   return added;
 }
 
@@ -117,10 +124,15 @@ function main() {
   const mergeBase = runGit('merge-base', base, 'HEAD').trim();
   const exclusions = readCpdExclusions(readFileSync('sonar-project.properties', 'utf8'));
 
-  const added = parseAddedLines(runGit('diff', '-U0', '--no-renames', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--'));
+  const added = parseAddedLines(runGit('-c', 'core.quotePath=false', 'diff', '-U0', '--no-renames', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--'));
   const ignored = ['public/**', ...exclusions];
+  const isMeasured = (file) => SOURCE_FILES.test(file) && !ignored.some((pattern) => matchesGlob(file, pattern));
   for (const file of added.keys()) {
-    if (!SOURCE_FILES.test(file) || ignored.some((pattern) => matchesGlob(file, pattern))) added.delete(file);
+    if (!isMeasured(file)) added.delete(file);
+  }
+  // `git diff` kennt ungetrackte Dateien nicht, jscpd misst sie mit.
+  for (const file of runGit('ls-files', '-z', '--others', '--exclude-standard').split('\0').filter(isMeasured)) {
+    added.set(file, readFileSync(file, 'utf8').replace(/\n$/, '').split('\n').map((_line, index) => index + 1));
   }
 
   const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, runJscpd(ignored));
