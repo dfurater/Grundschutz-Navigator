@@ -6,6 +6,7 @@ import {
 } from 'react';
 import type { NavigateFunction } from 'react-router';
 import type { Catalog, Control } from '@/domain/models';
+import { findGroupByRouteId, groupDisplayId } from '@/domain/identifierDisplay';
 import {
   buildCatalogUrl,
   buildControlUrlForControl,
@@ -25,6 +26,7 @@ export interface UseControlNavigationOptions {
 
 export interface UseControlNavigationResult {
   selectedControl: Control | null;
+  /** Anzeigekennung des gewählten Bereichs, zugleich sein Adresssegment */
   scopeId: string | undefined;
   routeNotFound: boolean;
   selectControl: (control: Control) => void;
@@ -40,14 +42,6 @@ interface NavigationSnapshot {
   navigate: NavigateFunction;
 }
 
-function hasGroup(catalog: Catalog, groupId: string): boolean {
-  return catalog.practices.some(
-    (practice) =>
-      practice.id === groupId ||
-      practice.topics.some((topic) => topic.id === groupId),
-  );
-}
-
 // History-State kann aus einem älteren Einstieg oder einem anderen Katalog
 // stammen. Nur ein vorhandener Bereich des aktuellen Katalogs zählt als Ursprung.
 function readBrowseScope(catalog: Catalog | null, state: unknown): string | null | undefined {
@@ -60,10 +54,11 @@ function readBrowseScope(catalog: Catalog | null, state: unknown): string | null
       !('scope' in candidate)) {
     return undefined;
   }
-  const scope = candidate.scope;
-  return scope === null || (typeof scope === 'string' && hasGroup(catalog, scope))
-    ? scope
+  if (candidate.scope === null) return null;
+  const group = typeof candidate.scope === 'string'
+    ? findGroupByRouteId(catalog, candidate.scope)
     : undefined;
+  return group && groupDisplayId(group);
 }
 
 export function useControlNavigation({
@@ -80,15 +75,18 @@ export function useControlNavigation({
     [altIdentifier, catalog, routeCatalogKey],
   );
   const browseScope = readBrowseScope(catalog, locationState);
-  let scopeId = groupId;
+  const routeGroup = catalog && groupId !== undefined ? findGroupByRouteId(catalog, groupId) : undefined;
+  let scopeId = routeGroup ? groupDisplayId(routeGroup) : groupId;
   if (selectedControl) {
-    scopeId = browseScope === undefined ? selectedControl.groupId : browseScope ?? undefined;
+    scopeId = browseScope === undefined
+      ? selectedControl.groupDisplayId ?? selectedControl.groupId
+      : browseScope ?? undefined;
   }
   const routeNotFound =
     !catalog ||
     routeCatalogKey !== catalog.catalogKey ||
     (altIdentifier !== undefined && selectedControl === null) ||
-    (groupId !== undefined && !hasGroup(catalog, groupId));
+    (groupId !== undefined && !routeGroup);
 
   const navigationRef = useRef<NavigationSnapshot>({
     catalog,

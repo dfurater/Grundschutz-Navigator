@@ -68,6 +68,7 @@ Eine Suchanfrage, die exakt dem in OSCAL 1.1.3 gepinnten `UUIDDatatype` (UUID v4
 | Eingabe | Treffer |
 | --- | --- |
 | Control-`alt-identifier` | genau dieses Control, an erster Stelle |
+| UUID-basierte Control-`id` (`_<UUID>`) | dieses Control, auch wenn sein `alt-identifier` abweicht |
 | Praktik-Kennung | alle Controls dieser Praktik |
 | Themen-Kennung | alle Controls aller Gruppen mit dieser Kennung |
 | Vokabular-Kennung (Gefährdung, Zielobjektkategorie, Handlungswort, Modalverb, …) | alle Controls, die den zugehörigen Wert führen |
@@ -75,6 +76,10 @@ Eine Suchanfrage, die exakt dem in OSCAL 1.1.3 gepinnten `UUIDDatatype` (UUID v4
 | Kennung aus einem anderen Katalog | keine Treffer |
 
 Ein `ChildOfUUID`-Wert verweist auf einen anderen Vokabular-Eintrag. Die Controls des verweisenden Eintrags werden der Elternkennung nicht zugeschlagen; aufgelöst wird ausschließlich über die eigene Kennung eines Eintrags (`collectControlVocabularyIdentifiers` in `src/domain/vocabulary.ts` wertet nur `identifierColumns` aus, keine Verweisspalten).
+
+Ein führender Unterstrich der Eingabe wird vor der Einordnung entfernt, damit auch die OSCAL-ID `_<UUID>` über die exakte Auflösung läuft (`rankSearchResults` in `src/features/search/searchRanking.ts`).
+
+Der Volltextindex führt `label` und `id` jedes Controls. Eine UUID-basierte `id` steht nur ohne Label im Index, weil ihre Segmente im Präfixindex kurze Kennungen wie `ASST.2` träfen. Der Vorrang für exakte Treffer gilt der [Anzeigekennung](DOMAIN_MODELS.md#anzeigekennung).
 
 Eine unvollständige oder syntaktisch abweichende Kennung liefert kein Ergebnis und fällt nicht auf die Volltextsuche zurück. Als Kennung gilt eine Eingabe dafür bereits an ihrer Form, und zwar über zwei Anker: Sie beginnt mit acht Hexziffern und einem Bindestrich, gefolgt von beliebigen Zeichen ohne Leerraum — oder sie füllt das Segmentraster 8-4-4-4-12 vollständig aus. Geprüft wird ausschließlich die Form, nie der Zeichenvorrat; Leerraum grenzt ab, weil er aus der Eingabe eine Wortfolge macht. Ein Fachbegriff wie `Taxonomy-L4` erfüllt keinen der beiden Anker und wird über den Volltext gesucht. Kennungsspalten sind aus dem Volltextindex ausgenommen — FlexSearch zerlegt sie an den Bindestrichen, und Einträge mit gemeinsamen Teiltokens würden sich sonst gegenseitig treffen. Welche Spalten das sind, entscheidet das Build-Skript am CSV-Header (Spaltenname endet ohne Rücksicht auf Groß-/Kleinschreibung auf `uuid`, Wert- und Definitionsspalte ausgenommen) und schreibt es als `identifierColumns` beziehungsweise `identifierReferenceColumns` in `vocabularies.json` (`inferIdentifierColumns` in `scripts/vocabulary-utils.mjs`).
 
@@ -245,7 +250,7 @@ const modalverbOrder: Record<string, number> = { KANN: 0, SOLLTE: 1, MUSS: 2 };
 function compareByField(a: Control, b: Control, field: SortField): number {
   switch (field) {
     case 'id':
-      return a.id.localeCompare(b.id, 'de', { numeric: true });
+      return compareControlIds(controlDisplayId(a), controlDisplayId(b));
     case 'title':
       return a.title.localeCompare(b.title, 'de');
     case 'modalverb': {

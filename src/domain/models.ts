@@ -70,6 +70,7 @@ export interface RawOscalGroup {
   id?: string;
   title: string;
   props?: RawOscalProp[];
+  parts?: RawOscalPart[];
   groups?: RawOscalGroup[];
   controls?: RawOscalControl[];
 }
@@ -150,6 +151,8 @@ export type LinkRelationStatus = 'documented' | 'custom' | 'missing';
 /** A resolved catalog-internal control link with lossless source semantics. */
 export interface ControlLink {
   targetId: string;
+  /** OSCAL-Prop `label` des Ziel-Controls; Anzeige über `linkTargetDisplayId` */
+  targetLabel?: string;
   href: string;
   rel?: string;
   relStatus: LinkRelationStatus;
@@ -165,8 +168,10 @@ export interface PropValue {
 
 /** A single enriched control */
 export interface Control {
-  /** Control ID, e.g. "GC.1.1" */
+  /** Control ID, e.g. "GC.1.1" or "_<UUID>"; interner Schlüssel, Anzeige über `controlDisplayId` */
   id: string;
+  /** OSCAL-Prop `label`, e.g. "WLAN.1.1" */
+  label?: string;
   /** Parent control ID for nested sub-controls, e.g. "GC.5.1" for "GC.5.1.1" */
   parentId?: string;
   /** Human-readable title */
@@ -182,6 +187,12 @@ export interface Control {
   groupId?: string;
   /** Root practice ID (Praktik), e.g. "GC"; fehlt bei einer Quellgruppe ohne `id` */
   practiceId?: string;
+  /** Anzeigekennung des Eltern-Controls */
+  parentDisplayId?: string;
+  /** Anzeigekennung der Gruppe unter `groupId` */
+  groupDisplayId?: string;
+  /** Anzeigekennung der Praktik unter `practiceId` */
+  practiceDisplayId?: string;
 
   /** Security level: normal-SdT or erhöht */
   securityLevel?: SecurityLevel;
@@ -308,8 +319,8 @@ export interface Practice {
   /** UUID alternate identifier */
   altIdentifier?: string;
   /**
-   * Beschreibungsprosa der Praktik: unverändertes `remarks` des `label`-Props.
-   * Fehlt bei fehlendem `label`-Prop, fehlenden oder leeren `remarks`.
+   * Beschreibungsprosa der Praktik: unveränderter Text des Parts `overview`,
+   * ersatzweise `remarks` des `label`-Props. Fehlt, wenn beide fehlen oder leer sind.
    */
   description?: string;
   /** Topics within this practice */

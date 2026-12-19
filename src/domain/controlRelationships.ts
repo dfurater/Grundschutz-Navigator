@@ -4,6 +4,7 @@ import type {
   LinkRelation,
   LinkRelationStatus,
 } from '@/domain/models';
+import { controlDisplayId, isUuidBasedId, linkTargetDisplayId } from '@/domain/identifierDisplay';
 import { compareControlIds } from '@/domain/germanCollation';
 
 export interface IncomingControlLink {
@@ -55,8 +56,9 @@ export function getControlLinkSearchText(links: ControlLink[]): string {
   return links.flatMap((link) => {
     const filterableRelation = toFilterableLinkRelation(link.rel);
     return [
-      link.targetId,
-      link.href,
+      link.targetLabel ?? '',
+      // UUID-Segmente träfen im Präfixindex kurze Kennungen wie „ASST.2“.
+      ...(link.targetLabel && isUuidBasedId(link.targetId) ? [] : [link.targetId, link.href]),
       link.rel ?? '',
       getLinkRelationDescription(link.rel, link.relStatus),
       filterableRelation ? getLinkRelationLabel(filterableRelation) : '',
@@ -69,10 +71,10 @@ export function getControlLinkTargetsByRelation(links: ControlLink[]): Record<Li
   return {
     required: links
       .filter((link) => toFilterableLinkRelation(link.rel) === 'required')
-      .map((link) => link.targetId),
+      .map(linkTargetDisplayId),
     related: links
       .filter((link) => toFilterableLinkRelation(link.rel) === 'related')
-      .map((link) => link.targetId),
+      .map(linkTargetDisplayId),
   };
 }
 
@@ -88,7 +90,7 @@ export function buildIncomingLinkMap(controls: Control[]): Map<string, IncomingC
   }
 
   for (const incoming of incomingByTarget.values()) {
-    incoming.sort((a, b) => compareControlIds(a.control.id, b.control.id));
+    incoming.sort((a, b) => compareControlIds(controlDisplayId(a.control), controlDisplayId(b.control)));
   }
 
   return incomingByTarget;
@@ -105,7 +107,7 @@ export function buildChildControlMap(controls: Control[]): Map<string, Control[]
   }
 
   for (const children of childrenByParent.values()) {
-    children.sort((a, b) => compareControlIds(a.id, b.id));
+    children.sort((a, b) => compareControlIds(controlDisplayId(a), controlDisplayId(b)));
   }
 
   return childrenByParent;

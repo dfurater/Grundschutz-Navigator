@@ -25,6 +25,8 @@ import type {
   Modalverb,
   SecurityTargetRelevance,
 } from '@/domain/models';
+import { controlDisplayId, groupDisplayId } from '@/domain/identifierDisplay';
+import { OSCAL_NAMESPACE } from '@/domain/mappingModel';
 import type { CatalogKey } from '@/domain/sourceRegistry';
 import { SECURITY_TARGETS_NAMESPACE_URL } from '@/domain/vocabularyNamespaces';
 
@@ -89,9 +91,10 @@ function getTaxonomyProps(props: RawOscalProp[] | undefined): PropValue[] {
  * (ADR-2, `docs/OSCAL_ROUND_TRIP.md`), nicht über `Control`.
  *
  * Am Snapshot gemessen trägt kein Prop eines Controls eines dieser vier Felder
- * — die Projektion verliert hier also nichts. Auf Gruppenebene tragen die
+ * — die Projektion verliert hier also nichts. Auf Gruppenebene können die
  * `label`-Props oberster Gruppen die Beschreibungsprosa der Praktiken als
- * `remarks`; `parsePractice` übernimmt sie als `Practice.description`. Die
+ * `remarks` tragen; `parsePractice` übernimmt sie als `Practice.description`,
+ * wenn der Part `overview` fehlt. Die
  * allgemeine Modelllücke für Prop-Metadaten ist als GSPP-392 erfasst.
  *
  * Die Zuordnung läuft über `name` **und** `ns`: `property` verlangt in OSCAL
@@ -152,6 +155,20 @@ export function getPropValue(
   name: string,
 ): string | undefined {
   return findProp(props, name)?.value;
+}
+
+/**
+ * Namensräume des Kennungs-Props `label`. Ohne `ns` gilt der OSCAL-Namensraum,
+ * die Gruppen des WLAN-Katalogs nennen den BSI-Namensraum.
+ */
+const LABEL_NAMESPACES: ReadonlySet<string | undefined> = new Set([
+  undefined,
+  OSCAL_NAMESPACE,
+  'https://bsi.bund.de/ns/sdt',
+]);
+
+function findLabelProp(props: RawOscalProp[] | undefined): RawOscalProp | undefined {
+  return props?.find((prop) => prop.name === 'label' && LABEL_NAMESPACES.has(prop.ns));
 }
 
 /**
@@ -339,6 +356,7 @@ export function parseControl(
 
   return {
     id: raw.id,
+    label: findLabelProp(raw.props)?.value,
     title: raw.title,
     altIdentifier,
     controlClass: raw.class,
@@ -412,7 +430,7 @@ export function parseTopic(
   practiceId: string | undefined,
 ): { topic: Topic; controls: Control[] } {
   const altIdentifier = getPropValue(raw.props, 'alt-identifier');
-  const label = getPropValue(raw.props, 'label') ?? raw.id ?? raw.title;
+  const label = findLabelProp(raw.props)?.value ?? raw.id ?? raw.title;
 
   const controls = (raw.controls ?? []).flatMap((c) =>
     parseControlRecursive(c, raw.id, practiceId),
@@ -438,10 +456,12 @@ export function parsePractice(
   raw: RawOscalGroup,
 ): { practice: Practice; controls: Control[] } {
   const altIdentifier = getPropValue(raw.props, 'alt-identifier');
-  const labelProp = findProp(raw.props, 'label');
+  const labelProp = findLabelProp(raw.props);
   const label = labelProp?.value ?? raw.id ?? raw.title;
-  // Beschreibungsprosa der Praktik: `remarks` am selben `label`-Prop, unverändert.
-  const description = labelProp?.remarks?.trim() ? labelProp.remarks : undefined;
+  // BSI führt die Beschreibungsprosa je nach Stand im Part `overview` oder in
+  // `remarks` am `label`-Prop. Der erste nicht leere Text gilt, unverändert.
+  const description = [findPart(raw.parts, 'overview')?.prose, labelProp?.remarks]
+    .find((text) => text?.trim());
 
   const topics: Topic[] = [];
   const allControls: Control[] = [];
@@ -576,6 +596,25 @@ function assertUniqueControlIds(catalog: RawOscalCatalog, catalogKey: CatalogKey
   visitGroups(catalog.groups);
 }
 
+/** Ergänzt an jedem Control die Anzeigekennungen von Eltern-Control, Praktik und Thema. */
+function assignDisplayIds(
+  practices: readonly Practice[],
+  controlsById: ReadonlyMap<string, Control>,
+): void {
+  const groupDisplayIds = new Map(
+    practices.flatMap((practice) =>
+      [practice, ...practice.topics].map((group) => [group.id, groupDisplayId(group)] as const),
+    ),
+  );
+
+  for (const control of controlsById.values()) {
+    const parent = control.parentId === undefined ? undefined : controlsById.get(control.parentId);
+    control.parentDisplayId = parent && controlDisplayId(parent);
+    control.groupDisplayId = groupDisplayIds.get(control.groupId);
+    control.practiceDisplayId = groupDisplayIds.get(control.practiceId);
+  }
+}
+
 export interface ParseCatalogOptions {
   /**
    * Source-registry catalog key (ADR-1). **Pflicht**: Die Identität steht
@@ -634,6 +673,7 @@ export function parseCatalog(raw: unknown, options: ParseCatalogOptions): Catalo
   for (const c of allControls) {
     controlsById.set(c.id, c);
   }
+  assignDisplayIds(practices, controlsById);
 
   // Kanonische URL-Identität (ADR-1): pro Katalog vollständig und
   // eindeutig, fail-closed — ein Control ohne alt-identifier wäre nach dem

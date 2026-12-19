@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { Control } from '@/domain/models';
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import { getControlHierarchyDepth } from '@/domain/controlRelationships';
 import { ModalverbBadge, SecurityLevelBadge } from '@/components/StatusMeta';
 import { IconCheck, IconChevronRight } from '@/components/icons';
@@ -58,7 +59,7 @@ export const ControlMobileReferenceRow = memo(function ControlMobileReferenceRow
             type="checkbox"
             checked={checked}
             onChange={(event) => handleCheckedChange(event.target.checked)}
-            aria-label={`${control.id} auswählen`}
+            aria-label={`${controlDisplayId(control)} auswählen`}
             className="peer sr-only"
           />
           <div
@@ -76,7 +77,7 @@ export const ControlMobileReferenceRow = memo(function ControlMobileReferenceRow
       >
         <div className="flex-1 min-w-0">
           {/* Zeile 1: ID */}
-          <span className="catalog-reference-text text-primary-main">{control.id}</span>
+          <span className="catalog-reference-text text-primary-main">{controlDisplayId(control)}</span>
           {/* Zeile 2: Titel — nur Titelzeile erhält Tiefeneinzug */}
           <div
             className="flex min-w-0 items-baseline gap-2 mt-0.5"

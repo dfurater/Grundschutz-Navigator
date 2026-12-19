@@ -1,3 +1,4 @@
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import type { Control } from '@/domain/models';
 import { ControlListLink } from './ControlListLink';
 import { detailListClass } from './ControlVocabularyPrimitives';
@@ -24,7 +25,7 @@ export function ControlHierarchy({
         <li key={childControl.id}>
           <ControlListLink
             control={childControl}
-            ariaLabel={`${childControl.id} ${childControl.title}`}
+            ariaLabel={`${controlDisplayId(childControl)} ${childControl.title}`}
             onNavigateToControl={onNavigateToControl}
           />
         </li>
