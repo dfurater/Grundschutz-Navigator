@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { createBranchLineFixture, createFixtureRegistry } from './branchLineFixtures';
 import { listLineNumbers, measureNewDuplication, parseAddedLines, readCpdExclusions } from './check-duplication.mjs';
 
 describe('parseAddedLines', () => {
@@ -77,5 +81,50 @@ describe('readCpdExclusions', () => {
   it('reads the list from the Sonar configuration', () => {
     expect(readCpdExclusions('a=b\nsonar.cpd.exclusions=x.mjs, y/**\n')).toEqual(['x.mjs', 'y/**']);
     expect(readCpdExclusions('a=b\n')).toEqual([]);
+  });
+});
+
+describe('check-duplication command', () => {
+  const registry = createFixtureRegistry();
+  afterEach(() => registry.cleanup());
+
+  it.each([
+    { duplicated: 3, status: 0, hint: false },
+    { duplicated: 4, status: 0, hint: true },
+    { duplicated: 5, status: 1, hint: false },
+  ])('measures untracked files and ends with $status at $duplicated percent', async ({ duplicated, status, hint }) => {
+    const { work, commit } = await createBranchLineFixture(registry);
+    await writeFile(join(work, '.gitignore'), 'node_modules\n');
+    await writeFile(join(work, 'sonar-project.properties'), 'sonar.cpd.exclusions=src/skip.ts\n');
+    await commit('chore: Ausgangsstand');
+
+    const lines = 'x\n'.repeat(100);
+    await mkdir(join(work, 'src'));
+    await writeFile(join(work, 'src/new.ts'), lines);
+    await writeFile(join(work, 'src/skip.ts'), lines);
+    await writeFile(join(work, 'src/empty.ts'), '');
+    await symlink('new.ts', join(work, 'src/link.ts'));
+
+    const report = {
+      duplicates: [{
+        firstFile: { name: 'src/new.ts', start: 1, end: duplicated },
+        secondFile: { name: 'src/old.ts', start: 1, end: duplicated },
+      }],
+    };
+    await mkdir(join(work, 'node_modules/jscpd'), { recursive: true });
+    await writeFile(join(work, 'node_modules/jscpd/run-jscpd.js'), `
+      const output = process.argv[process.argv.indexOf('--output') + 1];
+      require('node:fs').writeFileSync(output + '/jscpd-report.json', ${JSON.stringify(JSON.stringify(report))});
+    `);
+
+    const result = spawnSync(process.execPath, [resolve('scripts/check-duplication.mjs')], {
+      cwd: work,
+      encoding: 'utf8',
+      env: { ...process.env, PREFLIGHT_BASE: 'main' },
+    });
+
+    expect(result.stdout).toContain(`${duplicated}.0 % (${duplicated} von 100 Zeilen gegenüber main)`);
+    expect(result.stdout.includes('Hinweis: nahe an')).toBe(hint);
+    expect(result.status).toBe(status);
   });
 });
