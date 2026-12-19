@@ -120,6 +120,8 @@ npx playwright install chromium
 npm run preflight
 ```
 
+Chromium brauchen nur die Browser-Tests; bei reinen Dokumentationsänderungen entfallen sie.
+
 Die [Pull-Request-Vorlage](.github/pull_request_template.md) fragt unter anderem, ob die Änderung die Dokumentation betrifft. Externe Pull Requests durchlaufen dieselben Prüfungen wie alle anderen (siehe [Qualitätssicherung](#qualitätssicherung)). Sicherheitslücken bitte nicht als Issue melden, sondern wie in [SECURITY.md](SECURITY.md) beschrieben.
 
 ## Weiterführende Dokumentation

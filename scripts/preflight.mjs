@@ -59,12 +59,20 @@ const isClean = () =>
   git('status', '--porcelain', '--untracked-files=no') === '' &&
   git('ls-files', '--others', '--exclude-standard', '--', 'src', 'scripts') === '';
 
+function resolveBase(base) {
+  try {
+    return git('rev-parse', '--verify', `${base}^{commit}`);
+  } catch (cause) {
+    throw new Error(`Vergleichsbasis ${base} fehlt lokal. Abhilfe: git fetch origin develop oder --base <Ref>.`, { cause });
+  }
+}
+
 function main() {
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Aufruf: npm run preflight');
   const baseIndex = process.argv.indexOf('--base');
   const base = baseIndex === -1 ? 'origin/develop' : process.argv[baseIndex + 1];
-  const baseSha = git('rev-parse', '--verify', `${base}^{commit}`);
+  const baseSha = resolveBase(base);
   const stamp = git('rev-parse', '--git-path', 'preflight-tree');
   rmSync(stamp, { force: true });
 

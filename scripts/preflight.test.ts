@@ -13,7 +13,8 @@ function scriptsFor(scope: string) {
 describe('preflight', () => {
   it('classifies every npm script of the validate workflow', () => {
     const workflow = readFileSync('.github/workflows/validate.yml', 'utf8');
-    const ciScripts = [...workflow.matchAll(/^\s+run: npm run (\S+)/gm)].map((match) => match[1]);
+    const commands = workflow.replace(/^\s*#.*$/gm, '');
+    const ciScripts = [...commands.matchAll(/npm run ([\w:-]+)/g)].map((match) => match[1]);
     const local = PREFLIGHT_STEPS.map((step) => step.script);
 
     expect(ciScripts).toContain('lint');
