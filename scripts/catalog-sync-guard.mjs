@@ -634,7 +634,10 @@ if (isDirectExecution) {
   try {
     await runCli();
   } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
+    // Die Meldung kann Werte aus GitHub-API-Antworten tragen; ohne
+    // Zeilenumbrüche können sie keine eigenen Logzeilen erzeugen.
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message.replace(/[\n\r]/g, ' '));
     process.exitCode = 1;
   }
 }

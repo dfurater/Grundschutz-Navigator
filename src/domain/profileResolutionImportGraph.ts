@@ -219,7 +219,7 @@ export function buildProfileResolutionPlan(
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
   }
   const topVersion = pinnedVersion(declaredTopVersion);
-  if (topVersion === null) {
+  if (topVersion === null || isImpossibleCombination('profile', topVersion)) {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
   }
 
