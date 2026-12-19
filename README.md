@@ -108,6 +108,7 @@ npm run dev
 | `npm run test` | Tests einmal ausführen |
 | `npm run test:coverage` | Tests mit Coverage-Bericht |
 | `npm run lint` | ESLint |
+| `npm run preflight` | Alle lokal ausführbaren Prüfungen des CI-Jobs `validate` |
 | `npm run build` | Produktions-Build nach `dist/` |
 
 ## Mitmachen
@@ -115,9 +116,11 @@ npm run dev
 Issues und Pull Requests sind willkommen. Pull Requests gehen gegen `develop`. Bitte führe vorher aus:
 
 ```bash
-npm run lint
-npm run test
+npx playwright install chromium
+npm run preflight
 ```
+
+Chromium brauchen nur die Browser-Tests; sind ausschließlich Dokumentationsdateien geändert und alle Änderungen committet, entfallen sie.
 
 Die [Pull-Request-Vorlage](.github/pull_request_template.md) fragt unter anderem, ob die Änderung die Dokumentation betrifft. Externe Pull Requests durchlaufen dieselben Prüfungen wie alle anderen (siehe [Qualitätssicherung](#qualitätssicherung)). Sicherheitslücken bitte nicht als Issue melden, sondern wie in [SECURITY.md](SECURITY.md) beschrieben.
 
