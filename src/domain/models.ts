@@ -70,6 +70,7 @@ export interface RawOscalGroup {
   id?: string;
   title: string;
   props?: RawOscalProp[];
+  parts?: RawOscalPart[];
   groups?: RawOscalGroup[];
   controls?: RawOscalControl[];
 }
@@ -318,8 +319,8 @@ export interface Practice {
   /** UUID alternate identifier */
   altIdentifier?: string;
   /**
-   * Beschreibungsprosa der Praktik: unverändertes `remarks` des `label`-Props.
-   * Fehlt bei fehlendem `label`-Prop, fehlenden oder leeren `remarks`.
+   * Beschreibungsprosa der Praktik: unveränderter Text des Parts `overview`,
+   * ersatzweise `remarks` des `label`-Props. Fehlt, wenn beide fehlen oder leer sind.
    */
   description?: string;
   /** Topics within this practice */

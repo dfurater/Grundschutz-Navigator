@@ -369,18 +369,25 @@ describe('writeSeoRouteEntries', () => {
   });
 
   it.each([
-    ['zwei UUID-IDs mit gleichem Label', '_11111111-1111-4111-8111-111111111111'],
-    ['ein Label, das einer anderen Gruppen-ID entspricht', 'ARCH'],
-  ])('bricht bei mehrdeutiger Gruppenadresse ab: %s', (_fall, otherId) => {
+    ['zwei UUID-IDs mit gleichem Label', '_11111111-1111-4111-8111-111111111111', 'ARCH'],
+    ['ein Label, das einer anderen Gruppen-ID entspricht', 'ARCH', 'ARCH'],
+    ['ein Label, das der UUID-ID einer anderen Gruppe entspricht',
+      '_11111111-1111-4111-8111-111111111111', '_02088622-a3be-4b30-977a-6a2d020760d6'],
+  ])('bricht bei mehrdeutiger Gruppenadresse ab: %s', (_fall, otherId, otherLabel) => {
     const raw = rawCatalog('Catalog', '_02088622-a3be-4b30-977a-6a2d020760d6');
-    const props = [{ name: 'label', value: 'ARCH' }];
     Object.assign(raw, { groups: [
-      Object.assign(raw.groups[0], { props }),
-      { id: otherId, title: 'Andere Gruppe', props },
+      Object.assign(raw.groups[0], { props: [{ name: 'label', value: 'ARCH' }] }),
+      { id: otherId, title: 'Andere Gruppe', props: [{ name: 'label', value: otherLabel }] },
     ] });
-    const entries = listSeoRouteMetadata([parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY })]);
-    const directory = tempDir();
-    expect(() => writeSeoRouteEntries(directory, entries, BASE_URL)).toThrow(/collision/i);
+    const catalog = parseCatalog(raw, { catalogKey: ENTRY_CATALOG_KEY });
+    expect(() => listSeoRouteMetadata([catalog])).toThrow(/collision/i);
+  });
+
+  it('bricht bei zwei Controls mit derselben Anzeigekennung ab', () => {
+    const catalog = parseCatalog(rawCatalog('Catalog', 'ARCH'), { catalogKey: ENTRY_CATALOG_KEY });
+    const [first] = catalog.controls;
+    const duplicate = { ...first, id: 'ARCH.9.9', label: first.label ?? first.id };
+    expect(() => listSeoRouteMetadata([{ ...catalog, controls: [first, duplicate] }])).toThrow(/collision/i);
   });
 
   it('rejects symlink directories before writing outside the output tree', async () => {

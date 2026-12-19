@@ -91,9 +91,10 @@ function getTaxonomyProps(props: RawOscalProp[] | undefined): PropValue[] {
  * (ADR-2, `docs/OSCAL_ROUND_TRIP.md`), nicht über `Control`.
  *
  * Am Snapshot gemessen trägt kein Prop eines Controls eines dieser vier Felder
- * — die Projektion verliert hier also nichts. Auf Gruppenebene tragen die
+ * — die Projektion verliert hier also nichts. Auf Gruppenebene können die
  * `label`-Props oberster Gruppen die Beschreibungsprosa der Praktiken als
- * `remarks`; `parsePractice` übernimmt sie als `Practice.description`. Die
+ * `remarks` tragen; `parsePractice` übernimmt sie als `Practice.description`,
+ * wenn der Part `overview` fehlt. Die
  * allgemeine Modelllücke für Prop-Metadaten ist als GSPP-392 erfasst.
  *
  * Die Zuordnung läuft über `name` **und** `ns`: `property` verlangt in OSCAL
@@ -457,8 +458,10 @@ export function parsePractice(
   const altIdentifier = getPropValue(raw.props, 'alt-identifier');
   const labelProp = findLabelProp(raw.props);
   const label = labelProp?.value ?? raw.id ?? raw.title;
-  // Beschreibungsprosa der Praktik: `remarks` am selben `label`-Prop, unverändert.
-  const description = labelProp?.remarks?.trim() ? labelProp.remarks : undefined;
+  // BSI führt die Beschreibungsprosa je nach Stand im Part `overview` oder in
+  // `remarks` am `label`-Prop. Der erste nicht leere Text gilt, unverändert.
+  const description = [findPart(raw.parts, 'overview')?.prose, labelProp?.remarks]
+    .find((text) => text?.trim());
 
   const topics: Topic[] = [];
   const allControls: Control[] = [];

@@ -63,7 +63,7 @@ Reguläre OSCAL-Strukturen ohne Entsprechung im Domänenmodell:
 
 | Struktur | Warum verlustkritisch |
 | --- | --- |
-| `prop.remarks`, `prop.class`, `prop.group`, `prop.uuid` | reguläre Felder ohne Entsprechung im Domänenmodell; einzige Ausnahme ist `remarks` am `label`-Prop einer obersten Gruppe, das als `Practice.description` erscheint |
+| `prop.remarks`, `prop.class`, `prop.group`, `prop.uuid` | reguläre Felder ohne Entsprechung im Domänenmodell; einzige Ausnahme ist `remarks` am `label`-Prop einer obersten Gruppe, das als `Practice.description` erscheint, wenn die Gruppe keinen Part `overview` mit Text trägt |
 | `link.resource-fragment`, `link.media-type` | `ControlLink` führt nur `targetId` und `relation` |
 | `back-matter`-Ressourcen ohne Inhalt | `resource` verlangt nur `uuid`; Fragment-Referenzen lösen ausschließlich hierhin auf |
 | `metadata.revisions`, `metadata.document-ids`, `metadata.locations` | Revisionshistorie und Dokument-IDs sind Teil des Dokuments; `document-ids` existiert im Katalog real |
@@ -1339,7 +1339,7 @@ ermöglichen so die Auflösung gegen die offiziellen BSI-Vokabulare (siehe
 
 Bei Gruppen hat eine lesbare `id` Vorrang, weil ein Gruppen-Label nur innerhalb der Elterngruppe eindeutig sein kann: Das Thema `GC.1` kann das Label `1` tragen.
 
-`parseCatalog` setzt `parentDisplayId`, `groupDisplayId` und `practiceDisplayId`, `projectResolvedControlLinks` setzt `targetLabel`. `findGroupByRouteId` löst das Adresssegment einer Gruppe zuerst über die Anzeigekennung und danach über die `id` auf; zwei Gruppen mit derselben Anzeigekennung brechen den Build in `writeSeoRouteEntries` ab (`scripts/seoRouteEntries.ts`). Katalogansichten, Seitentitel, statische SEO-Titel, Sortierung und CSV-Export verwenden die Anzeigekennung.
+`parseCatalog` setzt `parentDisplayId`, `groupDisplayId` und `practiceDisplayId`, `projectResolvedControlLinks` setzt `targetLabel`. `findGroupByRouteId` löst das Adresssegment einer Gruppe zuerst über die Anzeigekennung und danach über die `id` auf; `listSeoRouteMetadata` (`scripts/seoRouteEntries.ts`) bricht den Build ab, wenn zwei Controls oder zwei Gruppen eines Katalogs dieselbe Anzeigekennung tragen oder die Anzeigekennung einer Gruppe der `id` einer anderen entspricht. Katalogansichten, Seitentitel, statische SEO-Titel, Sortierung und CSV-Export verwenden die Anzeigekennung.
 
 ### Optionale Gruppen-Identifikatoren
 

@@ -54,10 +54,11 @@ function readBrowseScope(catalog: Catalog | null, state: unknown): string | null
       !('scope' in candidate)) {
     return undefined;
   }
-  const scope = candidate.scope;
-  return scope === null || (typeof scope === 'string' && findGroupByRouteId(catalog, scope))
-    ? scope
+  if (candidate.scope === null) return null;
+  const group = typeof candidate.scope === 'string'
+    ? findGroupByRouteId(catalog, candidate.scope)
     : undefined;
+  return group && groupDisplayId(group);
 }
 
 export function useControlNavigation({

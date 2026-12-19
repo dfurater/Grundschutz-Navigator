@@ -28,7 +28,7 @@ export function groupDisplayId(group: Pick<Practice | Topic, 'id' | 'label'>): s
 
 /**
  * Praktik oder Thema zu einem Adresssegment: zuerst über die Anzeigekennung, dann über die ID.
- * Doppelte Anzeigekennungen erreichen die App nicht, `writeSeoRouteEntries` bricht den Build daran ab.
+ * Doppelte Anzeigekennungen erreichen die App nicht, `listSeoRouteMetadata` bricht den Build daran ab.
  */
 export function findGroupByRouteId(
   catalog: Pick<Catalog, 'practices'>,

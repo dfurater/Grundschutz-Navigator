@@ -189,6 +189,8 @@ function buildIdentifierIndex(
       controlIdentifiers.set(controlIdentifier, numericId);
     }
 
+    if (isUuidBasedId(control.id)) add(control.id.replace(/^_/, ''), [numericId]);
+
     for (const identifier of document.vocabularyIdentifiers) {
       add(identifier, [numericId]);
     }

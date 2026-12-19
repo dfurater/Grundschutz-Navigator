@@ -55,6 +55,8 @@ function parseUuidCatalog() {
 }
 
 const catalog = parseUuidCatalog();
+interface RouteProps { groupId?: string; altIdentifier?: string; locationState?: unknown }
+
 const byLabel = (label: string) => catalog.controls.find((item) => item.label === label)!;
 const searchLabels = (query: string, controls = catalog.controls) =>
   rankSearchResults(query, buildSearchCacheEntry('wlan-gastnetze', controls, catalog.practices, null))
@@ -107,10 +109,10 @@ describe('Anzeigekennung bei UUID-basierten IDs', () => {
   it('löst Bereichsadressen über das Label und weiterhin über die ID auf', () => {
     const navigate = vi.fn();
     const { result, rerender } = renderHook(
-      ({ groupId, altIdentifier }: { groupId?: string; altIdentifier?: string }) => useControlNavigation({
-        catalog, routeCatalogKey: 'wlan-gastnetze', groupId, altIdentifier, searchString: '', navigate,
+      ({ groupId, altIdentifier, locationState }: RouteProps) => useControlNavigation({
+        catalog, routeCatalogKey: 'wlan-gastnetze', groupId, altIdentifier, locationState, searchString: '', navigate,
       }),
-      { initialProps: { groupId: 'WLAN.1' } as { groupId?: string; altIdentifier?: string } },
+      { initialProps: { groupId: 'WLAN.1' } as RouteProps },
     );
     expect(result.current).toMatchObject({ scopeId: 'WLAN.1', routeNotFound: false });
 
@@ -126,6 +128,15 @@ describe('Anzeigekennung bei UUID-basierten IDs', () => {
       { pathname: '/katalog/wlan-gastnetze/WLAN.1', search: '' },
       { replace: true },
     );
+
+    rerender({ altIdentifier: FIRST, locationState: { browseScope: { catalogKey: 'wlan-gastnetze', scope: `_${TOPIC}` } } });
+    expect(result.current.scopeId).toBe('WLAN.1');
+  });
+
+  it('findet ein Control über seine OSCAL-ID, auch wenn der alt-identifier abweicht', () => {
+    const changed = catalog.controls.map((item) =>
+      item.label === 'WLAN.1.2' ? { ...item, altIdentifier: uuid('c0000009') } : item);
+    expect(searchLabels(`_${SECOND}`, changed)[0]).toBe('WLAN.1.2');
   });
 
   it('exportiert Anzeigekennungen, die UUID bleibt in control_alt_identifier', () => {

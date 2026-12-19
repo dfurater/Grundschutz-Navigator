@@ -134,7 +134,24 @@ export function listSeoRouteMetadata(
   ];
 }
 
+/**
+ * OSCAL verlangt für `label` keine Eindeutigkeit. Liste, CSV-Referenzen und Bereichsadressen nennen
+ * Controls und Gruppen aber über die Anzeigekennung; mehrdeutige Kennungen gehen deshalb nicht in Auslieferung.
+ */
+function assertUnambiguousDisplayIds(catalog: Catalog): void {
+  const controlIds = catalog.controls.map(controlDisplayId);
+  const groups = catalog.practices.flatMap(practice => [practice, ...practice.topics]);
+  const groupByDisplayId = new Map(groups.map(group => [groupDisplayId(group), group]));
+  const groupAliasTaken = groups.some(group =>
+    group.id !== undefined && (groupByDisplayId.get(groupDisplayId(group)) !== group
+      || (groupByDisplayId.get(group.id) ?? group) !== group));
+  if (new Set(controlIds).size !== controlIds.length || groupAliasTaken) {
+    throw new Error('Display identifier collision in catalog ' + catalog.catalogKey);
+  }
+}
+
 function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
+  assertUnambiguousDisplayIds(catalog);
   const catalogTitle = catalog.metadata.title;
   const path = buildCatalogUrl(catalog.catalogKey);
   const entries: SeoRouteMetadata[] = [catalog.catalogKey === ENTRY_CATALOG_KEY ? {

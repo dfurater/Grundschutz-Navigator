@@ -68,6 +68,7 @@ Eine Suchanfrage, die exakt dem in OSCAL 1.1.3 gepinnten `UUIDDatatype` (UUID v4
 | Eingabe | Treffer |
 | --- | --- |
 | Control-`alt-identifier` | genau dieses Control, an erster Stelle |
+| UUID-basierte Control-`id` (`_<UUID>`) | dieses Control, auch wenn sein `alt-identifier` abweicht |
 | Praktik-Kennung | alle Controls dieser Praktik |
 | Themen-Kennung | alle Controls aller Gruppen mit dieser Kennung |
 | Vokabular-Kennung (Gefährdung, Zielobjektkategorie, Handlungswort, Modalverb, …) | alle Controls, die den zugehörigen Wert führen |
