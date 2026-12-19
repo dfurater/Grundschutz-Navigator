@@ -662,15 +662,15 @@ ein Befund.
 ### Keine Versionsdrift — gemessen, nicht angenommen
 
 `mapping-collection` existiert erst ab OSCAL 1.2.0; gepinnt sind genau
-zwei Zellen. Deren vendorierte Schemas sind bis auf ihre `$id`
+drei Zellen. Deren vendorierte Schemas sind bis auf ihre `$id`
 **definitionsgleich** — die Raw-Typen sind als einzige der drei
 erschlossenen Modelle nicht über `PinnedOscalVersion` parametrisiert.
 
 Das hängt an `oscalMapping.versionDrift.test.ts`: Er vergleicht alle
-Definitionen beider gepinnter Schemas, prüft die Modellexistenz gegen
+Definitionen der drei gepinnten Schemas, prüft die Modellexistenz gegen
 `isImpossibleCombination()` und misst die Prüftiefe je Feld. Eine
 Mapping-Versionskonstante gibt es nicht — die beiden BSI-Artefakte deklarieren
-**verschiedene** Versionen (1.2.2 und 1.2.1), und jedes wird gegen seine eigene
+**verschiedene** Versionen (1.2.2 und 1.2.3), und jedes wird gegen seine eigene
 geprüft.
 
 ### Modellinterne Diagnosen
@@ -1454,7 +1454,7 @@ export type OscalRootKey =
   | 'system-security-plan' | 'assessment-plan' | 'assessment-results'
   | 'plan-of-action-and-milestones';
 
-export type PinnedOscalVersion = '1.1.2' | '1.1.3' | '1.2.1' | '1.2.2';
+export type PinnedOscalVersion = '1.1.2' | '1.1.3' | '1.2.1' | '1.2.2' | '1.2.3';
 
 export interface OscalSchemaPin {
   readonly rootKey: OscalRootKey;
@@ -1470,7 +1470,7 @@ export interface OscalSchemaPin {
 ```
 
 Root-Typ × Version ist **keine freie Kreuzmenge**: `mapping-collection`
-existiert erst ab OSCAL 1.2.0, weshalb 30 der 32 Felder belegt sind.
+existiert erst ab OSCAL 1.2.0, weshalb 38 der 40 Felder belegt sind.
 `resolveSchemaBinding()` wählt fail-closed aus und gibt bei jeder Abweichung
 einen stabilen Diagnosecode zurück, statt auf eine Nachbarversion auszuweichen.
 
