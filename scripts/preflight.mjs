@@ -72,6 +72,7 @@ function main() {
   if (!npm) throw new Error('Aufruf: npm run preflight');
   const baseIndex = process.argv.indexOf('--base');
   const base = baseIndex === -1 ? 'origin/develop' : process.argv[baseIndex + 1];
+  if (!base) throw new Error('Aufruf: npm run preflight -- --base <Ref>');
   const baseSha = resolveBase(base);
   const stamp = git('rev-parse', '--git-path', 'preflight-tree');
   rmSync(stamp, { force: true });
