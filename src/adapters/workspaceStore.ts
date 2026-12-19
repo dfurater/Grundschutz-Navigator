@@ -26,6 +26,7 @@ import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
 import { boundaryItem, buildScopeBoundary, normalizeText, type ScopeBoundaryInput } from '@/domain/scopeBoundary';
 import { validScopeEvidence, type LocalEvidenceResolution, type ScopeEvidence, type ScopeEvidenceExpectation, type ScopeEvidenceInput, type ScopeEvidenceTarget, type EvidenceCandidate } from '@/domain/scopeEvidence';
 import { RISK_FRAMEWORK_SUBJECT, filterSlotEvidence } from '@/domain/riskFramework';
+import { frameworkDigestOf, normalizeRiskRecord, riskLogRows, type RiskChange, type RiskLogRow, type RiskReview } from '@/domain/riskReviews';
 import { hasRiskFramework, isUuid, normalizeScopeItem, sameProcess, uuidKey, validScopeItem, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
@@ -56,7 +57,7 @@ export const WORKSPACE_SCHEMA_V3 = Object.freeze({
   workspaceMeta: 'id',
 });
 
-/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts`, v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds`, v10 only the optional institution-management designation `details.designation` of a roles entry and v11 only the optional risk framework `details.riskFramework` of a leadership input. */
+/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts`, v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds`, v10 only the optional institution-management designation `details.designation` of a roles entry, v11 only the optional risk framework `details.riskFramework` of a leadership input and v12 only the optional lists `riskReviews` and `riskChanges` of `methodikScopes`. */
 export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
 
 export const WORKSPACE_SCHEMA_V1 = Object.freeze({
@@ -287,7 +288,7 @@ export class WorkspaceStore {
   /** Declared steps share one atomic versionchange transaction. */
   private static declareVersions(db: Dexie): void {
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
-    for (const version of [2, 3, 4, 5, 6, 7, 8, 9, 10, STORAGE_SCHEMA_VERSION]) {
+    for (const version of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, STORAGE_SCHEMA_VERSION]) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {
         try { await migrateWorkspaceStorage(transaction, version - 1, version); }
         catch { reject('WORKSPACE_MIGRATION_FAILED'); }
@@ -723,6 +724,62 @@ export class WorkspaceStore {
       const evidence = scope.evidence.filter(row => uuidKey(row.evidenceId) !== uuidKey(evidenceId));
       if (evidence.length === scope.evidence.length) reject('WORKSPACE_EVIDENCE_INVALID');
       return this.putScopeItems(scope, scope.items, stamp, evidence);
+    });
+  }
+
+  /**
+   * Legt einen Prüfbeleg (`review`) oder einen Änderungsanlass (`change`) unter CAS auf `savedAt` des Anwendungsbereichs an.
+   * Eine vorhandene ID in beliebiger Schreibweise, eine unbekannte lokale `changeId`, ein unbekannter Rahmenbezug und eine
+   * `frameworkDigest`, die nicht dem gespeicherten Stand des benannten Rahmens entspricht, melden
+   * `WORKSPACE_SCOPE_INVALID`; Einträge und Belegindex bleiben unverändert.
+   */
+  addRiskRecord(scopeId: ScopeId, expectedSavedAt: string, record: { readonly review: RiskReview } | { readonly change: RiskChange }): Promise<WorkspaceResult<WorkspaceScope>> {
+    return this.write(async stamp => {
+      const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
+      const reviews = scope.riskReviews ?? [];
+      const changes = scope.riskChanges ?? [];
+      // Ein neuer Prüfbeleg hält den Rahmenstand fest, der beim Schreiben gespeichert ist.
+      if ('review' in record && record.review.frameworkItemId !== null
+        && frameworkDigestOf(scope.items, record.review.frameworkItemId) !== record.review.frameworkDigest) reject('WORKSPACE_SCOPE_INVALID');
+      return 'review' in record
+        ? this.putRiskRecords(scope, [...reviews, normalizeRiskRecord(record.review)], changes, stamp)
+        : this.putRiskRecords(scope, reviews, [...changes, normalizeRiskRecord(record.change)], stamp);
+    });
+  }
+
+  /**
+   * Entfernt einen Prüfbeleg oder einen Änderungsanlass unter CAS auf `savedAt` des Anwendungsbereichs. Eine unbekannte ID und ein
+   * Anlass, den ein Prüfbeleg über `coveredChanges` abdeckt, melden `WORKSPACE_SCOPE_INVALID`.
+   */
+  removeRiskRecord(scopeId: ScopeId, expectedSavedAt: string, kind: 'review' | 'change', id: string): Promise<WorkspaceResult<WorkspaceScope>> {
+    return this.write(async stamp => {
+      const scope = await this.expectedScope({ scopeId, savedAt: expectedSavedAt });
+      const reviews = scope.riskReviews ?? [];
+      const changes = scope.riskChanges ?? [];
+      const keptReviews = kind === 'review' ? reviews.filter(row => uuidKey(row.reviewId) !== uuidKey(id)) : reviews;
+      const keptChanges = kind === 'change' ? changes.filter(row => uuidKey(row.changeId) !== uuidKey(id)) : changes;
+      if (keptReviews.length + keptChanges.length === reviews.length + changes.length) reject('WORKSPACE_SCOPE_INVALID');
+      return this.putRiskRecords(scope, keptReviews, keptChanges, stamp);
+    });
+  }
+
+  private async putRiskRecords(scope: WorkspaceScope, riskReviews: readonly RiskReview[], riskChanges: readonly RiskChange[], stamp: string): Promise<WorkspaceScope> {
+    const updated: WorkspaceScope = { ...writtenRow(scope), riskReviews, riskChanges, savedAt: stamp };
+    if (!validWorkspaceScope(updated)) reject('WORKSPACE_SCOPE_INVALID');
+    await this.scopes.put(updated);
+    return updated;
+  }
+
+  /** Risikoprotokolleinträge der gespeicherten Assessment-Results- und POA&M-Dokumente der Verbünde dieses Anwendungsbereichs; Entwürfe zählen nicht. */
+  listScopeRiskLog(scopeId: ScopeId): Promise<WorkspaceResult<RiskLogRow[]>> {
+    return this.read(['verbuende', 'documents'], async () => {
+      const rows: RiskLogRow[] = [];
+      for (const verbund of await this.verbuende.filter(row => row.scopeId === scopeId).toArray()) {
+        await this.documents.where('verbundId').equals(verbund.verbundId).each(document => {
+          for (const row of riskLogRows({ verbundId: verbund.verbundId, verbundName: verbund.name, localId: document.localId }, document)) rows.push(row);
+        });
+      }
+      return rows;
     });
   }
 
