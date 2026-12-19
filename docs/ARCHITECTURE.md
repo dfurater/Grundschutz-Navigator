@@ -611,7 +611,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── deployChecksums.mjs               # Prüfsummen-Manifest SHA256SUMS der Pages-Auslieferung
 ├── fetch-catalog.mjs                 # Registry-gesteuerter Abruf, Validierung und Ausgabe
 ├── fixtures/                         # Prüfkopie des CodeRabbit-Konfigurationsschemas v2
-├── git-changed-files.mjs             # Geänderte Dateien eines Pull Requests
+├── git-changed-files.mjs             # Geänderte Dateien eines Pull Requests, Git-Aufruf der lokalen Prüfskripte
 ├── githubApiFetch.mjs                # Gemeinsamer GitHub-JSON-Abruf der CI-Guards
 ├── greptile-review-nudge.mjs         # Greptile-Auslösung bei übersprungenem PR
 ├── guard-cli-test-helper.ts          # spawnSync-Rahmen der Guard-CLI-Tests

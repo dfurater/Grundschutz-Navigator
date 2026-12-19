@@ -20,6 +20,22 @@ describe('parseAddedLines', () => {
 
     expect([...parseAddedLines(diff)]).toEqual([['src/a.ts', [4, 5, 11]]]);
   });
+
+  it('treats hunk content that looks like a file header as content', () => {
+    const diff = [
+      '--- a/src/a.ts',
+      '+++ b/src/a.ts',
+      '@@ -1 +1,2 @@',
+      '--- b/old.ts',
+      '\\ No newline at end of file',
+      '+++ b/fake.ts',
+      '+x',
+      '@@ -8,0 +10 @@',
+      '+y',
+    ].join('\n');
+
+    expect([...parseAddedLines(diff)]).toEqual([['src/a.ts', [1, 2, 10]]]);
+  });
 });
 
 describe('measureNewDuplication', () => {

@@ -13,11 +13,11 @@
  * Git-Verzeichnis des jeweiligen Arbeitsbaums und wird nie committet.
  */
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { SCOPE_DOCS_ONLY, SCOPE_FULL, classifyChangedFiles } from './ci-scope.mjs';
-import { getChangedFiles } from './git-changed-files.mjs';
+import { getChangedFiles, runGit } from './git-changed-files.mjs';
 
 const always = () => true;
 const unlessDocsOnly = (scope) => scope !== SCOPE_DOCS_ONLY;
@@ -52,7 +52,7 @@ export function runSteps(scope, run) {
     .map((step) => step.script);
 }
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const git = (...args) => runGit(...args).trim();
 
 // Ungetrackte Dateien außerhalb von src/ und scripts/ ändern kein Prüfergebnis.
 const isClean = () =>
@@ -60,6 +60,8 @@ const isClean = () =>
   git('ls-files', '--others', '--exclude-standard', '--', 'src', 'scripts') === '';
 
 function main() {
+  const npm = process.env.npm_execpath;
+  if (!npm) throw new Error('Aufruf: npm run preflight');
   const baseIndex = process.argv.indexOf('--base');
   const base = baseIndex === -1 ? 'origin/develop' : process.argv[baseIndex + 1];
   const baseSha = git('rev-parse', '--verify', `${base}^{commit}`);
@@ -74,7 +76,7 @@ function main() {
 
   const failed = runSteps(scope, (script, args) => {
     console.log(`\n▶ npm run ${script}`);
-    const result = spawnSync('npm', ['run', script, '--', ...args], {
+    const result = spawnSync(process.execPath, [npm, 'run', script, '--', ...args], {
       stdio: 'inherit',
       env: { ...process.env, PREFLIGHT_BASE: base },
     });

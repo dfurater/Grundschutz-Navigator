@@ -16,8 +16,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runGit } from './git-changed-files.mjs';
 
 export const SONAR_LIMIT_PERCENT = 3;
 export const FAIL_PERCENT = 4;
@@ -34,16 +35,23 @@ export function readCpdExclusions(properties) {
 export function parseAddedLines(diff) {
   const added = new Map();
   let lines;
+  let hunkLines = 0;
   for (const line of diff.split('\n')) {
+    // Zeilen im Hunk sind Inhalt, auch wenn sie wie ein Dateikopf aussehen.
+    if (hunkLines > 0) {
+      if (!line.startsWith('\\')) hunkLines -= 1;
+      continue;
+    }
     if (line.startsWith('+++ ')) {
       lines = [];
       if (line.startsWith('+++ b/')) added.set(line.slice('+++ b/'.length), lines);
       continue;
     }
-    const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (!hunk) continue;
-    const start = Number(hunk[1]);
-    const count = Number(hunk[2] ?? 1);
+    const start = Number(hunk[2]);
+    const count = Number(hunk[3] ?? 1);
+    hunkLines = Number(hunk[1] ?? 1) + count;
     for (let offset = 0; offset < count; offset += 1) lines.push(start + offset);
   }
   return added;
@@ -76,7 +84,7 @@ export function measureNewDuplication(addedLines, duplicates) {
   return { newLines, duplicatedLines, percent, findings: [...findings] };
 }
 
-function runJscpd(exclusions) {
+function runJscpd(ignored) {
   const output = mkdtempSync(join(tmpdir(), 'gspp-duplication-'));
   try {
     execFileSync(
@@ -91,7 +99,7 @@ function runJscpd(exclusions) {
         '--mode', 'weak',
         '--ignore-literals',
         '--format', 'typescript,tsx,javascript',
-        '--ignore', ['public/**', ...exclusions].join(','),
+        '--ignore', ignored.join(','),
         '--reporters', 'json',
         '--output', output,
         '--silent',
@@ -106,16 +114,16 @@ function runJscpd(exclusions) {
 
 function main() {
   const base = process.env.PREFLIGHT_BASE ?? 'origin/develop';
-  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
-  const mergeBase = git('merge-base', base, 'HEAD').trim();
+  const mergeBase = runGit('merge-base', base, 'HEAD').trim();
   const exclusions = readCpdExclusions(readFileSync('sonar-project.properties', 'utf8'));
 
-  const added = parseAddedLines(git('diff', '-U0', '--no-renames', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--'));
+  const added = parseAddedLines(runGit('diff', '-U0', '--no-renames', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--'));
+  const ignored = ['public/**', ...exclusions];
   for (const file of added.keys()) {
-    if (!SOURCE_FILES.test(file) || file.startsWith('public/') || exclusions.includes(file)) added.delete(file);
+    if (!SOURCE_FILES.test(file) || ignored.some((pattern) => matchesGlob(file, pattern))) added.delete(file);
   }
 
-  const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, runJscpd(exclusions));
+  const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, runJscpd(ignored));
   console.log(`Duplikate im neuen Code: ${percent.toFixed(1)} % (${duplicatedLines} von ${newLines} Zeilen gegenüber ${base}).`);
   if (percent <= SONAR_LIMIT_PERCENT) return;
 
