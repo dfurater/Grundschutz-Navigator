@@ -1,7 +1,11 @@
 import { classifyQuery } from '@/domain/identifierQuery';
 import type { Catalog, Control, ControlLink, Practice, Topic } from '@/domain/models';
 
-/** `_<UUID>`: OSCAL-Token dürfen nicht mit einer Ziffer beginnen, BSI stellt der UUID deshalb `_` voran. */
+/**
+ * `_<UUID>`: OSCAL-Token beginnen mit einem Buchstaben oder `_`, eine UUID kann mit einer Ziffer beginnen.
+ * Quelle: `TokenDatatype` im NIST-Release https://github.com/usnistgov/OSCAL/releases/tag/v1.2.2, hier
+ * `schemas/oscal/v1.2.2/oscal_catalog_schema.json`.
+ */
 export function isUuidBasedId(id: string): boolean {
   return classifyQuery(id.replace(/^_/, '')) === 'identifier';
 }
@@ -28,7 +32,7 @@ export function groupDisplayId(group: Pick<Practice | Topic, 'id' | 'label'>): s
 
 /**
  * Praktik oder Thema zu einem Adresssegment: zuerst über die Anzeigekennung, dann über die ID.
- * Doppelte Anzeigekennungen erreichen die App nicht, `listSeoRouteMetadata` bricht den Build daran ab.
+ * Doppelte Anzeigekennungen werden nicht ausgeliefert, `listSeoRouteMetadata` bricht den Produktions-Build ab.
  */
 export function findGroupByRouteId(
   catalog: Pick<Catalog, 'practices'>,

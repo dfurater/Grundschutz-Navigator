@@ -135,8 +135,10 @@ export function listSeoRouteMetadata(
 }
 
 /**
- * OSCAL verlangt für `label` keine Eindeutigkeit. Liste, CSV-Referenzen und Bereichsadressen nennen
- * Controls und Gruppen aber über die Anzeigekennung; mehrdeutige Kennungen gehen deshalb nicht in Auslieferung.
+ * OSCAL beschreibt `label` als lesbares Label und nennt dort keine Eindeutigkeit. Liste, CSV-Referenzen und
+ * Bereichsadressen nennen Controls und Gruppen aber über die Anzeigekennung; mehrdeutige Kennungen gehen
+ * deshalb nicht in Auslieferung.
+ * Quelle: https://github.com/usnistgov/OSCAL/blob/v1.2.3/src/metaschema/shared-constraints/allowed-values-control-group-property-name.ent
  */
 function assertUnambiguousDisplayIds(catalog: Catalog): void {
   const controlIds = catalog.controls.map(controlDisplayId);
