@@ -30,6 +30,8 @@ import {
   listCatalogArtifactFileNames,
   listSupportedCatalogs,
   resolveEntryCatalog,
+  resolveCompanionOscalVersions,
+  resolveSourceRegistry,
 } from '../src/domain/sourceRegistry.mjs';
 import { projectCatalogLineage } from '../src/domain/catalogLineage.mjs';
 import { resolveSchemaBinding } from '../src/domain/oscalVersionMatrix.mjs';
@@ -624,26 +626,29 @@ async function readTrackedManifest(manifestPath = DEFAULT_TRACKED_MANIFEST_PATH)
 async function buildFetchArtifacts(logger = console, {
   fetchImpl = fetch,
   retryDelaysMs = TRANSIENT_RETRY_DELAYS_MS,
-  registryEntries = SOURCE_REGISTRY,
+  registryEntries: providedRegistryEntries,
   snapshotSelection,
   treeResponse: providedTreeResponse,
   trackedManifest: providedTrackedManifest,
 } = {}) {
+  logger.log('================================================');
+  logger.log('  Grundschutz++ Katalog + Vokabulare Fetch');
+  logger.log('================================================');
+  logger.log(`Repository: ${REPO}`);
+
+  const transport = { fetchImpl, retryDelaysMs };
+  const snapshot = await resolveSnapshot(snapshotSelection, logger, transport);
+  const fetchRef = assertAllowedGitHubRef(snapshot.snapshotCommitSha, 'Snapshot commit SHA');
+  // Das Register folgt der aufgelösten Snapshot-SHA, nie der Anfrage `latest`.
+  const registryEntries = providedRegistryEntries ?? resolveSourceRegistry(snapshot.snapshotCommitSha);
+  const companionOscalVersions = resolveCompanionOscalVersions(snapshot.snapshotCommitSha);
+
   // Mehrere ausgelieferte Kataloge sind seit GSPP-284 der Regelfall. Die Lane
   // liest ihre Katalogmenge deshalb aus dem Quellregister; der Einstiegskatalog
   // bleibt der Taxonomie- und Provenienzanker.
   const supportedCatalogs = listSupportedCatalogs(registryEntries);
   const entryCatalog = resolveEntryCatalog(registryEntries);
-
-  logger.log('================================================');
-  logger.log('  Grundschutz++ Katalog + Vokabulare Fetch');
-  logger.log('================================================');
-  logger.log(`Repository: ${REPO}`);
   logger.log(`Kataloge:   ${supportedCatalogs.map((entry) => entry.upstreamPath).join(', ')}`);
-
-  const transport = { fetchImpl, retryDelaysMs };
-  const snapshot = await resolveSnapshot(snapshotSelection, logger, transport);
-  const fetchRef = assertAllowedGitHubRef(snapshot.snapshotCommitSha, 'Snapshot commit SHA');
 
   logger.log(`[1/5] Lade vollständigen BSI-Tree für Snapshot ${fetchRef} ...`);
   const tree = providedTreeResponse
@@ -668,7 +673,7 @@ async function buildFetchArtifacts(logger = console, {
     const raw = await fetchRawRegisteredFile(
       entry.upstreamPath,
       fetchRef,
-      {},
+      { registryEntries },
       transport,
       treeFile.sizeBytes,
     );
@@ -756,7 +761,7 @@ async function buildFetchArtifacts(logger = console, {
       rawFile = await fetchRawRegisteredFile(
         descriptor.path,
         fetchRef,
-        { materializedNamespacePaths, companionPaths },
+        { materializedNamespacePaths, companionPaths, registryEntries },
         transport,
         descriptor.sizeBytes,
       );
@@ -771,7 +776,7 @@ async function buildFetchArtifacts(logger = console, {
     }
 
     if (descriptor.companion) {
-      const companion = classifyCompanionArtifact(rawFile.buffer);
+      const companion = classifyCompanionArtifact(rawFile.buffer, { oscalVersions: companionOscalVersions });
       if (companion.lifecycle === 'blocked-by-upstream') {
         logger.warn(`  ! Begleitartefakt ${descriptor.path} verletzt Schema oder Datenvertrag — blocked-by-upstream.`);
       }
@@ -865,6 +870,11 @@ async function buildFetchArtifacts(logger = console, {
     snapshot.snapshotCommitSha,
     practiceIntegrity,
   );
+  if (practiceIntegrity) {
+    logger.log(
+      `   Practice-Integrität: ${practiceIntegrity.matchedCatalogPracticeCount}/${practiceIntegrity.catalogPracticeCount} Katalogpraktiken, ${practiceIntegrity.toleratedOrphanCsvEntryCount} CSV-Einträge geduldet`,
+    );
+  }
   const topicsNamespace = vocabularyNamespaces.find(
     (namespace) => namespace.source.fileName === 'topics.csv',
   );
@@ -874,7 +884,7 @@ async function buildFetchArtifacts(logger = console, {
   assertTopicVocabularyCoverage(snapshot.snapshotCommitSha, topicCoverage);
   if (topicCoverage) {
     logger.log(
-      `   Topic-Coverage: ${topicCoverage.matchedCatalogTopicCount}/${topicCoverage.catalogTopicCount} Katalogthemen, ${topicCoverage.csvEntryCount} CSV-Einträge, ${topicCoverage.orphanCsvEntryCount} verwaist`,
+      `   Topic-Coverage: ${topicCoverage.matchedCatalogTopicCount}/${topicCoverage.catalogTopicCount} Katalogthemen, ${topicCoverage.toleratedUnmatchedCatalogTopicCount} geduldet, ${topicCoverage.csvEntryCount} CSV-Einträge, ${topicCoverage.orphanCsvEntryCount} verwaist`,
     );
   }
 

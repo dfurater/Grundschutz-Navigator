@@ -40,11 +40,11 @@ afterEach(async () => {
 });
 
 describe('verify-oscal-schemas', () => {
-  it('verifiziert alle 30 eingecheckten Schemas gegen Hash, $id und draft-07', async () => {
+  it('verifiziert alle 38 eingecheckten Schemas gegen Hash, $id und draft-07', async () => {
     const results = await verifyOscalSchemas({ logger });
 
-    expect(results).toHaveLength(30);
-    expect(results.reduce((sum, result) => sum + result.sizeBytes, 0)).toBe(2_967_207);
+    expect(results).toHaveLength(38);
+    expect(results.reduce((sum, result) => sum + result.sizeBytes, 0)).toBe(3_791_469);
   });
 
   it('nimmt kein fetch in die Hand', async () => {

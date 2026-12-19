@@ -24,7 +24,7 @@ import type { ProfileResolutionEdge } from '../src/domain/profileResolutionImpor
 import { resolveProfile } from '../src/domain/profileResolutionEngine';
 import { parseProfileDocument } from '../src/adapters/oscalProfileDocument';
 import { projectCatalogLineage } from '../src/domain/catalogLineage.mjs';
-import { SUPPORTED_CATALOGS } from '../src/domain/sourceRegistry.mjs';
+import { listSupportedCatalogs, resolveSourceRegistry } from '../src/domain/sourceRegistry.mjs';
 import { sha256Hex } from './contentHashes.mjs';
 import { corpusArtifactKeys } from './upstream-corpus-cache.mjs';
 import {
@@ -81,8 +81,15 @@ let artifactsByPath: Map<string, { document: unknown; manifestFile: { artifactKe
 let corpusSnapshotSha: string;
 let sha256ByArtifactKey: Map<string, string>;
 
-/** Die ausgelieferten Kataloge mit BSI-Profil; ihre Lineages bestimmen den Korpus. */
-const PROFILED_CATALOGS = SUPPORTED_CATALOGS.filter((entry) => entry.profileUpstreamPath !== undefined);
+/**
+ * Die ausgelieferten Kataloge mit BSI-Profil im Register des getrackten
+ * Snapshots; ihre Lineages bestimmen den Korpus.
+ */
+const TRACKED_SNAPSHOT_SHA = (
+  JSON.parse(readFileSync(TRACKED_MANIFEST_PATH, 'utf8')) as { snapshotCommitSha: string }
+).snapshotCommitSha;
+const PROFILED_CATALOGS = listSupportedCatalogs(resolveSourceRegistry(TRACKED_SNAPSHOT_SHA))
+  .filter((entry) => entry.profileUpstreamPath !== undefined);
 
 function projectLineage(entry: (typeof PROFILED_CATALOGS)[number]) {
   const profileArtifact = artifactsByPath.get(entry.profileUpstreamPath!);
@@ -97,13 +104,10 @@ beforeAll(() => {
   ) as CorpusManifest;
 
   // Der Cache bindet an denselben Snapshot wie das getrackte Manifest.
-  const tracked = JSON.parse(readFileSync(TRACKED_MANIFEST_PATH, 'utf8')) as {
-    snapshotCommitSha: string;
-  };
-  if (manifest.snapshotCommitSha !== tracked.snapshotCommitSha) {
+  if (manifest.snapshotCommitSha !== TRACKED_SNAPSHOT_SHA) {
     throw new Error(
       `Korpus-Cache (${manifest.snapshotCommitSha.slice(0, 12)}) und getracktes Manifest ` +
-        `(${tracked.snapshotCommitSha.slice(0, 12)}) tragen unterschiedliche Snapshots — ` +
+        `(${TRACKED_SNAPSHOT_SHA.slice(0, 12)}) tragen unterschiedliche Snapshots — ` +
         'führe `npm run fetch-catalog` aus.',
     );
   }
@@ -211,10 +215,14 @@ describe('verpflichtende Auflösung aller ausgelieferten BSI-Profile', () => {
       );
       corpusUsage.set(lineage.profileArtifactKey, usage);
 
-      // Ergebnisvertrag: Root-Key catalog, Version des steuernden Profils.
+      // Ergebnisvertrag: Root-Key catalog, neueste Version des Importgraphen
+      // (NIST req-meta-oscal-version); sie deckt sich mit der BSI-Publikation.
       const tree = firstRun.output.tree as Record<string, unknown>;
       expect(Object.keys(tree)).toEqual(['catalog']);
-      expect(firstRun.output.oscalVersion).toBe('1.1.3');
+      const published = documentsByArtifactKey.get(entry.artifactKey) as {
+        catalog: { metadata: { 'oscal-version': string } };
+      };
+      expect(firstRun.output.oscalVersion).toBe(published.catalog.metadata['oscal-version']);
 
       // Provenienzträger (getrennt vom Orakelvergleich geprüft).
       const body = tree['catalog'] as Record<string, unknown>;

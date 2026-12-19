@@ -21,6 +21,7 @@
  */
 
 import {
+  PINNED_OSCAL_VERSIONS,
   getSchemaPin,
   isImpossibleCombination,
   isKnownOscalRootKey,
@@ -78,42 +79,102 @@ function resolvedBsiCatalog(catalogKey, directory, oscalVersion, lifecycle, titl
   };
 }
 
-export const SOURCE_REGISTRY = Object.freeze(
-  [
-    {
-      ...resolvedBsiCatalog('gspp', 'Grundschutz++', '1.1.3', 'supported', 'Grundschutz++ Anwenderkatalog'),
-      entryCatalog: true,
-    },
-    {
-      artifactKey: 'namespaces-bsi',
-      kind: 'vocabulary-collection',
-      upstreamDirectory: 'documentation/namespaces',
-      fileSuffix: '.csv',
-      lifecycle: 'supported',
-      title: 'Offizielle BSI-Namespace-Vokabulare',
-    },
-    resolvedBsiCatalog('lieferkette', 'Lieferkettensicherheit', '1.1.3', 'supported', 'Anwenderkatalog Lieferkettensicherheit'),
-    resolvedBsiCatalog('diva', 'DIVA', '1.1.3', 'supported', 'Anwenderkatalog DIVA'),
-    resolvedBsiCatalog(
-      'wlan-gastnetze',
-      'WLAN-Einzelplatz-und-Gastnetze',
-      '1.1.3',
-      'supported',
-      'Anwenderkatalog WLAN-Personal- und Gastnetze',
-    ),
-    resolvedBsiCatalog('wlan', 'WLAN-Enterprise', '1.1.3', 'draft', 'Anwenderkatalog WLAN'),
-    {
-      artifactKey: 'catalog-mindeststandard-tls',
-      kind: 'oscal',
-      oscalVersion: '1.1.3',
-      expectedRootType: 'catalog',
-      catalogKey: 'mindeststandard-tls',
-      upstreamPath: 'control_layer/Mindeststandard-TLS/Entwurf-Mindeststandard-TLS-catalog.json',
-      lifecycle: 'draft',
-      title: 'Mindeststandard TLS (Entwurf)',
-    },
-  ].map((entry) => Object.freeze(entry)),
-);
+/**
+ * Baut die Registereinträge eines BSI-Stands. Zwischen den Ständen
+ * unterscheiden sich genau die deklarierte OSCAL-Version der fünf aufgelösten
+ * Kataloge und das Verzeichnis des Katalogs `wlan-gastnetze`; Schlüssel,
+ * Titel, Lifecycle und Einstiegskatalog sind in jedem Stand gleich.
+ */
+function buildSourceRegistry({ resolvedCatalogOscalVersion, wlanGastnetzeDirectory }) {
+  return Object.freeze(
+    [
+      {
+        ...resolvedBsiCatalog('gspp', 'Grundschutz++', resolvedCatalogOscalVersion, 'supported', 'Grundschutz++ Anwenderkatalog'),
+        entryCatalog: true,
+      },
+      {
+        artifactKey: 'namespaces-bsi',
+        kind: 'vocabulary-collection',
+        upstreamDirectory: 'documentation/namespaces',
+        fileSuffix: '.csv',
+        lifecycle: 'supported',
+        title: 'Offizielle BSI-Namespace-Vokabulare',
+      },
+      resolvedBsiCatalog('lieferkette', 'Lieferkettensicherheit', resolvedCatalogOscalVersion, 'supported', 'Anwenderkatalog Lieferkettensicherheit'),
+      resolvedBsiCatalog('diva', 'DIVA', resolvedCatalogOscalVersion, 'supported', 'Anwenderkatalog DIVA'),
+      resolvedBsiCatalog(
+        'wlan-gastnetze',
+        wlanGastnetzeDirectory,
+        resolvedCatalogOscalVersion,
+        'supported',
+        'Anwenderkatalog WLAN-Personal- und Gastnetze',
+      ),
+      resolvedBsiCatalog('wlan', 'WLAN-Enterprise', resolvedCatalogOscalVersion, 'draft', 'Anwenderkatalog WLAN'),
+      {
+        artifactKey: 'catalog-mindeststandard-tls',
+        kind: 'oscal',
+        oscalVersion: '1.1.3',
+        expectedRootType: 'catalog',
+        catalogKey: 'mindeststandard-tls',
+        upstreamPath: 'control_layer/Mindeststandard-TLS/Entwurf-Mindeststandard-TLS-catalog.json',
+        lifecycle: 'draft',
+        title: 'Mindeststandard TLS (Entwurf)',
+      },
+    ].map((entry) => Object.freeze(entry)),
+  );
+}
+
+/** Register für jeden BSI-Snapshot außer den in `LEGACY_SNAPSHOT_SHAS` genannten. */
+export const SOURCE_REGISTRY = buildSourceRegistry({
+  resolvedCatalogOscalVersion: '1.2.3',
+  wlanGastnetzeDirectory: 'WLAN-Personal-und-Gastnetze',
+});
+
+/**
+ * Register der BSI-Snapshots vor BSI-Bund/Stand-der-Technik-Bibliothek#129:
+ * aufgelöste Kataloge in OSCAL 1.1.3, `wlan-gastnetze` unter
+ * `WLAN-Einzelplatz-und-Gastnetze`. Es gilt ausschließlich für die exakt
+ * aufgeführten Snapshot-SHAs.
+ */
+const LEGACY_SOURCE_REGISTRY = buildSourceRegistry({
+  resolvedCatalogOscalVersion: '1.1.3',
+  wlanGastnetzeDirectory: 'WLAN-Einzelplatz-und-Gastnetze',
+});
+const LEGACY_SNAPSHOT_SHAS = Object.freeze(['088a667621cf62632dfc729ed541e4ded7ef932f']);
+/** OSCAL-Versionen, die ein Begleitartefakt an einem Altsnapshot binden darf. */
+const LEGACY_COMPANION_OSCAL_VERSIONS = Object.freeze(['1.1.2', '1.1.3', '1.2.1', '1.2.2']);
+const SNAPSHOT_SHA_PATTERN = /^[0-9a-f]{40}$/;
+
+function assertSnapshotSha(snapshotSha) {
+  if (typeof snapshotSha !== 'string' || !SNAPSHOT_SHA_PATTERN.test(snapshotSha)) {
+    throw new Error('Source registry resolution requires a lowercase 40-character BSI snapshot SHA');
+  }
+}
+
+/**
+ * Das Register, das für einen aufgelösten BSI-Snapshot gilt. Jeder Snapshot
+ * bindet genau einen Stand: eine SHA aus `LEGACY_SNAPSHOT_SHAS` das
+ * Altregister, jede andere SHA `SOURCE_REGISTRY`. Eine Abweichung des
+ * Snapshots von diesem Stand scheitert danach an der Pfad- oder
+ * Versionsprüfung; es wird kein zweiter Stand probiert. Erwartet die
+ * vollständige, kleingeschriebene Commit-SHA; jede andere Eingabe ist ein
+ * Fehler.
+ */
+export function resolveSourceRegistry(snapshotSha) {
+  assertSnapshotSha(snapshotSha);
+  return LEGACY_SNAPSHOT_SHAS.includes(snapshotSha) ? LEGACY_SOURCE_REGISTRY : SOURCE_REGISTRY;
+}
+
+/**
+ * Die OSCAL-Versionen, deren Matrixzelle ein Begleitartefakt an diesem
+ * Snapshot binden darf: an einer SHA aus `LEGACY_SNAPSHOT_SHAS` die
+ * Versionen ohne 1.2.3, an jeder anderen SHA alle gepinnten. Ein
+ * Begleitartefakt mit einer anderen Version wird `blocked-by-upstream`.
+ */
+export function resolveCompanionOscalVersions(snapshotSha) {
+  assertSnapshotSha(snapshotSha);
+  return LEGACY_SNAPSHOT_SHAS.includes(snapshotSha) ? LEGACY_COMPANION_OSCAL_VERSIONS : PINNED_OSCAL_VERSIONS;
+}
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
@@ -317,7 +378,7 @@ for (const root of MONITORED_UPSTREAM_ROOTS) {
   }
 }
 
-for (const entry of SOURCE_REGISTRY) {
+for (const entry of [...SOURCE_REGISTRY, ...LEGACY_SOURCE_REGISTRY]) {
   const path = entry.kind === 'oscal' ? entry.upstreamPath : entry.upstreamDirectory;
   if (!isPathWithinMonitoredRoot(path)) {
     throw new Error(`Source registry path is outside monitored upstream roots: ${path}`);
@@ -329,10 +390,10 @@ export function listArtifacts({ lifecycle } = {}) {
   return SOURCE_REGISTRY.filter((entry) => entry.lifecycle === lifecycle);
 }
 
-export function getArtifactByUpstreamPath(path) {
+export function getArtifactByUpstreamPath(path, entries = SOURCE_REGISTRY) {
   if (!isNonEmptyString(path)) return null;
 
-  for (const entry of SOURCE_REGISTRY) {
+  for (const entry of entries) {
     if (entry.kind === 'oscal') {
       if (entry.upstreamPath === path) return entry;
       continue;
@@ -354,8 +415,8 @@ export function getExpectedRootType(path) {
   return entry?.kind === 'oscal' ? entry.expectedRootType : null;
 }
 
-export function listOscalArtifacts() {
-  return SOURCE_REGISTRY.filter((entry) => entry.kind === 'oscal');
+export function listOscalArtifacts(entries = SOURCE_REGISTRY) {
+  return entries.filter((entry) => entry.kind === 'oscal');
 }
 
 /** Pfade, die das Register als Produktartefakt führt (ohne Profile). */
@@ -501,6 +562,7 @@ export function listCatalogArtifactFileNames(entries = SOURCE_REGISTRY) {
 }
 
 validateSourceRegistry(SOURCE_REGISTRY);
+validateSourceRegistry(LEGACY_SOURCE_REGISTRY);
 
 export const SUPPORTED_CATALOGS = Object.freeze(listSupportedCatalogs(SOURCE_REGISTRY));
 export const ENTRY_CATALOG = resolveEntryCatalog(SOURCE_REGISTRY);

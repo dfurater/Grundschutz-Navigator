@@ -343,6 +343,19 @@ describe('Ergebnisvertrag', () => {
     expect(serialized).not.toContain('source-profile-uuid');
   });
 
+  it('löst ein 1.1.3-Profil über einen 1.2.3-Katalog auf und trägt 1.2.3 (GSPP-762)', async () => {
+    const world = baseWorld();
+    world.documents['cat-a'] = {
+      catalog: { metadata: { 'oscal-version': '1.2.3' }, controls: [controlNode('ac-1')] },
+    };
+    const outcome = await resolveWorld(world);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.output.oscalVersion).toBe('1.2.3');
+    const metadata = bodyOf(outcome)['metadata'] as Record<string, unknown>;
+    expect(metadata['oscal-version']).toBe('1.2.3');
+  });
+
   it('gibt die Wurzel ausschließlich als registriertes Builder-Derivat heraus', async () => {
     const outcome = await resolveWorld(baseWorld());
     expect(outcome.ok).toBe(true);

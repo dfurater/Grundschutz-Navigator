@@ -9,7 +9,7 @@
 // Pfadinjektion. Der Schlüssel stammt ausschließlich aus dem bereits
 // validierten Schema-Pin der Stufe 2.
 //
-// Der dynamische Import lädt genau die ausgewählte Zelle; die übrigen 29
+// Der dynamische Import lädt genau die ausgewählte Zelle; die übrigen 37
 // Schemas bleiben in eigenen Chunks und werden nie angefasst. Dieser eine
 // Modulabruf geht zur Laufzeit an **dieselbe Origin** wie die Anwendung — die
 // Bytes stammen aus dem eigenen Bundle. Ein Bezug von einer fremden Origin
@@ -51,32 +51,40 @@ const SCHEMA_LOADERS: Readonly<Record<string, OscalSchemaLoader>> = Object.freez
   'catalog@1.1.3': () => import('../../schemas/oscal/v1.1.3/oscal_catalog_schema.json'),
   'catalog@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_catalog_schema.json'),
   'catalog@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_catalog_schema.json'),
+  'catalog@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_catalog_schema.json'),
   'profile@1.1.2': () => import('../../schemas/oscal/v1.1.2/oscal_profile_schema.json'),
   'profile@1.1.3': () => import('../../schemas/oscal/v1.1.3/oscal_profile_schema.json'),
   'profile@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_profile_schema.json'),
   'profile@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_profile_schema.json'),
+  'profile@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_profile_schema.json'),
   'mapping-collection@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_mapping_schema.json'),
   'mapping-collection@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_mapping_schema.json'),
+  'mapping-collection@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_mapping_schema.json'),
   'component-definition@1.1.2': () => import('../../schemas/oscal/v1.1.2/oscal_component_schema.json'),
   'component-definition@1.1.3': () => import('../../schemas/oscal/v1.1.3/oscal_component_schema.json'),
   'component-definition@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_component_schema.json'),
   'component-definition@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_component_schema.json'),
+  'component-definition@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_component_schema.json'),
   'system-security-plan@1.1.2': () => import('../../schemas/oscal/v1.1.2/oscal_ssp_schema.json'),
   'system-security-plan@1.1.3': () => import('../../schemas/oscal/v1.1.3/oscal_ssp_schema.json'),
   'system-security-plan@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_ssp_schema.json'),
   'system-security-plan@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_ssp_schema.json'),
+  'system-security-plan@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_ssp_schema.json'),
   'assessment-plan@1.1.2': () => import('../../schemas/oscal/v1.1.2/oscal_assessment-plan_schema.json'),
   'assessment-plan@1.1.3': () => import('../../schemas/oscal/v1.1.3/oscal_assessment-plan_schema.json'),
   'assessment-plan@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_assessment-plan_schema.json'),
   'assessment-plan@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_assessment-plan_schema.json'),
+  'assessment-plan@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_assessment-plan_schema.json'),
   'assessment-results@1.1.2': () => import('../../schemas/oscal/v1.1.2/oscal_assessment-results_schema.json'),
   'assessment-results@1.1.3': () => import('../../schemas/oscal/v1.1.3/oscal_assessment-results_schema.json'),
   'assessment-results@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_assessment-results_schema.json'),
   'assessment-results@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_assessment-results_schema.json'),
+  'assessment-results@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_assessment-results_schema.json'),
   'plan-of-action-and-milestones@1.1.2': () => import('../../schemas/oscal/v1.1.2/oscal_poam_schema.json'),
   'plan-of-action-and-milestones@1.1.3': () => import('../../schemas/oscal/v1.1.3/oscal_poam_schema.json'),
   'plan-of-action-and-milestones@1.2.1': () => import('../../schemas/oscal/v1.2.1/oscal_poam_schema.json'),
   'plan-of-action-and-milestones@1.2.2': () => import('../../schemas/oscal/v1.2.2/oscal_poam_schema.json'),
+  'plan-of-action-and-milestones@1.2.3': () => import('../../schemas/oscal/v1.2.3/oscal_poam_schema.json'),
 });
 
 /**

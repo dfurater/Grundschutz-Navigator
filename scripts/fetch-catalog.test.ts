@@ -21,6 +21,7 @@ import {
 import { sha256Hex } from './vocabulary-utils.mjs';
 import {
   SOURCE_REGISTRY,
+  resolveSourceRegistry,
   SUPPORTED_CATALOGS,
   catalogDataFileName,
   catalogMetadataFileName,
@@ -70,7 +71,7 @@ const SECOND_CATALOG_OSCAL_VERSION = '1.1.2';
 const temporaryOutputDirectories = new Set<string>();
 
 /** Die vom echten Grundschutz++-Katalog deklarierte Modellversion (GSPP-283). */
-const CATALOG_OSCAL_VERSION = '1.1.3';
+const CATALOG_OSCAL_VERSION = '1.2.3';
 
 const buildFetchArtifacts = (
   logger: Parameters<typeof buildConfiguredFetchArtifacts>[0],
@@ -1359,6 +1360,80 @@ describe('fetch-catalog', () => {
       SOURCE_REGISTRY.filter((entry) => entry.kind === 'oscal').length + profileCount + 3,
     );
     expect(manifest.files.some((file) => file.path === unclassifiedPath)).toBe(false);
+  });
+
+  describe('register of the resolved snapshot (GSPP-762)', () => {
+    const LEGACY_SHA = '088a667621cf62632dfc729ed541e4ded7ef932f';
+    const TARGET_SHA = '6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5';
+    const OLD_WLAN = 'WLAN-Einzelplatz-und-Gastnetze';
+    const NEW_WLAN = 'WLAN-Personal-und-Gastnetze';
+
+    /** BSI-Stand nach dem Register `registry`; `versionOf` legt die deklarierte Version je Eintrag fest. */
+    function makeSnapshotFiles(
+      registry: ReturnType<typeof resolveSourceRegistry>,
+      versionOf: (entry: { oscalVersion: string }) => string = (entry) => entry.oscalVersion,
+    ) {
+      const rawByPath = new Map<string, RawContents>();
+      for (const entry of registry) {
+        if (entry.kind !== 'oscal') continue;
+        rawByPath.set(
+          entry.upstreamPath,
+          entry.upstreamPath === OFFICIAL_CATALOG_PATH
+            ? makeCatalogText([], { oscalVersion: versionOf(entry) })
+            : makeOscalDocumentText(entry.expectedRootType, versionOf(entry), { uuid: entry.artifactKey }),
+        );
+        if (entry.profileUpstreamPath) {
+          rawByPath.set(entry.profileUpstreamPath, makeValidProfileText(LINEAGE_SOURCE_FIXTURES.slice(0, 1)));
+        }
+      }
+      rawByPath.set(PRACTICES_NAMESPACE_PATH, PRACTICES_CSV);
+      rawByPath.set(TOPICS_NAMESPACE_PATH, TOPICS_CSV);
+      return rawByPath;
+    }
+
+    async function fetchPinned(snapshotSha: string, rawByPath: RawFileMap) {
+      installSnapshotFetch({ rawByPath, snapshotSha });
+      return buildFetchArtifacts(
+        { log: () => {}, warn: () => {} },
+        { snapshotSelection: snapshotSha, treeResponse: makeTreeResponse(rawByPath) },
+      );
+    }
+
+    function manifestPaths(payload: Awaited<ReturnType<typeof buildFetchArtifacts>>) {
+      return parseArtifactJson(payload, 'upstream-sources-metadata.json').manifest.files
+        .map((file: { path: string }) => file.path);
+    }
+
+    it.each([
+      [LEGACY_SHA, OLD_WLAN, NEW_WLAN],
+      [TARGET_SHA, NEW_WLAN, OLD_WLAN],
+    ])('fetches snapshot %s with exactly the paths of its own state', async (sha, presentDirectory, absentDirectory) => {
+      const payload = await fetchPinned(sha, makeSnapshotFiles(resolveSourceRegistry(sha)));
+      const paths = manifestPaths(payload);
+
+      expect(paths).toContain(`control_layer/${presentDirectory}/${presentDirectory}-resolved_catalog.json`);
+      expect(paths).toContain(`control_layer/${presentDirectory}/sources/profiles/${presentDirectory}-profile.json`);
+      expect(paths.some((path: string) => path.includes(absentDirectory))).toBe(false);
+    });
+
+    it('rejects the old pin when its catalogs declare the new version', async () => {
+      const legacy = resolveSourceRegistry(LEGACY_SHA);
+      await expect(fetchPinned(LEGACY_SHA, makeSnapshotFiles(legacy, (entry) =>
+        entry.oscalVersion === '1.1.3' ? '1.2.3' : entry.oscalVersion,
+      ))).rejects.toThrow('erwartet 1.1.3, gefunden 1.2.3');
+    });
+
+    it('rejects a new snapshot whose catalogs still declare the old version', async () => {
+      await expect(fetchPinned(TARGET_SHA, makeSnapshotFiles(SOURCE_REGISTRY, (entry) =>
+        entry.oscalVersion === '1.2.3' ? '1.1.3' : entry.oscalVersion,
+      ))).rejects.toThrow('erwartet 1.2.3, gefunden 1.1.3');
+    });
+
+    it('rejects a new snapshot that still carries the old WLAN path instead of trying it', async () => {
+      await expect(fetchPinned(TARGET_SHA, makeSnapshotFiles(resolveSourceRegistry(LEGACY_SHA), (entry) =>
+        entry.oscalVersion === '1.1.3' ? '1.2.3' : entry.oscalVersion,
+      ))).rejects.toThrow(`control_layer/${NEW_WLAN}/${NEW_WLAN}-resolved_catalog.json`);
+    });
   });
 
   it('serializes the profile-derived lineage into the provenance sidecar', async () => {

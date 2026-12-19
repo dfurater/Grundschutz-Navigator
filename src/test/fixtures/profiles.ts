@@ -544,7 +544,7 @@ export function makeProfileWithoutImportHref(
   });
 }
 
-/** Ein Profil ganz ohne `imports` — über alle vier Versionen schemawidrig. */
+/** Ein Profil ganz ohne `imports` — über alle gepinnten Versionen schemawidrig. */
 export function makeProfileWithoutImports(
   oscalVersion: PinnedOscalVersion = '1.1.3',
 ): JsonObject {

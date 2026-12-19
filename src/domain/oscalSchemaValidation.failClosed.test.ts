@@ -4,7 +4,7 @@
 //
 // Eigene Datei, weil hier der Bundle-Loader ersetzt wird. Mit den echten Zellen
 // sind eine zurückgewiesene Schemaladung und ein nicht kompilierbares Schema
-// nicht auslösbar: Alle 30 Zellen liegen eingecheckt vor und alle kompilieren —
+// nicht auslösbar: Alle 38 Zellen liegen eingecheckt vor und alle kompilieren —
 // genau das prüft `oscalSchemaValidation.test.ts` mit den echten Loadern. Der
 // `catch` in `getCompiledCell()` bleibt dort deshalb unerreicht, obwohl er der
 // fail-closed Pfad des Vertrags ist.

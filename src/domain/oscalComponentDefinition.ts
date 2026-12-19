@@ -31,10 +31,10 @@ import type { RawOscalMetadata, RawOscalProp } from '@/domain/models';
  * [ADR-7](https://linear.app/grundschutz-plus-plus/issue/ADR-7) sperrt
  * ([BSI #70](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek/issues/70)).
  */
-export type OscalVersionsWithImportRemarks = '1.2.1' | '1.2.2';
+export type OscalVersionsWithImportRemarks = '1.2.1' | '1.2.2' | '1.2.3';
 
 /** Versionen, in denen `port-range` ein `remarks` deklariert. */
-export type OscalVersionsWithPortRangeRemarks = '1.2.1' | '1.2.2';
+export type OscalVersionsWithPortRangeRemarks = '1.2.1' | '1.2.2' | '1.2.3';
 
 /** Die einzige Version, in der `protocol.name` Pflichtfeld ist. */
 export type OscalVersionsWithRequiredProtocolName = '1.1.2';
