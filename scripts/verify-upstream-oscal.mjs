@@ -14,6 +14,7 @@ import { UNKNOWN_COMPANION_ROOT_TYPE } from './companion-artifacts.mjs';
 import {
   hasRegistryKeyGrammar,
   listOscalArtifacts,
+  resolveSourceRegistry,
 } from '../src/domain/sourceRegistry.mjs';
 import { OFFICIAL_BSI_REPO, readBodyWithLimit } from './security-guards.mjs';
 import { TRANSIENT_RETRY_DELAYS_MS, fetchWithTransientRetry } from './transientRetry.mjs';
@@ -182,8 +183,10 @@ export function getReleaseAssetsForPlatform(
  * Ein Begleitartefakt ohne eindeutige OSCAL-Wurzel hat kein Schema und bleibt
  * ungeprüft gesperrt.
  */
-export function selectManifestOscalArtifacts(manifest, registry = listOscalArtifacts()) {
+export function selectManifestOscalArtifacts(manifest, providedRegistry) {
   validateManifestV2Shape(manifest);
+  const registry = providedRegistry
+    ?? listOscalArtifacts(resolveSourceRegistry(manifest.snapshotCommitSha));
   if (!Array.isArray(registry) || registry.length === 0) {
     throw new Error('OSCAL-Quellregister ist leer oder ungültig');
   }
@@ -784,7 +787,7 @@ export function resolveSbomOutputPath(
 /** Führt den vollständigen, nur gegen feste Quellen erlaubten Korpuslauf aus. */
 export async function runVerifyUpstreamOscal({
   repoRoot = process.cwd(),
-  registry = listOscalArtifacts(),
+  registry,
   fetchImpl = fetch,
   executeTool = defaultExecuteTool,
   platform = process.platform,

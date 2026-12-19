@@ -37,7 +37,7 @@ const context: OscalDocumentContext = { trustClass: 'class-1-verified-public' };
 /** Versionen ohne `anyOf`-Schranke auf `import` und `merge`. */
 const PERMISSIVE_VERSIONS = ['1.1.2', '1.1.3'] as const;
 /** Versionen mit `anyOf`-Schranke auf `import` und `merge`. */
-const CONSTRAINED_VERSIONS = ['1.2.1', '1.2.2'] as const;
+const CONSTRAINED_VERSIONS = ['1.2.1', '1.2.2', '1.2.3'] as const;
 
 beforeEach(() => {
   resetCompiledSchemaCache();
@@ -87,7 +87,7 @@ describe('Versionsbindung der Schemaprüfung', () => {
     }
   });
 
-  it('pinnt profile über alle vier Versionen', () => {
+  it('pinnt profile über alle gepinnten Versionen', () => {
     for (const version of PINNED_OSCAL_VERSIONS) {
       const document = parseProfileDocument(makeProfileWithoutSelection(version), context);
 
@@ -200,7 +200,7 @@ describe('import — derselbe Knoten, zwei Ergebnisse', () => {
 });
 
 describe('Pflichtstruktur des Profilkörpers', () => {
-  it('weist ein Profil ohne imports über alle vier Versionen als schemawidrig aus', async () => {
+  it('weist ein Profil ohne imports über alle gepinnten Versionen als schemawidrig aus', async () => {
     for (const version of PINNED_OSCAL_VERSIONS) {
       const document = parseProfileDocument(makeProfileWithoutImports(version), context);
 

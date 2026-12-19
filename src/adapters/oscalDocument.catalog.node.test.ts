@@ -79,11 +79,11 @@ describe.skipIf(!catalogAvailable)('Verlustfreiheit am realen Katalog', () => {
   }
 
   it('enthält die geprüften Strukturen überhaupt', () => {
-    const { document, original } = currentCorpus();
+    const { document } = currentCorpus();
 
-    // Ohne diese Schranke liefe der Erhaltungsnachweis leer durch: Ein
-    // Katalog ohne prop.remarks würde jeden Vergleich trivial bestehen.
-    expect(countPropRemarks(original)).toBeGreaterThan(0);
+    // Ohne diese Schranke liefe der Erhaltungsnachweis leer durch. `prop.remarks`
+    // ist optional und kann im ausgelieferten Katalog fehlen; den Nachweis mit
+    // vorhandenen Bemerkungen führt das Fixture in `oscalDocument.test.ts`.
     expect(document.view.totalControls).toBeGreaterThan(0);
   });
 

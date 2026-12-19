@@ -24,6 +24,8 @@ import {
   listProductUpstreamPaths,
   listSupportedCatalogs,
   resolveEntryCatalog,
+  resolveCompanionOscalVersions,
+  resolveSourceRegistry,
   validateSourceRegistry,
   type CatalogKey,
   type OscalArtifactEntry,
@@ -250,12 +252,12 @@ describe('sourceRegistry', () => {
      * der Registry auffällig macht.
      */
     const DECLARED_UPSTREAM_VERSIONS: Record<string, string> = {
-      'catalog-diva': '1.1.3',
-      'catalog-gspp': '1.1.3',
-      'catalog-lieferkette': '1.1.3',
+      'catalog-diva': '1.2.3',
+      'catalog-gspp': '1.2.3',
+      'catalog-lieferkette': '1.2.3',
       'catalog-mindeststandard-tls': '1.1.3',
-      'catalog-wlan-gastnetze': '1.1.3',
-      'catalog-wlan': '1.1.3',
+      'catalog-wlan-gastnetze': '1.2.3',
+      'catalog-wlan': '1.2.3',
     };
 
     it('covers every registered OSCAL artifact exactly once', () => {
@@ -282,7 +284,7 @@ describe('sourceRegistry', () => {
     });
 
     it('exposes the expected version per upstream path', () => {
-      expect(getExpectedOscalVersion(OFFICIAL_CATALOG_PATH)).toBe('1.1.3');
+      expect(getExpectedOscalVersion(OFFICIAL_CATALOG_PATH)).toBe('1.2.3');
       expect(
         getExpectedOscalVersion(
           'control_layer/Mappings/IT-GS2023-zu-GSpp/ITGS-to-GS++-mapping_collection.json',
@@ -317,6 +319,97 @@ describe('sourceRegistry', () => {
           }),
         ]),
       ).toThrow(/impossible OSCAL combination/);
+    });
+  });
+
+  /* ---------------------------------------------------------------- */
+  /*  Register je BSI-Snapshot (GSPP-762)                               */
+  /* ---------------------------------------------------------------- */
+
+  describe('resolveCompanionOscalVersions', () => {
+    it('hält 1.2.3 am Altsnapshot aus der Begleitbewertung heraus und lässt es sonst zu', () => {
+      expect(resolveCompanionOscalVersions('088a667621cf62632dfc729ed541e4ded7ef932f')).toEqual([
+        '1.1.2', '1.1.3', '1.2.1', '1.2.2',
+      ]);
+      expect(resolveCompanionOscalVersions('6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5')).toEqual([
+        '1.1.2', '1.1.3', '1.2.1', '1.2.2', '1.2.3',
+      ]);
+    });
+
+    it('lehnt eine unvollständige SHA ab', () => {
+      expect(() => resolveCompanionOscalVersions('latest')).toThrow('40-character BSI snapshot SHA');
+    });
+  });
+
+  describe('resolveSourceRegistry', () => {
+    const LEGACY_SHA = '088a667621cf62632dfc729ed541e4ded7ef932f';
+    const TARGET_SHA = '6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5';
+
+    /** Ausgeschriebenes Orakel je Stand: Pfad und deklarierte Version der fünf aufgelösten Kataloge. */
+    function resolvedCatalogOracle(version: string, wlanGastnetzeDirectory: string) {
+      return {
+        'catalog-gspp': [version, 'control_layer/Grundschutz++/Grundschutz++-resolved_catalog.json', 'control_layer/Grundschutz++/sources/profiles/Grundschutz++-profile.json'],
+        'catalog-lieferkette': [version, 'control_layer/Lieferkettensicherheit/Lieferkettensicherheit-resolved_catalog.json', 'control_layer/Lieferkettensicherheit/sources/profiles/Lieferkettensicherheit-profile.json'],
+        'catalog-diva': [version, 'control_layer/DIVA/DIVA-resolved_catalog.json', 'control_layer/DIVA/sources/profiles/DIVA-profile.json'],
+        'catalog-wlan-gastnetze': [version, `control_layer/${wlanGastnetzeDirectory}/${wlanGastnetzeDirectory}-resolved_catalog.json`, `control_layer/${wlanGastnetzeDirectory}/sources/profiles/${wlanGastnetzeDirectory}-profile.json`],
+        'catalog-wlan': [version, 'control_layer/WLAN-Enterprise/WLAN-Enterprise-resolved_catalog.json', 'control_layer/WLAN-Enterprise/sources/profiles/WLAN-Enterprise-profile.json'],
+        'catalog-mindeststandard-tls': ['1.1.3', 'control_layer/Mindeststandard-TLS/Entwurf-Mindeststandard-TLS-catalog.json', undefined],
+      };
+    }
+
+    function describeOscal(entries: ReturnType<typeof resolveSourceRegistry>) {
+      return Object.fromEntries(
+        listOscalArtifacts(entries).map((entry) => [
+          entry.artifactKey,
+          [entry.oscalVersion, entry.upstreamPath, entry.profileUpstreamPath],
+        ]),
+      );
+    }
+
+    it('binds the pin before BSI #129 to OSCAL 1.1.3 and the old WLAN directory', () => {
+      expect(describeOscal(resolveSourceRegistry(LEGACY_SHA))).toEqual(
+        resolvedCatalogOracle('1.1.3', 'WLAN-Einzelplatz-und-Gastnetze'),
+      );
+    });
+
+    it('binds the BSI #129 merge and every later snapshot to OSCAL 1.2.3 and the new WLAN directory', () => {
+      const target = resolveSourceRegistry(TARGET_SHA);
+      expect(target).toBe(SOURCE_REGISTRY);
+      expect(describeOscal(target)).toEqual(
+        resolvedCatalogOracle('1.2.3', 'WLAN-Personal-und-Gastnetze'),
+      );
+    });
+
+    it('keeps keys, titles, lifecycles and the entry catalog identical in both states', () => {
+      const strip = (entries: ReturnType<typeof resolveSourceRegistry>) =>
+        entries.map((entry) => ({
+          artifactKey: entry.artifactKey,
+          kind: entry.kind,
+          lifecycle: entry.lifecycle,
+          title: entry.title,
+          catalogKey: 'catalogKey' in entry ? entry.catalogKey : undefined,
+          entryCatalog: 'entryCatalog' in entry ? entry.entryCatalog : undefined,
+        }));
+      expect(strip(resolveSourceRegistry(LEGACY_SHA))).toEqual(strip(SOURCE_REGISTRY));
+    });
+
+    it('never mixes the two states: an old path is unknown to the new register and vice versa', () => {
+      const legacy = resolveSourceRegistry(LEGACY_SHA);
+      const oldPath = getCatalogByKey('wlan-gastnetze')!.upstreamPath
+        .replaceAll('WLAN-Personal-und-Gastnetze', 'WLAN-Einzelplatz-und-Gastnetze');
+      expect(getArtifactByUpstreamPath(oldPath, SOURCE_REGISTRY)).toBeNull();
+      expect(getArtifactByUpstreamPath(oldPath, legacy)?.artifactKey).toBe('catalog-wlan-gastnetze');
+      expect(getArtifactByUpstreamPath(getCatalogByKey('wlan-gastnetze')!.upstreamPath, legacy)).toBeNull();
+    });
+
+    it.each([
+      ['an abbreviated SHA', '088a667621cf'],
+      ['an uppercase SHA', LEGACY_SHA.toUpperCase()],
+      ['the selector latest', 'latest'],
+      ['an empty value', ''],
+      ['a missing value', undefined],
+    ])('rejects %s instead of guessing a state', (_label, value) => {
+      expect(() => resolveSourceRegistry(value as never)).toThrow(/40-character BSI snapshot SHA/);
     });
   });
 

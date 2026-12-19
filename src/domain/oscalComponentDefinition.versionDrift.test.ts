@@ -117,7 +117,7 @@ describe('oscal_component_schema — Unterschiede über die vier gepinnten Versi
     expect(requiredOf('1.2.2', 'protocol')).toEqual([]);
   });
 
-  it('hält die Pflichtfelder des Definitionskörpers über alle vier Versionen konstant', () => {
+  it('hält die Pflichtfelder des Definitionskörpers über alle gepinnten Versionen konstant', () => {
     for (const version of PINNED_OSCAL_VERSIONS) {
       expect(requiredOf(version, 'component-definition'), version).toEqual(['metadata', 'uuid']);
       // `components`, `capabilities`, `import-component-definitions` und

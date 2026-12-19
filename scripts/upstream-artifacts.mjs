@@ -198,6 +198,8 @@ function buildSignaturePayload({ repository, snapshotCommitSha, files }) {
   };
 }
 
+const REGULAR_FILE_MODES = new Set(['100644', '100755']);
+
 function normalizeGitTreeEntry(entry, index, roots, seenPaths) {
   assertObject(entry, `Upstream tree entry ${index}`);
   const repoPath = assertSafeRepoPath(entry.path, `Upstream tree entry ${index}.path`);
@@ -217,10 +219,10 @@ function normalizeGitTreeEntry(entry, index, roots, seenPaths) {
   if (!monitored) {
     return null;
   }
-  // Nur reguläre, nicht ausführbare Dateien. Bei Symlink- (120000) und
-  // Submodul-Einträgen (160000) belegt der SHA nicht die Bytes, die ein Leser
-  // des Pfads erhält.
-  if (entry.type !== 'blob' || entry.mode !== '100644') {
+  // Nur reguläre Dateien (100644, 100755); die Blob-SHA bindet in beiden Modi
+  // dieselben Bytes. Bei Symlink- (120000) und Submodul-Einträgen (160000)
+  // belegt der SHA nicht die Bytes, die ein Leser des Pfads erhält.
+  if (entry.type !== 'blob' || !REGULAR_FILE_MODES.has(entry.mode)) {
     throw new Error(
       `Upstream tree entry ${repoPath} is not a regular file (type=${entry.type ?? 'missing'}, mode=${entry.mode ?? 'missing'})`,
     );

@@ -54,12 +54,12 @@ export const OSCAL_ROOT_KEYS = Object.freeze([
 ]);
 
 /**
- * Die gepinnten OSCAL-Versionen. Umfasst exakt die vier im BSI-Bestand
- * tatsächlich deklarierten Versionen; eine fünfte Version wird nur zusammen
+ * Die gepinnten OSCAL-Versionen. Umfasst exakt die fünf im BSI-Bestand
+ * tatsächlich deklarierten Versionen; eine sechste Version wird nur zusammen
  * mit ihren Schema-Pins und Orakeln aufgenommen (siehe Migrationspolitik in
  * docs/OSCAL_VERSION_MATRIX.md).
  */
-export const PINNED_OSCAL_VERSIONS = Object.freeze(['1.1.2', '1.1.3', '1.2.1', '1.2.2']);
+export const PINNED_OSCAL_VERSIONS = Object.freeze(['1.1.2', '1.1.3', '1.2.1', '1.2.2', '1.2.3']);
 
 /**
  * Verbotene Zellen der Matrix: Root-Modelle, die es vor einer bestimmten
@@ -83,8 +83,9 @@ const MODEL_INTRODUCED_IN = Object.freeze({
  * Bezeichner als in der `$id`. Eine abgeleitete Prüfung würde für drei der
  * acht Root-Typen falsch fehlschlagen.
  *
- * `sha256` und `sizeBytes` wurden am 2026-08-01 direkt aus den offiziellen
- * Release-Assets ermittelt.
+ * `sha256` und `sizeBytes` stammen aus den offiziellen Release-Assets
+ * (v1.1.2 bis v1.2.2 ermittelt am 2026-08-01, v1.2.3 am 2026-12-18 gegen die
+ * Release-Digests geprüft).
  */
 const SCHEMA_PINS = new Map(
   [
@@ -98,6 +99,7 @@ const SCHEMA_PINS = new Map(
           '1.1.3': { sha256: '5e120afbd14c480a9498ab6388857ef32b3b880e458525e966ff7c7f59333d90', sizeBytes: 45375 },
           '1.2.1': { sha256: 'c0ae626d6bafe318db68692152d0cbbebf29ba7226b1596a5513cc5d1754504d', sizeBytes: 55199 },
           '1.2.2': { sha256: 'fdc559f5dff6848b1ebbe1898a69cc08263479f7c796e2f056412059e7489d0c', sizeBytes: 55199 },
+          '1.2.3': { sha256: 'ab95836e9e8dfeb6fde80007f6cc76fa3192f595d427c751a3f3923c3f474fc2', sizeBytes: 55199 },
         },
       },
     ],
@@ -111,6 +113,7 @@ const SCHEMA_PINS = new Map(
           '1.1.3': { sha256: 'd14c99b4bc48cb1ef370cd27a78c23e04bab847e737e11f478b37714db30851b', sizeBytes: 56434 },
           '1.2.1': { sha256: '3b92e83ef9043af573ca81a451f899adf6855440b0974fb448b9c635fead7983', sizeBytes: 68517 },
           '1.2.2': { sha256: '04329bd68032f48825f712f79576b3fd00e129e59d3597beb56ed72c17277f66', sizeBytes: 68517 },
+          '1.2.3': { sha256: '7c5ff5a92683b6a80ce6a3474dea04e0ea8680a4ecb60702ffa08ebfc677e6cb', sizeBytes: 68516 },
         },
       },
     ],
@@ -122,6 +125,7 @@ const SCHEMA_PINS = new Map(
         versions: {
           '1.2.1': { sha256: '5b8f6f9b8117bb42ad8466d11d1695f0be9cc31350c2a3aea770614d96d70d3f', sizeBytes: 67267 },
           '1.2.2': { sha256: '45b4f909f72e17fbe8476e2a7f3d9f64ec42dc26ab2fe2d56c6b44fc57346022', sizeBytes: 67267 },
+          '1.2.3': { sha256: 'ed28b68c8e56cc7d39f0c6076a5d7da3e8100fbe25abf5bb731120bd34f8817e', sizeBytes: 67267 },
         },
       },
     ],
@@ -135,6 +139,7 @@ const SCHEMA_PINS = new Map(
           '1.1.3': { sha256: '9bde069f8f65ec82ea626348cc40ae5d42b0f74c1a2a8b9289a1604bf521a15c', sizeBytes: 72983 },
           '1.2.1': { sha256: 'ce95b3b3ea8de87c020ad4a91075241f6f863a77afe212ee828009830d6042d1', sizeBytes: 82169 },
           '1.2.2': { sha256: '3b6e0765c44037c4d1bfb2cdb972713917d3eca73e566c0e6c6881a565638830', sizeBytes: 82169 },
+          '1.2.3': { sha256: '95e76881151ececd5cb1a93ff0f70ad74b8cc1aa58771626ac8b262bf2c8e001', sizeBytes: 82323 },
         },
       },
     ],
@@ -148,6 +153,7 @@ const SCHEMA_PINS = new Map(
           '1.1.3': { sha256: 'da5f452b9e7bdf85246b79ed32475cd419321eb600e6928439ae67aef5a63e53', sizeBytes: 96467 },
           '1.2.1': { sha256: '3027ffb23ba94a8ca4e43ce9417cf2b02f27b7c36d8a4ead8fe2905483c6d10a', sizeBytes: 105471 },
           '1.2.2': { sha256: 'd7f9bf67101829083472a8f058a5b5ef078e09b3f699ac0c4dbe33a5b0671b6a', sizeBytes: 105471 },
+          '1.2.3': { sha256: '99b1bee2df5604a7d4f1faeab43148e0bd4c4a1f513cd0d2d0c7896aa216a1e7', sizeBytes: 105538 },
         },
       },
     ],
@@ -161,6 +167,7 @@ const SCHEMA_PINS = new Map(
           '1.1.3': { sha256: '0850be91252390dde740a98fd2f0fc504cd0ba66fe8940c2b6242b7aa2fb36eb', sizeBytes: 130380 },
           '1.2.1': { sha256: '0153e4e0414903c51c13732d4158d955630e33a3ef009d2691cf3e07336136f4', sizeBytes: 144885 },
           '1.2.2': { sha256: 'ba265f05982969142cbc3c6ed6bb99e0880081ceb366c152e44fe7e2b08aa125', sizeBytes: 144885 },
+          '1.2.3': { sha256: 'ea687b9d0ab1d84c9cb11ee0a5e22b17956fe892ee93f5acca937bef81d23ea2', sizeBytes: 144952 },
         },
       },
     ],
@@ -174,6 +181,7 @@ const SCHEMA_PINS = new Map(
           '1.1.3': { sha256: 'd9e34757f0c12aff61f52b821f0b8f83ba0ba75b3a149a202b08ba82f82bc4c3', sizeBytes: 137528 },
           '1.2.1': { sha256: '4f9e277a177adbcca9527612ce450a33dc6096773fa229d413d801d196c61985', sizeBytes: 152147 },
           '1.2.2': { sha256: 'd4e1e7e17c6662814882810ad64075266964ee1a575759ce3955302fd74edcd9', sizeBytes: 152147 },
+          '1.2.3': { sha256: '4034e2032332dbf597e59e0646ec16c2c31df992962490371e91f47b219ff42c', sizeBytes: 152214 },
         },
       },
     ],
@@ -187,6 +195,7 @@ const SCHEMA_PINS = new Map(
           '1.1.3': { sha256: 'e404043fef9cc6108c0e895932f513043d54f28457b4eb02e74dc0cff1215e16', sizeBytes: 134388 },
           '1.2.1': { sha256: 'c02062bbc6f5092012286cbc6161b643eb6aecfbb918cb5790be777860da2c11', sizeBytes: 148186 },
           '1.2.2': { sha256: 'c8f2ce52b3c71299bb0c9e1cd950d48dc79d9f52920c543ac30b3c3f08c2e152', sizeBytes: 148186 },
+          '1.2.3': { sha256: 'f4fd94487408a9589954b5b92d88965c984d4f79b85365cc574b860898759437', sizeBytes: 148253 },
         },
       },
     ],

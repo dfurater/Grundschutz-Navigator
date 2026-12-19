@@ -309,7 +309,17 @@ describe('writeStaticRouteEntries', () => {
     const distDir = createTempDistWithIndex();
     writeStaticRouteEntries(distDir);
     expect(listFilesRecursive(distDir)).toEqual(expectedEntryFiles());
-    expect(existsSync(join(distDir, 'katalog/gspp/GC/index.html'))).toBe(true);
+    // Die Gruppen-ID hängt vom BSI-Stand ab, der Titel nicht: Genau ein Einstieg
+    // trägt ihn, und seine `og:url` nennt den eigenen Pfad.
+    const groupDir = join(distDir, 'katalog/gspp');
+    const governance = readdirSync(groupDir)
+      .filter((name) => existsSync(join(groupDir, name, 'index.html')))
+      .map((name) => ({ name, html: readFileSync(join(groupDir, name, 'index.html'), 'utf8') }))
+      .filter(({ html }) => html.includes('property="og:title" content="Governance und Compliance '));
+    expect(governance).toHaveLength(1);
+    expect(governance[0].html).toContain(
+      `property="og:url" content="https://gspp-navigator.furater.com/katalog/gspp/${governance[0].name}/"`,
+    );
     expect(existsSync(join(distDir, 'katalog/gspp/kontrolle/80351189-6ffc-495e-a995-6219b9704724/index.html'))).toBe(true);
     expect(existsSync(join(distDir, 'katalog/index.html'))).toBe(false);
     for (const route of [
