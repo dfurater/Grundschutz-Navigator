@@ -10,7 +10,7 @@
 // zwischen 1.1.3 und 1.2.1 seine Struktur geändert. Die drei registrierten
 // BSI-Profile deklarieren zwar alle 1.1.3, aber eine Modellkonstante „Profile
 // sind OSCAL 1.1.3" wäre trotzdem falsch — der Gesamtbestand des Projekts
-// umfasst vier Versionen (GSPP-283), und derselbe Root wird in jeder von ihnen
+// umfasst mehrere Versionen (GSPP-283), und derselbe Root wird in jeder von ihnen
 // gegen eine andere Zelle geprüft.
 //
 // Die Versionsliterale unten sind deshalb Feldprädikate, die am vendorierten

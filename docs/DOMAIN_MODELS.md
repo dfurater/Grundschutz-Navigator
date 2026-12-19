@@ -470,7 +470,7 @@ Alle drei registrierten Profile deklarieren `1.1.3`. Eine
 Profile-Versionskonstante gibt es nicht; die vendorierten Schemas unterscheiden
 sich messbar:
 
-| Konstrukt | 1.1.2 / 1.1.3 | 1.2.1 / 1.2.2 |
+| Konstrukt | 1.1.2 / 1.1.3 | 1.2.1 / 1.2.2 / 1.2.3 |
 | --- | --- | --- |
 | `import.href` | Pflichtfeld | optional |
 | `import`-Selektion | `include-all` und `include-controls` dürfen koexistieren oder fehlen | `anyOf`: **genau eine** der beiden |
@@ -776,7 +776,7 @@ Component-Definition-Versionskonstante: Die Zelle wählt allein
 | 1.1.2 | `component-ga-lotse-grundmodul`, `component-lieferkette`, `component-passwortrichtlinie` |
 | 1.2.2 | `component-aws-security-hub`, `component-keycloak`, `component-netzarchitektur` |
 
-Zwischen den vier gepinnten Schemas unterscheiden sich drei parserrelevante
+Zwischen den gepinnten Schemas unterscheiden sich drei parserrelevante
 Felder. Sie sind als Feldprädikate in `oscalComponentDefinition.ts` abgebildet
 und hängen über `oscalComponentDefinition.versionDrift.test.ts` am vendorierten
 Schema:
@@ -980,7 +980,7 @@ ist ein Token und wird exakt verglichen.
 
 ### Versionsdrift
 
-Zwischen den vier gepinnten `oscal_ssp_schema.json` unterscheiden sich drei
+Zwischen den gepinnten `oscal_ssp_schema.json` unterscheiden sich drei
 vom SSP-Root erreichbare Definitionen. `oscalSystemSecurityPlan.versionDrift.test.ts`
 weist die vollständige Menge am vendorierten Schema nach:
 
@@ -1424,7 +1424,7 @@ export function toModalverb(value: string | undefined): Modalverb | undefined {
 
 Root-Typ und deklarierte `metadata.oscal-version` bilden gemeinsam den
 Schema-Schlüssel. `src/domain/oscalVersionMatrix.mjs` führt alle acht
-OSCAL-Root-Modelle über die vier gepinnten Versionen und ist die einzige
+OSCAL-Root-Modelle über alle gepinnten Versionen und ist die einzige
 Quelle für Schema-Provenienz:
 
 ```typescript

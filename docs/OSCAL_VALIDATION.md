@@ -1107,7 +1107,9 @@ BSI-Katalog.
    und `order` ascending/descending/keep). `custom`-Gruppen werden
    exakt kopiert (ohne `insert-controls`), `insert-controls` füllen
    Controls an Gruppenpositionen; nicht getroffene Selektionen tragen
-   nichts bei.
+   nichts bei. Die gepinnten NIST-Profilschemas 1.2.1, 1.2.2 und 1.2.3
+   führen `combine` ohne das Mitglied `method`; ein schemageprüftes Profil
+   kann `combine.method` deshalb nur unter 1.1.2 und 1.1.3 tragen.
 3. **Modify:** `set-parameter` ersetzt Skalarfelder und reichert `props`/`links` an. `alters` wendet `removes` vor `adds` an und ordnet geänderte Controls kanonisch (`src/domain/profileResolutionModify.ts`). Ein `add` mit `by-id` sucht Parameter, Parts und Kind-Controls unterhalb der adressierten Control; die Control selbst ist kein explizites Ziel. Die Suche prüft `params`, danach `parts` tiefenfirst und danach `controls` tiefenfirst einschließlich ihrer Parameter und Parts. Der erste Treffer bestimmt den Zieltyp. Die Tiefengrenze `CLASS_2_IMPORT_LIMITS.maxDepth` gilt für den gesamten Suchbaum.
 
 | Zieltyp | `starting` / `ending` im Ziel | `before` / `after` in der gleichnamigen Elternliste |

@@ -4,7 +4,7 @@
 // Der Adapter bringt keine eigene Schemaprüfung mit — er reicht die in Stufe 2
 // gebundene Matrixzelle an `validateAgainstPinnedSchema()` weiter (GSPP-343).
 // Der Nachweis hier ist deshalb ein Versionsnachweis, kein Validatornachweis:
-// **Dasselbe Feld** ist unter 1.1.2 ein Schemabefund und unter 1.2.1/1.2.2
+// **Dasselbe Feld** ist unter 1.1.2 ein Schemabefund und ab 1.2.1
 // gültig. Genau das kann ein Adapter mit einer globalen Modellversionskonstante
 // nicht leisten.
 // =============================================================================
@@ -47,7 +47,7 @@ function validateFixture(artifactKey: string) {
 }
 
 describe('import-component-definition.remarks — derselbe Inhalt, zwei Ergebnisse', () => {
-  it('akzeptiert das Feld unter 1.2.1 und 1.2.2', async () => {
+  it('akzeptiert das Feld ab 1.2.1', async () => {
     for (const version of ['1.2.1', '1.2.2', '1.2.3'] as const) {
       const document = parseComponentDefinitionDocument(
         makeComponentDefinitionWithImportRemarks(version),

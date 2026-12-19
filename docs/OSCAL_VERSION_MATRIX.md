@@ -317,7 +317,8 @@ mehr deklariert.
 ### Fall B — ein BSI-Artefakt wechselt seine Version
 
 Bei einem Begleitartefakt übernimmt der Sync den Versionswechsel ohne
-Codeänderung: Bindet die neue Version eine gepinnte Matrixzelle und erfüllt das
+Codeänderung: Bindet die neue Version eine gepinnte Matrixzelle, lässt
+`resolveCompanionOscalVersions()` sie für den Snapshot zu und erfüllt das
 Dokument deren Schema, bleibt es `preview`, sonst wird es
 `blocked-by-upstream`.
 

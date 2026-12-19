@@ -261,7 +261,7 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
     expect(propsOf('1.2.2', 'matching')).toEqual(['pattern', 'remarks']);
   });
 
-  it('hält select-control-by-id über alle vier Versionen konstant', () => {
+  it('hält select-control-by-id über alle gepinnten Versionen konstant', () => {
     // Der Namensraum wandert von `oscal-profile:` nach `oscal-control-common:`,
     // die Struktur nicht. `matching` ist damit in **jeder** gepinnten Version
     // ein zulässiger zweiter Selektionsweg neben `with-ids`.
@@ -274,7 +274,7 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
     }
   });
 
-  it('hält die Pflichtfelder des Profilkörpers über alle vier Versionen konstant', () => {
+  it('hält die Pflichtfelder des Profilkörpers über alle gepinnten Versionen konstant', () => {
     for (const version of PINNED_OSCAL_VERSIONS) {
       expect(requiredOf(version, 'profile'), version).toEqual(['imports', 'metadata', 'uuid']);
       expect(propsOf(version, 'profile'), version).toEqual([

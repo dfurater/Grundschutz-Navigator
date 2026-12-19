@@ -114,7 +114,7 @@ interface CompiledSchemaCell {
 }
 
 /**
- * Je Zelle einmal kompiliert. Der Schlüsselraum ist mit 30 Zellen geschlossen,
+ * Je Zelle einmal kompiliert. Der Schlüsselraum ist mit 38 Zellen geschlossen,
  * der Cache kann also nicht unbeschränkt wachsen.
  */
 const compiledCells = new Map<string, CompiledSchemaCell>();

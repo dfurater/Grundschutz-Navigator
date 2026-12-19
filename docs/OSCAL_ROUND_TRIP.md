@@ -137,8 +137,8 @@ seine Versionsbindung gilt die
   die Reihenfolge ist Konvention, kein Constraint.
 * Ein Dokument **mit** passendem `$schema` behält es, eines **ohne** erhält
   keinen.
-* Der Korpus deckt alle vier Bestandsversionen ab; die QA-Lane validiert jede
-  der 30 existierenden Matrixzellen (`mapping-collection` erst ab 1.2.x).
+* Der Korpus deckt alle gepinnten Versionen ab; die QA-Lane validiert jede
+  der 38 existierenden Matrixzellen (`mapping-collection` erst ab 1.2.x).
 * Provenienz je Modell in `MAXIMAL_CORPUS_PROVENANCE`: NIST-abgeleitete
   Struktur oder ausdrücklich `synthetic-bsi-nah`. Der BSI-Upstream liefert
   **keine** produktiven SSP-, Assessment- oder POA&M-Artefakte; die
@@ -146,7 +146,7 @@ seine Versionsbindung gilt die
   realen Organisations-, Evidenz- oder Personendaten.
 * Dokumentierter Hash je Maximaldokument: `MAXIMAL_CORPUS_HASHES` trägt den
   SHA-256 über die kanonische Serialisierung (`JSON.stringify` des gebauten
-  Dokuments) für jede der 30 Matrixzellen. Der Korpus wird programmatisch
+  Dokuments) für jede der 38 Matrixzellen. Der Korpus wird programmatisch
   erzeugt, nicht als Datei eingecheckt; der Korpus-Test gleicht jede Zelle
   gegen die Tabelle ab und deckt damit stille Korpusdrift auf. Eine
   beabsichtigte Änderung aktualisiert die Hashes bewusst im selben Commit.
@@ -164,9 +164,9 @@ Guard-File).
 ## Betrieb: schnelle Kernfälle und QA-Lane
 
 * `npm run test` — schnelle Kernfälle (Positivläufe je Root @ 1.2.2,
-  Katalog über alle vier Versionen, vollständiger Negativkorpus).
+  Katalog über alle gepinnten Versionen, vollständiger Negativkorpus).
 * `npm run test:qa` — gezielter Einzellauf der QA-Lane
-  (`oscalRoundTripCorpus.qa.test.ts`): vollständiger Sweep aller 30
+  (`oscalRoundTripCorpus.qa.test.ts`): vollständiger Sweep aller 38
   Matrixzellen mit Maximaldokumenten. Die Lane läuft **im regulären Lauf** mit.
 * Zur Laufzeit gibt es keinen Netzwerkzugriff: Ein Spy-Test belegt, dass weder
   `fetch` noch XHR bei einem Lauf mit externen `href`s erreicht wird.
