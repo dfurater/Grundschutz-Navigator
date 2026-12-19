@@ -19,6 +19,7 @@ import {
   resolveCatalogControlReferences,
 } from '@/domain/referenceResolution';
 import { buildControlUrlForControl, buildGroupUrl } from '@/app/routes';
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import type { Catalog } from '@/domain/models';
 import type { CatalogKey } from '@/domain/sourceRegistry';
 
@@ -454,9 +455,26 @@ describe('Control ohne label-Prop', () => {
     const control = view.controlsById.get('G.1')!;
 
     expect(control.title).toBe('Titel von G.1');
-    // Das Domänenmodell führt für Controls überhaupt kein `label`; die Anzeige
-    // stützt sich ausschließlich auf `control.title`.
-    expect('label' in control).toBe(false);
+    expect(control.label).toBeUndefined();
+    expect(controlDisplayId(control)).toBe('G.1');
+  });
+
+  it('wertet ein label aus fremdem Namensraum nicht als Kennung', () => {
+    const foreign = { name: 'label', ns: 'urn:fremd', value: 'FREMD' };
+    const labelled = makeControl('G.1', 'dddddddd-2222-4222-8222-222222222222');
+    const unlabelled = makeControl('G.2', 'eeeeeeee-2222-4222-8222-222222222222');
+    const withProps = (control: typeof labelled, ...props: object[]) => ({
+      ...control, props: [...props, ...control.props],
+    });
+    const { view } = parse({
+      groups: [{
+        id: 'G', title: 'Gruppe', props: [foreign, { name: 'label', ns: 'https://bsi.bund.de/ns/sdt', value: 'BSI' }],
+        controls: [withProps(labelled, foreign, { name: 'label', value: 'GC.1' }), withProps(unlabelled, foreign)],
+      }],
+    });
+
+    expect(view.practices[0].label).toBe('BSI');
+    expect(view.controls.map(controlDisplayId)).toEqual(['GC.1', 'G.2']);
   });
 });
 

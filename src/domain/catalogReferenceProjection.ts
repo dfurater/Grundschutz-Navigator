@@ -28,7 +28,10 @@ export function projectResolvedControlLinks(
   });
 
   for (const control of catalog.controls) {
-    control.links = [...(linksByControlId.get(control.id) ?? [])];
+    control.links = (linksByControlId.get(control.id) ?? []).map((link) => ({
+      ...link,
+      targetLabel: catalog.controlsById.get(link.targetId)?.label,
+    }));
   }
 
   return document;

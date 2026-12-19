@@ -12,6 +12,7 @@ import {
   IconCheck,
   IconLink,
 } from '@/components/icons';
+import { controlDisplayId, linkTargetDisplayId } from '@/domain/identifierDisplay';
 import type { IncomingControlLink } from '@/domain/controlRelationships';
 import type { Control } from '@/domain/models';
 import type { CatalogKey } from '@/domain/sourceRegistry';
@@ -283,7 +284,7 @@ export function ControlDetail({
       ? undefined
       : practice?.topics.find((candidate) => candidate.id === control.groupId);
   const practiceName = practice?.title ?? control.practiceId ?? UNBENANNTE_TAXONOMIE;
-  const topicName = topic?.title ?? control.groupId ?? UNBENANNTE_TAXONOMIE;
+  const topicName = topic?.title ?? control.groupDisplayId ?? control.groupId ?? UNBENANNTE_TAXONOMIE;
   const practiceVocabulary = useMemo(
     () => resolvePracticeVocabulary(vocabularyRegistry, practice),
     [practice, vocabularyRegistry],
@@ -372,9 +373,9 @@ export function ControlDetail({
   // Eine Kennungsspalte für Erweiterungen und Verknüpfungen, bemessen an der
   // längsten dort sichtbaren Kennung (GSPP-447).
   const linkIdColumnStyle = controlIdColumnStyle([
-    ...childControls.map((child) => child.id),
-    ...outgoingLinkTargetIds,
-    ...incomingOnlyControlIds,
+    ...childControls.map(controlDisplayId),
+    ...resolvedOutgoingLinks.map(linkTargetDisplayId),
+    ...incomingLinks.map((incoming) => controlDisplayId(incoming.control)),
   ]);
 
   const schutzzieleLegendEntries = hasSecurityTargetRelevance
@@ -437,13 +438,13 @@ export function ControlDetail({
     <button
       type="button"
       onClick={() => onNavigateToControl?.(parentControl)}
-      aria-label={`Teil von ${parentControl.id} ${parentControl.title}`}
+      aria-label={`Teil von ${controlDisplayId(parentControl)} ${parentControl.title}`}
       className="group relative mt-1.5 flex items-baseline gap-1.5 rounded text-left text-xs text-[var(--color-text-muted)] after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] desktop:after:-inset-y-1"
     >
       {/* Leerzeichen zwischen den Flex-Kindern: unsichtbar, aber beim Kopieren erhalten. */}
       <span aria-hidden="true">↳</span>{' '}
       <span>Teil von</span>{' '}
-      <span className="catalog-reference-text shrink-0">{parentControl.id}</span>{' '}
+      <span className="catalog-reference-text shrink-0">{controlDisplayId(parentControl)}</span>{' '}
       <span className="text-primary-main group-hover:underline">{parentControl.title}</span>
     </button>
   );
@@ -471,7 +472,7 @@ export function ControlDetail({
             <IconArrowLeft className="h-5 w-5" aria-hidden="true" />
           </button>
           <span className="catalog-reference-text flex-1">
-            {control.id}
+            {controlDisplayId(control)}
           </span>
           <button
             type="button"

@@ -25,6 +25,9 @@ const { parseCatalog }: typeof import('../src/adapters/oscalAdapter') = await im
 const { buildCatalogUrl, buildControlUrlForControl, buildGroupUrl }: typeof import('../src/app/routes') = await import(
   pathToFileURL(resolve(import.meta.dirname, '../src/app/routes.ts')).href
 );
+const { controlDisplayId, groupDisplayId }: typeof import('../src/domain/identifierDisplay') = await import(
+  pathToFileURL(resolve(import.meta.dirname, '../src/domain/identifierDisplay.ts')).href
+);
 
 /** Gemeinsamer Vertrag der festen SEO-Einstiege und ihrer inhaltsbezogenen Titel. */
 export const STATIC_CONTENT_TITLES = {
@@ -131,7 +134,25 @@ export function listSeoRouteMetadata(
   ];
 }
 
+/**
+ * OSCAL beschreibt `label` als lesbares Label und nennt dort keine Eindeutigkeit. Liste, CSV-Referenzen und
+ * Bereichsadressen nennen Controls und Gruppen aber über die Anzeigekennung; mehrdeutige Kennungen gehen
+ * deshalb nicht in Auslieferung.
+ * Quelle: https://github.com/usnistgov/OSCAL/blob/v1.2.3/src/metaschema/shared-constraints/allowed-values-control-group-property-name.ent
+ */
+function assertUnambiguousDisplayIds(catalog: Catalog): void {
+  const controlIds = catalog.controls.map(controlDisplayId);
+  const groups = catalog.practices.flatMap(practice => [practice, ...practice.topics]);
+  // Anzeigekennung und ID einer Gruppe sind beide Adressen und teilen sich deshalb einen Adressraum.
+  const groupAddresses = groups.flatMap(group => [...new Set([groupDisplayId(group), group.id])])
+    .filter(address => address !== undefined);
+  if (new Set(controlIds).size !== controlIds.length || new Set(groupAddresses).size !== groupAddresses.length) {
+    throw new Error('Display identifier collision in catalog ' + catalog.catalogKey);
+  }
+}
+
 function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
+  assertUnambiguousDisplayIds(catalog);
   const catalogTitle = catalog.metadata.title;
   const path = buildCatalogUrl(catalog.catalogKey);
   const entries: SeoRouteMetadata[] = [catalog.catalogKey === ENTRY_CATALOG_KEY ? {
@@ -145,10 +166,11 @@ function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
   }];
   for (const practice of catalog.practices) {
     for (const group of [practice, ...practice.topics]) {
-      if (group.id) {
+      const groupId = groupDisplayId(group);
+      if (groupId) {
         const context = group === practice ? 'Praktik in ' : 'Thema in der Praktik ' + practice.title + ' · ';
         entries.push({
-          path: buildGroupUrl(catalog.catalogKey, group.id),
+          path: buildGroupUrl(catalog.catalogKey, groupId),
           title: group.title + TITLE_PARENT_SEPARATOR + catalogTitle,
           description: group.title + ' (' + context + catalogTitle + '): Anforderungen durchsuchen, filtern und exportieren.',
         });
@@ -156,7 +178,7 @@ function listCatalogSeoEntries(catalog: Catalog): SeoRouteMetadata[] {
     }
   }
   for (const control of catalog.controls) {
-    const label = control.id + TITLE_ID_SEPARATOR + control.title;
+    const label = controlDisplayId(control) + TITLE_ID_SEPARATOR + control.title;
     entries.push({
       path: buildControlUrlForControl(catalog.catalogKey, control),
       title: label + TITLE_PARENT_SEPARATOR + catalogTitle,

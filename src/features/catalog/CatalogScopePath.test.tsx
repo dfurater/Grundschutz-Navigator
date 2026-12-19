@@ -108,6 +108,20 @@ describe('CatalogScopePath', () => {
     expect(scopeTrigger()).toHaveAccessibleDescription('Bereich wechseln');
   });
 
+  it('nennt ein geöffnetes Thema mit UUID-basierter ID mit seinem Label', () => {
+    const topicId = '_02088622-a3be-4b30-977a-6a2d020760d6';
+    const catalog = {
+      ...GSPP,
+      practices: [practice('STM', 'Strukturmodellierung', {
+        topics: [{ id: topicId, title: 'Funk', label: 'STM.1', controlCount: 1, controlIds: [] }],
+      })],
+    } as Catalog;
+    const { scopeTrigger } = setup('/katalog/gspp/STM.1', catalog);
+
+    fireEvent.click(scopeTrigger());
+    expect(screen.getByText('Enthält das geöffnete Thema STM.1')).toBeInTheDocument();
+  });
+
   it('listet „Alle Kontrollen“ und nur adressierbare Praktiken mit kanonischen Zielen', () => {
     const { scopeTrigger } = setup();
 

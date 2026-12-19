@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import type { Control, ControlLink } from '@/domain/models';
 import {
   type IncomingControlLink,
@@ -145,7 +146,7 @@ export function ControlDependencies({
                   <li key={`${link.targetId}-${link.href}-${link.rel ?? 'missing'}-${link.resourceFragment ?? ''}`}>
                     <ControlListLink
                       control={targetControl}
-                      ariaLabel={`${link.targetId} ${targetControl.title} (${everydayRelationLabel(link)})`}
+                      ariaLabel={`${controlDisplayId(targetControl)} ${targetControl.title} (${everydayRelationLabel(link)})`}
                       describedById={noteId}
                       onNavigateToControl={onNavigateToControl}
                     />
@@ -169,7 +170,7 @@ export function ControlDependencies({
               <li key={control.id}>
                 <ControlListLink
                   control={control}
-                  ariaLabel={`${control.id} ${control.title}`}
+                  ariaLabel={`${controlDisplayId(control)} ${control.title}`}
                   describedById={noteId}
                   onNavigateToControl={onNavigateToControl}
                 />
