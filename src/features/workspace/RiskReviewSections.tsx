@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type SubmitEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SubmitEvent } from 'react';
 import { Button } from '@/components/Button';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import {
@@ -105,10 +105,15 @@ function fieldErrors(form: FormData, required: readonly string[]): FieldErrors {
   return errors;
 }
 
-/** Fehler des letzten Absendens; eine Änderung am Feld nimmt seinen Fehler zurück. */
+/** Fehler des letzten Absendens; eine Änderung am Feld nimmt seinen Fehler zurück, ein neuer Zeitpunkt auch den des dadurch vorbelegten Offsets. */
 function useFieldErrors() {
   const [errors, setErrors] = useState<FieldErrors>({});
-  const clear = (name: string) => { if (errors[name]) setErrors(Object.fromEntries(Object.entries(errors).filter(([key]) => key !== name))); };
+  const clear = (event: ChangeEvent<HTMLFormElement>) => {
+    const { name } = event.target as EventTarget as HTMLInputElement;
+    const form = new FormData(event.currentTarget);
+    const changed = name === 'at' && raw(form, 'offsetManual') !== '1' && text(form, 'offset') ? ['at', 'offset'] : [name];
+    if (changed.some(key => errors[key])) setErrors(Object.fromEntries(Object.entries(errors).filter(([key]) => !changed.includes(key))));
+  };
   return { errors, setErrors, clear };
 }
 
@@ -161,8 +166,8 @@ function TimeFields({ label, draft, errors }: Readonly<{ label: string; draft?: 
 }
 
 type SectionDraft = RiskRecordDraft;
-/** Ausgang eines Schreibvorgangs: der geschriebene Stand oder die Ablehnung, die der Abschnitt meldet, mit der abgesendeten Eingabe. */
-type Outcome = { readonly expected: string; readonly scope: WorkspaceScope } | { readonly failure: Failure; readonly submitted?: SectionDraft };
+/** Ausgang eines Schreibvorgangs: der geschriebene Stand oder die Ablehnung, die der Abschnitt meldet, mit der Angabe, ob eine Eingabe abgesendet war; deren Inhalt bleibt allein im Entwurfsspeicher. */
+type Outcome = { readonly expected: string; readonly scope: WorkspaceScope } | { readonly failure: Failure; readonly submitted: boolean };
 
 const RUNNING = new WeakMap<object, Map<string, Promise<Outcome>>>();
 /** Laufende und abgelehnte, noch nicht gemeldete Schreibvorgänge je Bereich und Abschnitt einer Sitzung; sie überdauern wie die Entwürfe das Verlassen der Ansicht. */
@@ -298,7 +303,7 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
       if (ended) setRemoving(undefined);
       const reported = ended ? 'removeConflict' : kind;
       setFailure(reported);
-      return { failure: reported, submitted };
+      return { failure: reported, submitted: submitted !== undefined };
     }
     onWritten(compared, result.value);
     setFailure();
@@ -330,7 +335,7 @@ function Section({ id, title, count, section, addLabel, children, form }: Readon
   useLayoutEffect(() => { if (failed) alert.current?.focus(); }, [failed]);
   return <section ref={root} className={`${FOUNDATION_PANEL} max-w-3xl space-y-3 text-sm`} aria-labelledby={id}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 id={id} ref={heading} tabIndex={-1} className="text-base font-semibold focus:outline-none">{title}</h2>
+      <h2 id={id} ref={heading} tabIndex={-1} className="rounded text-base font-semibold focus:outline-none kbd-focus:ring-2 kbd-focus:ring-offset-1 kbd-focus:ring-[var(--color-focus-ring)]">{title}</h2>
       <span className={`text-xs font-medium tabular-nums ${MUTED}`}>{count}</span>
     </div>
     {children}
@@ -406,7 +411,8 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
   const changes = scope.riskChanges ?? [];
   // Ein ausgewählter, inzwischen entfernter Änderungsanlass bleibt sichtbar gewählt, bis die Person ihn abwählt.
   const [covered, setCovered] = useState<ReadonlySet<string>>(() => new Set(draft?.values.flatMap(([key, value]) => key === 'change' ? [uuidKey(value)] : [])));
-  const removedChanges = [...covered].filter(id => !changes.some(change => uuidKey(change.changeId) === id));
+  const changeIds = new Set(changes.map(change => uuidKey(change.changeId)));
+  const removedChanges = [...covered].filter(id => !changeIds.has(id));
   const cover = (changeId: string) => setCovered(previous => {
     const next = new Set(previous);
     if (!next.delete(uuidKey(changeId))) next.add(uuidKey(changeId));
@@ -445,7 +451,7 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
     if (Object.keys(found).length > 0 || !validRiskRecords([...(scope.riskReviews ?? []), review], changes, scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ review });
   }
-  return <form ref={formRef} noValidate onSubmit={submit} onChange={event => { clear((event.target as EventTarget as HTMLInputElement).name); remember({ values: formValues(event.currentTarget) }); }} className="space-y-3" aria-label="Prüfbeleg erfassen">
+  return <form ref={formRef} noValidate onSubmit={submit} onChange={event => { clear(event); remember({ values: formValues(event.currentTarget) }); }} className="space-y-3" aria-label="Prüfbeleg erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
       <TimeFields label="Zeitpunkt der Prüfung" draft={draft} errors={errors} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -533,7 +539,7 @@ function ChangeForm({ scope, section }: Readonly<{ scope: WorkspaceScope; sectio
     if (Object.keys(found).length > 0 || !validRiskRecords(scope.riskReviews ?? [], [...(scope.riskChanges ?? []), change], scope.items)) { section.setFailure('invalid'); return; }
     void section.add({ change });
   }
-  return <form noValidate onSubmit={submit} onChange={event => { clear((event.target as EventTarget as HTMLInputElement).name); remember({ values: formValues(event.currentTarget) }); }} className="space-y-3" aria-label="Änderungsanlass erfassen">
+  return <form noValidate onSubmit={submit} onChange={event => { clear(event); remember({ values: formValues(event.currentTarget) }); }} className="space-y-3" aria-label="Änderungsanlass erfassen">
     <fieldset disabled={section.busy} className="space-y-3">
       <div className="min-w-0">
         <label htmlFor={typeId} className={`text-xs font-medium ${MUTED}`}>Art</label><RequiredMark />
@@ -614,8 +620,17 @@ export function RiskReviewSections({ scope, shown, onWritten, onPending, locked 
   useEffect(() => { onPending(pending); }, [onPending, pending]);
   const changeRows = scope.riskChanges ?? [];
   const reviewRows = scope.riskReviews ?? [];
-  const coveringReviews = (changeId: string) => reviewRows.filter(review => review.coveredChanges.some(entry => typeof entry === 'string' && uuidKey(entry) === uuidKey(changeId)));
-  const changeById = (changeId: string) => changeRows.find(change => uuidKey(change.changeId) === uuidKey(changeId));
+  // Einmal je Bestand indexiert; `coveredChanges` ist je Prüfbeleg eindeutig, die Reihenfolge der Prüfbelege bleibt erhalten.
+  const changeById = useMemo(() => new Map(scope.riskChanges?.map(change => [uuidKey(change.changeId), change])), [scope.riskChanges]);
+  const coveringReviews = useMemo(() => {
+    const index = new Map<string, RiskReview[]>();
+    for (const review of scope.riskReviews ?? []) for (const entry of review.coveredChanges) {
+      if (typeof entry !== 'string') continue;
+      const covering = index.get(uuidKey(entry));
+      if (covering) covering.push(review); else index.set(uuidKey(entry), [review]);
+    }
+    return index;
+  }, [scope.riskReviews]);
   return <>
     <Section id="risk-reviews" title="Überprüfungen" count={reviewRows.length} section={reviews} addLabel="Prüfbeleg erfassen"
       form={<ReviewForm scope={scope} shown={shown} log={log} section={reviews} />}>
@@ -628,7 +643,7 @@ export function RiskReviewSections({ scope, shown, onWritten, onPending, locked 
           <p className={MUTED}>Abgedeckte Änderungen{review.coveredChanges.length === 0 ? ': keine' : ':'}</p>
           {review.coveredChanges.length > 0 && <ul className="list-disc pl-5">
             {review.coveredChanges.map(entry => typeof entry === 'string'
-              ? <li key={entry} className="wrap-anywhere">{coveredChangeText(changeById(entry))}</li>
+              ? <li key={entry} className="wrap-anywhere">{coveredChangeText(changeById.get(uuidKey(entry)))}</li>
               : <li key={addressKey(entry)} className="wrap-anywhere"><AddressState address={entry} log={log} /></li>)}
           </ul>}
           <p className={MUTED}>Einzelprüfungen im Risikoprotokoll{review.riskReviews.length === 0 ? ': keine' : ':'}</p>
@@ -644,7 +659,7 @@ export function RiskReviewSections({ scope, shown, onWritten, onPending, locked 
       {changeRows.length === 0 && <p className={MUTED}>Noch kein Änderungsanlass erfasst.</p>}
       <ul className="space-y-3">
         {byTime(changeRows, change => change.occurredAt).map(change => {
-          const covering = coveringReviews(change.changeId);
+          const covering = coveringReviews.get(uuidKey(change.changeId)) ?? [];
           return <li key={change.changeId} className="space-y-1 border-t border-[var(--color-border-default)] pt-2 first:border-t-0 first:pt-0">
             <p className="font-medium">{changeText(change)}</p>
             <p className="wrap-anywhere whitespace-pre-line">{change.description}</p>

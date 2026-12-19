@@ -263,10 +263,6 @@ export class WorkspaceStore {
       if (!stored) {
         if (expired()) reject('WORKSPACE_OPEN_TIMEOUT');
         this.declareVersions(db);
-        db.on('populate', transaction => {
-          const now = timestamp();
-          return transaction.table('workspaceMeta').add({ id: 'workspace', databaseId: crypto.randomUUID(), storageSchemaVersion: STORAGE_SCHEMA_VERSION, createdAt: now, savedAt: now });
-        });
         await db.open();
       } else {
         // Declared versions would reconcile and rewrite an unknown schema, so the stored shape decides the path.
@@ -285,8 +281,15 @@ export class WorkspaceStore {
     } catch (error) { db.close(); return failure(error); }
   }
 
-  /** Declared steps share one atomic versionchange transaction. */
+  /**
+   * Declared steps share one atomic versionchange transaction. `populate` also covers a database deleted after the shape
+   * read: `open()` then creates it anew, and without its metadata row every write would fail.
+   */
   private static declareVersions(db: Dexie): void {
+    db.on('populate', transaction => {
+      const now = timestamp();
+      return transaction.table('workspaceMeta').add({ id: 'workspace', databaseId: crypto.randomUUID(), storageSchemaVersion: STORAGE_SCHEMA_VERSION, createdAt: now, savedAt: now });
+    });
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
     for (const version of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, STORAGE_SCHEMA_VERSION]) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {

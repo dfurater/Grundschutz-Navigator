@@ -353,7 +353,7 @@ it('lässt den vorbelegten Offset dem eingegebenen Zeitpunkt folgen, bis die Per
   await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
   await openEditor();
   const reviewsAgain = section('Überprüfungen');
-  set(reviewsAgain, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
+  set(reviewsAgain, 'Zeitpunkt der Prüfung', '2026-07-01T00:30');
   expect(reviewsAgain.getByLabelText('Offset zu UTC')).toHaveValue('Z');
   view.unmount();
 });
@@ -523,8 +523,14 @@ it('verlangt in der Lücke der Zeitumstellung eine ausdrückliche Offsetwahl und
   const hours = vi.spyOn(Date.prototype, 'getHours').mockReturnValue(3);
   set(reviews, 'Zeitpunkt der Prüfung', '2026-03-29T02:30');
   expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
+  expect(reviews.getByLabelText('Offset zu UTC')).toHaveAccessibleDescription(/^Angabe fehlt\./);
+  // Der Fehler bleibt, solange die Vorbelegung in der Lücke leer ist, und endet mit einem vorbelegten Offset.
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-03-29T02:45');
+  expect(reviews.getByLabelText('Offset zu UTC')).toBeInvalid();
   set(reviews, 'Zeitpunkt der Prüfung', '2026-03-29T03:30');
   expect(reviews.getByLabelText('Offset zu UTC')).not.toHaveValue('');
+  expect(reviews.getByLabelText('Offset zu UTC')).toBeValid();
   hours.mockRestore();
   // Ein übersprungener Kalendertag verschiebt nur das Datum, nicht die Uhrzeit.
   const date = vi.spyOn(Date.prototype, 'getDate').mockReturnValue(31);
