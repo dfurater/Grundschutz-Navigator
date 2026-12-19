@@ -1339,7 +1339,7 @@ ermöglichen so die Auflösung gegen die offiziellen BSI-Vokabulare (siehe
 
 Bei Gruppen hat eine lesbare `id` Vorrang, weil ein Gruppen-Label nur innerhalb der Elterngruppe eindeutig sein kann: Das Thema `GC.1` kann das Label `1` tragen.
 
-`parseCatalog` setzt `parentDisplayId`, `groupDisplayId` und `practiceDisplayId`, `projectResolvedControlLinks` setzt `targetLabel`. `findGroupByRouteId` löst das Adresssegment einer Gruppe zuerst über die Anzeigekennung und danach über die `id` auf; `listSeoRouteMetadata` (`scripts/seoRouteEntries.ts`) bricht den Build ab, wenn zwei Controls eines Katalogs dieselbe Anzeigekennung tragen oder sich zwei Gruppen eine Anzeigekennung oder `id` teilen, auch wenn die Anzeigekennung der einen der `id` der anderen entspricht. Katalogansichten, Seitentitel, statische SEO-Titel, Sortierung und CSV-Export verwenden die Anzeigekennung.
+`parseCatalog` setzt `parentDisplayId`, `groupDisplayId` und `practiceDisplayId`, `projectResolvedControlLinks` setzt `targetLabel`. `findGroupByRouteId` löst das Adresssegment einer Gruppe zuerst über die Anzeigekennung und danach über die `id` auf; `listSeoRouteMetadata` (`scripts/seoRouteEntries.ts`) bricht den Build ab, wenn zwei Controls eines Katalogs dieselbe Anzeigekennung tragen oder sich zwei Gruppen eine Anzeigekennung oder `id` teilen, auch wenn die Anzeigekennung der einen der `id` der anderen entspricht. Katalogansichten, Seitentitel, statische SEO-Titel, Sortierung und CSV-Export verwenden die Anzeigekennung. Den Namen einer Praktik leiten Startseite, Katalogbaum, Bereichsauswahl und Seitentitel mit ihrem `label` ein, auch wenn ihre lesbare `id` davon abweicht.
 
 ### Optionale Gruppen-Identifikatoren
 

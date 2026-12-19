@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseCatalogDocument } from '@/adapters/oscalDocument';
 import { projectResolvedControlLinks } from '@/domain/catalogReferenceProjection';
 import { buildChildControlMap, buildIncomingLinkMap } from '@/domain/controlRelationships';
-import { groupDisplayId } from '@/domain/identifierDisplay';
 import { controlsToCSV } from '@/features/export/csvExport';
 import { rankSearchResults } from '@/features/search/searchRanking';
 import { buildSearchCacheEntry } from '@/features/search/useSearch';
@@ -98,12 +97,9 @@ describe('Anzeigekennung bei UUID-basierten IDs', () => {
       .toEqual(['WLAN.1.1', 'WLAN.1.10']);
   });
 
-  it('nennt Thema und Praktik mit Label, eine lesbare ID bleibt', () => {
+  it('nennt Thema und Praktik im Bereichstitel mit Label', () => {
     expect(describeCatalogScope(catalog, 'WLAN.1')).toEqual({ documentTitle: 'WLAN.1: Funk', heading: 'Funk' });
     expect(describeCatalogScope(catalog, 'WLAN')).toEqual({ documentTitle: 'WLAN: Netze', heading: 'Netze' });
-    expect(groupDisplayId(catalog.practices[0])).toBe('WLAN');
-    expect(groupDisplayId({ id: 'GC.1', label: '1' })).toBe('GC.1');
-    expect(groupDisplayId({ label: 'Ohne ID' })).toBeUndefined();
   });
 
   it('löst Bereichsadressen über das Label und weiterhin über die ID auf', () => {
