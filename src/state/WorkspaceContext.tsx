@@ -340,6 +340,13 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const pendingScopes = useRef(new Map<string, PendingWrite<WorkspaceScope>>());
   const pendingVerbuende = useRef(new Map<string, PendingWrite<WorkspaceVerbund>>());
   const pendingFoundationWrites = useRef(new Set<Promise<WorkspaceResult<WorkspaceScope>>>());
+  // Vorschau und Klärung einer Wiederherstellung warten auf diese Schreibvorgänge.
+  const trackScopeWrite = useCallback((run: Promise<WorkspaceResult<WorkspaceScope>>) => {
+    const pending = pendingFoundationWrites.current;
+    pending.add(run);
+    void run.finally(() => { pending.delete(run); });
+    return run;
+  }, []);
   const { catalogs, requestCatalog } = useContext(CatalogContext);
   const class1 = useMemo(() => verifiedCatalogArtifacts(catalogs), [catalogs]);
   const delivery = useMemo(() => catalogDelivery(catalogs), [catalogs]);
@@ -714,10 +721,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         }
         return result;
       });
-      const pending = pendingFoundationWrites.current;
-      pending.add(run);
-      void run.finally(() => { pending.delete(run); });
-      return run;
+      return trackScopeWrite(run);
     },
     deleteScope: async (scopeId, expected, confirmation) => {
       const result = await write(store => store.deleteScope(scopeId, expected, confirmation).catch(storageFailed));
@@ -782,8 +786,8 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     removeScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.removeScopeEvidence(scopeId, expected, ...args)), expected),
     refreshScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.refreshScopeEvidence(scopeId, expected, ...args)), expected.savedAt),
     // Prüfbelege und Änderungsanlässe ändern keine Einträge; offene Grundlagenentwürfe auf genau diesem Stand rücken mit.
-    addRiskRecord: async (scopeId, expected, record) => keepScope(await writeMembership((store) => store.addRiskRecord(scopeId, expected, record)), expected),
-    removeRiskRecord: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.removeRiskRecord(scopeId, expected, ...args)), expected),
+    addRiskRecord: (scopeId, expected, record) => trackScopeWrite(writeMembership((store) => store.addRiskRecord(scopeId, expected, record)).then(written => keepScope(written, expected))),
+    removeRiskRecord: (scopeId, expected, ...args) => trackScopeWrite(writeMembership((store) => store.removeRiskRecord(scopeId, expected, ...args)).then(written => keepScope(written, expected))),
     listScopeRiskLog: (scopeId) => quiet((store) => store.listScopeRiskLog(scopeId)),
     deletion,
     enterWorkspaceDeletion,
@@ -898,7 +902,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     riskRecordDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, analysisRevision, renameDrafts, reread]);
+  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

@@ -7,6 +7,7 @@ import { offsetDateTimeText } from '@/features/workspace/RiskReviewSections';
 import { emptyRiskFramework } from '@/domain/riskFramework';
 import { riskFrameworkDigest } from '@/domain/riskReviews';
 import type { ScopeContextItem } from '@/domain/scopeItems';
+import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
@@ -24,7 +25,7 @@ afterEach(async () => { vi.restoreAllMocks(); await resetWorkspace(); });
 
 it('zeigt Zeitpunkte im dokumentierten Offset', () => {
   expect(offsetDateTimeText('2026-11-01T00:30:00+01:00')).toBe('01.11.2026, 00:30:00 (UTC+01:00)');
-  expect(offsetDateTimeText('2026-11-01T00:30:00.5Z')).toBe('01.11.2026, 00:30:00 (UTC)');
+  expect(offsetDateTimeText('2026-11-01T00:30:00.5Z')).toBe('01.11.2026, 00:30:00,5 (UTC)');
   expect(offsetDateTimeText('kein Zeitpunkt')).toBe('kein Zeitpunkt');
 });
 
@@ -468,5 +469,61 @@ it('erkennt einen ausgewählten Änderungsanlass auch in anderer UUID-Schreibwei
   channel.close();
   expect(await reviews.findByRole('checkbox', { name: /Umzug neu gelesen$/ }, WAIT)).toBeChecked();
   expect(reviews.queryByRole('checkbox', { name: 'Ausgewählt, nicht mehr erfasst' })).toBeNull();
+  view.unmount();
+});
+
+it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöffnete Formular und speichert genau einmal', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const openEditor = async () => {
+    const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+  };
+  await openEditor();
+  const changes = () => section('Wesentliche Änderungen');
+  fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  for (const [label, value] of [['Art', 'planned-material-change'], ['Zeitpunkt (geplant oder eingetreten)', '2027-03-01T08:00'], ['Beschreibung', 'Umzug'], ['Quelle', 'Auftrag'], ['Rolle', 'ISB'], ['Zuständige Stelle', 'IT']]) set(changes(), label, value);
+  const write = WorkspaceStore.prototype.addRiskRecord;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(WorkspaceStore.prototype, 'addRiskRecord').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return write.apply(this, args); });
+  fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass speichern' }));
+  await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+  await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
+  await openEditor();
+  expect(changes().getByLabelText('Beschreibung')).toHaveValue('Umzug');
+  expect(changes().getByRole('button', { name: 'Änderungsanlass speichern' })).toBeDisabled();
+
+  await act(async () => { release(); await gate; });
+  expect(await changes().findByRole('button', { name: 'Änderungsanlass erfassen' }, WAIT)).toBeVisible();
+  expect(await changes().findByText('Umzug', {}, WAIT)).toBeVisible();
+  expect(spy).toHaveBeenCalledOnce();
+  expect((await readStore(store => store.listScopes()))[0].riskChanges).toHaveLength(1);
+  view.unmount();
+});
+
+it('verlangt in der Lücke der Zeitumstellung eine ausdrückliche Offsetwahl und ordnet Zeitpunkte feiner als eine Millisekunde', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const change = (description: string, occurredAt: string) => ({ changeId: crypto.randomUUID(), occurredAt, type: 'planned-material-change' as const, description,
+    source: { label: 'Auftrag' }, responsibility: { role: 'ISB', party: 'IT' } });
+  const first = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change: change('Später', '2026-11-01T00:30:00.0002Z') }));
+  await readStore(store => store.addRiskRecord(scope.scopeId, first.savedAt, { change: change('Früher', '2026-11-01T00:30:00.0001Z') }));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+  const changes = section('Wesentliche Änderungen');
+  expect((await changes.findAllByText(/^(Früher|Später)$/, {}, WAIT)).map(node => node.textContent)).toEqual(['Früher', 'Später']);
+
+  const reviews = section('Überprüfungen');
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  // Das Gerät verschiebt die nicht vorhandene Ortszeit 02:30 auf 03:30.
+  const hours = vi.spyOn(Date.prototype, 'getHours').mockReturnValue(3);
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-03-29T02:30');
+  expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('');
+  set(reviews, 'Zeitpunkt der Prüfung', '2026-03-29T03:30');
+  expect(reviews.getByLabelText('Offset zu UTC')).not.toHaveValue('');
+  hours.mockRestore();
   view.unmount();
 });

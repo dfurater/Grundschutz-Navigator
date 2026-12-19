@@ -217,9 +217,25 @@ export type RiskLogResolution =
   /** Mehrere gespeicherte Dokumente des Bereichs tragen dieselbe Adresse. */
   | { readonly kind: 'ambiguous' };
 
+const indexes = new WeakMap<readonly RiskLogRow[], ReadonlyMap<string, RiskLogRow[]>>();
+
+/** Zeilen je Adresse, einmal je gelesenem Bestand gebildet. */
+function riskLogIndex(rows: readonly RiskLogRow[]): ReadonlyMap<string, RiskLogRow[]> {
+  const known = indexes.get(rows);
+  if (known) return known;
+  const index = new Map<string, RiskLogRow[]>();
+  for (const row of rows) {
+    const key = addressKey(row.address);
+    const matches = index.get(key);
+    if (matches) matches.push(row);
+    else index.set(key, [row]);
+  }
+  indexes.set(rows, index);
+  return index;
+}
+
 export function resolveRiskLogAddress(address: RiskLogAddress, rows: readonly RiskLogRow[]): RiskLogResolution {
-  const key = addressKey(address);
-  const matches = rows.filter(row => addressKey(row.address) === key);
+  const matches = riskLogIndex(rows).get(addressKey(address)) ?? [];
   if (matches.length === 0) return { kind: 'missing' };
   return matches.length === 1 ? { kind: 'resolved', row: matches[0] } : { kind: 'ambiguous' };
 }

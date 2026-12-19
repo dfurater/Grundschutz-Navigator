@@ -28,11 +28,11 @@ const OFFSET = /^(Z|[+-]\d{2}:\d{2})$/;
 
 /** Der gespeicherte Zeitpunkt im dokumentierten Offset, ohne Umrechnung in die Zeitzone des Geräts. */
 export function offsetDateTimeText(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
   if (!match) return value;
-  const [, year, month, day, time, offset] = match;
+  const [, year, month, day, time, fraction, offset] = match;
   const zone = offset === 'Z' ? 'UTC' : 'UTC' + offset;
-  return `${day}.${month}.${year}, ${time} (${zone})`;
+  return `${day}.${month}.${year}, ${time}${fraction ? ',' + fraction : ''} (${zone})`;
 }
 
 /** Offset der Gerätezeit zum Zeitpunkt `at` als Vorbelegung; die ISB kann ihn überschreiben. */
@@ -41,6 +41,13 @@ function deviceOffset(at = new Date()): string {
   const abs = Math.abs(minutes);
   const sign = minutes < 0 ? '-' : '+';
   return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+
+/** Offset der Gerätezeit zur Ortszeit `local`; leer in der Lücke der Zeitumstellung, weil es diese Ortszeit auf dem Gerät nicht gibt. */
+function localOffset(local: string): string {
+  const at = new Date(local);
+  const [hour, minute] = local.slice(local.indexOf('T') + 1).split(':').map(Number);
+  return at.getHours() === hour && at.getMinutes() === minute ? deviceOffset(at) : '';
 }
 
 function raw(form: FormData, name: string): string {
@@ -144,7 +151,7 @@ function TimeFields({ label, draft, errors }: Readonly<{ label: string; draft?: 
     const flag = elements?.namedItem('offsetManual');
     if (!(offset instanceof HTMLInputElement) || !(flag instanceof HTMLInputElement)) return;
     if (target === offset) flag.value = '1';
-    else if (target.name === 'at' && flag.value !== '1' && !Number.isNaN(new Date(target.value).getTime())) offset.value = deviceOffset(new Date(target.value));
+    else if (target.name === 'at' && flag.value !== '1' && !Number.isNaN(new Date(target.value).getTime())) offset.value = localOffset(target.value);
   };
   return <div className="grid gap-3 sm:grid-cols-[2fr_1fr]" onChange={follow}>
     <Field name="at" label={label} type="datetime-local" value={draftValue(draft, 'at')} required error={errors.at} />
@@ -154,6 +161,15 @@ function TimeFields({ label, draft, errors }: Readonly<{ label: string; draft?: 
 }
 
 type SectionDraft = RiskRecordDraft;
+type Written = { readonly expected: string; readonly scope: WorkspaceScope };
+
+const RUNNING = new WeakMap<object, Map<string, Promise<Written | undefined>>>();
+/** Laufende Schreibvorgänge je Bereich und Abschnitt einer Sitzung; sie überdauern wie die Entwürfe das Verlassen der Ansicht. */
+function runningWrites(session: object): Map<string, Promise<Written | undefined>> {
+  const writes = RUNNING.get(session) ?? new Map<string, Promise<Written | undefined>>();
+  RUNNING.set(session, writes);
+  return writes;
+}
 
 function draftValue(draft: SectionDraft | undefined, name: string): string | undefined {
   return draft?.values.find(([key]) => key === name)?.[1];
@@ -199,7 +215,8 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   // Eine erhaltene Eingabe öffnet das Formular wieder auf ihrem Vergleichsstand; ein neuer Vorgang beginnt leer.
   const [draft, setDraft] = useState(stored);
   const [open, setOpen] = useState(draft !== undefined);
-  const [busy, setBusy] = useState(false);
+  const runningKey = `${scope.scopeId}:${kind}`;
+  const [busy, setBusy] = useState(() => runningWrites(riskRecordDrafts).has(runningKey));
   // Jede Meldung ist ein neues Objekt, damit auch eine wiederholte gleiche Ablehnung den Fokus erneut setzt.
   const [failed, setFailed] = useState<{ readonly kind: Failure }>();
   const failure = failed?.kind;
@@ -233,7 +250,27 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const confirmedGone = removing !== undefined && !busy && !ids.some(id => uuidKey(id) === uuidKey(removing));
   // Anpassung während des Renderns: Die Bestätigung endet im selben Durchlauf, in dem der Datensatz aus dem Bestand fällt.
   if (confirmedGone) endRemove();
-  async function run(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void) {
+  function run(...args: Parameters<typeof execute>): Promise<Written | undefined> {
+    const writes = runningWrites(riskRecordDrafts);
+    const task = execute(...args);
+    writes.set(runningKey, task);
+    void task.finally(() => { if (writes.get(runningKey) === task) writes.delete(runningKey); });
+    return task;
+  }
+  // Nach einem Seitenwechsel übernimmt die neue Ansicht den Ausgang des laufenden Schreibvorgangs; sonst bliebe die gespeicherte Eingabe absendbar.
+  useEffect(() => {
+    const task = runningWrites(riskRecordDrafts).get(runningKey);
+    if (!task) return;
+    let live = true;
+    void task.then(written => {
+      if (!live) return;
+      setBusy(false);
+      if (written) onWritten(written.expected, written.scope);
+      if (!stored()) { setDraft(undefined); setOpen(false); }
+    });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- gilt nur dem beim Einsetzen laufenden Schreibvorgang
+  async function execute(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void): Promise<Written | undefined> {
     // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem dazu gelesenen Stand.
     const compared = failure === 'conflict' ? accepted ?? base : base;
     setBase(compared);
@@ -249,12 +286,13 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
       const ended = kind === 'conflict' && removing !== undefined;
       if (ended) setRemoving(undefined);
       setFailure(ended ? 'removeConflict' : kind);
-      return;
+      return undefined;
     }
     onWritten(compared, result.value);
     setFailure();
     done(submitted);
     setFocus({ target: 'heading' });
+    return { expected: compared, scope: result.value };
   }
   const add = (record: { review: RiskReview } | { change: RiskChange }) => run(compared => addRiskRecord(scope.scopeId, compared, record), submitted => { forget(submitted); setDraft(undefined); setOpen(false); });
   const remove = (kind: 'review' | 'change', id: string) => run(compared => removeRiskRecord(scope.scopeId, compared, kind, id), () => setRemoving(undefined));
@@ -293,7 +331,7 @@ function Section({ id, title, count, section, addLabel, children, form }: Readon
 function RemoveControl({ section, kind, id, label, blocked }: Readonly<{
   section: ReturnType<typeof useRecordSection>; kind: 'review' | 'change'; id: string; label: string; blocked?: boolean;
 }>) {
-  const confirming = section.removing === id;
+  const confirming = section.removing !== undefined && uuidKey(section.removing) === uuidKey(id);
   const { cancelRemove, endRemove, busy } = section;
   // Deckt inzwischen ein Prüfbeleg den Anlass ab, endet die offene Bestätigung.
   useEffect(() => { if (confirming && blocked && !busy) endRemove(); }, [confirming, blocked, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- endRemove setzt nur Abschnittszustand
@@ -317,7 +355,9 @@ function FormButtons({ section, submit }: Readonly<{ section: ReturnType<typeof 
 }
 
 function byTime<T>(rows: readonly T[], time: (row: T) => string): T[] {
-  return [...rows].sort((a, b) => parseTimestamp(time(a)) - parseTimestamp(time(b)));
+  // Der Parser rechnet in Millisekunden; feinere Sekundenbruchteile entscheiden danach.
+  const fraction = (row: T) => Number(`0${/\.\d+/.exec(time(row))?.[0] ?? ''}`);
+  return [...rows].sort((a, b) => parseTimestamp(time(a)) - parseTimestamp(time(b)) || fraction(a) - fraction(b));
 }
 
 function changeText(change: RiskChange): string {
@@ -360,7 +400,7 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
     return next;
   });
   const rows = Array.isArray(log) ? log : [];
-  const unread = [...picked.entries()].filter(([key]) => !rows.some(row => addressKey(row.address) === key));
+  const unread = [...picked.entries()].filter(([, address]) => resolveRiskLogAddress(address, rows).kind === 'missing');
   const toggle = (address: RiskLogAddress) => setPicked(previous => {
     const next = new Map(previous);
     const key = addressKey(address);
@@ -442,7 +482,7 @@ function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceS
           <legend className="wrap-anywhere font-medium">{documentText(group[0])}</legend>
           {group.map(row => <label key={addressKey(row.address)} className={CHOICE}>
             <input type="checkbox" name="entry" value={addressKey(row.address)} checked={picked.has(addressKey(row.address))} onChange={() => toggle(row.address)} className={CHOICE_INPUT} />
-            <span className="wrap-anywhere">{rowText(row)}</span>
+            <span className="wrap-anywhere">{rowText(row)}{resolveRiskLogAddress(row.address, rows).kind === 'ambiguous' && ' · Mehrdeutig'}</span>
           </label>)}
         </fieldset>)}
         {unread.length > 0 && <fieldset className="space-y-1 pt-1">

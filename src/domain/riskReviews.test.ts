@@ -24,6 +24,8 @@ describe('Prüfbelege und Änderungsanlässe', () => {
   it('verlangt RFC 3339 mit Sekunden und Offset eines existierenden Tags', () => {
     expect(['2026-11-01T00:30:00+01:00', '2026-11-01T00:30:00Z', '2026-11-01T00:30:00.5-03:30'].every(isOffsetDateTime)).toBe(true);
     expect(['2026-11-01T00:30:00', '2026-11-01T00:30+01:00', '2026-02-30T00:00:00Z', '2026-11-01T00:30:00+01:17', 1].some(isOffsetDateTime)).toBe(false);
+    // Die Jahre 0 bis 99 sind Kalenderjahre, keine Kurzform.
+    expect(['0099-01-01T00:00:00Z', '0100-01-01T00:00:00Z'].every(isOffsetDateTime)).toBe(true);
   });
 
   it('nimmt einen Prüfbeleg ohne Einzelrisiko mit und ohne Rahmen an, aber nicht ohne Beschreibung oder Offset', () => {

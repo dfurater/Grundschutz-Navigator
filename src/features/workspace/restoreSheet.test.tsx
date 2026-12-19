@@ -464,6 +464,25 @@ describe('Sicherung wiederherstellen', () => {
     expect(restoreBackup).not.toHaveBeenCalled();
   });
 
+  it('wartet mit Klärung und Vorschau auf einen laufenden Risikoeintrag', async () => {
+    type Result = Awaited<ReturnType<WorkspacePort['addRiskRecord']>>;
+    let finish: (result: Result) => void = () => undefined;
+    const previewRestore = vi.fn(() => ok(workspacePreview));
+    renderWith(fakePort({ previewRestore, listScopes: () => ok([SCOPE]), addRiskRecord: () => new Promise<Result>(resolve => { finish = resolve; }) }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    const saving = workspace.addRiskRecord(SCOPE.scopeId, SCOPE.savedAt, {} as Parameters<WorkspacePort['addRiskRecord']>[2]);
+    const collected = vi.fn();
+    const checking = workspace.pendingRestoreInputs({ kind: 'workspace', documents: [] }).then(collected);
+    const previewing = workspace.previewRestore(new Uint8Array());
+    await act(async () => {});
+    expect(collected).not.toHaveBeenCalled();
+    expect(previewRestore).not.toHaveBeenCalled();
+    const result = await ok(SCOPE);
+    await act(async () => { finish(result); await Promise.all([saving, checking, previewing]); });
+    expect(collected).toHaveBeenCalledOnce();
+    expect(previewRestore).toHaveBeenCalledOnce();
+  });
+
   it('behält eine erst während der Gesamtwiederherstellung begonnene Risikoeingabe', async () => {
     let finish = () => {};
     const restoreBackup = vi.fn<WorkspacePort['restoreBackup']>(() => new Promise(resolve => { finish = () => resolve({ ok: true, value: undefined }); }));
