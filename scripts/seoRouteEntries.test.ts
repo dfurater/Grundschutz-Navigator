@@ -373,6 +373,7 @@ describe('writeSeoRouteEntries', () => {
     ['ein Label, das einer anderen Gruppen-ID entspricht', 'ARCH', 'ARCH'],
     ['ein Label, das der UUID-ID einer anderen Gruppe entspricht',
       '_11111111-1111-4111-8111-111111111111', '_02088622-a3be-4b30-977a-6a2d020760d6'],
+    ['zwei Gruppen mit derselben UUID-ID und verschiedenen Labels', '_02088622-a3be-4b30-977a-6a2d020760d6', 'BER'],
   ])('bricht bei mehrdeutiger Gruppenadresse ab: %s', (_fall, otherId, otherLabel) => {
     const raw = rawCatalog('Catalog', '_02088622-a3be-4b30-977a-6a2d020760d6');
     Object.assign(raw, { groups: [

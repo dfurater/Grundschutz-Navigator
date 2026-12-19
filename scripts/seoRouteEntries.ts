@@ -141,11 +141,10 @@ export function listSeoRouteMetadata(
 function assertUnambiguousDisplayIds(catalog: Catalog): void {
   const controlIds = catalog.controls.map(controlDisplayId);
   const groups = catalog.practices.flatMap(practice => [practice, ...practice.topics]);
-  const groupByDisplayId = new Map(groups.map(group => [groupDisplayId(group), group]));
-  const groupAliasTaken = groups.some(group =>
-    group.id !== undefined && (groupByDisplayId.get(groupDisplayId(group)) !== group
-      || (groupByDisplayId.get(group.id) ?? group) !== group));
-  if (new Set(controlIds).size !== controlIds.length || groupAliasTaken) {
+  // Anzeigekennung und ID einer Gruppe sind beide Adressen und teilen sich deshalb einen Adressraum.
+  const groupAddresses = groups.flatMap(group => [...new Set([groupDisplayId(group), group.id])])
+    .filter(address => address !== undefined);
+  if (new Set(controlIds).size !== controlIds.length || new Set(groupAddresses).size !== groupAddresses.length) {
     throw new Error('Display identifier collision in catalog ' + catalog.catalogKey);
   }
 }
