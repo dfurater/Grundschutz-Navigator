@@ -453,8 +453,8 @@ it('erkennt einen ausgewählten Änderungsanlass auch in anderer UUID-Schreibwei
   view.unmount();
 });
 
-/** Speichert einen Änderungsanlass, verlässt währenddessen die Ansicht und öffnet sie wieder; `finish` lässt den Schreibvorgang enden. */
-async function leaveWhileSaving(meanwhile?: (scope: WorkspaceScope, write: WorkspaceStore['addRiskRecord']) => Promise<unknown>) {
+/** Speichert einen Änderungsanlass, verlässt währenddessen die Ansicht und öffnet sie wieder; `finish` lässt den Schreibvorgang enden und wartet seinen Ausgang ab. */
+async function leaveWhileSaving(meanwhile?: (scope: WorkspaceScope, write: WorkspaceStore['addRiskRecord'], finish: () => Promise<void>) => Promise<unknown>) {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openEditor();
@@ -465,12 +465,13 @@ async function leaveWhileSaving(meanwhile?: (scope: WorkspaceScope, write: Works
   let release = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   const spy = vi.spyOn(WorkspaceStore.prototype, 'addRiskRecord').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return write.apply(this, args); });
+  const finish = () => act(async () => { release(); await spy.mock.results[0].value; await new Promise(resolve => setTimeout(resolve, 50)); });
   fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass speichern' }));
   await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
-  await meanwhile?.(scope, write);
+  await meanwhile?.(scope, write, finish);
   await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
   await openEditor();
-  return { view, changes, spy, finish: () => act(async () => { release(); await gate; }) };
+  return { view, changes, spy, finish };
 }
 
 it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöffnete Formular und speichert genau einmal', async () => {
@@ -486,12 +487,15 @@ it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöff
   view.unmount();
 });
 
-it('zeigt nach einem Seitenwechsel während des Speicherns den Konflikt und erhält die Eingabe', async () => {
-  const { view, changes, spy, finish } = await leaveWhileSaving((scope, write) => readStore(store => write.call(store, scope.scopeId, scope.savedAt, {
-    change: { changeId: crypto.randomUUID(), occurredAt: '2026-11-01T00:30:00Z', type: 'occurred-material-change', description: 'Anderer Tab', source: { label: 'Auftrag' }, responsibility: { role: 'ISB', party: 'IT' } },
-  })));
+it.each([['nach', false], ['vor', true]])('zeigt den Konflikt eines Schreibvorgangs, der %s dem erneuten Öffnen der Ansicht endet, und erhält die Eingabe', async (_, endsAway) => {
+  const { view, changes, spy, finish } = await leaveWhileSaving(async (scope, write, end) => {
+    await readStore(store => write.call(store, scope.scopeId, scope.savedAt, {
+      change: { changeId: crypto.randomUUID(), occurredAt: '2026-11-01T00:30:00Z', type: 'occurred-material-change', description: 'Anderer Tab', source: { label: 'Auftrag' }, responsibility: { role: 'ISB', party: 'IT' } },
+    }));
+    if (endsAway) await end();
+  });
 
-  await finish();
+  if (!endsAway) await finish();
   expect(await changes().findByRole('alert', {}, WAIT)).toHaveTextContent('zwischenzeitlich geändert. Nichts gespeichert.');
   expect(changes().getByLabelText('Beschreibung')).toHaveValue('Umzug');
   expect(await changes().findByText('Anderer Tab', {}, WAIT)).toBeVisible();

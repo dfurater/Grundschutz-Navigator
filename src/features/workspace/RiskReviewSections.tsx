@@ -161,11 +161,11 @@ function TimeFields({ label, draft, errors }: Readonly<{ label: string; draft?: 
 }
 
 type SectionDraft = RiskRecordDraft;
-/** Ausgang eines Schreibvorgangs: der geschriebene Stand oder die Ablehnung, die der Abschnitt meldet. */
-type Outcome = { readonly expected: string; readonly scope: WorkspaceScope } | Failure;
+/** Ausgang eines Schreibvorgangs: der geschriebene Stand oder die Ablehnung, die der Abschnitt meldet, mit der abgesendeten Eingabe. */
+type Outcome = { readonly expected: string; readonly scope: WorkspaceScope } | { readonly failure: Failure; readonly submitted?: SectionDraft };
 
 const RUNNING = new WeakMap<object, Map<string, Promise<Outcome>>>();
-/** Laufende Schreibvorgänge je Bereich und Abschnitt einer Sitzung; sie überdauern wie die Entwürfe das Verlassen der Ansicht. */
+/** Laufende und abgelehnte, noch nicht gemeldete Schreibvorgänge je Bereich und Abschnitt einer Sitzung; sie überdauern wie die Entwürfe das Verlassen der Ansicht. */
 function runningWrites(session: object): Map<string, Promise<Outcome>> {
   const writes = RUNNING.get(session) ?? new Map<string, Promise<Outcome>>();
   RUNNING.set(session, writes);
@@ -220,6 +220,7 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   // Beim ersten Rendern festgehalten: Ein bis zum Effekt beendeter Schreibvorgang meldet seinen Ausgang noch.
   const [running] = useState(() => runningWrites(riskRecordDrafts).get(runningKey));
   const [busy, setBusy] = useState(running !== undefined);
+  const mounted = useRef(false);
   // Jede Meldung ist ein neues Objekt, damit auch eine wiederholte gleiche Ablehnung den Fokus erneut setzt.
   const [failed, setFailed] = useState<{ readonly kind: Failure }>();
   const failure = failed?.kind;
@@ -257,21 +258,28 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
     const writes = runningWrites(riskRecordDrafts);
     const task = execute(...args);
     writes.set(runningKey, task);
-    void task.finally(() => { if (writes.get(runningKey) === task) writes.delete(runningKey); });
+    // Eine Ablehnung, die niemand mehr sieht, bleibt für die nächste Ansicht stehen.
+    void task.then(outcome => { if (mounted.current || !('failure' in outcome)) settle(task); });
     return task;
   }
-  // Nach einem Seitenwechsel übernimmt die neue Ansicht den Ausgang des laufenden Schreibvorgangs; sonst bliebe die gespeicherte Eingabe absendbar und eine Ablehnung ungemeldet.
+  function settle(task: Promise<Outcome>) {
+    const writes = runningWrites(riskRecordDrafts);
+    if (writes.get(runningKey) === task) writes.delete(runningKey);
+  }
+  // Nach einem Seitenwechsel übernimmt die neue Ansicht den Ausgang des Schreibvorgangs; sonst bliebe die gespeicherte Eingabe absendbar und eine Ablehnung ungemeldet.
   useEffect(() => {
-    if (!running) return;
+    mounted.current = true;
     let live = true;
-    void running.then(outcome => {
+    void running?.then(outcome => {
       if (!live) return;
+      settle(running);
       setBusy(false);
-      if (typeof outcome === 'string') setFailure(outcome);
-      else onWritten(outcome.expected, outcome.scope);
+      // Eine inzwischen verworfene Eingabe, etwa nach einer Gesamtwiederherstellung, hat nichts mehr zu melden.
+      if (!('failure' in outcome)) onWritten(outcome.expected, outcome.scope);
+      else if (!outcome.submitted || stored()) setFailure(outcome.failure);
       if (!stored()) { setDraft(undefined); setOpen(false); }
     });
-    return () => { live = false; };
+    return () => { live = false; mounted.current = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- gilt nur dem beim Einsetzen laufenden Schreibvorgang
   async function execute(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void): Promise<Outcome> {
     // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem dazu gelesenen Stand.
@@ -290,7 +298,7 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
       if (ended) setRemoving(undefined);
       const reported = ended ? 'removeConflict' : kind;
       setFailure(reported);
-      return reported;
+      return { failure: reported, submitted };
     }
     onWritten(compared, result.value);
     setFailure();
