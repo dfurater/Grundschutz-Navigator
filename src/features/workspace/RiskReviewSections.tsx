@@ -46,8 +46,8 @@ function deviceOffset(at = new Date()): string {
 /** Offset der Gerätezeit zur Ortszeit `local`; leer in der Lücke der Zeitumstellung, weil es diese Ortszeit auf dem Gerät nicht gibt. */
 function localOffset(local: string): string {
   const at = new Date(local);
-  const [hour, minute] = local.slice(local.indexOf('T') + 1).split(':').map(Number);
-  return at.getHours() === hour && at.getMinutes() === minute ? deviceOffset(at) : '';
+  const [, , day, hour, minute] = local.split(/[-T:]/).map(Number);
+  return at.getDate() === day && at.getHours() === hour && at.getMinutes() === minute ? deviceOffset(at) : '';
 }
 
 function raw(form: FormData, name: string): string {
@@ -161,12 +161,13 @@ function TimeFields({ label, draft, errors }: Readonly<{ label: string; draft?: 
 }
 
 type SectionDraft = RiskRecordDraft;
-type Written = { readonly expected: string; readonly scope: WorkspaceScope };
+/** Ausgang eines Schreibvorgangs: der geschriebene Stand oder die Ablehnung, die der Abschnitt meldet. */
+type Outcome = { readonly expected: string; readonly scope: WorkspaceScope } | Failure;
 
-const RUNNING = new WeakMap<object, Map<string, Promise<Written | undefined>>>();
+const RUNNING = new WeakMap<object, Map<string, Promise<Outcome>>>();
 /** Laufende Schreibvorgänge je Bereich und Abschnitt einer Sitzung; sie überdauern wie die Entwürfe das Verlassen der Ansicht. */
-function runningWrites(session: object): Map<string, Promise<Written | undefined>> {
-  const writes = RUNNING.get(session) ?? new Map<string, Promise<Written | undefined>>();
+function runningWrites(session: object): Map<string, Promise<Outcome>> {
+  const writes = RUNNING.get(session) ?? new Map<string, Promise<Outcome>>();
   RUNNING.set(session, writes);
   return writes;
 }
@@ -216,7 +217,9 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const [draft, setDraft] = useState(stored);
   const [open, setOpen] = useState(draft !== undefined);
   const runningKey = `${scope.scopeId}:${kind}`;
-  const [busy, setBusy] = useState(() => runningWrites(riskRecordDrafts).has(runningKey));
+  // Beim ersten Rendern festgehalten: Ein bis zum Effekt beendeter Schreibvorgang meldet seinen Ausgang noch.
+  const [running] = useState(() => runningWrites(riskRecordDrafts).get(runningKey));
+  const [busy, setBusy] = useState(running !== undefined);
   // Jede Meldung ist ein neues Objekt, damit auch eine wiederholte gleiche Ablehnung den Fokus erneut setzt.
   const [failed, setFailed] = useState<{ readonly kind: Failure }>();
   const failure = failed?.kind;
@@ -250,27 +253,27 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
   const confirmedGone = removing !== undefined && !busy && !ids.some(id => uuidKey(id) === uuidKey(removing));
   // Anpassung während des Renderns: Die Bestätigung endet im selben Durchlauf, in dem der Datensatz aus dem Bestand fällt.
   if (confirmedGone) endRemove();
-  function run(...args: Parameters<typeof execute>): Promise<Written | undefined> {
+  function run(...args: Parameters<typeof execute>): Promise<Outcome> {
     const writes = runningWrites(riskRecordDrafts);
     const task = execute(...args);
     writes.set(runningKey, task);
     void task.finally(() => { if (writes.get(runningKey) === task) writes.delete(runningKey); });
     return task;
   }
-  // Nach einem Seitenwechsel übernimmt die neue Ansicht den Ausgang des laufenden Schreibvorgangs; sonst bliebe die gespeicherte Eingabe absendbar.
+  // Nach einem Seitenwechsel übernimmt die neue Ansicht den Ausgang des laufenden Schreibvorgangs; sonst bliebe die gespeicherte Eingabe absendbar und eine Ablehnung ungemeldet.
   useEffect(() => {
-    const task = runningWrites(riskRecordDrafts).get(runningKey);
-    if (!task) return;
+    if (!running) return;
     let live = true;
-    void task.then(written => {
+    void running.then(outcome => {
       if (!live) return;
       setBusy(false);
-      if (written) onWritten(written.expected, written.scope);
+      if (typeof outcome === 'string') setFailure(outcome);
+      else onWritten(outcome.expected, outcome.scope);
       if (!stored()) { setDraft(undefined); setOpen(false); }
     });
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- gilt nur dem beim Einsetzen laufenden Schreibvorgang
-  async function execute(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void): Promise<Written | undefined> {
+  async function execute(write: (expected: string) => Promise<{ ok: true; value: WorkspaceScope } | { ok: false; diagnostic: { code: string } }>, done: (submitted?: SectionDraft) => void): Promise<Outcome> {
     // Nach einem Konflikt speichert erst ein erneutes Absenden auf dem dazu gelesenen Stand.
     const compared = failure === 'conflict' ? accepted ?? base : base;
     setBase(compared);
@@ -285,8 +288,9 @@ function useRecordSection(scope: WorkspaceScope, kind: 'review' | 'change', onWr
       // Eine Löschbestätigung gilt nur für den Stand, auf dem sie geöffnet wurde.
       const ended = kind === 'conflict' && removing !== undefined;
       if (ended) setRemoving(undefined);
-      setFailure(ended ? 'removeConflict' : kind);
-      return undefined;
+      const reported = ended ? 'removeConflict' : kind;
+      setFailure(reported);
+      return reported;
     }
     onWritten(compared, result.value);
     setFailure();
@@ -355,9 +359,10 @@ function FormButtons({ section, submit }: Readonly<{ section: ReturnType<typeof 
 }
 
 function byTime<T>(rows: readonly T[], time: (row: T) => string): T[] {
-  // Der Parser rechnet in Millisekunden; feinere Sekundenbruchteile entscheiden danach.
-  const fraction = (row: T) => Number(`0${/\.\d+/.exec(time(row))?.[0] ?? ''}`);
-  return [...rows].sort((a, b) => parseTimestamp(time(a)) - parseTimestamp(time(b)) || fraction(a) - fraction(b));
+  // Der Parser rechnet in Millisekunden; feinere Sekundenbruchteile entscheiden danach als Ziffern ohne Endnullen.
+  const fraction = (row: T) => /\.\d*[1-9]/.exec(time(row))?.[0] ?? '';
+  const order = (a: string, b: string) => Number(a > b) - Number(a < b);
+  return [...rows].sort((a, b) => parseTimestamp(time(a)) - parseTimestamp(time(b)) || order(fraction(a), fraction(b)));
 }
 
 function changeText(change: RiskChange): string {

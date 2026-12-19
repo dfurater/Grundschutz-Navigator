@@ -503,12 +503,46 @@ it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöff
   view.unmount();
 });
 
+it('zeigt nach einem Seitenwechsel während des Speicherns den Konflikt und erhält die Eingabe', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const openEditor = async () => {
+    const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+  };
+  await openEditor();
+  const changes = () => section('Wesentliche Änderungen');
+  fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass erfassen' }));
+  for (const [label, value] of [['Art', 'planned-material-change'], ['Zeitpunkt (geplant oder eingetreten)', '2027-03-01T08:00'], ['Beschreibung', 'Umzug'], ['Quelle', 'Auftrag'], ['Rolle', 'ISB'], ['Zuständige Stelle', 'IT']]) set(changes(), label, value);
+  const write = WorkspaceStore.prototype.addRiskRecord;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(WorkspaceStore.prototype, 'addRiskRecord').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return write.apply(this, args); });
+  fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass speichern' }));
+  await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+  await readStore(store => write.call(store, scope.scopeId, scope.savedAt, { change: { changeId: crypto.randomUUID(), occurredAt: '2026-11-01T00:30:00Z', type: 'occurred-material-change', description: 'Anderer Tab',
+    source: { label: 'Auftrag' }, responsibility: { role: 'ISB', party: 'IT' } } }));
+  await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
+  await openEditor();
+
+  await act(async () => { release(); await gate; });
+  expect(await changes().findByRole('alert', {}, WAIT)).toHaveTextContent('zwischenzeitlich geändert. Nichts gespeichert.');
+  expect(changes().getByLabelText('Beschreibung')).toHaveValue('Umzug');
+  expect(await changes().findByText('Anderer Tab', {}, WAIT)).toBeVisible();
+  fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass speichern' }));
+  expect(await changes().findByRole('button', { name: 'Änderungsanlass erfassen' }, WAIT)).toBeVisible();
+  expect(spy).toHaveBeenCalledTimes(2);
+  expect((await readStore(store => store.listScopes()))[0].riskChanges).toHaveLength(2);
+  view.unmount();
+});
+
 it('verlangt in der Lücke der Zeitumstellung eine ausdrückliche Offsetwahl und ordnet Zeitpunkte feiner als eine Millisekunde', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const change = (description: string, occurredAt: string) => ({ changeId: crypto.randomUUID(), occurredAt, type: 'planned-material-change' as const, description,
     source: { label: 'Auftrag' }, responsibility: { role: 'ISB', party: 'IT' } });
-  const first = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change: change('Später', '2026-11-01T00:30:00.0002Z') }));
-  await readStore(store => store.addRiskRecord(scope.scopeId, first.savedAt, { change: change('Früher', '2026-11-01T00:30:00.0001Z') }));
+  const first = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change: change('Später', '2026-11-01T00:30:00.10000000000000000002Z') }));
+  await readStore(store => store.addRiskRecord(scope.scopeId, first.savedAt, { change: change('Früher', '2026-11-01T00:30:00.10000000000000000001Z') }));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
   await waitFor(() => expect(create).toBeEnabled());
@@ -525,5 +559,10 @@ it('verlangt in der Lücke der Zeitumstellung eine ausdrückliche Offsetwahl und
   set(reviews, 'Zeitpunkt der Prüfung', '2026-03-29T03:30');
   expect(reviews.getByLabelText('Offset zu UTC')).not.toHaveValue('');
   hours.mockRestore();
+  // Ein übersprungener Kalendertag verschiebt nur das Datum, nicht die Uhrzeit.
+  const date = vi.spyOn(Date.prototype, 'getDate').mockReturnValue(31);
+  set(reviews, 'Zeitpunkt der Prüfung', '2011-12-30T12:00');
+  expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('');
+  date.mockRestore();
   view.unmount();
 });
