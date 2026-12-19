@@ -9,6 +9,7 @@ import {
 import { IconChevronDown, IconChevronRight } from '@/components/icons';
 import { useOverlayScrollbars } from '@/hooks/useOverlayScrollbars';
 import { useRowWindow } from '@/hooks/useRowWindow';
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import type { Control } from '@/domain/models';
 import { getControlHierarchyDepth } from '@/domain/controlRelationships';
 import type { SortConfig, SortField } from '@/hooks/useFilteredControls';
@@ -217,13 +218,13 @@ const ControlTableRow = memo(function ControlTableRow({
             }}
             onClick={(event) => event.stopPropagation()}
             className="block w-4 h-4 rounded border-[var(--color-border-strong)] cursor-pointer accent-slate-800"
-            aria-label={`${control.id} auswählen`}
+            aria-label={`${controlDisplayId(control)} auswählen`}
           />
         </td>
       )}
 
       <td className="catalog-reference-text overflow-hidden text-ellipsis whitespace-nowrap px-3 py-2.5">
-        {control.id}
+        {controlDisplayId(control)}
       </td>
       <td className="type-object-title px-3 py-2.5">
         <div

@@ -1,5 +1,6 @@
 import type { Control } from '@/domain/models';
 import { getControlLinkTargetsByRelation } from '@/domain/controlRelationships';
+import { controlDisplayId, linkTargetDisplayId } from '@/domain/identifierDisplay';
 import { downloadBlob } from '@/adapters/browserDownload';
 
 /**
@@ -86,10 +87,10 @@ function taxonomyCSVFields(control: Control): string[] {
 export function controlToCSVRow(control: Control): string {
   const relationTargets = getControlLinkTargetsByRelation(control.links);
   const fields = [
-    control.id,
-    control.parentId ?? '',
-    control.practiceId ?? '',
-    control.groupId ?? '',
+    controlDisplayId(control),
+    control.parentDisplayId ?? control.parentId ?? '',
+    control.practiceDisplayId ?? control.practiceId ?? '',
+    control.groupDisplayId ?? control.groupId ?? '',
     control.title,
     control.statement,
     control.guidance,
@@ -103,7 +104,7 @@ export function controlToCSVRow(control: Control): string {
     control.statementProps.praezisierung ?? '',
     control.statementProps.handlungsworte ?? '',
     control.statementProps.dokumentation ?? '',
-    control.links.map((l) => `${l.targetId} (${l.rel ?? 'ohne Relation'})`).join(', '),
+    control.links.map((l) => `${linkTargetDisplayId(l)} (${l.rel ?? 'ohne Relation'})`).join(', '),
     relationTargets.required.join(', '),
     relationTargets.related.join(', '),
     control.confidentiality ?? '',

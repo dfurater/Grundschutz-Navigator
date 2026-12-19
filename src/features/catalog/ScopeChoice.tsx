@@ -13,7 +13,7 @@ interface ScopeChoiceProps {
   readonly title: string;
   readonly count: number;
   readonly current: boolean;
-  /** ID des geöffneten Themas, wenn diese Praktik es enthält: Die Zeile zeigt den Kontext und erhält beim Öffnen den Fokus. */
+  /** Anzeigekennung des geöffneten Themas, wenn diese Praktik es enthält: Die Zeile zeigt den Kontext und erhält beim Öffnen den Fokus. */
   readonly containsTopic?: string;
   /** Nur an Zeilen mit Beschreibung: Darüber findet `usePracticeTooltip` die Zeile seines Tooltips. */
   readonly practiceId?: string;

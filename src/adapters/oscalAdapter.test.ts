@@ -864,6 +864,18 @@ describe('parsePractice', () => {
     expect('description' in practice).toBe(false);
   });
 
+  it.each([
+    ['overview part', 'Überblick\n', undefined, 'Überblick\n'],
+    ['overview part before remarks', 'Überblick', STM_REMARKS, 'Überblick'],
+    ['remarks when the overview part is blank', ' \n', STM_REMARKS, STM_REMARKS],
+  ])('projects the description from %s', (_case, prose, remarks, expected) => {
+    const { practice } = parsePractice({
+      ...makeStmGroup([{ name: 'label', value: 'STM', remarks }]),
+      parts: [{ name: 'overview', prose }],
+    });
+    expect(practice.description).toBe(expected);
+  });
+
   it('keeps topic label remarks out of the practice description', () => {
     const { practice } = parsePractice(makePracticeGroup({
       groups: [makeGroup({ props: [{ name: 'label', value: '1', remarks: 'Themenprosa' }] })],

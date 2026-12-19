@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import type { Control } from '@/domain/models';
 import { rowTouchTargetClass } from './ControlVocabularyPrimitives';
 
@@ -53,7 +54,7 @@ export function ControlListLink({
       className={detailListLinkClass}
       onClick={() => onNavigateToControl?.(control)}
     >
-      <span className={`${controlIdColumnClass} text-slate-500 group-hover:text-primary-main`}>{control.id}</span>
+      <span className={`${controlIdColumnClass} text-slate-500 group-hover:text-primary-main`}>{controlDisplayId(control)}</span>
       <span className="min-w-0 wrap-anywhere group-hover:underline">{control.title}</span>
     </button>
   );

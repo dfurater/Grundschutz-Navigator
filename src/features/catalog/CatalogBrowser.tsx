@@ -4,6 +4,7 @@ import { PageTitle } from '@/app/PageTitle';
 import { GSPP_CATALOG_ENTRY, PAGE_TITLES, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR } from '@/app/pageTitles';
 import { Button } from '@/components/Button';
 import type { Catalog, Control } from '@/domain/models';
+import { controlDisplayId, findGroupByRouteId } from '@/domain/identifierDisplay';
 import { ENTRY_CATALOG_KEY } from '@/domain/sourceRegistry';
 import { useCatalog } from '@/hooks/useCatalog';
 import { useControlNavigation } from '@/hooks/useControlNavigation';
@@ -51,7 +52,7 @@ function resolveCatalogPageTitle({
 }): string {
   const catalogTitle = catalog.metadata.title;
   if (selectedControl) {
-    return `${selectedControl.id}${TITLE_ID_SEPARATOR}${selectedControl.title}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
+    return `${controlDisplayId(selectedControl)}${TITLE_ID_SEPARATOR}${selectedControl.title}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
   }
   if (scopeId) {
     return `${scopeDocumentTitle}${TITLE_PARENT_SEPARATOR}${catalogTitle}`;
@@ -166,11 +167,11 @@ export function CatalogBrowser() {
   const scopedControls = useMemo(() => {
     if (!catalog) return [];
     if (!scopeId) return catalog.controls;
-    // S7754: Existenzprüfung — das gefundene Practice-Objekt wird nicht verwendet.
-    const hasPractice = catalog.practices.some((item) => item.id === scopeId);
-    return hasPractice
-      ? catalog.controls.filter((control) => control.practiceId === scopeId)
-      : catalog.controls.filter((control) => control.groupId === scopeId);
+    const group = findGroupByRouteId(catalog, scopeId);
+    if (!group) return [];
+    return 'topics' in group
+      ? catalog.controls.filter((control) => control.practiceId === group.id)
+      : catalog.controls.filter((control) => control.groupId === group.id);
   }, [catalog, scopeId]);
   const {
     filtered,
