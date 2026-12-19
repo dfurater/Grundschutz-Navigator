@@ -149,6 +149,24 @@ describe('ControlDetail', () => {
     mockedUseCatalog.mockReturnValue(makeCatalogState());
   });
 
+  it('zeigt im Kopf und in der Elternzeile das Label statt der ID', () => {
+    const parent = makeControl({ id: '_parent-id', label: 'GC.2.1', title: 'Eltern-Kontrolle' });
+    render(
+      <ControlDetail
+        control={makeControl({
+          id: '_control-id', label: 'GC.2.1.1', parentId: parent.id, groupId: '_group-id', groupDisplayId: 'GC.2',
+        })}
+        parentControl={parent}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('GC.2.1.1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Teil von GC.2.1 Eltern-Kontrolle' })).toBeInTheDocument();
+    expect(screen.getByText('GC.2')).toBeInTheDocument();
+    expect(screen.queryByText(/_control-id|_parent-id|_group-id/)).not.toBeInTheDocument();
+  });
+
   it('uses the criteria legend and keeps term cards for tags, details, and target categories', async () => {
     const user = userEvent.setup();
     const control = makeControl({

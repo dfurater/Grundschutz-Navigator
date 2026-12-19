@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { Index } from 'flexsearch';
 import type { Control, Practice, VocabularyRegistry } from '@/domain/models';
 import { getControlLinkSearchText } from '@/domain/controlRelationships';
+import { controlDisplayId, isUuidBasedId, linkTargetDisplayId } from '@/domain/identifierDisplay';
 import {
   collectControlVocabularyIdentifiers,
   collectControlVocabularySearchTexts,
@@ -62,6 +63,16 @@ function isFreshCacheEntry(
   );
 }
 
+/**
+ * Label und ID eines Controls. Eine UUID-basierte ID neben einem Label bleibt
+ * draußen: Ihre Segmente träfen im Präfixindex kurze Kennungen wie „ASST.2“.
+ * Die Suche nach der UUID läuft über die exakte Kennungsauflösung.
+ */
+function controlIdSearchText(control: Control): string {
+  if (control.label === undefined) return control.id;
+  return isUuidBasedId(control.id) ? control.label : `${control.label} ${control.id}`;
+}
+
 function createSearchDocuments(
   controls: Control[],
   practicesById: Map<string | undefined, Practice>,
@@ -78,7 +89,7 @@ function createSearchDocuments(
     return {
       control,
       numericId,
-      controlIdText: control.id,
+      controlIdText: controlIdSearchText(control),
       titleText: control.title,
       linkText: getControlLinkSearchText(control.links),
       metadataText: [
@@ -96,9 +107,9 @@ function createSearchDocuments(
       ].join(' '),
       contentText: [control.statement, control.guidance].join(' '),
       vocabularyIdentifiers: collectControlVocabularyIdentifiers(resolved),
-      normalizedControlId: normalizeSearchValue(control.id),
+      normalizedControlId: normalizeSearchValue(controlDisplayId(control)),
       normalizedTitle: normalizeSearchValue(control.title),
-      normalizedLinkTargets: control.links.map((link) => normalizeSearchValue(link.targetId)),
+      normalizedLinkTargets: control.links.map((link) => normalizeSearchValue(linkTargetDisplayId(link))),
     };
   });
 }
@@ -171,6 +182,8 @@ function buildIdentifierIndex(
     if (controlIdentifier) {
       controlIdentifiers.set(controlIdentifier, numericId);
     }
+
+    if (isUuidBasedId(control.id)) add(control.id.replace(/^_/, ''), [numericId]);
 
     for (const identifier of document.vocabularyIdentifiers) {
       add(identifier, [numericId]);
