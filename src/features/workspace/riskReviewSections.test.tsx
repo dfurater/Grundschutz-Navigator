@@ -7,6 +7,7 @@ import { offsetDateTimeText } from '@/features/workspace/RiskReviewSections';
 import { emptyRiskFramework } from '@/domain/riskFramework';
 import { riskFrameworkDigest } from '@/domain/riskReviews';
 import type { ScopeContextItem } from '@/domain/scopeItems';
+import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
@@ -20,6 +21,13 @@ const main = () => within(mainLandmark());
 const section = (title: string) => within(main().getByRole('heading', { name: title, level: 2 }).closest('section') as HTMLElement);
 const set = (scope: ReturnType<typeof section>, label: string, value: string) => fireEvent.change(scope.getByLabelText(label), { target: { value } });
 
+/** Öffnet den Rahmeneditor, sobald er bedienbar ist. */
+async function openEditor() {
+  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
+}
+
 beforeEach(installFakeLocks);
 afterEach(async () => { vi.restoreAllMocks(); await resetWorkspace(); });
 
@@ -32,9 +40,7 @@ it('zeigt Zeitpunkte im dokumentierten Offset', () => {
 it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sperrt das Entfernen des abgedeckten Anlasses und hält Texte aus URL und Titel', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
 
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
@@ -91,11 +97,6 @@ it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sper
 it('erhält eine offene Eingabe beim Verlassen der Ansicht und verwirft sie erst mit Abbrechen', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const openEditor = async () => {
-    const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-    await waitFor(() => expect(create).toBeEnabled());
-    fireEvent.click(create);
-  };
   const leaveAndReturn = async () => {
     await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
     await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
@@ -122,9 +123,7 @@ it('erhält eine offene Eingabe beim Verlassen der Ansicht und verwirft sie erst
 it('speichert nach einem Änderungsanlass ein bereits offenes Prüfbelegformular ohne Konflikt', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const reviews = section('Überprüfungen');
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
@@ -153,9 +152,7 @@ it('speichert nach einem Änderungsanlass ein bereits offenes Prüfbelegformular
 it('hält einen ausgewählten, inzwischen entfernten Änderungsanlass gewählt und kennzeichnet Pflichtfelder', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const reviews = section('Überprüfungen');
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
@@ -187,9 +184,7 @@ it('hält einen ausgewählten, inzwischen entfernten Änderungsanlass gewählt u
 it('beendet eine offene Löschbestätigung bei neuer Abdeckung und führt den Fokus durch Bestätigung und wiederholte Ablehnung', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const reviews = section('Überprüfungen');
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
@@ -248,9 +243,7 @@ it('beendet eine Löschbestätigung, deren Datensatz ein anderer Tab entfernt ha
   };
   const written = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change }));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(await changes.findByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ }, WAIT));
   expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeDisabled();
@@ -338,18 +331,14 @@ it('lässt den vorbelegten Offset dem eingegebenen Zeitpunkt folgen, bis die Per
   vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) { return this.getMonth() >= 3 && this.getMonth() <= 9 ? -120 : -60; });
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const reviews = section('Überprüfungen');
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
   set(reviews, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
   expect(reviews.getByLabelText('Offset zu UTC')).toHaveValue('+01:00');
   await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
   await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
-  const reopen = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(reopen).toBeEnabled());
-  fireEvent.click(reopen);
+  await openEditor();
   // Nach dem Routenwechsel folgt der unveränderte Offset weiter dem Zeitpunkt.
   const back = section('Überprüfungen');
   set(back, 'Zeitpunkt der Prüfung', '2026-07-01T00:30');
@@ -362,9 +351,7 @@ it('lässt den vorbelegten Offset dem eingegebenen Zeitpunkt folgen, bis die Per
   expect(back.getByLabelText('Offset zu UTC')).toHaveValue('Z');
   await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
   await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
-  const again = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(again).toBeEnabled());
-  fireEvent.click(again);
+  await openEditor();
   const reviewsAgain = section('Überprüfungen');
   set(reviewsAgain, 'Zeitpunkt der Prüfung', '2026-11-01T00:30');
   expect(reviewsAgain.getByLabelText('Offset zu UTC')).toHaveValue('Z');
@@ -381,9 +368,7 @@ it('beendet eine Löschbestätigung bei einem Konflikt und gibt mit einer Konfli
   let latest = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change: change('Erster') }));
   const elsewhere = async (description: string) => { latest = await readStore(store => store.addRiskRecord(scope.scopeId, latest.savedAt, { change: change(description) })); };
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(await changes.findByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ }, WAIT));
   await elsewhere('Zweiter');
@@ -422,9 +407,7 @@ it('beendet eine Löschbestätigung bei einem Konflikt und gibt mit einer Konfli
 it('ordnet jedem abgelehnten Feld beider Formulare seinen Fehlertext zu und nimmt ihn mit der Eingabe zurück', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
 
   const changes = section('Wesentliche Änderungen');
   fireEvent.click(changes.getByRole('button', { name: 'Änderungsanlass erfassen' }));
@@ -455,9 +438,7 @@ it('erkennt einen ausgewählten Änderungsanlass auch in anderer UUID-Schreibwei
     source: { label: 'Projektauftrag' }, responsibility: { role: 'Projektleitung', party: 'IT-Betrieb' } };
   const added = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change }));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const reviews = section('Überprüfungen');
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
   fireEvent.click(reviews.getByRole('checkbox', { name: /Umzug$/ }));
@@ -472,14 +453,10 @@ it('erkennt einen ausgewählten Änderungsanlass auch in anderer UUID-Schreibwei
   view.unmount();
 });
 
-it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöffnete Formular und speichert genau einmal', async () => {
+/** Speichert einen Änderungsanlass, verlässt währenddessen die Ansicht und öffnet sie wieder; `finish` lässt den Schreibvorgang enden. */
+async function leaveWhileSaving(meanwhile?: (scope: WorkspaceScope, write: WorkspaceStore['addRiskRecord']) => Promise<unknown>) {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const openEditor = async () => {
-    const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-    await waitFor(() => expect(create).toBeEnabled());
-    fireEvent.click(create);
-  };
   await openEditor();
   const changes = () => section('Wesentliche Änderungen');
   fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass erfassen' }));
@@ -490,12 +467,18 @@ it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöff
   const spy = vi.spyOn(WorkspaceStore.prototype, 'addRiskRecord').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return write.apply(this, args); });
   fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass speichern' }));
   await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
+  await meanwhile?.(scope, write);
   await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
   await openEditor();
+  return { view, changes, spy, finish: () => act(async () => { release(); await gate; }) };
+}
+
+it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöffnete Formular und speichert genau einmal', async () => {
+  const { view, changes, spy, finish } = await leaveWhileSaving();
   expect(changes().getByLabelText('Beschreibung')).toHaveValue('Umzug');
   expect(changes().getByRole('button', { name: 'Änderungsanlass speichern' })).toBeDisabled();
 
-  await act(async () => { release(); await gate; });
+  await finish();
   expect(await changes().findByRole('button', { name: 'Änderungsanlass erfassen' }, WAIT)).toBeVisible();
   expect(await changes().findByText('Umzug', {}, WAIT)).toBeVisible();
   expect(spy).toHaveBeenCalledOnce();
@@ -504,29 +487,11 @@ it('schließt nach einem Seitenwechsel während des Speicherns das wieder geöff
 });
 
 it('zeigt nach einem Seitenwechsel während des Speicherns den Konflikt und erhält die Eingabe', async () => {
-  const scope = await readStore(store => store.createScope('Netzbetrieb'));
-  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const openEditor = async () => {
-    const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-    await waitFor(() => expect(create).toBeEnabled());
-    fireEvent.click(create);
-  };
-  await openEditor();
-  const changes = () => section('Wesentliche Änderungen');
-  fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass erfassen' }));
-  for (const [label, value] of [['Art', 'planned-material-change'], ['Zeitpunkt (geplant oder eingetreten)', '2027-03-01T08:00'], ['Beschreibung', 'Umzug'], ['Quelle', 'Auftrag'], ['Rolle', 'ISB'], ['Zuständige Stelle', 'IT']]) set(changes(), label, value);
-  const write = WorkspaceStore.prototype.addRiskRecord;
-  let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const spy = vi.spyOn(WorkspaceStore.prototype, 'addRiskRecord').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return write.apply(this, args); });
-  fireEvent.click(changes().getByRole('button', { name: 'Änderungsanlass speichern' }));
-  await act(() => view.router.navigate(buildScopeUrl(scope.scopeId)));
-  await readStore(store => write.call(store, scope.scopeId, scope.savedAt, { change: { changeId: crypto.randomUUID(), occurredAt: '2026-11-01T00:30:00Z', type: 'occurred-material-change', description: 'Anderer Tab',
-    source: { label: 'Auftrag' }, responsibility: { role: 'ISB', party: 'IT' } } }));
-  await act(() => view.router.navigate(buildScopeFoundationsUrl(scope.scopeId)));
-  await openEditor();
+  const { view, changes, spy, finish } = await leaveWhileSaving((scope, write) => readStore(store => write.call(store, scope.scopeId, scope.savedAt, {
+    change: { changeId: crypto.randomUUID(), occurredAt: '2026-11-01T00:30:00Z', type: 'occurred-material-change', description: 'Anderer Tab', source: { label: 'Auftrag' }, responsibility: { role: 'ISB', party: 'IT' } },
+  })));
 
-  await act(async () => { release(); await gate; });
+  await finish();
   expect(await changes().findByRole('alert', {}, WAIT)).toHaveTextContent('zwischenzeitlich geändert. Nichts gespeichert.');
   expect(changes().getByLabelText('Beschreibung')).toHaveValue('Umzug');
   expect(await changes().findByText('Anderer Tab', {}, WAIT)).toBeVisible();
@@ -544,9 +509,7 @@ it('verlangt in der Lücke der Zeitumstellung eine ausdrückliche Offsetwahl und
   const first = await readStore(store => store.addRiskRecord(scope.scopeId, scope.savedAt, { change: change('Später', '2026-11-01T00:30:00.10000000000000000002Z') }));
   await readStore(store => store.addRiskRecord(scope.scopeId, first.savedAt, { change: change('Früher', '2026-11-01T00:30:00.10000000000000000001Z') }));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  const create = await main().findByRole('button', { name: 'Risikorahmen erfassen' }, WAIT);
-  await waitFor(() => expect(create).toBeEnabled());
-  fireEvent.click(create);
+  await openEditor();
   const changes = section('Wesentliche Änderungen');
   expect((await changes.findAllByText(/^(Früher|Später)$/, {}, WAIT)).map(node => node.textContent)).toEqual(['Früher', 'Später']);
 
