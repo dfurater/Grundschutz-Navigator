@@ -6,6 +6,7 @@ import type {
   Modalverb,
   LinkRelation,
 } from '@/domain/models';
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import { toFilterableLinkRelation } from '@/domain/controlRelationships';
 import {
   countSecurityTargetFacets,
@@ -150,7 +151,7 @@ const modalverbOrder: Record<string, number> = { KANN: 0, SOLLTE: 1, MUSS: 2 };
 function compareByField(a: Control, b: Control, field: SortField): number {
   switch (field) {
     case 'id':
-      return compareControlIds(a.id, b.id);
+      return compareControlIds(controlDisplayId(a), controlDisplayId(b));
     case 'title':
       return compareGermanText(a.title, b.title);
     case 'modalverb': {

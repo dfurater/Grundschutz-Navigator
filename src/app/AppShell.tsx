@@ -26,6 +26,7 @@ import { useMobileDrawerSwipe } from '@/hooks/useMobileDrawerSwipe';
 import { useInputModality } from '@/hooks/useInputModality';
 import { DESKTOP_QUERY, OWN_SCROLL_AREA_QUERY, REDUCED_MOTION_QUERY } from '@/hooks/breakpointQueries';
 import { useOverlayScrollbars } from '@/hooks/useOverlayScrollbars';
+import { findGroupByRouteId, groupDisplayId } from '@/domain/identifierDisplay';
 import { isCatalogKey } from '@/domain/sourceRegistry';
 import {
   CATALOG_ROUTE_PATTERN,
@@ -55,13 +56,13 @@ function buildTreeItems(
   if (!catalog) return [];
 
   return catalog.practices.map((practice) => ({
-    id: practice.id,
+    id: groupDisplayId(practice),
     prefix: practice.label,
     label: practice.title,
     badge: String(practice.controlCount),
     children: practice.topics.map((topic) => ({
-      id: topic.id,
-      prefix: topic.id,
+      id: groupDisplayId(topic),
+      prefix: groupDisplayId(topic),
       label: topic.title,
       badge: String(topic.controlCount),
     })),
@@ -291,11 +292,12 @@ function AppShellLayout() {
       controlMatch?.params.catalogKey,
       controlMatch?.params.altIdentifier,
     );
-    if (routedControl) return routedControl.groupId;
+    if (routedControl) return routedControl.groupDisplayId ?? routedControl.groupId;
 
     const groupParams = matchPath(GROUP_ROUTE_PATTERN, location.pathname)?.params;
     if (groupParams && catalog && groupParams.catalogKey === catalog.catalogKey) {
-      return groupParams.groupId;
+      const group = groupParams.groupId && findGroupByRouteId(catalog, groupParams.groupId);
+      return group ? groupDisplayId(group) : undefined;
     }
 
     return undefined;

@@ -1,6 +1,7 @@
 import type { Index } from 'flexsearch';
 import type { Control } from '@/domain/models';
 import { normalizeIdentifier } from '@/domain/vocabulary';
+import { controlDisplayId } from '@/domain/identifierDisplay';
 import { classifyQuery } from '@/domain/identifierQuery';
 import { compareControlIds } from '@/domain/germanCollation';
 
@@ -200,7 +201,10 @@ function rankTextQuery(query: string, view: SearchView): SearchResult[] {
       const leftControl = controlMap.get(a[0]);
       const rightControl = controlMap.get(b[0]);
 
-      return compareControlIds(leftControl?.id ?? '', rightControl?.id ?? '');
+      return compareControlIds(
+        leftControl ? controlDisplayId(leftControl) : '',
+        rightControl ? controlDisplayId(rightControl) : '',
+      );
     })
     .map(([numericId]) => numericId)
     .filter((numericId) => !exactIdMatches.includes(numericId));
@@ -231,14 +235,16 @@ export function rankSearchResults(query: string, view: SearchView): SearchResult
     return [];
   }
 
-  const queryKind = classifyQuery(query);
+  // BSI stellt der UUID in Control- und Gruppen-IDs einen Unterstrich voran.
+  const identifierQuery = query.trim().replace(/^_/, '');
+  const queryKind = classifyQuery(identifierQuery);
 
   if (queryKind === 'malformed-identifier') {
     return [];
   }
 
   if (queryKind === 'identifier') {
-    return resolveIdentifierQuery(query, view);
+    return resolveIdentifierQuery(identifierQuery, view);
   }
 
   return rankTextQuery(query, view);

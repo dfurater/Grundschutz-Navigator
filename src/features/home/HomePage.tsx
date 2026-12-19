@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import { useCatalog } from '@/hooks/useCatalog';
 import { buildGroupUrl } from '@/app/routes';
+import { groupDisplayId } from '@/domain/identifierDisplay';
 import type { Practice } from '@/domain/models';
 
 /**
@@ -157,14 +158,15 @@ export function HomePage() {
               // erzeugt aber kein Navigationsziel (GSPP-242). Als stabiler,
               // eindeutiger Key dient `buildPracticeListKey` statt des
               // Array-Index (S6479).
-              return practice.id === undefined ? (
+              const routeId = groupDisplayId(practice);
+              return routeId === undefined ? (
                 <div key={listKey} className={rowClass}>
                   {cells}
                 </div>
               ) : (
                 <Link
                   key={listKey}
-                  to={buildGroupUrl(catalog.catalogKey, practice.id)}
+                  to={buildGroupUrl(catalog.catalogKey, routeId)}
                   className={`${rowClass} hover:bg-[var(--color-surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus-ring)] transition-colors`}
                 >
                   {cells}

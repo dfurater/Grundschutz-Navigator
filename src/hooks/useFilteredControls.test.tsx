@@ -39,6 +39,19 @@ describe('useFilteredControls', () => {
     ]>();
   });
 
+  it('sortiert bei UUID-basierten IDs numerisch nach dem Label', () => {
+    const controls = [
+      makeControl({ id: '_a0000004-a3be-4b30-977a-6a2d020760d6', label: 'WLAN.1.10' }),
+      makeControl({ id: '_b0000003-a3be-4b30-977a-6a2d020760d6', label: 'WLAN.1.2' }),
+    ];
+
+    const { result } = renderHook(() =>
+      useFilteredControls(controls, emptyFilters, [{ field: 'id', direction: 'asc' }]),
+    );
+
+    expect(result.current.filtered.map((control) => control.label)).toEqual(['WLAN.1.2', 'WLAN.1.10']);
+  });
+
   it('filters by handlungsworte', () => {
     const controls = [
       makeControl({
