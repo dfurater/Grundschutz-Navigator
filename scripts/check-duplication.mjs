@@ -14,11 +14,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runGit } from './git-changed-files.mjs';
+import { NotRegularFileError, readRegularFileNoFollowSync } from './regularFileRead.mjs';
 
 export const SONAR_LIMIT_PERCENT = 3;
 export const FAIL_PERCENT = 4;
@@ -143,7 +144,11 @@ function main() {
   }
   // `git diff` kennt ungetrackte Dateien nicht, jscpd misst sie mit.
   for (const file of runGit('ls-files', '-z', '--others', '--exclude-standard').split('\0').filter(isMeasured)) {
-    if (lstatSync(file).isFile()) added.set(file, listLineNumbers(readFileSync(file, 'utf8')));
+    try {
+      added.set(file, listLineNumbers(readRegularFileNoFollowSync(file).toString('utf8')));
+    } catch (error) {
+      if (!(error instanceof NotRegularFileError)) throw error;
+    }
   }
 
   const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, runJscpd(ignored));

@@ -99,7 +99,7 @@ function main() {
     process.exitCode = 1;
   } else if (isClean() && git('rev-parse', 'HEAD^{tree}') === tree) {
     writeFileSync(stamp, `${tree}\n`);
-    console.log('\nPreflight grün: Alle lokalen Prüfungen sind bestanden. Verbindlich ist der CI-Job validate.');
+    console.log(`\nPreflight grün: Alle ausgeführten Prüfungen (Umfang ${scope}) sind bestanden. Verbindlich ist der CI-Job validate.`);
   } else {
     console.log('\nPreflight grün, aber ohne Beleg für HEAD: Der Arbeitsbaum ist nicht sauber (git status). Verbindlich ist der CI-Job validate.');
   }
