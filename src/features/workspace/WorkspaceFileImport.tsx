@@ -3,11 +3,27 @@ import { useNavigate } from 'react-router';
 import { buildWorkspaceDocumentUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { CLASS_2_IMPORT_LIMITS, createClass2ByteLimitDiagnostic } from '@/domain/oscalImportContract';
-import type { OscalDiagnosticStage } from '@/domain/oscalDiagnostics';
+import {
+  toProfileMetadataRequiredField,
+  type OscalDiagnosticStage,
+  type ProfileMetadataRequiredField,
+} from '@/domain/oscalDiagnostics';
 import type { LocalId, VerbundId } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
-type Rejection = { readonly stage: OscalDiagnosticStage; readonly code: string };
+type Rejection = {
+  readonly stage: OscalDiagnosticStage;
+  readonly code: string;
+  /** Nur die allowlist-geprüfte Feldkennung, nie rohe Diagnose-`params`. */
+  readonly missingField?: ProfileMetadataRequiredField;
+};
+
+/** Deutsche Feldtexte für die drei Profil-Metadaten-Pflichtfelder (GSPP-778). */
+const MISSING_FIELD_TEXT: Readonly<Record<ProfileMetadataRequiredField, string>> = {
+  title: 'Titel fehlt. Bitte `metadata.title` in der Datei ergänzen.',
+  version: 'Versionsangabe fehlt. Bitte `metadata.version` in der Datei ergänzen.',
+  'last-modified': 'Änderungsdatum fehlt. Bitte `metadata.last-modified` in der Datei ergänzen.',
+};
 
 /** Dateiaufnahme über das Klasse-2-Importgate. */
 export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label }: Readonly<{
@@ -46,7 +62,11 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     if (!mounted.current) return null;
     const { importClass2OscalDocument } = await import('@/adapters/oscalImportGate');
     const imported = await importClass2OscalDocument(bytes, { trustClass: 'class-2-local-user' });
-    if (!imported.ok) return imported.diagnostic;
+    if (!imported.ok) {
+      const { stage, code } = imported.diagnostic;
+      const missingField = toProfileMetadataRequiredField(imported.diagnostic);
+      return missingField === undefined ? { stage, code } : { stage, code, missingField };
+    }
     if (imported.document.rootType !== rootType) return { stage: 'root-dispatch', code: rejectionCode };
     if (!mounted.current) return null;
     const added = await documents.addDocument(verbundId, imported.document, 'imported', [], cancellation.current?.signal);
@@ -73,11 +93,11 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <input ref={input} id={inputId} aria-label={`${label}-Datei`} aria-describedby={rejected ? statusId : undefined} type="file" accept="application/json,.json" className="hidden" tabIndex={-1} disabled={!writable || busy || importedLocalId !== undefined} onChange={read} />
-      <Button variant="secondary" className="min-h-touch desktop:min-h-0" disabled={!writable || busy || importedLocalId !== undefined} onClick={() => input.current?.click()}>
+      <input ref={input} id={inputId} aria-label={`${label}-Datei`} type="file" accept="application/json,.json" className="hidden" tabIndex={-1} disabled={!writable || busy || importedLocalId !== undefined} onChange={read} />
+      <Button variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => input.current?.click()}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
-      {rejected && <p id={statusId} role="alert" className="break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen: <span className="font-mono">{rejected.stage} · {rejected.code}</span>. Eine gültige OSCAL-{label}-JSON-Datei auswählen.</p>}
+      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="font-mono [overflow-wrap:anywhere]">{rejected.stage} · {rejected.code}</span>. Eine gültige OSCAL-{label}-JSON-Datei auswählen.</p>}
     </div>
   );
 }

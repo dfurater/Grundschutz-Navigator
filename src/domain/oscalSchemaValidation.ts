@@ -16,10 +16,20 @@
 // werden ausschließlich der Keyword-abgeleitete projekteigene Code und der
 // redigierte `instancePath` übernommen. Ajvs `message` und `params` werden nie
 // durchgereicht — `params.additionalProperty` trägt einen Dokumentschlüssel.
+// Einzige enge Ausnahme (GSPP-778): Bei `required`, Root `profile` und
+// Elternpfad `/profile/metadata` darf eine der drei konstanten Kennungen aus
+// `PROFILE_METADATA_REQUIRED_FIELDS` als intern abgeleiteter Feldschlüssel
+// `params.missingField` ausgegeben werden — niemals das Ajv-`params`-Objekt.
 // =============================================================================
 
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
-import { createOscalDiagnostic, type OscalDiagnostic, type OscalDiagnosticValidator } from '@/domain/oscalDiagnostics';
+import {
+  createOscalDiagnostic,
+  PROFILE_METADATA_REQUIRED_FIELDS,
+  type OscalDiagnostic,
+  type OscalDiagnosticValidator,
+  type ProfileMetadataRequiredField,
+} from '@/domain/oscalDiagnostics';
 import { getOscalSchemaLoader, toSchemaCellKey } from '@/domain/oscalSchemaBundle';
 import type { OscalSchemaPin } from '@/domain/oscalVersionMatrix';
 
@@ -236,6 +246,7 @@ function createSchemaDiagnostic(
   path: string,
   pin: OscalSchemaPin,
   artifactKey: string | null,
+  missingField?: ProfileMetadataRequiredField,
 ): OscalDiagnostic {
   return createOscalDiagnostic({
     code,
@@ -243,7 +254,24 @@ function createSchemaDiagnostic(
     validator: JSON_SCHEMA_VALIDATOR,
     path,
     artifact: { key: artifactKey, rootType: pin.rootKey, oscalVersion: pin.oscalVersion },
+    ...(missingField === undefined ? {} : { params: { missingField } }),
   });
+}
+
+/**
+ * Die enge Allowlist-Ableitung aus GSPP-778: Nur ein `required`-Befund am
+ * Elternpfad `/profile/metadata` eines Profils darf eine der drei konstanten
+ * Feldkennungen tragen. Fremde Schlüssel, andere Pfade, Root-Typen oder
+ * Fehlerarten liefern `undefined` und damit die generische Diagnose.
+ */
+function toMissingProfileMetadataField(
+  error: ErrorObject,
+  pin: OscalSchemaPin,
+): ProfileMetadataRequiredField | undefined {
+  if (error.keyword !== 'required' || pin.rootKey !== 'profile'
+    || error.instancePath !== '/profile/metadata') return undefined;
+  const missingProperty: unknown = error.params.missingProperty;
+  return PROFILE_METADATA_REQUIRED_FIELDS.find((field) => field === missingProperty);
 }
 
 /**
@@ -289,6 +317,7 @@ export async function validateAgainstPinnedSchema(
       toDiagnosticPath(error, cell.knownPropertyNames),
       pin,
       artifactKey,
+      toMissingProfileMetadataField(error, pin),
     ),
   };
 }

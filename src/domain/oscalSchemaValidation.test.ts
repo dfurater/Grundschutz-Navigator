@@ -168,6 +168,58 @@ describe('validateAgainstPinnedSchema', () => {
     expect(JSON.stringify(result)).not.toContain(marker);
     expect(JSON.stringify(result)).not.toContain('must NOT have additional properties');
   });
+
+  it.each(['title', 'version', 'last-modified'] as const)(
+    'gibt für ein Profil ohne metadata.%s nur die freigegebene Feldkennung weiter (GSPP-778)',
+    async (field) => {
+      const pin = getSchemaPin('profile', '1.2.2')!;
+      const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+      const profile = document.profile as Record<string, unknown>;
+      const metadata = { ...(profile.metadata as Record<string, unknown>) };
+      delete metadata[field];
+
+      const result = await validateAgainstPinnedSchema({ profile: { ...profile, metadata } }, pin);
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostic: {
+          code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING',
+          stage: 'json-schema',
+          path: '/profile/metadata',
+          params: { missingField: field },
+        },
+      });
+    },
+  );
+
+  it.each([
+    ['unbekannte Pflichtangabe', 'profile', (body: Record<string, unknown>) => {
+      const metadata = { ...(body.metadata as Record<string, unknown>) };
+      delete metadata['oscal-version'];
+      return { ...body, metadata };
+    }],
+    ['fremder Root-Typ', 'catalog', (body: Record<string, unknown>) => {
+      const metadata = { ...(body.metadata as Record<string, unknown>) };
+      delete metadata.title;
+      return { ...body, metadata };
+    }],
+    ['fremder Pfad', 'profile', (body: Record<string, unknown>) => {
+      const rest = { ...body };
+      delete rest.imports;
+      return rest;
+    }],
+  ] as const)('mappt %s nicht auf eine Feldkennung (GSPP-778)', async (_name, rootKey, mutate) => {
+    const pin = getSchemaPin(rootKey, '1.2.2')!;
+    const document = makeSchemaValidOscalDocument(rootKey, '1.2.2');
+    const body = document[rootKey] as Record<string, unknown>;
+
+    const result = await validateAgainstPinnedSchema({ [rootKey]: mutate(body) }, pin);
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostic: { code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING', params: {} },
+    });
+  });
 });
 
 describe('redactInstancePath', () => {

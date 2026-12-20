@@ -111,3 +111,50 @@ describe.each([
     expect(router.state.location.pathname).toBe(buildStationUrl(seeded.verbundId, station));
   });
 });
+
+describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
+  it.each([
+    ['title', 'Titel fehlt.'],
+    ['version', 'Versionsangabe fehlt.'],
+    ['last-modified', 'Änderungsdatum fehlt.'],
+  ] as const)('benennt metadata.%s deutsch, legt nichts an und erlaubt die korrigierte Datei erneut', async (field, text) => {
+    const { router } = renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const profile = document.profile as Record<string, unknown>;
+    const metadata = { ...(profile.metadata as Record<string, unknown>) };
+    delete metadata[field];
+    const invalid = JSON.stringify({ profile: { ...profile, metadata } });
+
+    fireEvent.change(input, { target: { files: [new File([invalid], 'profil.json')] } });
+
+    const alert = await within(main()).findByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(alert).toHaveTextContent(`metadata.${field}`);
+    expect(alert).toHaveTextContent('json-schema · OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING');
+    expect(button.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify(document)], 'profil.json')] } });
+    await waitFor(() => expect(router.state.location.pathname).toContain('/dokument/'));
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
+  });
+
+  it('bleibt bei einer unbekannten Pflichtangabe generisch', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const profile = document.profile as Record<string, unknown>;
+    const metadata = { ...(profile.metadata as Record<string, unknown>) };
+    delete metadata['oscal-version'];
+
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify({ profile: { ...profile, metadata } })], 'profil.json')] } });
+
+    const alert = await within(main()).findByRole('alert');
+    expect(alert).toHaveTextContent('Nicht aufgenommen:');
+    expect(alert).not.toHaveTextContent('fehlt.');
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+  });
+});

@@ -563,6 +563,13 @@ Diagnosen tragen die Validatoridentität `ajv@8.20.0`. Übernommen werden
 ausschließlich ein aus dem Ajv-Keyword abgeleiteter projekteigener Code und der
 redigierte `instancePath`. **Ajvs `message` und `params` werden nie
 durchgereicht** — `params.additionalProperty` trägt einen Dokumentschlüssel.
+Einzige enge Ausnahme (GSPP-778): Bei `required`, Root `profile` und
+Elternpfad `/profile/metadata` darf eine der drei konstanten Kennungen
+`title`, `version` oder `last-modified` als intern abgeleiteter Feldschlüssel
+`params.missingField` ausgegeben werden, damit die Oberfläche das fehlende
+Pflichtfeld deutsch benennen kann. Fremde Schlüssel, andere Pfade, Root-Typen
+oder Fehlerarten erhalten keine Feldkennung; Eingabewerte und rohe
+Ajv-Parameter verlassen die Diagnose weiterhin nie.
 
 Redaktionsregel für den Pfad: Ein Segment wird übernommen, wenn es ein
 numerischer Arrayindex oder ein im ausgewählten Schema deklarierter
