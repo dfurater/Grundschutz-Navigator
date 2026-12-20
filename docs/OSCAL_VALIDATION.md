@@ -692,9 +692,7 @@ durch Profile Resolution erzeugten Katalogs. Alle vier Träger —
 `source-profile` und `source-profile-uuid` als `metadata`-`link` — kommen in
 keinem der fünf gepinnten `oscal_catalog_schema.json` und auch nicht in
 `oscal_catalog_schema.xsd` 1.2.2 vor. Dasselbe gilt für die übrigen
-target-gebundenen `prop`-Werte `keywords` und `marking`. Geprüft am 2026-08-04
-über die Releases 1.1.2 bis 1.2.2 und am 2026-12-18 für 1.2.3: null Treffer je
-Begriff und Datei.
+target-gebundenen `prop`-Werte `keywords` und `marking`.
 
 Die Träger existieren ausschließlich als Metaschema-Constraint. Über den
 Schemapfad aus

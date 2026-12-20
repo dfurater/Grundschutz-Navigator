@@ -58,6 +58,7 @@ export interface VocabularyCollectionEntry {
 export type SourceRegistryEntry = OscalArtifactEntry | VocabularyCollectionEntry;
 
 export declare const SOURCE_REGISTRY: readonly SourceRegistryEntry[];
+export declare function sourceRegistryState(snapshotSha: string): 'legacy' | 'current';
 export declare function resolveSourceRegistry(snapshotSha: string): readonly SourceRegistryEntry[];
 export declare function resolveCompanionOscalVersions(snapshotSha: string): readonly PinnedOscalVersion[];
 export declare const MONITORED_UPSTREAM_ROOTS: readonly string[];

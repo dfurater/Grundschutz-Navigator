@@ -361,7 +361,7 @@ der Registry abgeleitet — eine stille Registry-Änderung fällt damit auf.
 
 ## Quellen
 
-Pins 1.1.2 bis 1.2.2 ermittelt und Release-Links abgerufen 2026-08-01; Pins 1.2.3 gegen die Release-Digests geprüft 2026-12-18.
+`src/domain/oscalVersionMatrix.mjs` bindet jede Schema-Datei an Version, SHA-256 und Bytezahl. `npm run verify-oscal-schemas` prüft die Dateien unter `schemas/oscal/` offline.
 
 - [NIST OSCAL Releases](https://github.com/usnistgov/OSCAL/releases)
 - [OSCAL 1.2.3](https://github.com/usnistgov/OSCAL/releases/tag/v1.2.3) ·

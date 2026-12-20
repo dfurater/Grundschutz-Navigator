@@ -16,6 +16,7 @@ import {
   OFFICIAL_CATALOG_PATH,
   assertAllowedGitHubRef,
   assertAllowedUpstreamRepoPath,
+  assertRegisteredUpstreamRepoPath,
   resolveOptionalSnapshotSha,
 } from './security-guards.mjs';
 import { sha256Hex } from './vocabulary-utils.mjs';
@@ -1365,8 +1366,11 @@ describe('fetch-catalog', () => {
   describe('register of the resolved snapshot (GSPP-762)', () => {
     const LEGACY_SHA = '088a667621cf62632dfc729ed541e4ded7ef932f';
     const TARGET_SHA = '6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5';
-    const OLD_WLAN = 'WLAN-Einzelplatz-und-Gastnetze';
-    const NEW_WLAN = 'WLAN-Personal-und-Gastnetze';
+    function wlanPaths(sha: string) {
+      const entry = resolveSourceRegistry(sha).find(item => item.artifactKey === 'catalog-wlan-gastnetze');
+      if (entry?.kind !== 'oscal' || !entry.profileUpstreamPath) throw new Error('WLAN-Pfade fehlen');
+      return { catalog: entry.upstreamPath, profile: entry.profileUpstreamPath };
+    }
 
     /** BSI-Stand nach dem Register `registry`; `versionOf` legt die deklarierte Version je Eintrag fest. */
     function makeSnapshotFiles(
@@ -1405,15 +1409,19 @@ describe('fetch-catalog', () => {
     }
 
     it.each([
-      [LEGACY_SHA, OLD_WLAN, NEW_WLAN],
-      [TARGET_SHA, NEW_WLAN, OLD_WLAN],
-    ])('fetches snapshot %s with exactly the paths of its own state', async (sha, presentDirectory, absentDirectory) => {
-      const payload = await fetchPinned(sha, makeSnapshotFiles(resolveSourceRegistry(sha)));
-      const paths = manifestPaths(payload);
-
-      expect(paths).toContain(`control_layer/${presentDirectory}/${presentDirectory}-resolved_catalog.json`);
-      expect(paths).toContain(`control_layer/${presentDirectory}/sources/profiles/${presentDirectory}-profile.json`);
-      expect(paths.some((path: string) => path.includes(absentDirectory))).toBe(false);
+      [LEGACY_SHA, TARGET_SHA],
+      [TARGET_SHA, LEGACY_SHA],
+    ])('fetches snapshot %s with exactly the paths of its own state', async (sha, otherSha) => {
+      const registryEntries = resolveSourceRegistry(sha);
+      const present = wlanPaths(sha);
+      const absent = wlanPaths(otherSha);
+      expect(assertRegisteredUpstreamRepoPath(present.catalog, { registryEntries })).toBe(present.catalog);
+      expect(() => assertRegisteredUpstreamRepoPath(absent.catalog, { registryEntries })).toThrow();
+      const paths = manifestPaths(await fetchPinned(sha, makeSnapshotFiles(registryEntries)));
+      expect(paths).toContain(present.catalog);
+      expect(paths).toContain(present.profile);
+      expect(paths).not.toContain(absent.catalog);
+      expect(paths).not.toContain(absent.profile);
     });
 
     it('rejects the old pin when its catalogs declare the new version', async () => {
@@ -1432,7 +1440,7 @@ describe('fetch-catalog', () => {
     it('rejects a new snapshot that still carries the old WLAN path instead of trying it', async () => {
       await expect(fetchPinned(TARGET_SHA, makeSnapshotFiles(resolveSourceRegistry(LEGACY_SHA), (entry) =>
         entry.oscalVersion === '1.1.3' ? '1.2.3' : entry.oscalVersion,
-      ))).rejects.toThrow(`control_layer/${NEW_WLAN}/${NEW_WLAN}-resolved_catalog.json`);
+      ))).rejects.toThrow(wlanPaths(TARGET_SHA).catalog);
     });
   });
 

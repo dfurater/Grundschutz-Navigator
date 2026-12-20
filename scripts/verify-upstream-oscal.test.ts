@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OFFICIAL_BSI_REPO, OFFICIAL_BSI_REPOSITORY_URL } from './security-guards.mjs';
 import { buildUpstreamManifest } from './upstream-artifacts.mjs';
 import { listOscalArtifacts, resolveSourceRegistry } from '../src/domain/sourceRegistry.mjs';
 import { UNKNOWN_COMPANION_ROOT_TYPE } from './companion-artifacts.mjs';
@@ -231,7 +232,7 @@ describe('Register des Manifest-Snapshots (GSPP-762)', () => {
   const document = Buffer.from('{}');
   function manifestFor(snapshotCommitSha: string, registry: ReturnType<typeof listOscalArtifacts>) {
     return buildUpstreamManifest({
-      repository: 'https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek',
+      repository: OFFICIAL_BSI_REPOSITORY_URL,
       snapshotCommitSha,
       files: registry.map((entry) => ({
         artifactKey: entry.artifactKey,
@@ -278,7 +279,7 @@ describe('Begleitartefakte in der Auswahl (ADR-13)', () => {
   }
   function manifestWith(files: ReturnType<typeof file>[]) {
     return buildUpstreamManifest({
-      repository: 'https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek',
+      repository: OFFICIAL_BSI_REPOSITORY_URL,
       snapshotCommitSha: 'a'.repeat(40),
       files,
     });
@@ -485,7 +486,7 @@ async function createCorpusFixture() {
     },
   ];
   const manifest = buildUpstreamManifest({
-    repository: 'https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek',
+    repository: OFFICIAL_BSI_REPOSITORY_URL,
     snapshotCommitSha: 'a'.repeat(40),
     files: [
       {
@@ -510,7 +511,7 @@ async function createCorpusFixture() {
 
   const releaseBase = 'https://github.com/example/go-oscal/releases/download/vtest';
   const metadataUrl = 'https://api.github.com/repos/example/go-oscal/releases/tags/vtest';
-  const bsiUrl = 'https://raw.githubusercontent.com/BSI-Bund/Stand-der-Technik-Bibliothek/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/control_layer/fixture.json';
+  const bsiUrl = `https://raw.githubusercontent.com/${OFFICIAL_BSI_REPO}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/control_layer/fixture.json`;
   const binaryUrl = `${releaseBase}/${releaseConfig.platforms['linux-x64'].binaryName}`;
 
   function respond(url: string) {
@@ -817,7 +818,7 @@ describe('Korpus-Orchestrierung', () => {
       expect(calls.every((url) =>
         url.startsWith('https://api.github.com/repos/example/go-oscal/') ||
         url.startsWith(releaseBase) ||
-        url.startsWith('https://raw.githubusercontent.com/BSI-Bund/Stand-der-Technik-Bibliothek/'),
+        url.startsWith(`https://raw.githubusercontent.com/${OFFICIAL_BSI_REPO}/`),
       )).toBe(true);
 
       await expect(

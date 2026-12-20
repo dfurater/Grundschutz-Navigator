@@ -15,7 +15,7 @@
 // =============================================================================
 
 import { compareStringsByCodeUnit } from '../src/domain/codeUnitOrder.mjs';
-import { resolveSourceRegistry, SOURCE_REGISTRY } from '../src/domain/sourceRegistry.mjs';
+import { sourceRegistryState } from '../src/domain/sourceRegistry.mjs';
 import {
   BSI_PROFILE_RESOLUTION_DIFFERENCES,
   BSI_PROFILE_RESOLUTION_DIGESTS,
@@ -398,7 +398,7 @@ export function reconcileBsiKnownDifferences(
   readonly applied: readonly string[];
   readonly missing: readonly string[];
 } {
-  const state = resolveSourceRegistry(snapshotCommitSha) === SOURCE_REGISTRY ? 'current' : 'legacy';
+  const state = sourceRegistryState(snapshotCommitSha);
   const differences = BSI_PROFILE_RESOLUTION_DIFFERENCES.filter(
     (difference) => difference.corpusKey === corpusKey && (
       difference.member === 'links'

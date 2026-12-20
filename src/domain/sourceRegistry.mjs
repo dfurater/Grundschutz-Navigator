@@ -145,10 +145,11 @@ const LEGACY_SNAPSHOT_SHAS = Object.freeze(['088a667621cf62632dfc729ed541e4ded7e
 const LEGACY_COMPANION_OSCAL_VERSIONS = Object.freeze(['1.1.2', '1.1.3', '1.2.1', '1.2.2']);
 const SNAPSHOT_SHA_PATTERN = /^[0-9a-f]{40}$/;
 
-function assertSnapshotSha(snapshotSha) {
+export function sourceRegistryState(snapshotSha) {
   if (typeof snapshotSha !== 'string' || !SNAPSHOT_SHA_PATTERN.test(snapshotSha)) {
     throw new Error('Source registry resolution requires a lowercase 40-character BSI snapshot SHA');
   }
+  return LEGACY_SNAPSHOT_SHAS.includes(snapshotSha) ? 'legacy' : 'current';
 }
 
 /**
@@ -161,8 +162,7 @@ function assertSnapshotSha(snapshotSha) {
  * Fehler.
  */
 export function resolveSourceRegistry(snapshotSha) {
-  assertSnapshotSha(snapshotSha);
-  return LEGACY_SNAPSHOT_SHAS.includes(snapshotSha) ? LEGACY_SOURCE_REGISTRY : SOURCE_REGISTRY;
+  return sourceRegistryState(snapshotSha) === 'legacy' ? LEGACY_SOURCE_REGISTRY : SOURCE_REGISTRY;
 }
 
 /**
@@ -172,8 +172,7 @@ export function resolveSourceRegistry(snapshotSha) {
  * Begleitartefakt mit einer anderen Version wird `blocked-by-upstream`.
  */
 export function resolveCompanionOscalVersions(snapshotSha) {
-  assertSnapshotSha(snapshotSha);
-  return LEGACY_SNAPSHOT_SHAS.includes(snapshotSha) ? LEGACY_COMPANION_OSCAL_VERSIONS : PINNED_OSCAL_VERSIONS;
+  return sourceRegistryState(snapshotSha) === 'legacy' ? LEGACY_COMPANION_OSCAL_VERSIONS : PINNED_OSCAL_VERSIONS;
 }
 
 function isNonEmptyString(value) {

@@ -48,8 +48,8 @@ describe('No-op-Korpus über alle acht Root-Modelle', () => {
 });
 
 describe('Versionsabdeckung des Korpus', () => {
-  it('führt ein Maximaldokument des Katalogs in allen fünf Bestandsversionen verlustfrei', async () => {
-    for (const version of ['1.1.2', '1.1.3', '1.2.1', '1.2.2', '1.2.3'] as const) {
+  it('führt ein Maximaldokument des Katalogs in allen gepinnten Katalogversionen verlustfrei', async () => {
+    for (const { oscalVersion: version } of listSchemaPins().filter(pin => pin.rootKey === 'catalog')) {
       const result = await runNoOpRoundTrip({
         fixtureText: JSON.stringify(makeMaximalOscalDocument('catalog', version)),
         catalogKey: 'gspp',
