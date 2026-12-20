@@ -44,12 +44,12 @@ function memberDocument(member: WorkspaceGraphInput['members'][number], verbundI
 
 function class1Document(artifact: WorkspaceClass1Artifact): WorkspaceGraphDocument | OscalDiagnostic {
   const registered = workspaceSource(artifact.artifactKey, artifact.sourceCommit);
-  const supported = artifact.lifecycle === 'supported'
-    && artifact.trustClass === 'class-1-verified-public'
-    && registered !== undefined
-    && registered.expectedRootType === artifact.rootType
-    && registered.oscalVersion === artifact.oscalVersion;
-  if (!supported) return workspaceDiagnostic(WORKSPACE_DIAGNOSTIC_CODES.artifactUnsupported);
+  if (registered === undefined || artifact.lifecycle !== 'supported'
+    || artifact.trustClass !== 'class-1-verified-public'
+    || registered.expectedRootType !== artifact.rootType
+    || registered.oscalVersion !== artifact.oscalVersion) {
+    return workspaceDiagnostic(WORKSPACE_DIAGNOSTIC_CODES.artifactUnsupported);
+  }
   return {
     key: { kind: 'class-1', artifactKey: artifact.artifactKey, lifecycle: 'supported' },
     source: artifact.source,

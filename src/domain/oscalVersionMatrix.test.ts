@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   OSCAL_ROOT_KEYS,
@@ -46,7 +47,11 @@ describe('oscalVersionMatrix', () => {
 
   it('pins exactly the five versions found in the BSI corpus', () => {
     expect(PINNED_OSCAL_VERSIONS).toHaveLength(5);
-    expect(new Set(PINNED_OSCAL_VERSIONS)).toEqual(new Set(listSchemaPins().map(pin => pin.oscalVersion)));
+    const releases = readdirSync(SCHEMA_VENDOR_DIRECTORY, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
+    expect(PINNED_OSCAL_VERSIONS.map(version => `v${version}`)).toEqual(releases);
     expect(Object.isFrozen(PINNED_OSCAL_VERSIONS)).toBe(true);
   });
 

@@ -1130,7 +1130,7 @@ Ergebnisgraphen.
 gepinnten, für den Root-Typ möglichen Version derselben Major-Version wie beim
 steuernden Profil zu. Ein führendes kleines `v` bindet dabei wie beim
 Root-Dispatch lokaler Dokumente. Jede andere Version, auch am steuernden Profil, ergibt
-`PROFILE_RESOLUTION_VERSION_MISMATCH`. Jedes aufgelöste Profil trägt als
+`PROFILE_RESOLUTION_VERSION_MISMATCH`. Diagnosen am Quellprofil verwenden dessen normalisierte Deklaration. Jedes aufgelöste Profil trägt als
 `metadata.oscal-version` die neueste Version aus eigener Deklaration und seinen
 aufgelösten Importen und wird gegen das Katalogschema dieser Version geprüft.
 Das folgt `req-meta-oscal-version` und `req-meta-oscalversion-error` der

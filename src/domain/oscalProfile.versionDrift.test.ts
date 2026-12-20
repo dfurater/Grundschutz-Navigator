@@ -3,7 +3,7 @@
 //
 // Die Raw-Typen in `oscalProfile.ts` tragen vier Versionsprädikate. Sie sind
 // Feldprädikate, keine Modellversionskonstante — und genau deshalb müssen sie
-// am Schema hängen und nicht am Gedächtnis. Dieser Test liest alle vier
+// am Schema hängen und nicht am Gedächtnis. Dieser Test liest alle
 // gepinnten `oscal_profile_schema.json` und weist die **vollständige** Menge
 // der Definitionsunterschiede nach.
 //
@@ -205,11 +205,10 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
   });
 
   it('verlangt import.href nur unter 1.1.2 und 1.1.3', () => {
-    expect(requiredOf('1.1.2', 'import')).toEqual(['href']);
-    expect(requiredOf('1.1.3', 'import')).toEqual(['href']);
-    // Ab 1.2.1 führt `href` nur noch als optionale Property beider Zweige.
-    expect(requiredOf('1.2.1', 'import')).toEqual([]);
-    expect(requiredOf('1.2.2', 'import')).toEqual([]);
+    for (const version of PINNED_OSCAL_VERSIONS) {
+      const required = REQUIRED_IMPORT_HREF.some(candidate => candidate === version);
+      expect(requiredOf(version, 'import'), version).toEqual(required ? ['href'] : []);
+    }
   });
 
   it('schränkt die import-Selektion erst ab 1.2.1 auf genau eine Form ein', () => {
@@ -222,7 +221,7 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
       'include-controls',
     ]);
 
-    for (const version of ['1.2.1', '1.2.2', '1.2.3'] as const) {
+    for (const version of IMPORT_SELECTION_CONSTRAINED) {
       expect(variantsOf(version, 'import'), version).toEqual([
         ['include-all'],
         ['include-controls'],
@@ -236,7 +235,7 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
       // Alle vier Properties koexistieren dort schemaseitig.
       expect(propsOf(version, 'merge'), version).toEqual(['as-is', 'combine', 'custom', 'flat']);
     }
-    for (const version of ['1.2.1', '1.2.2', '1.2.3'] as const) {
+    for (const version of MERGE_VARIANT_CONSTRAINED) {
       expect(variantsOf(version, 'merge'), version).toEqual([
         ['flat'],
         ['as-is'],
@@ -247,17 +246,20 @@ describe('oscal_profile_schema — Unterschiede über die vier gepinnten Version
 
   it('schränkt insert-controls ab 1.2.1 auf dieselbe Weise ein wie import', () => {
     expect(variantsOf('1.1.3', 'insert-controls')).toEqual([]);
-    expect(variantsOf('1.2.2', 'insert-controls')).toEqual([
-      ['include-all'],
-      ['include-controls'],
-    ]);
+    for (const version of INSERT_CONTROLS_CONSTRAINED) {
+      expect(variantsOf(version, 'insert-controls'), version).toEqual([
+        ['include-all'],
+        ['include-controls'],
+      ]);
+    }
   });
 
   it('deklariert matching.remarks erst ab 1.2.1', () => {
     expect(propsOf('1.1.2', 'matching')).toEqual(['pattern']);
     expect(propsOf('1.1.3', 'matching')).toEqual(['pattern']);
-    expect(propsOf('1.2.1', 'matching')).toEqual(['pattern', 'remarks']);
-    expect(propsOf('1.2.2', 'matching')).toEqual(['pattern', 'remarks']);
+    for (const version of MATCHING_REMARKS) {
+      expect(propsOf(version, 'matching'), version).toEqual(['pattern', 'remarks']);
+    }
   });
 
   it('hält select-control-by-id über alle gepinnten Versionen konstant', () => {

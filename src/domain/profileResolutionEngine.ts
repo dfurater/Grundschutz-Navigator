@@ -604,7 +604,7 @@ function currentProfileArtifact(input: SingleProfileInput): {
   return {
     key: input.artifactKey,
     rootType: 'profile',
-    oscalVersion: input.plan.oscalVersionsByArtifactKey.get(input.artifactKey)!,
+    oscalVersion: input.plan.declaredVersionsByArtifactKey.get(input.artifactKey)!,
   };
 }
 
@@ -615,7 +615,7 @@ function plannedArtifact(
 ): { readonly key: string; readonly rootType: 'catalog' | 'profile'; readonly oscalVersion: string } | undefined {
   const rootType = plan.rootTypesByArtifactKey.get(artifactKey);
   if (rootType === undefined) return undefined;
-  return { key: artifactKey, rootType, oscalVersion: plan.oscalVersionsByArtifactKey.get(artifactKey)! };
+  return { key: artifactKey, rootType, oscalVersion: plan.declaredVersionsByArtifactKey.get(artifactKey)! };
 }
 
 type PhaseOutcome<T> =

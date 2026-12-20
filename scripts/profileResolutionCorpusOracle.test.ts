@@ -15,7 +15,8 @@ describe('Profile-Resolution-Korpusorakel', () => {
       const { corpusKey, actualSha256: actual, expectedSha256: expected, inputSha256: inputs } = entry;
       const [firstKey] = Object.keys(inputs);
 
-      expect(compareBsiCorpusDigests(corpusKey, actual, expected, { ...inputs })).toBe('registered');
+      const reversed = Object.fromEntries(Object.entries(inputs).reverse());
+      expect(compareBsiCorpusDigests(corpusKey, actual, expected, reversed)).toBe('registered');
       expect(compareBsiCorpusDigests(corpusKey, '0'.repeat(64), expected, inputs)).toBe('different');
       expect(compareBsiCorpusDigests(corpusKey, actual, '0'.repeat(64), inputs)).toBe('different');
       expect(compareBsiCorpusDigests(corpusKey, expected, actual, inputs)).toBe('different');
@@ -38,7 +39,10 @@ describe('Profile-Resolution-Korpusorakel', () => {
   });
 
   it('führt je Katalog und Eingabemenge höchstens ein Vergleichshashpaar', () => {
-    const keys = BSI_PROFILE_RESOLUTION_DIGESTS.map((entry) => `${entry.corpusKey}:${JSON.stringify(entry.inputSha256)}`);
+    const keys = BSI_PROFILE_RESOLUTION_DIGESTS.map(({ corpusKey, inputSha256 }) => {
+      const inputs: Readonly<Record<string, string>> = inputSha256;
+      return JSON.stringify([corpusKey, Object.keys(inputs).sort().map(key => [key, inputs[key]])]);
+    });
     expect(new Set(keys).size).toBe(keys.length);
     for (const entry of BSI_PROFILE_RESOLUTION_DIGESTS) {
       expect(Object.keys(entry.inputSha256).length).toBeGreaterThan(1);

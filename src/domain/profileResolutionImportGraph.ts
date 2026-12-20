@@ -73,6 +73,8 @@ export type ProfileResolutionPlan =
     readonly documents: ReadonlyMap<string, unknown>;
     /** Bei der Planaufnahme geprüftes Root-Modell je erreichbarem Artefakt. */
     readonly rootTypesByArtifactKey: ReadonlyMap<string, ProfileResolutionRootType>;
+    /** Normalisierte Quelldeklaration für Diagnosen vor der Auflösung. */
+    readonly declaredVersionsByArtifactKey: ReadonlyMap<string, string>;
     /**
      * Gepinnte Version je Artefakt: bei Katalogen die deklarierte, bei Profilen die
      * neueste aus eigener Deklaration und aufgelösten Importen
@@ -243,6 +245,7 @@ export function buildProfileResolutionPlan(
   ]);
   const planned = new Set<string>();
   const versionsByArtifactKey = new Map<string, string>([[topProfileArtifactKey, topVersion]]);
+  const declaredVersionsByArtifactKey = new Map(versionsByArtifactKey);
   const activePath = new Set<string>();
   const stack: { readonly artifactKey: string; readonly edges: readonly ProfileResolutionEdge[]; index: number }[] = [];
 
@@ -293,6 +296,7 @@ export function buildProfileResolutionPlan(
     activePath.add(edge.artifactKey);
     planned.add(edge.artifactKey);
     rootTypesByArtifactKey.set(edge.artifactKey, admission.rootType);
+    declaredVersionsByArtifactKey.set(edge.artifactKey, admission.version);
     versionsByArtifactKey.set(edge.artifactKey, admission.version);
 
     const childEdges = edgesByArtifactKey.get(edge.artifactKey) ?? emptyEdges;
@@ -305,6 +309,7 @@ export function buildProfileResolutionPlan(
     order,
     documents,
     rootTypesByArtifactKey,
+    declaredVersionsByArtifactKey,
     oscalVersionsByArtifactKey: versionsByArtifactKey,
     oscalVersion: versionsByArtifactKey.get(topProfileArtifactKey)!,
   };

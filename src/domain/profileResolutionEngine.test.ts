@@ -999,14 +999,14 @@ describe('fail-closed Diagnosen der Engine', () => {
     expectTopProfileDiagnostic(outcome, 'PROFILE_RESOLUTION_MERGE_STRUCTURE_UNRESOLVED');
   });
 
-  it('lehnt eine unbekannte combine-Methode ab', async () => {
+  it.each([VERSION, '1.2.3'])('meldet eine unbekannte combine-Methode am Quellprofil bei Katalogversion %s', async (version) => {
     const world: WorldSpec = {
       documents: {
         'profile-top': profileDoc({
           imports: [{ href: './a.json', includeAll: true }],
           merge: { flat: {}, combine: { method: 'gewinner' } },
         }),
-        'cat-a': catalogDoc(controlNode('ac-1')),
+        'cat-a': { catalog: { metadata: { 'oscal-version': version }, controls: [controlNode('ac-1')] } },
       },
       edges: { 'profile-top': [{ href: './a.json', artifactKey: 'cat-a' }] },
     };

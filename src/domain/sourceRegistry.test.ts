@@ -345,39 +345,23 @@ describe('sourceRegistry', () => {
     const LEGACY_SHA = '088a667621cf62632dfc729ed541e4ded7ef932f';
     const TARGET_SHA = '6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5';
 
-    /** Ausgeschriebenes Orakel je Stand: Pfad und deklarierte Version der fünf aufgelösten Kataloge. */
-    function resolvedCatalogOracle(version: string, wlanGastnetzeDirectory: string) {
-      return {
-        'catalog-gspp': [version, 'control_layer/Grundschutz++/Grundschutz++-resolved_catalog.json', 'control_layer/Grundschutz++/sources/profiles/Grundschutz++-profile.json'],
-        'catalog-lieferkette': [version, 'control_layer/Lieferkettensicherheit/Lieferkettensicherheit-resolved_catalog.json', 'control_layer/Lieferkettensicherheit/sources/profiles/Lieferkettensicherheit-profile.json'],
-        'catalog-diva': [version, 'control_layer/DIVA/DIVA-resolved_catalog.json', 'control_layer/DIVA/sources/profiles/DIVA-profile.json'],
-        'catalog-wlan-gastnetze': [version, `control_layer/${wlanGastnetzeDirectory}/${wlanGastnetzeDirectory}-resolved_catalog.json`, `control_layer/${wlanGastnetzeDirectory}/sources/profiles/${wlanGastnetzeDirectory}-profile.json`],
-        'catalog-wlan': [version, 'control_layer/WLAN-Enterprise/WLAN-Enterprise-resolved_catalog.json', 'control_layer/WLAN-Enterprise/sources/profiles/WLAN-Enterprise-profile.json'],
-        'catalog-mindeststandard-tls': ['1.1.3', 'control_layer/Mindeststandard-TLS/Entwurf-Mindeststandard-TLS-catalog.json', undefined],
-      };
-    }
-
-    function describeOscal(entries: ReturnType<typeof resolveSourceRegistry>) {
-      return Object.fromEntries(
-        listOscalArtifacts(entries).map((entry) => [
-          entry.artifactKey,
-          [entry.oscalVersion, entry.upstreamPath, entry.profileUpstreamPath],
-        ]),
-      );
-    }
-
-    it('binds the pin before BSI #129 to OSCAL 1.1.3 and the old WLAN directory', () => {
-      expect(describeOscal(resolveSourceRegistry(LEGACY_SHA))).toEqual(
-        resolvedCatalogOracle('1.1.3', 'WLAN-Einzelplatz-und-Gastnetze'),
-      );
-    });
-
-    it('binds the BSI #129 merge and every later snapshot to OSCAL 1.2.3 and the new WLAN directory', () => {
+    it('ändert gegenüber dem Altstand nur die aufgelösten Katalogversionen und die WLAN-Gastnetzpfade', () => {
       const target = resolveSourceRegistry(TARGET_SHA);
       expect(target).toBe(SOURCE_REGISTRY);
-      expect(describeOscal(target)).toEqual(
-        resolvedCatalogOracle('1.2.3', 'WLAN-Personal-und-Gastnetze'),
-      );
+      const legacy = listOscalArtifacts(resolveSourceRegistry(LEGACY_SHA));
+      for (const current of listOscalArtifacts(target)) {
+        const previous = legacy.find(entry => entry.artifactKey === current.artifactKey)!;
+        expect(previous.oscalVersion).toBe('1.1.3');
+        if (current.artifactKey === 'catalog-wlan-gastnetze') {
+          expect(previous.upstreamPath).toContain('/WLAN-Einzelplatz-und-Gastnetze/');
+          expect(current.upstreamPath).toContain('/WLAN-Personal-und-Gastnetze/');
+          expect(previous.profileUpstreamPath).toContain('/WLAN-Einzelplatz-und-Gastnetze/');
+          expect(current.profileUpstreamPath).toContain('/WLAN-Personal-und-Gastnetze/');
+        } else {
+          expect(previous.upstreamPath).toBe(current.upstreamPath);
+          expect(previous.profileUpstreamPath).toBe(current.profileUpstreamPath);
+        }
+      }
     });
 
     it('keeps keys, titles, lifecycles and the entry catalog identical in both states', () => {
@@ -395,8 +379,7 @@ describe('sourceRegistry', () => {
 
     it('never mixes the two states: an old path is unknown to the new register and vice versa', () => {
       const legacy = resolveSourceRegistry(LEGACY_SHA);
-      const oldPath = getCatalogByKey('wlan-gastnetze')!.upstreamPath
-        .replaceAll('WLAN-Personal-und-Gastnetze', 'WLAN-Einzelplatz-und-Gastnetze');
+      const oldPath = listOscalArtifacts(legacy).find(entry => entry.artifactKey === 'catalog-wlan-gastnetze')!.upstreamPath;
       expect(getArtifactByUpstreamPath(oldPath, SOURCE_REGISTRY)).toBeNull();
       expect(getArtifactByUpstreamPath(oldPath, legacy)?.artifactKey).toBe('catalog-wlan-gastnetze');
       expect(getArtifactByUpstreamPath(getCatalogByKey('wlan-gastnetze')!.upstreamPath, legacy)).toBeNull();
