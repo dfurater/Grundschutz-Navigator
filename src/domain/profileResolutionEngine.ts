@@ -604,7 +604,7 @@ function currentProfileArtifact(input: SingleProfileInput): {
   return {
     key: input.artifactKey,
     rootType: 'profile',
-    oscalVersion: input.plan.oscalVersion,
+    oscalVersion: input.plan.oscalVersionsByArtifactKey.get(input.artifactKey)!,
   };
 }
 
@@ -615,7 +615,7 @@ function plannedArtifact(
 ): { readonly key: string; readonly rootType: 'catalog' | 'profile'; readonly oscalVersion: string } | undefined {
   const rootType = plan.rootTypesByArtifactKey.get(artifactKey);
   if (rootType === undefined) return undefined;
-  return { key: artifactKey, rootType, oscalVersion: plan.oscalVersion };
+  return { key: artifactKey, rootType, oscalVersion: plan.oscalVersionsByArtifactKey.get(artifactKey)! };
 }
 
 type PhaseOutcome<T> =
@@ -1069,6 +1069,8 @@ function mergedBackMatter(
 
 interface ResolvedCatalogEmission {
   readonly plan: Extract<ProfileResolutionPlan, { ok: true }>;
+  /** Neueste Version des Teilgraphen dieses Profils. */
+  readonly oscalVersion: string;
   readonly document: ProfileDocument;
   readonly topUuid: string;
   readonly derivedUuid: string;
@@ -1086,7 +1088,7 @@ interface ResolvedCatalogEmission {
  */
 function emitResolvedCatalog(input: ResolvedCatalogEmission, budget: ProfileResolutionBudget): DerivedJsonTree {
   const {
-    plan,
+    oscalVersion,
     document,
     topUuid,
     derivedUuid,
@@ -1103,7 +1105,7 @@ function emitResolvedCatalog(input: ResolvedCatalogEmission, budget: ProfileReso
   const metadataHandle = emitMetadataHandle(
     graph,
     sourceMetadata,
-    plan.oscalVersion,
+    oscalVersion,
     topUuid, budget
   );
 
@@ -1185,6 +1187,7 @@ function resolveSingleProfile(input: SingleProfileInput, budget: ProfileResoluti
     ok: true,
     tree: emitResolvedCatalog({
       plan: input.plan,
+      oscalVersion: input.plan.oscalVersionsByArtifactKey.get(input.artifactKey)!,
       document: input.document,
       topUuid: profileUuid,
       derivedUuid,
@@ -1272,7 +1275,7 @@ export async function resolveProfile(
           diagnostic: withResolvedCatalogArtifact(
             validated.diagnostic,
             artifactKey,
-            plan.oscalVersion,
+            plan.oscalVersionsByArtifactKey.get(artifactKey)!,
           ),
         };
       }

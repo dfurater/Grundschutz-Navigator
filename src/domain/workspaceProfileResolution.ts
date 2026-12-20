@@ -109,7 +109,10 @@ async function resolveOneProfile(doc: WorkspaceGraphDocument, profiles: readonly
   const token = workspaceDocumentToken(doc.key);
   const problem = reachableProblem(token, imports, problems);
   if (problem !== undefined) return { document: doc.key, ...problem };
-  const plan = buildProfileResolutionPlan({ topProfileArtifactKey: token, documents: sources, edgesByArtifactKey: imports, trustClassesByArtifactKey });
+  const plan = buildProfileResolutionPlan({
+    topProfileArtifactKey: token, documents: sources, edgesByArtifactKey: imports,
+    trustClassesByArtifactKey, requireExactVersion: true,
+  });
   if (!plan.ok) return { document: doc.key, status: 'error', diagnostic: redact(plan.diagnostic) };
   try {
     const outcome = await resolveProfile({ plan, edgesByArtifactKey: imports, execution, profileViews: profileViews(profiles, plan.order, execution.parsedProfiles) });

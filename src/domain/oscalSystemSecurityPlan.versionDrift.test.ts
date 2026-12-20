@@ -119,7 +119,7 @@ describe('oscal_ssp_schema — Unterschiede über die vier gepinnten Versionen',
     expect(shape('1.2.2', 'parameter')?.anyOf).toBe(true);
   });
 
-  it('hält die übrigen Pflichtstrukturen über alle vier Versionen konstant', () => {
+  it('hält die übrigen Pflichtstrukturen über alle gepinnten Versionen konstant', () => {
     for (const version of PINNED_OSCAL_VERSIONS) {
       expect(shape(version, 'system-security-plan')?.required, version).toEqual([
         'control-implementation',

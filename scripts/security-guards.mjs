@@ -2,6 +2,7 @@ import path, { posix as posixPath } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   ENTRY_CATALOG,
+  SOURCE_REGISTRY,
   getArtifactByUpstreamPath,
   isPathWithinMonitoredRoot,
   listArtifacts,
@@ -235,14 +236,16 @@ export function assertAllowedUpstreamRepoPath(repoPath) {
  * vocabulary members must first be materialized from the registered direct
  * namespace directory membership, and companion artifacts (ADR-13) must be
  * `.json` paths under a monitored root that the caller took from the pinned
- * tree (`companionPaths`).
+ * tree (`companionPaths`). `registryEntries` is the register of the pinned
+ * snapshot (`resolveSourceRegistry`).
  */
 export function assertRegisteredUpstreamRepoPath(repoPath, {
   materializedNamespacePaths = [],
   companionPaths = [],
+  registryEntries = SOURCE_REGISTRY,
 } = {}) {
   const normalizedPath = normalizeUpstreamRepoPath(repoPath);
-  const registryEntry = getArtifactByUpstreamPath(normalizedPath);
+  const registryEntry = getArtifactByUpstreamPath(normalizedPath, registryEntries);
 
   if (registryEntry?.kind === 'oscal') {
     return normalizedPath;

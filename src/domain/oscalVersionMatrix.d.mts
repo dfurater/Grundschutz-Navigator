@@ -14,7 +14,7 @@ export type OscalRootKey =
   | 'assessment-results'
   | 'plan-of-action-and-milestones';
 
-export type PinnedOscalVersion = '1.1.2' | '1.1.3' | '1.2.1' | '1.2.2';
+export type PinnedOscalVersion = '1.1.2' | '1.1.3' | '1.2.1' | '1.2.2' | '1.2.3';
 
 export interface OscalSchemaPin {
   readonly rootKey: OscalRootKey;

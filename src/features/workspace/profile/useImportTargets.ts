@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
+import { workspaceSource } from '@/domain/workspaceSource';
 import { buildTargetControlIndex } from '@/domain/profileTargetControls';
 import { SUPPORTED_CATALOGS, type CatalogKey } from '@/domain/sourceRegistry';
 import type { OscalRootKey } from '@/domain/oscalVersionMatrix';
@@ -70,6 +71,7 @@ export function useImportTargets(view: VerbundView, excludeLocalId?: LocalId): r
   return useMemo(() => [
     ...catalogEntries.map((entry): ImportTargetOption => {
       const loaded = catalogs.get(entry.catalogKey as CatalogKey);
+      const registered = workspaceSource(entry.artifactKey, loaded?.verification?.sourceCommit);
       const target: BindingTarget = { kind: 'class-1', artifactKey: entry.artifactKey };
       return {
         key: targetKey(target),
@@ -78,9 +80,9 @@ export function useImportTargets(view: VerbundView, excludeLocalId?: LocalId): r
         title: loaded?.catalog?.metadata.title ?? catalogDirectory.find((item) => item.catalogKey === entry.catalogKey)?.title ?? entry.title ?? entry.artifactKey,
         artifactKey: entry.artifactKey,
         rootType: 'catalog',
-        oscalVersion: entry.oscalVersion,
+        oscalVersion: registered?.oscalVersion ?? entry.oscalVersion,
         count: loaded?.catalog?.controls.length,
-        verification: verificationOf(loaded?.verification?.valid, loaded?.error),
+        verification: registered ? verificationOf(loaded?.verification?.valid, loaded?.error) : 'invalid',
       };
     }),
     ...locals.map((document): ImportTargetOption => {

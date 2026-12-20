@@ -1,14 +1,42 @@
 /**
- * Einträge aus practices.csv, die upstream bewusst ohne Katalogbezug
- * ausgeliefert werden und deshalb keine echte Coverage-Lücke darstellen.
- *
- * Aktuell genau ein Eintrag: das BSI liefert seit Snapshot cea4589c die
- * Beispielpraktik „EXMP — Beispiel für Tests." mit, zu der es keine
- * Katalog-Gruppe gibt. Die Duldung ist bewusst auf diese eine UUID begrenzt;
- * jede andere verwaiste CSV-Zeile lässt den Guard weiterhin hart fehlschlagen.
+ * Einträge aus practices.csv ohne Gruppe im Grundschutz++-Katalog, die keine
+ * echte Coverage-Lücke darstellen. Die Duldung ist auf diese UUIDs begrenzt;
+ * jede andere verwaiste CSV-Zeile lässt den Guard hart fehlschlagen.
+ * - EXMP „Beispiel für Tests.": Beispielpraktik ohne Katalog-Gruppe.
+ * - RBU, RUDK: Praktiken des Quellkatalogs Risikomanagement (GSPP-762).
  */
 const TOLERATED_ORPHAN_PRACTICE_UUIDS = Object.freeze([
   '9d330062-5c39-4bb0-bef2-62ab66414aa5',
+  'c4d99f38-60ae-4ee0-967a-1ef73d145f93',
+  'e025ba33-1423-4d75-9559-306e0b8d313c',
+]);
+
+/**
+ * Themengruppen des Grundschutz++-Katalogs, die BSI ohne Zeile in topics.csv
+ * ausliefert (GSPP-762). Die Oberfläche liest Themen aus den Kataloggruppen;
+ * die Duldung ist auf diese UUIDs begrenzt, jede andere nicht abgedeckte
+ * Themengruppe lässt den Guard hart fehlschlagen.
+ */
+const TOLERATED_UNMATCHED_TOPIC_UUIDS = Object.freeze([
+  '445aa56d-d617-5ee0-8d73-f2c40d3b5037',
+  'abade362-2b5c-5189-a57b-33f28547fe21',
+  '04206092-3f35-5e02-9cce-dbdb67d34c7a',
+  'aad735d3-2b5e-5617-95e4-56634a56a33c',
+  '837e1609-48f5-504d-866d-92db27b1d18a',
+  'ead1a8df-7719-58c4-ab11-252554b98b40',
+  'c4529299-9937-5723-830b-b1fed691db28',
+  '4211a377-80ba-505b-826c-c74ccd5c6208',
+  '823f4816-4b5f-5e90-8651-cbc9abc339ed',
+  '3513cfea-e7b5-5100-b95b-42dceb2f3893',
+  '63746a4e-6b94-5a84-9391-4853c411263b',
+  '2e8d42f8-d99e-57ca-b71c-1e00dad2efc5',
+  'fa6c00df-d3f4-5aab-b280-a8549108bdd4',
+  '83ec21bd-b968-581a-905d-8267c947945e',
+  '903ec56f-fa69-5493-b1fb-c874ef1d1b49',
+  'f98c5a2d-3214-5a82-aed6-3f3aaddf64d2',
+  '4883c2b8-50c2-5454-b1f3-4bee8ba4e940',
+  'f8889047-eb08-58b3-9123-a3032c492bde',
+  'd1eb1065-907b-553e-bd04-b658193bcfbc',
 ]);
 
 function findAltIdentifier(node) {
@@ -169,8 +197,14 @@ export function analyzeTopicVocabularyCoverage(
   const catalogUuidSet = new Set(
     catalogTopics.map((topic) => topic.uuid).filter(Boolean),
   );
-  const unmatchedCatalogTopics = catalogTopics.filter(
+  const allUnmatchedCatalogTopics = catalogTopics.filter(
     (topic) => !topic.uuid || !csvUuidSet.has(topic.uuid),
+  );
+  const toleratedUnmatchedCatalogTopics = allUnmatchedCatalogTopics.filter(
+    (topic) => TOLERATED_UNMATCHED_TOPIC_UUIDS.includes(topic.uuid),
+  );
+  const unmatchedCatalogTopics = allUnmatchedCatalogTopics.filter(
+    (topic) => !TOLERATED_UNMATCHED_TOPIC_UUIDS.includes(topic.uuid),
   );
   const orphanCsvEntries = csvEntries.filter(
     (entry) => !entry.columns?.UUID || !catalogUuidSet.has(entry.columns.UUID),
@@ -182,12 +216,14 @@ export function analyzeTopicVocabularyCoverage(
     distinctCatalogUuidCount: catalogUuidSet.size,
     csvEntryCount: csvEntries.length,
     matchedCatalogTopicCount:
-      catalogTopics.length - unmatchedCatalogTopics.length,
+      catalogTopics.length - allUnmatchedCatalogTopics.length,
     unmatchedCatalogTopicCount: unmatchedCatalogTopics.length,
+    toleratedUnmatchedCatalogTopicCount: toleratedUnmatchedCatalogTopics.length,
     orphanCsvEntryCount: orphanCsvEntries.length,
     missingCatalogUuidCount: catalogTopics.filter((topic) => !topic.uuid).length,
     duplicateCsvUuidCount: duplicateCsvUuids.length,
     unmatchedCatalogTopics,
+    toleratedUnmatchedCatalogTopics,
     orphanCsvEntries: orphanCsvEntries.map((entry) => ({
       value: entry.value,
       uuid: entry.columns?.UUID,
@@ -230,9 +266,10 @@ export function assertTopicVocabularyCoverage(snapshotCommitSha, coverage) {
       );
     }
   }
-  if (coverage.matchedCatalogTopicCount !== coverage.catalogTopicCount) {
+  const toleratedCount = coverage.toleratedUnmatchedCatalogTopicCount ?? 0;
+  if (coverage.matchedCatalogTopicCount + toleratedCount !== coverage.catalogTopicCount) {
     throw new Error(
-      `Topic-Coverage für Snapshot ${snapshotCommitSha} ist unvollständig: ${coverage.matchedCatalogTopicCount}/${coverage.catalogTopicCount}.`,
+      `Topic-Coverage für Snapshot ${snapshotCommitSha} ist unvollständig: ${coverage.matchedCatalogTopicCount}/${coverage.catalogTopicCount} (${toleratedCount} geduldet).`,
     );
   }
 }

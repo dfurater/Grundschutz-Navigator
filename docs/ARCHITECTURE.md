@@ -241,6 +241,7 @@ src/                              # Anwendungsquellcode
 │   ├── workspaceModel.ts             # Informationsverbünde, Envelopes, Bindungen und Backup-Typen
 │   ├── workspaceProfileResolution.ts # Transiente Profile Resolution mit Bindungen je Import-Pointer
 │   ├── workspaceSemanticEdges.ts     # Baselinegescopte Control-/Statement- und Component-Referenzen
+│   ├── workspaceSource.ts            # Registereintrag öffentlicher Dokumente je BSI-Stand
 │   └── workspaceStations.ts          # Stationen, Root-Typ-Namen, Dokumentgültigkeit und Pflicht der Dokumentverweise
 ├── adapters/                     # Infrastruktur- und Datengrenzen
 │   ├── browserDownload.ts            # Temporärer Browser-Download mit Cleanup
@@ -720,7 +721,8 @@ public/data/  (Dateimenge aus dem Quellregister abgeleitet)
         │
         ▼
 Profile Resolution (deterministisch)
-• Plan: Importgraph (Zyklus/Versions/Root-Prüfungen) → DAG-sichere Postorder
+• Plan: Importgraph (Zyklus/Versions/Root-Prüfungen) → DAG-sichere Postorder;
+  jedes Profil trägt die neueste Version seines Teilgraphen (gleiche Major-Version)
 • Selektion je Import, danach Merge (combine use-first/keep, flat/as-is/custom
   mit insert-controls/order) und Modify (set-parameter, alters) in der
   Reihenfolge Import → Merge → Modify

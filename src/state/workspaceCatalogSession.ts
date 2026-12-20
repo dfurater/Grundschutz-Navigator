@@ -1,5 +1,6 @@
 import type { CatalogState } from '@/domain/models';
 import { getCatalogByKey } from '@/domain/sourceRegistry';
+import { workspaceSource } from '@/domain/workspaceSource';
 import type { CatalogDelivery } from '@/domain/workspaceCatalogPin';
 import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 
@@ -13,12 +14,16 @@ export function verifiedCatalogArtifacts(catalogs: CatalogState['catalogs'] | un
   for (const [catalogKey, loaded] of catalogs ?? []) {
     const entry = getCatalogByKey(catalogKey);
     if (entry?.lifecycle !== 'supported' || !loaded.catalogDocument || loaded.verification?.valid !== true) continue;
+    const sourceCommit = loaded.verification.sourceCommit;
+    const registered = workspaceSource(entry.artifactKey, sourceCommit);
+    if (!registered) continue;
     artifacts.push({
+      sourceCommit,
       artifactKey: entry.artifactKey,
       lifecycle: 'supported',
       trustClass: 'class-1-verified-public',
       rootType: entry.expectedRootType,
-      oscalVersion: entry.oscalVersion,
+      oscalVersion: registered.oscalVersion,
       source: loaded.catalogDocument.source,
     });
   }

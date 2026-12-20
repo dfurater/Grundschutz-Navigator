@@ -6,6 +6,8 @@ import type { WorkspaceDocumentEdgeKind } from '@/domain/workspaceEdges';
 import type { TrustClass } from '@/domain/oscalDocumentContext';
 
 export interface WorkspaceClass1Artifact {
+  /** Verifizierter BSI-Stand. Ohne Stand gilt das aktuelle Register. */
+  readonly sourceCommit?: string;
   readonly artifactKey: string;
   readonly lifecycle: 'supported';
   readonly trustClass: 'class-1-verified-public';

@@ -146,7 +146,7 @@ describe('processClass2OscalBytes — v-präfigierte oscal-version (GSPP-357)', 
     ['V1.2.2', 'OSCAL_VERSION_MALFORMED'],
     ['vv1.2.2', 'OSCAL_VERSION_MALFORMED'],
     ['v1.2', 'OSCAL_VERSION_MALFORMED'],
-    ['v1.2.3', 'OSCAL_ROOT_VERSION_UNSUPPORTED'],
+    ['v1.2.4', 'OSCAL_ROOT_VERSION_UNSUPPORTED'],
   ])('lehnt %s fail-closed im Root-Dispatch ab', async (declared, code) => {
     const document = prefixedCatalog();
     (document.catalog as { metadata: Record<string, unknown> }).metadata['oscal-version'] = declared;

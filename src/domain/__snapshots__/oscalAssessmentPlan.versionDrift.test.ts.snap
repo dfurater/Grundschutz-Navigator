@@ -12,6 +12,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
       "{"properties":["name","port-ranges","title","uuid"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["name","port-ranges","title","uuid"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["name","port-ranges","title","uuid"],"required":[],"additionalProperties":false,"variants":[]}",
+      "{"properties":["name","port-ranges","title","uuid"],"required":[],"additionalProperties":false,"variants":[]}",
     ],
   },
   {
@@ -22,6 +23,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
     "versions": [
       "{"properties":["end","start","transport"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["end","start","transport"],"required":[],"additionalProperties":false,"variants":[]}",
+      "{"properties":["end","remarks","start","transport"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["end","remarks","start","transport"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["end","remarks","start","transport"],"required":[],"additionalProperties":false,"variants":[]}",
     ],
@@ -37,6 +39,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
       "{"properties":["description","exclude-subjects","include-all","include-subjects","links","props","remarks","type"],"required":["type"],"additionalProperties":false,"variants":[]}",
       "{"properties":["description","exclude-subjects","include-all","include-subjects","links","props","remarks","type"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-subjects","include-all","links","props","remarks","type"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-subjects","include-subjects","links","props","remarks","type"],"required":["include-subjects"],"additionalProperties":false}]}",
       "{"properties":["description","exclude-subjects","include-all","include-subjects","links","props","remarks","type"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-subjects","include-all","links","props","remarks","type"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-subjects","include-subjects","links","props","remarks","type"],"required":["include-subjects"],"additionalProperties":false}]}",
+      "{"properties":["description","exclude-subjects","include-all","include-subjects","links","props","remarks","type"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-subjects","include-all","links","props","remarks","type"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-subjects","include-subjects","links","props","remarks","type"],"required":["include-subjects"],"additionalProperties":false}]}",
     ],
   },
   {
@@ -48,6 +51,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
     "versions": [
       "{"properties":["description","exclude-objectives","include-all","include-objectives","links","props","remarks"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["description","exclude-objectives","include-all","include-objectives","links","props","remarks"],"required":[],"additionalProperties":false,"variants":[]}",
+      "{"properties":["description","exclude-objectives","include-all","include-objectives","links","props","remarks"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-objectives","include-all","links","props","remarks"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-objectives","include-objectives","links","props","remarks"],"required":["include-objectives"],"additionalProperties":false}]}",
       "{"properties":["description","exclude-objectives","include-all","include-objectives","links","props","remarks"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-objectives","include-all","links","props","remarks"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-objectives","include-objectives","links","props","remarks"],"required":["include-objectives"],"additionalProperties":false}]}",
       "{"properties":["description","exclude-objectives","include-all","include-objectives","links","props","remarks"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-objectives","include-all","links","props","remarks"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-objectives","include-objectives","links","props","remarks"],"required":["include-objectives"],"additionalProperties":false}]}",
     ],
@@ -66,6 +70,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
       "{"properties":["objective-id"],"required":["objective-id"],"additionalProperties":false,"variants":[]}",
       "{"properties":["objective-id","remarks"],"required":["objective-id"],"additionalProperties":false,"variants":[]}",
       "{"properties":["objective-id","remarks"],"required":["objective-id"],"additionalProperties":false,"variants":[]}",
+      "{"properties":["objective-id","remarks"],"required":["objective-id"],"additionalProperties":false,"variants":[]}",
     ],
   },
   {
@@ -79,6 +84,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
       "{"properties":["description","exclude-controls","include-all","include-controls","links","props","remarks"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["description","exclude-controls","include-all","include-controls","links","props","remarks"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-controls","include-all","links","props","remarks"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-controls","include-controls","links","props","remarks"],"required":["include-controls"],"additionalProperties":false}]}",
       "{"properties":["description","exclude-controls","include-all","include-controls","links","props","remarks"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-controls","include-all","links","props","remarks"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-controls","include-controls","links","props","remarks"],"required":["include-controls"],"additionalProperties":false}]}",
+      "{"properties":["description","exclude-controls","include-all","include-controls","links","props","remarks"],"required":[],"additionalProperties":null,"variants":[{"properties":["description","exclude-controls","include-all","links","props","remarks"],"required":["include-all"],"additionalProperties":false},{"properties":["description","exclude-controls","include-controls","links","props","remarks"],"required":["include-controls"],"additionalProperties":false}]}",
     ],
   },
   {
@@ -88,6 +94,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
     "versions": [
       "{"properties":["addresses","email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":["type","uuid"],"additionalProperties":false,"variants":[]}",
       "{"properties":["addresses","email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":["type","uuid"],"additionalProperties":false,"variants":[]}",
+      "{"properties":["addresses","email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":null,"variants":[{"properties":["addresses","email-addresses","external-ids","links","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":false},{"properties":["email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":false}]}",
       "{"properties":["addresses","email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":null,"variants":[{"properties":["addresses","email-addresses","external-ids","links","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":false},{"properties":["email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":false}]}",
       "{"properties":["addresses","email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":null,"variants":[{"properties":["addresses","email-addresses","external-ids","links","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":false},{"properties":["email-addresses","external-ids","links","location-uuids","member-of-organizations","name","props","remarks","short-name","telephone-numbers","type","uuid"],"required":[],"additionalProperties":false}]}",
     ],
@@ -101,6 +108,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
       "{"properties":["at-frequency","on-date","within-date-range"],"required":[],"additionalProperties":false,"variants":[]}",
       "{"properties":["at-frequency","on-date","within-date-range"],"required":[],"additionalProperties":null,"variants":[{"properties":["on-date"],"required":["on-date"],"additionalProperties":false},{"properties":["within-date-range"],"required":["within-date-range"],"additionalProperties":false},{"properties":["at-frequency"],"required":["at-frequency"],"additionalProperties":false}]}",
       "{"properties":["at-frequency","on-date","within-date-range"],"required":[],"additionalProperties":null,"variants":[{"properties":["on-date"],"required":["on-date"],"additionalProperties":false},{"properties":["within-date-range"],"required":["within-date-range"],"additionalProperties":false},{"properties":["at-frequency"],"required":["at-frequency"],"additionalProperties":false}]}",
+      "{"properties":["at-frequency","on-date","within-date-range"],"required":[],"additionalProperties":null,"variants":[{"properties":["on-date"],"required":["on-date"],"additionalProperties":false},{"properties":["within-date-range"],"required":["within-date-range"],"additionalProperties":false},{"properties":["at-frequency"],"required":["at-frequency"],"additionalProperties":false}]}",
     ],
   },
   {
@@ -110,6 +118,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
     "versions": [
       "{"properties":["period","unit"],"required":["period","unit"],"additionalProperties":false,"variants":[]}",
       "{"properties":["period","unit"],"required":["period","unit"],"additionalProperties":false,"variants":[]}",
+      "{"properties":["period","remarks","unit"],"required":["period","unit"],"additionalProperties":false,"variants":[]}",
       "{"properties":["period","remarks","unit"],"required":["period","unit"],"additionalProperties":false,"variants":[]}",
       "{"properties":["period","remarks","unit"],"required":["period","unit"],"additionalProperties":false,"variants":[]}",
     ],
@@ -123,6 +132,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
       "{"properties":["date"],"required":["date"],"additionalProperties":false,"variants":[]}",
       "{"properties":["date","remarks"],"required":["date"],"additionalProperties":false,"variants":[]}",
       "{"properties":["date","remarks"],"required":["date"],"additionalProperties":false,"variants":[]}",
+      "{"properties":["date","remarks"],"required":["date"],"additionalProperties":false,"variants":[]}",
     ],
   },
   {
@@ -132,6 +142,7 @@ exports[`Assessment-Plan-Versionsdrift > erfasst die vollständigen Unterschiede
     "versions": [
       "{"properties":["end","start"],"required":["end","start"],"additionalProperties":false,"variants":[]}",
       "{"properties":["end","start"],"required":["end","start"],"additionalProperties":false,"variants":[]}",
+      "{"properties":["end","remarks","start"],"required":["end","start"],"additionalProperties":false,"variants":[]}",
       "{"properties":["end","remarks","start"],"required":["end","start"],"additionalProperties":false,"variants":[]}",
       "{"properties":["end","remarks","start"],"required":["end","start"],"additionalProperties":false,"variants":[]}",
     ],

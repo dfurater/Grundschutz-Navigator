@@ -84,10 +84,11 @@ function compilePinnedSchema(pin) {
 /**
  * Leitet Root-Typ und Lifecycle eines Begleitartefakts aus seinen Bytes ab:
  * `preview`, wenn das Dokument genau eine bekannte OSCAL-Wurzel trägt, seine
- * `metadata.oscal-version` eine Matrixzelle bindet und es das gepinnte Schema
- * erfüllt; sonst `blocked-by-upstream`.
+ * `metadata.oscal-version` eine Matrixzelle aus `oscalVersions` bindet und es
+ * das gepinnte Schema erfüllt; sonst `blocked-by-upstream`. `oscalVersions`
+ * kommt aus `resolveCompanionOscalVersions()` für den Snapshot.
  */
-export function classifyCompanionArtifact(buffer) {
+export function classifyCompanionArtifact(buffer, { oscalVersions }) {
   let document;
   try {
     document = JSON.parse(buffer.toString('utf8'));
@@ -106,6 +107,8 @@ export function classifyCompanionArtifact(buffer) {
     oscalVersion: document[rootType]?.metadata?.['oscal-version'],
     schemaDirective: document.$schema,
   });
-  const valid = binding.ok && compilePinnedSchema(binding.pin)(document);
+  const valid = binding.ok
+    && oscalVersions.includes(binding.pin.oscalVersion)
+    && compilePinnedSchema(binding.pin)(document);
   return { rootType, lifecycle: valid ? 'preview' : 'blocked-by-upstream', document };
 }
