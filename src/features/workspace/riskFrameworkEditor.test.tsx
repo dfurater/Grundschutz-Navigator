@@ -167,7 +167,7 @@ it('zeigt nach einem Konflikt den aktuellen Rahmen neben der eigenen Eingabe', a
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   expect(await main().findByText(/^Der Anwendungsbereich wurde zwischenzeitlich geändert\./, {}, WAIT)).toHaveFocus();
   const panel = await main().findByRole('region', { name: 'Aktueller Speicherstand' }, WAIT);
-  expect(await within(panel).findByText('Inhalt: Rollen aus anderem Tab · Quelle: Richtlinie, 2026-10-01 · Zuständigkeit: ISB, Sicherheitsorganisation · Belege: keine', {}, WAIT)).toBeVisible();
+  expect(await within(panel).findByText('Inhalt: Rollen aus anderem Tab · Quelle: Richtlinie, 01.10.2026 · Zuständigkeit: ISB, Sicherheitsorganisation · Belege: keine', {}, WAIT)).toBeVisible();
   // Slotbelege erscheinen mit Titel, damit ein Belegwechsel in einem anderen Tab erkennbar ist.
   expect(within(panel).getByText(/Verankerung: Leitungsbeschluss · .* · Belege: Verfahren Behandlung$/)).toBeVisible();
   expect(within(panel).getByRole('button', { name: 'Als Vergleichsstand übernehmen' })).toBeEnabled();

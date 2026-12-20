@@ -50,6 +50,7 @@ export function inputKey(entry: RestoreInput): string {
   if (entry.kind === 'boundary') return `boundary-${entry.scope.scopeId}`;
   if (entry.kind === 'foundation') return `foundation-${entry.scope.scopeId}-${entry.key}`;
   if (entry.kind === 'evidence') return `evidence-${entry.scope.scopeId}-${entry.itemId}`;
+  if (entry.kind === 'risk') return `risk-${entry.scope.scopeId}-${entry.key}`;
   if (entry.kind !== 'rename') return `import-${entry.localId}`;
   return entry.row ? `rename-row-${entry.verbundId}` : `rename-${entry.verbundId}`;
 }
@@ -214,6 +215,40 @@ function evidenceInputName(entry: Extract<RestoreInput, { kind: 'evidence' }>): 
   return `${kind} · ${categoryLabel(entry.category, entry.position)} · ${entry.scope.name}`;
 }
 
+/** Zugänglicher Name einer offenen Entwurfseingabe für ihre Aktionen; Namen und Importe tragen keinen. */
+function draftInputName(entry: RestoreInput): string | undefined {
+  if (entry.kind === 'foundation') return `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`;
+  if (entry.kind === 'evidence') return evidenceInputName(entry);
+  if (entry.kind !== 'risk') return undefined;
+  const kind = entry.key === 'review' ? 'Prüfbeleg' : 'Änderungsanlass';
+  return `${kind} · ${entry.scope.name}`;
+}
+
+function draftLabel(name: string | undefined, summary: string | undefined): ReactNode {
+  return <>
+    <span className="font-semibold wrap-anywhere">{name}</span>
+    {summary && <span className="wrap-anywhere"> · {summary}</span>}
+  </>;
+}
+
+function inputLabel(entry: RestoreInput, verbundName: string, name: string | undefined): ReactNode {
+  if (entry.kind === 'rename') return <><span className="font-semibold">Umbenennung</span> · „{entry.name}“ → „{entry.draft}“</>;
+  if (entry.kind === 'import') return <><span className="font-semibold">Importzuordnung</span> · {ROOT_TYPE_LABELS[entry.rootType]} in „{verbundName}“ · {plural(entry.count, 'Verweis', 'Verweise')}</>;
+  if (entry.kind === 'orphan') return <><span className="font-semibold">Importzuordnung</span> · Dokument nicht mehr vorhanden · {plural(entry.count, 'Verweis', 'Verweise')}</>;
+  if (entry.kind === 'evidence') return draftLabel(name, [entry.draft.title, entry.draft.locator].map(text => text.trim()).find(text => text !== ''));
+  if (entry.kind === 'risk') return <><span className="font-semibold wrap-anywhere">{name}</span> · nicht gespeichert</>;
+  if (entry.kind === 'boundary') return <><span className="font-semibold">Abgrenzung</span> · „{entry.scope.name}“ · nicht gespeichert</>;
+  if (entry.kind === 'foundation') {
+    const { input } = entry.draft;
+    const details: Readonly<Record<string, unknown>> = input.details;
+    const topic = [details.influence, details.obligation, details.party].find((value): value is string => typeof value === 'string' && value !== '');
+    return draftLabel(name, input.content ?? topic ?? input.source?.label);
+  }
+  if (entry.newVerbund) return <><span className="font-semibold">Neuer Informationsverbund</span> · „{entry.draft}“ in „{entry.scope.name}“</>;
+  if (entry.scope) return <><span className="font-semibold">Umbenennung Anwendungsbereich</span> · „{entry.scope.name}“ → „{entry.draft}“</>;
+  return <><span className="font-semibold">Neuer Anwendungsbereich</span> · „{entry.draft}“</>;
+}
+
 export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDiscard, onOpen }: Readonly<{
   entry: RestoreInput;
   verbundName: string;
@@ -225,36 +260,9 @@ export function ClarifyRow({ entry, verbundName, failed, writable, onSave, onDis
 }>) {
   const [saving, setSaving] = useState(false);
   const named = entry.kind === 'rename' || entry.kind === 'scope' || entry.kind === 'boundary' || entry.kind === 'foundation' ? entry : null;
-  const foundationName = entry.kind === 'foundation'
-    ? `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`
-    : undefined;
-  const evidenceName = entry.kind === 'evidence' ? evidenceInputName(entry) : undefined;
-  const actionName = foundationName ?? evidenceName;
-  let label: ReactNode;
-  if (entry.kind === 'rename') label = <><span className="font-semibold">Umbenennung</span> · „{entry.name}“ → „{entry.draft}“</>;
-  else if (entry.kind === 'import') label = <><span className="font-semibold">Importzuordnung</span> · {ROOT_TYPE_LABELS[entry.rootType]} in „{verbundName}“ · {plural(entry.count, 'Verweis', 'Verweise')}</>;
-  else if (entry.kind === 'orphan') label = <><span className="font-semibold">Importzuordnung</span> · Dokument nicht mehr vorhanden · {plural(entry.count, 'Verweis', 'Verweise')}</>;
-  else if (entry.kind === 'evidence') {
-    const summary = [entry.draft.title, entry.draft.locator].map(text => text.trim()).find(text => text !== '');
-    label = <>
-      <span className="font-semibold wrap-anywhere">{evidenceName}</span>
-      {summary && <span className="wrap-anywhere"> · {summary}</span>}
-    </>;
-  }
-  else if (entry.kind === 'boundary') label = <><span className="font-semibold">Abgrenzung</span> · „{entry.scope.name}“ · nicht gespeichert</>;
-  else if (entry.kind === 'foundation') {
-    const { input } = entry.draft;
-    const details: Readonly<Record<string, unknown>> = input.details;
-    const topic = [details.influence, details.obligation, details.party].find((value): value is string => typeof value === 'string' && value !== '');
-    const summary = input.content ?? topic ?? input.source?.label;
-    label = <>
-      <span className="font-semibold wrap-anywhere">{foundationName}</span>
-      {summary && <span className="wrap-anywhere"> · {summary}</span>}
-    </>;
-  }
-  else if (entry.newVerbund) label = <><span className="font-semibold">Neuer Informationsverbund</span> · „{entry.draft}“ in „{entry.scope.name}“</>;
-  else if (entry.scope) label = <><span className="font-semibold">Umbenennung Anwendungsbereich</span> · „{entry.scope.name}“ → „{entry.draft}“</>;
-  else label = <><span className="font-semibold">Neuer Anwendungsbereich</span> · „{entry.draft}“</>;
+  const actionName = draftInputName(entry);
+  const foundationName = entry.kind === 'foundation' ? actionName : undefined;
+  const label = inputLabel(entry, verbundName, actionName);
   return (
     <ClarifyItem label={label} failed={failed}>
       {named && (

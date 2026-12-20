@@ -1,4 +1,5 @@
 import { evidencePickDraftKey, evidencePickDraftTarget } from '@/domain/scopeEvidence';
+import type { RiskRecordDraft } from '@/domain/riskReviews';
 import { expect, it, vi } from 'vitest';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import { NEW_SCOPE_DRAFT, collectRestoreInputs, discardReplacedInputs, saveNamedInput, scopeDraftKey, scopedVerbundDraftKey, type RestorePreview } from '@/state/workspaceRestore';
@@ -197,4 +198,33 @@ it('zählt ersetzte Einträge bei der Position nicht mit, wie die Grundlagenlist
     expect.objectContaining({ itemId: 'c', category: 'compliance', position: 2 }),
   ]);
   expect(inputs[0]).not.toHaveProperty('position');
+});
+
+it('führt begonnene Prüfbeleg- und Änderungseingaben nur beim Gesamt-Restore und nur mit Eingabe', () => {
+  const scope: WorkspaceScope = {
+    scopeId: '66666666-6666-4666-8666-666666666666' as ScopeId, name: 'Netz', savedAt: 's2', createdAt: '', items: [], evidence: [],
+  };
+  const begun: RiskRecordDraft = { base: 's2', values: [['description', 'Umzug']] };
+  const untouched: RiskRecordDraft = { base: 's2', values: [] };
+  const options = {
+    renameDrafts: new Map(), importTargets: new Map(), verbuende: [target], documents: [], scopes: [scope],
+    riskRecordDrafts: new Map([[scope.scopeId, new Map<'review' | 'change', RiskRecordDraft>([['change', begun], ['review', untouched]])]]),
+  };
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toEqual([
+    { kind: 'risk', scope: { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' }, key: 'change', draft: begun },
+  ]);
+  // Eine ausdrückliche Umstellung auf „Ohne Rahmen“ ist ebenfalls offene Eingabe.
+  const withoutFramework: RiskRecordDraft = { base: 's2', values: [['offset', '+01:00'], ['framework', '']] };
+  options.riskRecordDrafts.get(scope.scopeId)!.set('review', withoutFramework);
+  const ref = { scopeId: scope.scopeId, name: 'Netz', savedAt: 's2' };
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toEqual([
+    { kind: 'risk', scope: ref, key: 'change', draft: begun },
+    { kind: 'risk', scope: ref, key: 'review', draft: withoutFramework },
+  ]);
+  // Eine Auswahl im Risikoprotokoll ohne weitere Eingabe zählt ebenfalls.
+  const address = { rootUuid: scope.scopeId, resultUuid: null, riskUuid: scope.scopeId, logEntryUuid: scope.scopeId };
+  const pickedOnly: RiskRecordDraft = { base: 's2', values: [], picked: new Map([['eintrag', address]]) };
+  options.riskRecordDrafts.get(scope.scopeId)!.set('review', pickedOnly);
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'workspace', documents: [] } })).toContainEqual({ kind: 'risk', scope: ref, key: 'review', draft: pickedOnly });
+  expect(collectRestoreInputs({ ...options, scope: { kind: 'verbund', verbundId: target.verbundId, documents: [] } })).toEqual([]);
 });
