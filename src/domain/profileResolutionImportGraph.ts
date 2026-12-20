@@ -4,7 +4,7 @@
 // Normalisiert Profil-zu-Profil- und Profil-zu-Katalog-Kanten zu einer
 // festen Auswertungsreihenfolge und prüft fail-closed, bevor irgendeine
 // Semantik läuft: Zyklusabbruch ohne Teilergebnis, fehlende Ziele,
-// Root-Type-Mismatch und gemischte OSCAL-Versionen im Graphen.
+// Root-Type-Mismatch und unzulässige OSCAL-Versionen im Graphen.
 //
 // Die Kanten kommen aus der vom Aufrufer abgeleiteten Profil-Lineage
 // (`src/domain/catalogLineage.mjs`); aufgelöst wird ausschließlich gegen
@@ -12,9 +12,9 @@
 // Dateizugriff.
 // =============================================================================
 
-import { resolveSchemaBinding } from '@/domain/oscalVersionMatrix';
 import type { TrustClass } from '@/domain/oscalDocumentContext';
 import { createOscalDiagnostic, type OscalDiagnostic } from '@/domain/oscalDiagnostics';
+import { isImpossibleCombination, resolveSchemaBinding, toPinnedOscalVersion } from '@/domain/oscalVersionMatrix';
 
 export const PROFILE_RESOLUTION_STAGE = 'profile-resolution' as const;
 
@@ -33,7 +33,10 @@ export const PROFILE_RESOLUTION_DIAGNOSTIC_CODES = Object.freeze({
   ROOT_TYPE_MISMATCH: 'PROFILE_RESOLUTION_ROOT_TYPE_MISMATCH',
   /** Ein Dokument des Graphen deklariert keine `oscal-version`. */
   VERSION_MISSING: 'PROFILE_RESOLUTION_VERSION_MISSING',
-  /** Der Graph trägt gemischte `oscal-version`-Werte. */
+  /**
+   * Ein Dokument trägt keine gepinnte Version oder eine andere Major-Version
+   * als das steuernde Profil oder verletzt die Versionsgleichheit im Arbeitsbereich.
+   */
   VERSION_MISMATCH: 'PROFILE_RESOLUTION_VERSION_MISMATCH',
 } as const);
 
@@ -46,6 +49,8 @@ export interface ProfileResolutionEdge {
 }
 
 export interface ProfileResolutionPlanInput {
+  /** Der Arbeitsbereich verlangt nach der Normalisierung exakt die Version des steuernden Profils. */
+  readonly requireExactVersion?: boolean;
   /** Per-document trust enables the common version binding rules for workspace sources. */
   readonly trustClassesByArtifactKey?: ReadonlyMap<string, TrustClass>;
   /** Artefaktschlüssel des obersten, steuernden Profils. */
@@ -68,7 +73,15 @@ export type ProfileResolutionPlan =
     readonly documents: ReadonlyMap<string, unknown>;
     /** Bei der Planaufnahme geprüftes Root-Modell je erreichbarem Artefakt. */
     readonly rootTypesByArtifactKey: ReadonlyMap<string, ProfileResolutionRootType>;
-    /** Deklarierte Version des obersten Profils — die Graphenversion. */
+    /** Normalisierte Quelldeklaration für Diagnosen vor der Auflösung. */
+    readonly declaredVersionsByArtifactKey: ReadonlyMap<string, string>;
+    /**
+     * Gepinnte Version je Artefakt: bei Katalogen die deklarierte, bei Profilen die
+     * neueste aus eigener Deklaration und aufgelösten Importen
+     * (NIST `req-meta-oscal-version`).
+     */
+    readonly oscalVersionsByArtifactKey: ReadonlyMap<string, string>;
+    /** Version des aufgelösten steuernden Profils. */
     readonly oscalVersion: string;
   }
   | { readonly ok: false; readonly diagnostic: OscalDiagnostic };
@@ -130,22 +143,70 @@ function declaredOscalVersion(document: unknown, trustClass?: TrustClass): strin
   return binding.ok ? binding.pin.oscalVersion : null;
 }
 
-/** Prüft Root-Typ und Versionsbindung eines Dokuments des Graphen. */
+/**
+ * Gepinnte Version einer Deklaration oder `null`. Ein führendes `v` zählt wie
+ * beim Root-Dispatch lokaler Dokumente; Klasse-1-Artefakte mit Präfix scheitern
+ * schon am Fetch.
+ */
+function pinnedVersion(declared: string): string | null {
+  return toPinnedOscalVersion(declared, { acceptVersionPrefix: true });
+}
+
+function versionParts(version: string): readonly number[] {
+  return version.split('.').map(Number);
+}
+
+/** Positiv, wenn `left` neuer ist als `right`; beide sind gepinnte Versionen. */
+function compareVersions(left: string, right: string): number {
+  const a = versionParts(left);
+  const b = versionParts(right);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const diff = (a[index] ?? 0) - (b[index] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/** Neueste Version aus eigener Deklaration und abgeschlossenen Zielen. */
+function newestVersion(
+  versions: ReadonlyMap<string, string>,
+  artifactKey: string,
+  edges: readonly ProfileResolutionEdge[],
+): string {
+  let resolved = versions.get(artifactKey)!;
+  for (const edge of edges) {
+    const target = versions.get(edge.artifactKey)!;
+    if (compareVersions(target, resolved) > 0) resolved = target;
+  }
+  return resolved;
+}
+
+/**
+ * Prüft Root-Typ und Versionsbindung eines Dokuments des Graphen. Zulässig
+ * ist eine gepinnte, für den Root-Typ mögliche Version derselben
+ * Major-Version wie beim steuernden Profil
+ * (NIST `req-meta-oscalversion-error`).
+ */
 function admitDocument(
   document: unknown,
-  graphVersion: string,
+  topVersion: string,
   trustClass?: TrustClass,
-): { readonly ok: true; readonly rootType: ProfileResolutionRootType } | { readonly ok: false; readonly diagnostic: OscalDiagnostic } {
+): { readonly ok: true; readonly rootType: ProfileResolutionRootType; readonly version: string } | { readonly ok: false; readonly diagnostic: OscalDiagnostic } {
   const root = rootEntry(document);
   if (root?.[0] !== 'catalog' && root?.[0] !== 'profile') {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.ROOT_TYPE_MISMATCH);
   }
-  const version = declaredOscalVersion(document, trustClass);
-  if (version === null) return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
-  if (version !== graphVersion) {
+  const declared = declaredOscalVersion(document, trustClass);
+  if (declared === null) return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
+  const version = pinnedVersion(declared);
+  if (
+    version === null ||
+    isImpossibleCombination(root[0], version) ||
+    versionParts(version)[0] !== versionParts(topVersion)[0]
+  ) {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
   }
-  return { ok: true, rootType: root[0] };
+  return { ok: true, rootType: root[0], version };
 }
 
 /**
@@ -154,7 +215,8 @@ function admitDocument(
  * zulässig und werden genau einmal geplant) und Zyklenerkennung über den
  * aktiven Pfad. Die Traversierung läuft auf einem expliziten Frame-Stack —
  * tiefe azyklische Ketten erschöpfen keinen Aufrufstapel (Greptile-Befund
- * zu 9da9883) — und bindet die Graphenversion an das oberste Profil.
+ * zu 9da9883) — und bindet jedem Profil die neueste Version seines
+ * Teilgraphen.
  */
 export function buildProfileResolutionPlan(
   input: ProfileResolutionPlanInput,
@@ -168,9 +230,13 @@ export function buildProfileResolutionPlan(
   if (topRoot?.[0] !== 'profile') {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.ROOT_TYPE_MISMATCH);
   }
-  const graphVersion = declaredOscalVersion(topDocument, input.trustClassesByArtifactKey?.get(topProfileArtifactKey));
-  if (graphVersion === null) {
+  const declaredTopVersion = declaredOscalVersion(topDocument, input.trustClassesByArtifactKey?.get(topProfileArtifactKey));
+  if (declaredTopVersion === null) {
     return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISSING);
+  }
+  const topVersion = pinnedVersion(declaredTopVersion);
+  if (topVersion === null || isImpossibleCombination('profile', topVersion)) {
+    return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
   }
 
   const order: string[] = [];
@@ -178,21 +244,24 @@ export function buildProfileResolutionPlan(
     [topProfileArtifactKey, 'profile'],
   ]);
   const planned = new Set<string>();
+  const versionsByArtifactKey = new Map<string, string>([[topProfileArtifactKey, topVersion]]);
+  const declaredVersionsByArtifactKey = new Map(versionsByArtifactKey);
   const activePath = new Set<string>();
   const stack: { readonly artifactKey: string; readonly edges: readonly ProfileResolutionEdge[]; index: number }[] = [];
 
-  /** Zyklus, Zielvorhandensein und Dokumentaufnahme je Kante. */
+  /** Zielvorhandensein und Dokumentaufnahme je Kante. */
   const planEdge = (edge: ProfileResolutionEdge):
-    | { readonly ok: true; readonly rootType: ProfileResolutionRootType }
+    | { readonly ok: true; readonly rootType: ProfileResolutionRootType; readonly version: string }
     | { readonly ok: false; readonly diagnostic: OscalDiagnostic } => {
-    if (activePath.has(edge.artifactKey)) {
-      return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.CYCLE);
-    }
     const document = documents.get(edge.artifactKey);
     if (document === undefined) {
       return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.TARGET_MISSING);
     }
-    return admitDocument(document, graphVersion, input.trustClassesByArtifactKey?.get(edge.artifactKey));
+    const admission = admitDocument(document, topVersion, input.trustClassesByArtifactKey?.get(edge.artifactKey));
+    if (admission.ok && input.requireExactVersion && admission.version !== topVersion) {
+      return reject(PROFILE_RESOLUTION_DIAGNOSTIC_CODES.VERSION_MISMATCH);
+    }
+    return admission;
   };
 
   activePath.add(topProfileArtifactKey);
@@ -206,6 +275,8 @@ export function buildProfileResolutionPlan(
   while (stack.length > 0) {
     const frame = stack.at(-1)!;
     if (frame.index >= frame.edges.length) {
+      // Postorder: Alle Ziele sind abgeschlossen und tragen ihre Version.
+      versionsByArtifactKey.set(frame.artifactKey, newestVersion(versionsByArtifactKey, frame.artifactKey, frame.edges));
       activePath.delete(frame.artifactKey);
       order.push(frame.artifactKey);
       stack.pop();
@@ -225,6 +296,8 @@ export function buildProfileResolutionPlan(
     activePath.add(edge.artifactKey);
     planned.add(edge.artifactKey);
     rootTypesByArtifactKey.set(edge.artifactKey, admission.rootType);
+    declaredVersionsByArtifactKey.set(edge.artifactKey, admission.version);
+    versionsByArtifactKey.set(edge.artifactKey, admission.version);
 
     const childEdges = edgesByArtifactKey.get(edge.artifactKey) ?? emptyEdges;
     stack.push({ artifactKey: edge.artifactKey, edges: childEdges, index: 0 });
@@ -236,6 +309,8 @@ export function buildProfileResolutionPlan(
     order,
     documents,
     rootTypesByArtifactKey,
-    oscalVersion: graphVersion,
+    declaredVersionsByArtifactKey,
+    oscalVersionsByArtifactKey: versionsByArtifactKey,
+    oscalVersion: versionsByArtifactKey.get(topProfileArtifactKey)!,
   };
 }

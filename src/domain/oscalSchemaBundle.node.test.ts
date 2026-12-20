@@ -6,7 +6,7 @@ import { listSchemaPins } from './oscalVersionMatrix.mjs';
 describe('Bauzeitvertrag des Schema-Bundles', () => {
   it('baut den Import-Worker als ES-Modul, damit Stufe 3 je Zelle splittet', () => {
     // Ohne dieses Format baut Vite den Worker als IIFE. Ein IIFE kann nicht
-    // code-splitten: Alle 30 Schemas lägen dann in einer einzigen Worker-Datei
+    // code-splitten: Alle 38 Schemas lägen dann in einer einzigen Worker-Datei
     // und würden bei jedem Import geladen. Die Zusage „nur die ausgewählte
     // Zelle" hinge damit an einer stillen Vite-Vorgabe.
     const config = viteConfig({ command: 'build', mode: 'production' });
@@ -21,10 +21,10 @@ describe('Bauzeitvertrag des Schema-Bundles', () => {
     const source = await readFile('src/domain/oscalSchemaBundle.ts', 'utf8');
     const literalImports = source.match(/import\('\.\.\/\.\.\/schemas\/oscal\/v[0-9.]+\/[a-z_-]+\.json'\)/g);
 
-    // Jeder `import(` im Modul muss einer dieser 30 Literale sein: Sind beide
+    // Jeder `import(` im Modul muss einer dieser 38 Literale sein: Sind beide
     // Zählungen gleich, gibt es keinen weiteren, dynamisch gebauten Ladeweg.
-    expect(literalImports).toHaveLength(30);
-    expect(source.match(/\bimport\(/g)).toHaveLength(30);
+    expect(literalImports).toHaveLength(38);
+    expect(source.match(/\bimport\s*\(/g)).toHaveLength(38);
   });
 
   it('bindet jedes Literal an den vendorPath genau seiner Matrixzelle', async () => {

@@ -586,7 +586,15 @@ export interface TopicVocabularyCoverage {
   orphanCsvEntryCount: number;
   missingCatalogUuidCount: number;
   duplicateCsvUuidCount: number;
+  /** Fehlt in Metadaten, die vor Einführung der Themen-Duldung erzeugt wurden. */
+  toleratedUnmatchedCatalogTopicCount?: number;
   unmatchedCatalogTopics: Array<{
+    id?: string;
+    practiceId?: string;
+    uuid?: string;
+  }>;
+  /** Fehlt in denselben Metadaten wie `toleratedUnmatchedCatalogTopicCount`. */
+  toleratedUnmatchedCatalogTopics?: Array<{
     id?: string;
     practiceId?: string;
     uuid?: string;

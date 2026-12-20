@@ -4,7 +4,7 @@ import { member, body, bind } from '@/test/fixtures/workspaceGraph';
 
 vi.mock('@/domain/sourceRegistry', async importOriginal => {
   const actual = await importOriginal<typeof import('@/domain/sourceRegistry')>();
-  return { ...actual, SOURCE_REGISTRY: [...actual.SOURCE_REGISTRY, { artifactKey: 'profile-gspp', kind: 'oscal', oscalVersion: '1.1.3', expectedRootType: 'profile', upstreamPath: 'control_layer/Grundschutz++/sources/profiles/Grundschutz++-profile.json', lifecycle: 'supported', title: 'Grundschutz++ Profil' }] };
+  return { ...actual, SOURCE_REGISTRY: [...actual.SOURCE_REGISTRY, { artifactKey: 'profile-gspp', kind: 'oscal', oscalVersion: '1.2.3', expectedRootType: 'profile', upstreamPath: 'control_layer/Grundschutz++/sources/profiles/Grundschutz++-profile.json', lifecycle: 'supported', title: 'Grundschutz++ Profil' }] };
 });
 
 function nodeIdentity(node: WorkspaceNodeId): string {
@@ -86,18 +86,18 @@ describe('workspace graph target nodes', () => {
     expect(graph.edges.filter(edge => edge.kind === 'ssp-control' || edge.kind === 'ssp-statement').every(edge => edge.state === 'error')).toBe(true);
   });
   it('marks a simulated supported public-profile projection as class-2 derived data', async () => {
-    const profile = member('profile', 'public-profile', '1.1.3');
-    const catalog = member('catalog', 'public-catalog', '1.1.3');
+    const profile = member('profile', 'public-profile', '1.2.3');
+    const catalog = member('catalog', 'public-catalog', '1.2.3');
     body(profile).imports = [{ href: 'catalog.json', 'include-all': {} }];
     const graph = await buildWorkspaceGraph({ members: [], class1Artifacts: [
-      { artifactKey: 'profile-gspp', lifecycle: 'supported', trustClass: 'class-1-verified-public', rootType: 'profile', oscalVersion: '1.1.3', source: profile.source,
+      { artifactKey: 'profile-gspp', lifecycle: 'supported', trustClass: 'class-1-verified-public', rootType: 'profile', oscalVersion: '1.2.3', source: profile.source,
         bindings: [{ pointer: '/profile/imports/0/href', href: 'catalog.json', artifactKey: 'catalog-gspp' }] },
-      { artifactKey: 'catalog-gspp', lifecycle: 'supported', trustClass: 'class-1-verified-public', rootType: 'catalog', oscalVersion: '1.1.3', source: catalog.source },
+      { artifactKey: 'catalog-gspp', lifecycle: 'supported', trustClass: 'class-1-verified-public', rootType: 'catalog', oscalVersion: '1.2.3', source: catalog.source },
     ] });
     expect(graph.resolutions[0].status).toBe('resolved');
     const derived = graph.nodes.filter(node => node.derived);
     expect(derived.length).toBeGreaterThan(0);
-    expect(derived.every(node => node.trustClass === 'class-2-local-user' && node.rootType === 'catalog' && node.oscalVersion === '1.1.3')).toBe(true);
+    expect(derived.every(node => node.trustClass === 'class-2-local-user' && node.rootType === 'catalog' && node.oscalVersion === '1.2.3')).toBe(true);
     expect(derived.every(node => node.document.kind === 'class-1' && node.document.artifactKey === 'profile-gspp')).toBe(true);
     expectTargetsExist(graph);
   });

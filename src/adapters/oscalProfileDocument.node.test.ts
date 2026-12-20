@@ -27,7 +27,7 @@ import { join } from 'node:path';
 import { parseProfileDocument } from './oscalProfileDocument';
 import type { ProfileDocument } from './oscalProfileDocument';
 import type { UpstreamManifest } from '@/domain/models';
-import { SUPPORTED_CATALOGS } from '@/domain/sourceRegistry';
+import { listSupportedCatalogs, resolveSourceRegistry } from '@/domain/sourceRegistry';
 import {
   arrayOrderSignature,
   contentMultiset,
@@ -79,7 +79,7 @@ describe('Manifestvertrag der Profile', () => {
   // darf daran nicht scheitern. Verbindlich sind die Profile ausgelieferter Kataloge.
   it('führt das Profil jedes ausgelieferten Katalogs', () => {
     const profilePaths = new Set(profileFiles.map((file) => file.path));
-    for (const entry of SUPPORTED_CATALOGS) {
+    for (const entry of listSupportedCatalogs(resolveSourceRegistry(manifest.snapshotCommitSha))) {
       expect(profilePaths, entry.artifactKey).toContain(entry.profileUpstreamPath);
     }
   });

@@ -20,10 +20,13 @@ import { OFFICIAL_BSI_REPOSITORY_URL } from './security-guards.mjs';
 import {
   SOURCE_REGISTRY,
   ENTRY_CATALOG,
+  deriveCompanionArtifactKey,
+  listOscalArtifacts,
+  resolveCompanionOscalVersions,
+  resolveSourceRegistry,
 } from '../src/domain/sourceRegistry.mjs';
 import { buildUpstreamManifest } from './upstream-artifacts.mjs';
 import { classifyCompanionArtifact } from './companion-artifacts.mjs';
-import { deriveCompanionArtifactKey } from '../src/domain/sourceRegistry.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -219,7 +222,9 @@ function makeFixture({
 
   for (const companion of companions) {
     const blobSha = gitBlobSha(companion.contents);
-    const { rootType, lifecycle } = classifyCompanionArtifact(companion.contents);
+    const { rootType, lifecycle } = classifyCompanionArtifact(companion.contents, {
+      oscalVersions: resolveCompanionOscalVersions(snapshotCommitSha),
+    });
     files.push({
       artifactKey: companion.artifactKey,
       rootType,
@@ -425,6 +430,18 @@ describe('validateCatalogSyncManifest v2', () => {
     expect(() => validateCatalogSyncManifest(drifted)).toThrow(
       `metadata does not match sourceRegistry: ${productPath}`,
     );
+  });
+
+  it('binds the registry to the manifest snapshot without trying the other state (GSPP-762)', () => {
+    const legacySha = '088a667621cf62632dfc729ed541e4ded7ef932f';
+    const { manifest } = makeFixture({ snapshotCommitSha: legacySha });
+    const wlanPath = (entries: typeof SOURCE_REGISTRY) =>
+      listOscalArtifacts(entries).find(entry => entry.artifactKey === 'catalog-wlan-gastnetze')!.upstreamPath;
+    const targetPath = wlanPath(SOURCE_REGISTRY);
+    const legacyPath = wlanPath(resolveSourceRegistry(legacySha));
+    expect(targetPath).not.toBe(legacyPath);
+    expect(manifest.files.some((file) => file.path === targetPath)).toBe(true);
+    expect(() => validateCatalogSyncManifest(manifest)).toThrow(`missing registered artifact: ${legacyPath}`);
   });
 
   it('requires the registered profile of every shipped catalog', () => {

@@ -24,14 +24,15 @@ import {
   assertTopicVocabularyCoverage,
 } from './taxonomy-coverage.mjs';
 import {
-  ENTRY_CATALOG,
   MONITORED_UPSTREAM_ROOTS,
-  SOURCE_REGISTRY,
-  SUPPORTED_CATALOGS,
   getArtifactByUpstreamPath,
   hasRegistryKeyGrammar,
   isPathWithinMonitoredRoot,
   listProductUpstreamPaths,
+  listSupportedCatalogs,
+  resolveEntryCatalog,
+  resolveCompanionOscalVersions,
+  resolveSourceRegistry,
 } from '../src/domain/sourceRegistry.mjs';
 import {
   COMPANION_LIFECYCLES,
@@ -77,29 +78,13 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/;
 
 export { DEFAULT_REQUEST_TIMEOUT_MS };
 
-/**
- * Upstream-Pfade aller ausgelieferten Kataloge (GSPP-284). Die Sync-Lane prüft
- * jeden davon, nicht nur den Einstiegskatalog.
- */
-const SUPPORTED_CATALOG_PATHS = new Set(SUPPORTED_CATALOGS.map((entry) => entry.upstreamPath));
-
-/**
- * Registrierte OSCAL-Artefakte nach Schlüssel — Grundlage der
- * Versionskreuzprüfung beim Blob-Verify (GSPP-283).
- */
-const REGISTRY_BY_ARTIFACT_KEY = new Map(
-  SOURCE_REGISTRY
-    .filter((entry) => entry.kind === 'oscal')
-    .map((entry) => [entry.artifactKey, entry]),
-);
-
 export function computeManifestSignature(manifest) {
   return computeV2ManifestSignature(manifest);
 }
 
-function assertProductArtifactsMatchRegistry(manifest) {
+function assertProductArtifactsMatchRegistry(manifest, registryEntries) {
   const fileByPath = new Map(manifest.files.map((file) => [file.path, file]));
-  for (const entry of SOURCE_REGISTRY) {
+  for (const entry of registryEntries) {
     if (entry.kind !== 'oscal') continue;
     const file = fileByPath.get(entry.upstreamPath);
     if (!file) {
@@ -150,14 +135,17 @@ export function assertOfficialManifest(manifest, label = 'Manifest') {
 
 export function validateCatalogSyncManifest(manifest) {
   assertOfficialManifest(manifest);
-  assertProductArtifactsMatchRegistry(manifest);
-  const productPaths = new Set(listProductUpstreamPaths());
-  const productKeys = new Set(SOURCE_REGISTRY.map((entry) => entry.artifactKey));
+  // Das Register des Manifest-Snapshots: Jeder Stand bindet genau eine
+  // Kombination aus Pfaden und Versionen (resolveSourceRegistry).
+  const registryEntries = resolveSourceRegistry(manifest.snapshotCommitSha);
+  assertProductArtifactsMatchRegistry(manifest, registryEntries);
+  const productPaths = new Set(listProductUpstreamPaths(registryEntries));
+  const productKeys = new Set(registryEntries.map((entry) => entry.artifactKey));
   const companionKeys = new Set(productKeys);
   for (const file of manifest.files) {
     if (productPaths.has(file.path)) continue;
     if (file.rootType === 'vocabulary') {
-      const registryEntry = getArtifactByUpstreamPath(file.path);
+      const registryEntry = getArtifactByUpstreamPath(file.path, registryEntries);
       if (
         registryEntry?.kind !== 'vocabulary-collection' ||
         file.artifactKey !== registryEntry.artifactKey ||
@@ -314,6 +302,20 @@ export async function verifySnapshotFiles(manifest, {
   token,
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
 } = {}) {
+  const registryEntries = resolveSourceRegistry(manifest.snapshotCommitSha);
+  const companionOscalVersions = resolveCompanionOscalVersions(manifest.snapshotCommitSha);
+  const supportedCatalogs = listSupportedCatalogs(registryEntries);
+  const entryCatalog = resolveEntryCatalog(registryEntries);
+  // Upstream-Pfade aller ausgelieferten Kataloge (GSPP-284). Die Sync-Lane
+  // prüft jeden davon, nicht nur den Einstiegskatalog.
+  const supportedCatalogPaths = new Set(supportedCatalogs.map((entry) => entry.upstreamPath));
+  // Registrierte OSCAL-Artefakte nach Schlüssel — Grundlage der
+  // Versionskreuzprüfung beim Blob-Verify (GSPP-283).
+  const registryByArtifactKey = new Map(
+    registryEntries
+      .filter((entry) => entry.kind === 'oscal')
+      .map((entry) => [entry.artifactKey, entry]),
+  );
   const apiBase = `https://api.github.com/repos/${OFFICIAL_BSI_REPO}`;
   const tree = await fetchGitHubJson(
     `${apiBase}/git/trees/${manifest.snapshotCommitSha}?recursive=1`,
@@ -329,12 +331,12 @@ export async function verifySnapshotFiles(manifest, {
 
   // Die Begleitmenge des Manifests ist genau die im Tree entdeckte Menge
   // (ADR-13): Kein Begleitartefakt darf still fehlen oder hinzukommen.
-  const productPaths = new Set(listProductUpstreamPaths());
+  const productPaths = new Set(listProductUpstreamPaths(registryEntries));
   const manifestCompanionPaths = manifest.files
     .filter((file) => file.rootType !== 'vocabulary' && !productPaths.has(file.path))
     .map((file) => file.path)
     .sort(compareStringsByCodeUnit);
-  const treeCompanionPaths = listCompanionTreePaths(normalizedTree, SOURCE_REGISTRY)
+  const treeCompanionPaths = listCompanionTreePaths(normalizedTree, registryEntries)
     .sort(compareStringsByCodeUnit);
   if (JSON.stringify(manifestCompanionPaths) !== JSON.stringify(treeCompanionPaths)) {
     throw new Error('Manifest companion inventory does not match the BSI snapshot tree');
@@ -381,7 +383,7 @@ export async function verifySnapshotFiles(manifest, {
     // Ein Begleitartefakt trägt genau den Root-Typ und Lifecycle, den seine
     // Bytes ergeben; dieselbe Ableitung nutzt der Fetch.
     if (!productPaths.has(file.path)) {
-      const companion = classifyCompanionArtifact(contents);
+      const companion = classifyCompanionArtifact(contents, { oscalVersions: companionOscalVersions });
       if (companion.rootType !== file.rootType || companion.lifecycle !== file.lifecycle) {
         throw new Error(`Manifest companion lifecycle does not match its validation result: ${file.path}`);
       }
@@ -390,7 +392,7 @@ export async function verifySnapshotFiles(manifest, {
 
     // Registry-Erwartung mitgeben, damit auch die Sync-Lane einen stillen
     // Versionswechsel eines BSI-Artefakts fail-closed erkennt (GSPP-283).
-    const registryEntry = REGISTRY_BY_ARTIFACT_KEY.get(file.artifactKey);
+    const registryEntry = registryByArtifactKey.get(file.artifactKey);
     if (registryEntry?.upstreamPath !== file.path) {
       throw new Error(`Manifest artifact is not a registered OSCAL entry: ${file.artifactKey}`);
     }
@@ -399,13 +401,13 @@ export async function verifySnapshotFiles(manifest, {
       artifactKey: file.artifactKey,
       expectedOscalVersion: registryEntry.oscalVersion,
     });
-    if (SUPPORTED_CATALOG_PATHS.has(file.path)) {
+    if (supportedCatalogPaths.has(file.path)) {
       validateCatalogControlIdentities(artifact.json, file.artifactKey);
     }
     return artifact.json;
   };
 
-  const supportedCatalogFiles = SUPPORTED_CATALOGS.map((entry) => {
+  const supportedCatalogFiles = supportedCatalogs.map((entry) => {
     const file = manifest.files.find((candidate) => candidate.path === entry.upstreamPath);
     if (!file) {
       throw new Error(
@@ -423,10 +425,10 @@ export async function verifySnapshotFiles(manifest, {
     })),
   );
   const catalogDocument = supportedCatalogDocuments.find(
-    ({ entry }) => entry.artifactKey === ENTRY_CATALOG.artifactKey,
+    ({ entry }) => entry.artifactKey === entryCatalog.artifactKey,
   )?.document;
   if (!catalogDocument) {
-    throw new Error(`Manifest does not contain the entry catalog: ${ENTRY_CATALOG.upstreamPath}`);
+    throw new Error(`Manifest does not contain the entry catalog: ${entryCatalog.upstreamPath}`);
   }
 
   // Identisch zur Fetch-Lane: die Vokabular-Membership entsteht aus allen
@@ -444,7 +446,7 @@ export async function verifySnapshotFiles(manifest, {
     // Inventarprüfung unten hängt nicht daran: Die Mitgliederliste sortiert
     // materializeVocabularyCollectionMembers selbst nach Pfad.
   ].sort(compareStringsByCodeUnit);
-  const vocabularyCollection = SOURCE_REGISTRY.find(
+  const vocabularyCollection = registryEntries.find(
     (entry) => entry.kind === 'vocabulary-collection' && entry.lifecycle === 'supported',
   );
   if (!vocabularyCollection) {
@@ -475,7 +477,7 @@ export async function verifySnapshotFiles(manifest, {
 
   const validatedArtifacts = await Promise.all(
     manifest.files
-      .filter((file) => !SUPPORTED_CATALOG_PATHS.has(file.path))
+      .filter((file) => !supportedCatalogPaths.has(file.path))
       .map(async (file) => ({
         file,
         artifact: await fetchAndValidateArtifact(file),
@@ -639,7 +641,10 @@ if (isDirectExecution) {
   try {
     await runCli();
   } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
+    // Die Meldung kann Werte aus GitHub-API-Antworten tragen; ohne
+    // Zeilenumbrüche können sie keine eigenen Logzeilen erzeugen.
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message.replace(/[\n\r]/g, ' '));
     process.exitCode = 1;
   }
 }

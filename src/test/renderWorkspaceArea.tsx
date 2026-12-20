@@ -25,7 +25,7 @@ export const EMPTY_CATALOG_STATE = {
 } as CatalogState;
 
 /** Manifest-Commit des ausgelieferten Test-Katalogs `gspp`. */
-export const TEST_CATALOG_COMMIT = 'c'.repeat(40);
+export const TEST_CATALOG_COMMIT = '088a667621cf62632dfc729ed541e4ded7ef932f';
 
 /** Katalogzustand mit geladenem `gspp`-Katalog; `valid` ist das Ergebnis der Hashprüfung. */
 export function withLoadedCatalog(valid: boolean, sourceCommit = TEST_CATALOG_COMMIT): CatalogState {

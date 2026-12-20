@@ -105,7 +105,7 @@ describe('Statischer Vertragscheck: keine eigene Versionsliste', () => {
     // spiegelt sie nicht.
     expect(source).toContain('dispatchOscalDocument');
 
-    for (const version of ['1.1.2', '1.1.3', '1.2.1', '1.2.2']) {
+    for (const version of ['1.1.2', '1.1.3', '1.2.1', '1.2.2', '1.2.3']) {
       // Die Versionen kommen ausschließlich aus der Matrix; ein Literal im
       // Quelltext wäre der Anfang einer gespiegelten Liste.
       expect(source.includes(`'${version}'`), version).toBe(false);

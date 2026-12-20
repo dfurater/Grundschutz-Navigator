@@ -57,6 +57,22 @@ describe('practice taxonomy integrity', () => {
     expect(() => assertPracticeVocabularyIntegrity(FUTURE_SHA, integrity)).not.toThrow();
   });
 
+  it('tolerates exactly the registered practices without a catalog group (GSPP-762)', () => {
+    const fixture = makePracticeCoverageFixture();
+    fixture.namespace.entries.push(
+      { value: 'EXMP', columns: { UUID: '9d330062-5c39-4bb0-bef2-62ab66414aa5' } },
+      { value: 'RBU', columns: { UUID: 'c4d99f38-60ae-4ee0-967a-1ef73d145f93' } },
+      { value: 'RUDK', columns: { UUID: 'e025ba33-1423-4d75-9559-306e0b8d313c' } },
+    );
+    const integrity = analyzePracticeVocabularyIntegrity(fixture.catalog, fixture.namespace);
+    expect(integrity).toMatchObject({ orphanCsvEntryCount: 0, toleratedOrphanCsvEntryCount: 3 });
+    expect(() => assertPracticeVocabularyIntegrity(FUTURE_SHA, integrity)).not.toThrow();
+
+    fixture.namespace.entries.push({ value: 'NEU', columns: { UUID: 'practice-uuid-unregistered' } });
+    const drifted = analyzePracticeVocabularyIntegrity(fixture.catalog, fixture.namespace);
+    expect(() => assertPracticeVocabularyIntegrity(FUTURE_SHA, drifted)).toThrow('orphanCsvEntryCount');
+  });
+
   it('rejects missing, duplicate, and bidirectionally unmatched Practice UUIDs', () => {
     const fixture = makePracticeCoverageFixture();
     const duplicateNamespace = {
@@ -162,6 +178,42 @@ describe('topic taxonomy coverage', () => {
     };
 
     expect(() => assertTopicVocabularyCoverage(ARBITRARY_SHA, coverage)).not.toThrow();
+  });
+
+  it('tolerates exactly the registered topic groups missing from topics.csv (GSPP-762)', () => {
+    const tolerated = '445aa56d-d617-5ee0-8d73-f2c40d3b5037';
+    const catalog = {
+      catalog: {
+        groups: [
+          {
+            id: 'GC',
+            groups: [
+              { id: 'GC.1', props: [{ name: 'alt-identifier', value: 'uuid-1' }] },
+              { id: `_${tolerated}`, props: [{ name: 'alt-identifier', value: tolerated }] },
+            ],
+          },
+        ],
+      },
+    };
+    const namespace = { entries: [{ value: 'Thema 1', columns: { UUID: 'uuid-1' } }] };
+
+    const coverage = analyzeTopicVocabularyCoverage(catalog, namespace);
+    expect(coverage).toMatchObject({
+      matchedCatalogTopicCount: 1,
+      unmatchedCatalogTopicCount: 0,
+      toleratedUnmatchedCatalogTopicCount: 1,
+    });
+    expect(() => assertTopicVocabularyCoverage(FUTURE_SHA, coverage)).not.toThrow();
+
+    catalog.catalog.groups[0]!.groups.push({
+      id: 'GC.3',
+      props: [{ name: 'alt-identifier', value: 'uuid-unregistered' }],
+    });
+    const drifted = analyzeTopicVocabularyCoverage(catalog, namespace);
+    expect(drifted.unmatchedCatalogTopicCount).toBe(1);
+    expect(() => assertTopicVocabularyCoverage(FUTURE_SHA, drifted)).toThrow(
+      'unmatchedCatalogTopicCount',
+    );
   });
 
   it('reports both mismatch directions and rejects drift on every snapshot', () => {

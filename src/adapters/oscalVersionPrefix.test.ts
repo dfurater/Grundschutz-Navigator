@@ -57,7 +57,7 @@ describe('dispatchOscalDocument — v-präfigierte oscal-version', () => {
     ['großes V', 'V1.2.2', VERSION_MATRIX_DIAGNOSTIC_CODES.VERSION_MALFORMED],
     ['doppeltes v', 'vv1.2.2', VERSION_MATRIX_DIAGNOSTIC_CODES.VERSION_MALFORMED],
     ['zweistellige Version', 'v1.2', VERSION_MATRIX_DIAGNOSTIC_CODES.VERSION_MALFORMED],
-    ['nicht gepinnte Nachbarversion', 'v1.2.3', VERSION_MATRIX_DIAGNOSTIC_CODES.ROOT_VERSION_UNSUPPORTED],
+    ['nicht gepinnte Nachbarversion', 'v1.2.4', VERSION_MATRIX_DIAGNOSTIC_CODES.ROOT_VERSION_UNSUPPORTED],
   ])('lehnt eine v-Variante fail-closed ab: %s', (_label, declared, code) => {
     const { diagnostic } = expectFailure(
       dispatchOscalDocument(makeEnvelope('catalog', declared), context),
@@ -143,7 +143,7 @@ describe.each(ADAPTERS)('%s — Versionskontext des Adapters', (_rootType, deriv
     expect(body).toEqual(snapshot);
   });
 
-  it.each(['V1.2.2', 'vv1.2.2', 'v1.2', 'v1.2.3'])(
+  it.each(['V1.2.2', 'vv1.2.2', 'v1.2', 'v1.2.4'])(
     'übernimmt %s nicht in den Diagnosekontext',
     (declared) => {
       const { diagnostics } = derive(bodyWithVersion(declared), context);

@@ -343,6 +343,19 @@ describe('Ergebnisvertrag', () => {
     expect(serialized).not.toContain('source-profile-uuid');
   });
 
+  it('löst ein 1.1.3-Profil über einen 1.2.3-Katalog auf und trägt 1.2.3 (GSPP-762)', async () => {
+    const world = baseWorld();
+    world.documents['cat-a'] = {
+      catalog: { metadata: { 'oscal-version': '1.2.3' }, controls: [controlNode('ac-1')] },
+    };
+    const outcome = await resolveWorld(world);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.output.oscalVersion).toBe('1.2.3');
+    const metadata = bodyOf(outcome)['metadata'] as Record<string, unknown>;
+    expect(metadata['oscal-version']).toBe('1.2.3');
+  });
+
   it('gibt die Wurzel ausschließlich als registriertes Builder-Derivat heraus', async () => {
     const outcome = await resolveWorld(baseWorld());
     expect(outcome.ok).toBe(true);
@@ -986,14 +999,14 @@ describe('fail-closed Diagnosen der Engine', () => {
     expectTopProfileDiagnostic(outcome, 'PROFILE_RESOLUTION_MERGE_STRUCTURE_UNRESOLVED');
   });
 
-  it('lehnt eine unbekannte combine-Methode ab', async () => {
+  it.each([VERSION, '1.2.3'])('meldet eine unbekannte combine-Methode am Quellprofil bei Katalogversion %s', async (version) => {
     const world: WorldSpec = {
       documents: {
         'profile-top': profileDoc({
           imports: [{ href: './a.json', includeAll: true }],
           merge: { flat: {}, combine: { method: 'gewinner' } },
         }),
-        'cat-a': catalogDoc(controlNode('ac-1')),
+        'cat-a': { catalog: { metadata: { 'oscal-version': version }, controls: [controlNode('ac-1')] } },
       },
       edges: { 'profile-top': [{ href: './a.json', artifactKey: 'cat-a' }] },
     };

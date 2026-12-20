@@ -7,8 +7,10 @@ import {
   classifyCompanionArtifact,
   listCompanionTreePaths,
 } from './companion-artifacts.mjs';
-import { OSCAL_ROOT_KEYS } from '../src/domain/oscalVersionMatrix.mjs';
+import { OSCAL_ROOT_KEYS, PINNED_OSCAL_VERSIONS } from '../src/domain/oscalVersionMatrix.mjs';
 import { SOURCE_REGISTRY, ENTRY_CATALOG } from '../src/domain/sourceRegistry.mjs';
+
+const ALL_PINNED = { oscalVersions: PINNED_OSCAL_VERSIONS };
 
 function json(value: unknown) {
   return Buffer.from(JSON.stringify(value));
@@ -79,14 +81,14 @@ describe('assignCompanionArtifactKeys', () => {
 describe('classifyCompanionArtifact', () => {
   it('kennt jedes Root-Modell der Versionsmatrix', () => {
     expect(COMPANION_ROOT_TYPES).toEqual([...OSCAL_ROOT_KEYS, UNKNOWN_COMPANION_ROOT_TYPE]);
-    expect(classifyCompanionArtifact(json({ 'system-security-plan': { uuid: 'x' } }))).toMatchObject({
+    expect(classifyCompanionArtifact(json({ 'system-security-plan': { uuid: 'x' } }), ALL_PINNED)).toMatchObject({
       rootType: 'system-security-plan',
       lifecycle: 'blocked-by-upstream',
     });
   });
 
   it('stuft ein schemagültiges Dokument mit gepinnter Version als preview ein', () => {
-    expect(classifyCompanionArtifact(json(VALID_CATALOG))).toMatchObject({
+    expect(classifyCompanionArtifact(json(VALID_CATALOG), ALL_PINNED)).toMatchObject({
       rootType: 'catalog',
       lifecycle: 'preview',
       document: VALID_CATALOG,
@@ -99,7 +101,7 @@ describe('classifyCompanionArtifact', () => {
     ['keine Wurzel', json({ metadata: {} })],
     ['zwei Wurzeln', json({ ...VALID_CATALOG, profile: {} })],
   ])('sperrt %s ohne Root-Typ', (_label, bytes) => {
-    expect(classifyCompanionArtifact(bytes)).toEqual({
+    expect(classifyCompanionArtifact(bytes, ALL_PINNED)).toEqual({
       rootType: UNKNOWN_COMPANION_ROOT_TYPE,
       lifecycle: 'blocked-by-upstream',
       document: null,
@@ -111,10 +113,21 @@ describe('classifyCompanionArtifact', () => {
     ['einen Schemaverstoß', { catalog: { uuid: 'kein-uuid', metadata: VALID_CATALOG.catalog.metadata } }],
     ['eine widersprüchliche $schema-Direktive', { $schema: 'https://example.org/schema.json', ...VALID_CATALOG }],
   ])('sperrt ein Dokument mit bekannter Wurzel bei %s', (_label, document) => {
-    expect(classifyCompanionArtifact(json(document))).toMatchObject({
+    expect(classifyCompanionArtifact(json(document), ALL_PINNED)).toMatchObject({
       rootType: 'catalog',
       lifecycle: 'blocked-by-upstream',
     });
+  });
+});
+
+describe('classifyCompanionArtifact mit Snapshot-Versionen (GSPP-762)', () => {
+  const catalog123 = { catalog: { ...VALID_CATALOG.catalog, metadata: { ...VALID_CATALOG.catalog.metadata, 'oscal-version': '1.2.3' } } };
+
+  it('stuft ein schemagültiges 1.2.3-Dokument nur ein, wenn der Snapshot 1.2.3 zulässt', () => {
+    expect(classifyCompanionArtifact(json(catalog123), ALL_PINNED)).toMatchObject({ lifecycle: 'preview' });
+    expect(classifyCompanionArtifact(json(catalog123), {
+      oscalVersions: ['1.1.2', '1.1.3', '1.2.1', '1.2.2'],
+    })).toMatchObject({ rootType: 'catalog', lifecycle: 'blocked-by-upstream' });
   });
 });
 
@@ -130,7 +143,7 @@ describe('gepinnte Schemabytes', () => {
         : readFileSync(path, ...args);
       syncBuiltinESMExports();
       const { classifyCompanionArtifact } = await import('./scripts/companion-artifacts.mjs');
-      classifyCompanionArtifact(Buffer.from(${JSON.stringify(JSON.stringify(VALID_CATALOG))}));
+      classifyCompanionArtifact(Buffer.from(${JSON.stringify(JSON.stringify(VALID_CATALOG))}), { oscalVersions: ['1.1.3'] });
     `;
     expect(() => execFileSync(process.execPath, ['--input-type=module', '-e', script], {
       stdio: 'pipe',

@@ -24,6 +24,8 @@ import {
   listProductUpstreamPaths,
   listSupportedCatalogs,
   resolveEntryCatalog,
+  resolveCompanionOscalVersions,
+  resolveSourceRegistry,
   validateSourceRegistry,
   type CatalogKey,
   type OscalArtifactEntry,
@@ -250,12 +252,12 @@ describe('sourceRegistry', () => {
      * der Registry auffällig macht.
      */
     const DECLARED_UPSTREAM_VERSIONS: Record<string, string> = {
-      'catalog-diva': '1.1.3',
-      'catalog-gspp': '1.1.3',
-      'catalog-lieferkette': '1.1.3',
+      'catalog-diva': '1.2.3',
+      'catalog-gspp': '1.2.3',
+      'catalog-lieferkette': '1.2.3',
       'catalog-mindeststandard-tls': '1.1.3',
-      'catalog-wlan-gastnetze': '1.1.3',
-      'catalog-wlan': '1.1.3',
+      'catalog-wlan-gastnetze': '1.2.3',
+      'catalog-wlan': '1.2.3',
     };
 
     it('covers every registered OSCAL artifact exactly once', () => {
@@ -282,7 +284,7 @@ describe('sourceRegistry', () => {
     });
 
     it('exposes the expected version per upstream path', () => {
-      expect(getExpectedOscalVersion(OFFICIAL_CATALOG_PATH)).toBe('1.1.3');
+      expect(getExpectedOscalVersion(OFFICIAL_CATALOG_PATH)).toBe('1.2.3');
       expect(
         getExpectedOscalVersion(
           'control_layer/Mappings/IT-GS2023-zu-GSpp/ITGS-to-GS++-mapping_collection.json',
@@ -317,6 +319,80 @@ describe('sourceRegistry', () => {
           }),
         ]),
       ).toThrow(/impossible OSCAL combination/);
+    });
+  });
+
+  /* ---------------------------------------------------------------- */
+  /*  Register je BSI-Snapshot (GSPP-762)                               */
+  /* ---------------------------------------------------------------- */
+
+  describe('resolveCompanionOscalVersions', () => {
+    it('hält 1.2.3 am Altsnapshot aus der Begleitbewertung heraus und lässt es sonst zu', () => {
+      expect(resolveCompanionOscalVersions('088a667621cf62632dfc729ed541e4ded7ef932f')).toEqual([
+        '1.1.2', '1.1.3', '1.2.1', '1.2.2',
+      ]);
+      expect(resolveCompanionOscalVersions('6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5')).toEqual([
+        '1.1.2', '1.1.3', '1.2.1', '1.2.2', '1.2.3',
+      ]);
+    });
+
+    it('lehnt eine unvollständige SHA ab', () => {
+      expect(() => resolveCompanionOscalVersions('latest')).toThrow('40-character BSI snapshot SHA');
+    });
+  });
+
+  describe('resolveSourceRegistry', () => {
+    const LEGACY_SHA = '088a667621cf62632dfc729ed541e4ded7ef932f';
+    const TARGET_SHA = '6d4a2b8b9cd9764ae8d7ddb94986758ed3cfaca5';
+
+    it('ändert gegenüber dem Altstand nur die aufgelösten Katalogversionen und die WLAN-Gastnetzpfade', () => {
+      const target = resolveSourceRegistry(TARGET_SHA);
+      expect(target).toBe(SOURCE_REGISTRY);
+      const legacy = listOscalArtifacts(resolveSourceRegistry(LEGACY_SHA));
+      for (const current of listOscalArtifacts(target)) {
+        const previous = legacy.find(entry => entry.artifactKey === current.artifactKey)!;
+        expect(previous.oscalVersion).toBe('1.1.3');
+        if (current.artifactKey === 'catalog-wlan-gastnetze') {
+          expect(previous.upstreamPath).toContain('/WLAN-Einzelplatz-und-Gastnetze/');
+          expect(current.upstreamPath).toContain('/WLAN-Personal-und-Gastnetze/');
+          expect(previous.profileUpstreamPath).toContain('/WLAN-Einzelplatz-und-Gastnetze/');
+          expect(current.profileUpstreamPath).toContain('/WLAN-Personal-und-Gastnetze/');
+        } else {
+          expect(previous.upstreamPath).toBe(current.upstreamPath);
+          expect(previous.profileUpstreamPath).toBe(current.profileUpstreamPath);
+        }
+      }
+    });
+
+    it('keeps keys, titles, lifecycles and the entry catalog identical in both states', () => {
+      const strip = (entries: ReturnType<typeof resolveSourceRegistry>) =>
+        entries.map((entry) => ({
+          artifactKey: entry.artifactKey,
+          kind: entry.kind,
+          lifecycle: entry.lifecycle,
+          title: entry.title,
+          catalogKey: 'catalogKey' in entry ? entry.catalogKey : undefined,
+          entryCatalog: 'entryCatalog' in entry ? entry.entryCatalog : undefined,
+        }));
+      expect(strip(resolveSourceRegistry(LEGACY_SHA))).toEqual(strip(SOURCE_REGISTRY));
+    });
+
+    it('never mixes the two states: an old path is unknown to the new register and vice versa', () => {
+      const legacy = resolveSourceRegistry(LEGACY_SHA);
+      const oldPath = listOscalArtifacts(legacy).find(entry => entry.artifactKey === 'catalog-wlan-gastnetze')!.upstreamPath;
+      expect(getArtifactByUpstreamPath(oldPath, SOURCE_REGISTRY)).toBeNull();
+      expect(getArtifactByUpstreamPath(oldPath, legacy)?.artifactKey).toBe('catalog-wlan-gastnetze');
+      expect(getArtifactByUpstreamPath(getCatalogByKey('wlan-gastnetze')!.upstreamPath, legacy)).toBeNull();
+    });
+
+    it.each([
+      ['an abbreviated SHA', '088a667621cf'],
+      ['an uppercase SHA', LEGACY_SHA.toUpperCase()],
+      ['the selector latest', 'latest'],
+      ['an empty value', ''],
+      ['a missing value', undefined],
+    ])('rejects %s instead of guessing a state', (_label, value) => {
+      expect(() => resolveSourceRegistry(value as never)).toThrow(/40-character BSI snapshot SHA/);
     });
   });
 

@@ -4,8 +4,9 @@ import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OFFICIAL_BSI_REPO, OFFICIAL_BSI_REPOSITORY_URL } from './security-guards.mjs';
 import { buildUpstreamManifest } from './upstream-artifacts.mjs';
-import { listOscalArtifacts } from '../src/domain/sourceRegistry.mjs';
+import { listOscalArtifacts, resolveSourceRegistry } from '../src/domain/sourceRegistry.mjs';
 import { UNKNOWN_COMPANION_ROOT_TYPE } from './companion-artifacts.mjs';
 import {
   GO_OSCAL_EXECUTION_TIMEOUT_MS,
@@ -198,7 +199,9 @@ describe('manifestgestützter OSCAL-Korpus', () => {
   const manifest = JSON.parse(
     readFileSync(resolve(process.cwd(), 'upstream-manifest.json'), 'utf8'),
   );
-  const productPaths = new Set(listOscalArtifacts().map((entry) => entry.upstreamPath));
+  // Das Register des getrackten Snapshots (GSPP-762), nicht das statische.
+  const registry = listOscalArtifacts(resolveSourceRegistry(manifest.snapshotCommitSha));
+  const productPaths = new Set(registry.map((entry) => entry.upstreamPath));
 
   it('prüft jedes OSCAL-Artefakt des Manifests und überspringt nur die Vokabulare', () => {
     const selection = selectManifestOscalArtifacts(manifest);
@@ -216,12 +219,47 @@ describe('manifestgestützter OSCAL-Korpus', () => {
     const { versionCoverage, oscalArtifacts } = selectManifestOscalArtifacts(manifest);
     const products = oscalArtifacts.filter((artifact) => productPaths.has(artifact.upstreamPath));
 
-    expect(products).toHaveLength(listOscalArtifacts().length);
+    expect(products).toHaveLength(registry.length);
     for (const product of products) {
-      const entry = listOscalArtifacts().find((candidate) => candidate.upstreamPath === product.upstreamPath);
+      const entry = registry.find((candidate) => candidate.upstreamPath === product.upstreamPath);
       expect(product).toMatchObject({ oscalVersion: entry?.oscalVersion, lifecycle: entry?.lifecycle });
     }
     expect(Object.values(versionCoverage).reduce((sum, count) => sum + count, 0)).toBe(products.length);
+  });
+});
+
+describe('Register des Manifest-Snapshots (GSPP-762)', () => {
+  const document = Buffer.from('{}');
+  function manifestFor(snapshotCommitSha: string, registry: ReturnType<typeof listOscalArtifacts>) {
+    return buildUpstreamManifest({
+      repository: OFFICIAL_BSI_REPOSITORY_URL,
+      snapshotCommitSha,
+      files: registry.map((entry) => ({
+        artifactKey: entry.artifactKey,
+        rootType: entry.expectedRootType,
+        lifecycle: entry.lifecycle,
+        path: entry.upstreamPath,
+        contentSha256: sha256(document),
+        gitBlobSha: gitBlobSha(document),
+      })),
+    });
+  }
+  const legacySha = '088a667621cf62632dfc729ed541e4ded7ef932f';
+  const legacy = listOscalArtifacts(resolveSourceRegistry(legacySha));
+  const current = listOscalArtifacts();
+
+  it('liest die Version jedes Produktartefakts aus dem Register seines Snapshots', () => {
+    const versions = (registry: typeof current, sha: string) => selectManifestOscalArtifacts(manifestFor(sha, registry))
+      .oscalArtifacts.map((artifact) => artifact.oscalVersion);
+    expect(new Set(versions(legacy, legacySha))).toEqual(new Set(['1.1.3']));
+    expect(new Set(versions(current, 'b'.repeat(40)))).toEqual(new Set(['1.1.3', '1.2.3']));
+  });
+
+  it('lehnt die Pfade des einen Stands unter der SHA des anderen ab', () => {
+    expect(() => selectManifestOscalArtifacts(manifestFor(legacySha, current)))
+      .toThrow('Manifest und OSCAL-Quellregister stimmen nicht überein');
+    expect(() => selectManifestOscalArtifacts(manifestFor('b'.repeat(40), legacy)))
+      .toThrow('Manifest und OSCAL-Quellregister stimmen nicht überein');
   });
 });
 
@@ -241,7 +279,7 @@ describe('Begleitartefakte in der Auswahl (ADR-13)', () => {
   }
   function manifestWith(files: ReturnType<typeof file>[]) {
     return buildUpstreamManifest({
-      repository: 'https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek',
+      repository: OFFICIAL_BSI_REPOSITORY_URL,
       snapshotCommitSha: 'a'.repeat(40),
       files,
     });
@@ -448,7 +486,7 @@ async function createCorpusFixture() {
     },
   ];
   const manifest = buildUpstreamManifest({
-    repository: 'https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek',
+    repository: OFFICIAL_BSI_REPOSITORY_URL,
     snapshotCommitSha: 'a'.repeat(40),
     files: [
       {
@@ -473,7 +511,7 @@ async function createCorpusFixture() {
 
   const releaseBase = 'https://github.com/example/go-oscal/releases/download/vtest';
   const metadataUrl = 'https://api.github.com/repos/example/go-oscal/releases/tags/vtest';
-  const bsiUrl = 'https://raw.githubusercontent.com/BSI-Bund/Stand-der-Technik-Bibliothek/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/control_layer/fixture.json';
+  const bsiUrl = `https://raw.githubusercontent.com/${OFFICIAL_BSI_REPO}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/control_layer/fixture.json`;
   const binaryUrl = `${releaseBase}/${releaseConfig.platforms['linux-x64'].binaryName}`;
 
   function respond(url: string) {
@@ -780,7 +818,7 @@ describe('Korpus-Orchestrierung', () => {
       expect(calls.every((url) =>
         url.startsWith('https://api.github.com/repos/example/go-oscal/') ||
         url.startsWith(releaseBase) ||
-        url.startsWith('https://raw.githubusercontent.com/BSI-Bund/Stand-der-Technik-Bibliothek/'),
+        url.startsWith(`https://raw.githubusercontent.com/${OFFICIAL_BSI_REPO}/`),
       )).toBe(true);
 
       await expect(

@@ -43,20 +43,20 @@ scheitern.
 
 ## Die Matrix
 
-Acht Root-Modelle über vier gepinnte Versionen ergeben 32 Felder, von denen
-**30 existieren**. `npm run verify-oscal-schemas` prüft die eingecheckten
+Acht Root-Modelle über fünf gepinnte Versionen ergeben 40 Felder, von denen
+**38 existieren**. `npm run verify-oscal-schemas` prüft die eingecheckten
 Release-Assets gegen die Pins in `src/domain/oscalVersionMatrix.mjs`.
 
-| Root-Key | 1.1.2 | 1.1.3 | 1.2.1 | 1.2.2 |
-| --- | --- | --- | --- | --- |
-| `catalog` | ja | ja | ja | ja |
-| `profile` | ja | ja | ja | ja |
-| `mapping-collection` | **nein** | **nein** | ja | ja |
-| `component-definition` | ja | ja | ja | ja |
-| `system-security-plan` | ja | ja | ja | ja |
-| `assessment-plan` | ja | ja | ja | ja |
-| `assessment-results` | ja | ja | ja | ja |
-| `plan-of-action-and-milestones` | ja | ja | ja | ja |
+| Root-Key | 1.1.2 | 1.1.3 | 1.2.1 | 1.2.2 | 1.2.3 |
+| --- | --- | --- | --- | --- | --- |
+| `catalog` | ja | ja | ja | ja | ja |
+| `profile` | ja | ja | ja | ja | ja |
+| `mapping-collection` | **nein** | **nein** | ja | ja | ja |
+| `component-definition` | ja | ja | ja | ja | ja |
+| `system-security-plan` | ja | ja | ja | ja | ja |
+| `assessment-plan` | ja | ja | ja | ja | ja |
+| `assessment-results` | ja | ja | ja | ja | ja |
+| `plan-of-action-and-milestones` | ja | ja | ja | ja | ja |
 
 ### Verbotene Zellen
 
@@ -73,13 +73,13 @@ Bezugsmuster:
 
 Ablageort im Repository: `schemas/oscal/v<VERSION>/<ASSET>`
 
-Alle 30 existierenden Zellen liegen als Datei dort — zusammen 2 967 207
+Alle 38 existierenden Zellen liegen als Datei dort — zusammen 3 791 469
 Bytes. Die beiden unmöglichen `mapping-collection`-Zellen haben **keine**
 Datei.
 
 Die Artefakte stammen unverändert aus den offiziellen NIST-Releases und stehen
 unter **CC0 1.0 / Public Domain** mit erbetener Quellennennung
-([`LICENSE.md` @ v1.2.2](https://github.com/usnistgov/OSCAL/blob/v1.2.2/LICENSE.md)).
+([`LICENSE.md` @ v1.2.3](https://github.com/usnistgov/OSCAL/blob/v1.2.3/LICENSE.md)).
 
 ### Zwei Kommandos, zwei Aufgaben
 
@@ -125,37 +125,46 @@ Die übrigen fünf Root-Typen verwenden denselben Bezeichner in beiden.
 | `catalog` | 1.1.3 | `oscal_catalog_schema.json` | `5e120afbd14c480a9498ab6388857ef32b3b880e458525e966ff7c7f59333d90` |
 | `catalog` | 1.2.1 | `oscal_catalog_schema.json` | `c0ae626d6bafe318db68692152d0cbbebf29ba7226b1596a5513cc5d1754504d` |
 | `catalog` | 1.2.2 | `oscal_catalog_schema.json` | `fdc559f5dff6848b1ebbe1898a69cc08263479f7c796e2f056412059e7489d0c` |
+| `catalog` | 1.2.3 | `oscal_catalog_schema.json` | `ab95836e9e8dfeb6fde80007f6cc76fa3192f595d427c751a3f3923c3f474fc2` |
 | `profile` | 1.1.2 | `oscal_profile_schema.json` | `c910ea1a852e9d4ccfb7f6a8d0898b0cd4f137e48f88886412a083c8d87d540a` |
 | `profile` | 1.1.3 | `oscal_profile_schema.json` | `d14c99b4bc48cb1ef370cd27a78c23e04bab847e737e11f478b37714db30851b` |
 | `profile` | 1.2.1 | `oscal_profile_schema.json` | `3b92e83ef9043af573ca81a451f899adf6855440b0974fb448b9c635fead7983` |
 | `profile` | 1.2.2 | `oscal_profile_schema.json` | `04329bd68032f48825f712f79576b3fd00e129e59d3597beb56ed72c17277f66` |
+| `profile` | 1.2.3 | `oscal_profile_schema.json` | `7c5ff5a92683b6a80ce6a3474dea04e0ea8680a4ecb60702ffa08ebfc677e6cb` |
 | `mapping-collection` | 1.1.2 | — | **existiert nicht** |
 | `mapping-collection` | 1.1.3 | — | **existiert nicht** |
 | `mapping-collection` | 1.2.1 | `oscal_mapping_schema.json` | `5b8f6f9b8117bb42ad8466d11d1695f0be9cc31350c2a3aea770614d96d70d3f` |
 | `mapping-collection` | 1.2.2 | `oscal_mapping_schema.json` | `45b4f909f72e17fbe8476e2a7f3d9f64ec42dc26ab2fe2d56c6b44fc57346022` |
+| `mapping-collection` | 1.2.3 | `oscal_mapping_schema.json` | `ed28b68c8e56cc7d39f0c6076a5d7da3e8100fbe25abf5bb731120bd34f8817e` |
 | `component-definition` | 1.1.2 | `oscal_component_schema.json` | `7b74710940ad39b6b63d4ddccbadf2c7d2e9bf11b07808d41d2aa27a4616e5ce` |
 | `component-definition` | 1.1.3 | `oscal_component_schema.json` | `9bde069f8f65ec82ea626348cc40ae5d42b0f74c1a2a8b9289a1604bf521a15c` |
 | `component-definition` | 1.2.1 | `oscal_component_schema.json` | `ce95b3b3ea8de87c020ad4a91075241f6f863a77afe212ee828009830d6042d1` |
 | `component-definition` | 1.2.2 | `oscal_component_schema.json` | `3b6e0765c44037c4d1bfb2cdb972713917d3eca73e566c0e6c6881a565638830` |
+| `component-definition` | 1.2.3 | `oscal_component_schema.json` | `95e76881151ececd5cb1a93ff0f70ad74b8cc1aa58771626ac8b262bf2c8e001` |
 | `system-security-plan` | 1.1.2 | `oscal_ssp_schema.json` | `08d3faeb12f0fab7705dec15fb648c72400c7ab6ac0056222d49d21507e02a69` |
 | `system-security-plan` | 1.1.3 | `oscal_ssp_schema.json` | `da5f452b9e7bdf85246b79ed32475cd419321eb600e6928439ae67aef5a63e53` |
 | `system-security-plan` | 1.2.1 | `oscal_ssp_schema.json` | `3027ffb23ba94a8ca4e43ce9417cf2b02f27b7c36d8a4ead8fe2905483c6d10a` |
 | `system-security-plan` | 1.2.2 | `oscal_ssp_schema.json` | `d7f9bf67101829083472a8f058a5b5ef078e09b3f699ac0c4dbe33a5b0671b6a` |
+| `system-security-plan` | 1.2.3 | `oscal_ssp_schema.json` | `99b1bee2df5604a7d4f1faeab43148e0bd4c4a1f513cd0d2d0c7896aa216a1e7` |
 | `assessment-plan` | 1.1.2 | `oscal_assessment-plan_schema.json` | `43464ad048b711c735934b66015bcf8239782c6263d377a742c6b205ea796ecb` |
 | `assessment-plan` | 1.1.3 | `oscal_assessment-plan_schema.json` | `0850be91252390dde740a98fd2f0fc504cd0ba66fe8940c2b6242b7aa2fb36eb` |
 | `assessment-plan` | 1.2.1 | `oscal_assessment-plan_schema.json` | `0153e4e0414903c51c13732d4158d955630e33a3ef009d2691cf3e07336136f4` |
 | `assessment-plan` | 1.2.2 | `oscal_assessment-plan_schema.json` | `ba265f05982969142cbc3c6ed6bb99e0880081ceb366c152e44fe7e2b08aa125` |
+| `assessment-plan` | 1.2.3 | `oscal_assessment-plan_schema.json` | `ea687b9d0ab1d84c9cb11ee0a5e22b17956fe892ee93f5acca937bef81d23ea2` |
 | `assessment-results` | 1.1.2 | `oscal_assessment-results_schema.json` | `d033da70154cf6625ae46a746199e88e58f2928b1387dfac051d381b92f41b0d` |
 | `assessment-results` | 1.1.3 | `oscal_assessment-results_schema.json` | `d9e34757f0c12aff61f52b821f0b8f83ba0ba75b3a149a202b08ba82f82bc4c3` |
 | `assessment-results` | 1.2.1 | `oscal_assessment-results_schema.json` | `4f9e277a177adbcca9527612ce450a33dc6096773fa229d413d801d196c61985` |
 | `assessment-results` | 1.2.2 | `oscal_assessment-results_schema.json` | `d4e1e7e17c6662814882810ad64075266964ee1a575759ce3955302fd74edcd9` |
+| `assessment-results` | 1.2.3 | `oscal_assessment-results_schema.json` | `4034e2032332dbf597e59e0646ec16c2c31df992962490371e91f47b219ff42c` |
 | `plan-of-action-and-milestones` | 1.1.2 | `oscal_poam_schema.json` | `906725163d767036c6189aec51252109b203214e121fc1acaff494b4d2dfbc04` |
 | `plan-of-action-and-milestones` | 1.1.3 | `oscal_poam_schema.json` | `e404043fef9cc6108c0e895932f513043d54f28457b4eb02e74dc0cff1215e16` |
 | `plan-of-action-and-milestones` | 1.2.1 | `oscal_poam_schema.json` | `c02062bbc6f5092012286cbc6161b643eb6aecfbb918cb5790be777860da2c11` |
 | `plan-of-action-and-milestones` | 1.2.2 | `oscal_poam_schema.json` | `c8f2ce52b3c71299bb0c9e1cd950d48dc79d9f52920c543ac30b3c3f08c2e152` |
+| `plan-of-action-and-milestones` | 1.2.3 | `oscal_poam_schema.json` | `f4fd94487408a9589954b5b92d88965c984d4f79b85365cc574b860898759437` |
 
 Die Releases 1.2.1 und 1.2.2 erzeugen für jeden Root-Typ byte-gleich große
-Dateien mit unterschiedlichem Inhalt. Größe allein unterscheidet sie also
+Dateien mit unterschiedlichem Inhalt; bei `catalog` und `mapping-collection`
+hat auch 1.2.3 dieselbe Größe. Größe allein unterscheidet die Zellen also
 nicht; nur der Hash trennt sie.
 
 ## Bauzeitgarantie: kein Schemabezug von einer fremden Origin
@@ -166,7 +175,7 @@ aus den eingecheckten, gehashten Dateien unter `schemas/oscal/`;
 
 Das bedeutet **nicht** „kein Netzverkehr“: Der Worker lädt den Chunk der
 ausgewählten Zelle zur Laufzeit als Modul **derselben Origin** nach, damit
-nicht alle 30 Schemas in einer Datei liegen. Wo diese Grenze im Code und im
+nicht alle 38 Schemas in einer Datei liegen. Wo diese Grenze im Code und im
 Browserorakel verläuft, steht in
 [OSCAL_VALIDATION.md](./OSCAL_VALIDATION.md#schemazugriff-ein-lazy-chunk-derselben-origin-kein-externer-bezug).
 
@@ -248,7 +257,7 @@ umgeschrieben:
 | --- | --- |
 | `v1.2.2` | Zelle `1.2.2` |
 | `V1.2.2`, `vv1.2.2`, `v1.2` | `OSCAL_VERSION_MALFORMED` |
-| `v1.2.3` | `OSCAL_ROOT_VERSION_UNSUPPORTED` — keine Nachbarversion |
+| `v1.2.4` | `OSCAL_ROOT_VERSION_UNSUPPORTED` — keine Nachbarversion |
 | `v1.2.2` mit `$schema` einer anderen Zelle | `OSCAL_SCHEMA_DIRECTIVE_CONFLICT` |
 
 Die Normalisierung dient ausschließlich der Matrixbindung. Das Quelldokument
@@ -308,7 +317,8 @@ mehr deklariert.
 ### Fall B — ein BSI-Artefakt wechselt seine Version
 
 Bei einem Begleitartefakt übernimmt der Sync den Versionswechsel ohne
-Codeänderung: Bindet die neue Version eine gepinnte Matrixzelle und erfüllt das
+Codeänderung: Bindet die neue Version eine gepinnte Matrixzelle, lässt
+`resolveCompanionOscalVersions()` sie für den Snapshot zu und erfüllt das
 Dokument deren Schema, bleibt es `preview`, sonst wird es
 `blocked-by-upstream`.
 
@@ -325,9 +335,17 @@ Zwingende Schritte für ein Produktartefakt:
 2. Prüfen, ob die Zielversion gepinnt ist. Falls nicht, zuerst Fall A
    abarbeiten — niemals gegen eine Nachbarversion ausweichen.
 3. Prüfen, ob die Kombination aus Root-Typ und neuer Version möglich ist.
-4. `oscalVersion` des Eintrags in `sourceRegistry.mjs` aktualisieren und den
-   Erwartungswert im Kompatibilitätstest mitziehen.
-5. Bei einem `supported`-Artefakt zusätzlich den vollständigen Fetch-Lauf und
+4. Den noch gepinnten bisherigen Snapshot absichern, bevor sich
+   `SOURCE_REGISTRY` ändert: seine SHA einer Registervariante in
+   `sourceRegistry.mjs` zuordnen, die seine bisherige Versionserwartung trägt.
+   `resolveSourceRegistry(snapshotSha)` liefert für jede in
+   `LEGACY_SNAPSHOT_SHAS` geführte SHA das Legacy-Register und für jede andere
+   SHA das aktuelle `SOURCE_REGISTRY`. Das Legacy-Register trägt genau einen
+   Stand; ein Snapshot mit anderen Erwartungen braucht eine eigene Variante.
+5. `oscalVersion` des Eintrags in `SOURCE_REGISTRY` aktualisieren, den
+   Erwartungswert im Kompatibilitätstest mitziehen und die Versionsprüfung am
+   neuen Snapshot und an jedem weiter unterstützten ausführen.
+6. Bei einem `supported`-Artefakt zusätzlich den vollständigen Fetch-Lauf und
    die Integritätskette prüfen.
 
 Eine Konvertierung zwischen OSCAL-Versionen findet nicht statt. Der Navigator
@@ -343,10 +361,11 @@ der Registry abgeleitet — eine stille Registry-Änderung fällt damit auf.
 
 ## Quellen
 
-Pins ermittelt und Release-Links abgerufen 2026-08-01.
+`src/domain/oscalVersionMatrix.mjs` bindet jede Schema-Datei an Version, SHA-256 und Bytezahl. `npm run verify-oscal-schemas` prüft die Dateien unter `schemas/oscal/` offline.
 
 - [NIST OSCAL Releases](https://github.com/usnistgov/OSCAL/releases)
-- [OSCAL 1.2.2](https://github.com/usnistgov/OSCAL/releases/tag/v1.2.2) ·
+- [OSCAL 1.2.3](https://github.com/usnistgov/OSCAL/releases/tag/v1.2.3) ·
+  [1.2.2](https://github.com/usnistgov/OSCAL/releases/tag/v1.2.2) ·
   [1.2.1](https://github.com/usnistgov/OSCAL/releases/tag/v1.2.1) ·
   [1.1.3](https://github.com/usnistgov/OSCAL/releases/tag/v1.1.3) ·
   [1.1.2](https://github.com/usnistgov/OSCAL/releases/tag/v1.1.2)

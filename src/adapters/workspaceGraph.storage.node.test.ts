@@ -94,15 +94,15 @@ describe('workspace graph storage integration', () => {
 
   it('resolves a class-1 target without persisting its bytes or generated catalog', async () => {
     const verbund = value(await store.createVerbund('Class-1 target'));
-    const source = makeSchemaValidOscalDocument('profile', '1.1.3');
+    const source = makeSchemaValidOscalDocument('profile', '1.2.3');
     body(source, 'profile').imports = [{ href: 'catalog.json', 'include-all': {} }];
     const profile = value(await store.addDocument(verbund.verbundId, await imported(source)));
     value(await store.setBinding({ fromLocalId: profile.localId, pointer: profilePointer, href: 'catalog.json', target: { kind: 'class-1', artifactKey: 'catalog-gspp' } }, profile.savedAt));
-    const catalogSource = makeSchemaValidOscalDocument('catalog', '1.1.3');
+    const catalogSource = makeSchemaValidOscalDocument('catalog', '1.2.3');
     body(catalogSource, 'catalog').controls = [{ id: 'sentinel-control', title: 'CLASS1_BYTES_SENTINEL' }];
     const before = value(await store.exportBackup());
     const writeSpy = vi.spyOn(store as unknown as { write: (...args: unknown[]) => unknown }, 'write');
-    const graph = await buildWorkspaceGraph({ members: await members(), bindings: value(await store.listBindings()), class1Artifacts: [{ artifactKey: 'catalog-gspp', lifecycle: 'supported', trustClass: 'class-1-verified-public', rootType: 'catalog', oscalVersion: '1.1.3', source: catalogSource }] });
+    const graph = await buildWorkspaceGraph({ members: await members(), bindings: value(await store.listBindings()), class1Artifacts: [{ artifactKey: 'catalog-gspp', lifecycle: 'supported', trustClass: 'class-1-verified-public', rootType: 'catalog', oscalVersion: '1.2.3', source: catalogSource }] });
     expect(graph.diagnostics).toEqual([]);
     expect(graph.resolutions[0]).toMatchObject({ status: 'resolved', transient: true, derived: true });
     expect(JSON.stringify(graph.resolutions)).toContain('CLASS1_BYTES_SENTINEL');

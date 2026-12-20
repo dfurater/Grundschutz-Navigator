@@ -1,6 +1,6 @@
 import { enforceClass2ObjectGraphInvariants } from '@/domain/oscalObjectGraph';
 import { dispatchOscalDocument } from '@/domain/oscalRootDispatch';
-import { SOURCE_REGISTRY } from '@/domain/sourceRegistry';
+import { workspaceSource } from '@/domain/workspaceSource';
 import { buildWorkspaceCatalog } from '@/domain/workspaceCatalog';
 import { readWorkspaceDocumentEdges } from '@/domain/workspaceEdges';
 import { localDocumentKey, workspaceDocumentToken, type WorkspaceClass1Artifact, type WorkspaceGraph, type WorkspaceGraphInput, type WorkspaceGraphDocument, type WorkspaceGraphNode, type WorkspaceGraphEdge, type WorkspaceProfileResolution } from '@/domain/workspaceGraphModel';
@@ -43,14 +43,13 @@ function memberDocument(member: WorkspaceGraphInput['members'][number], verbundI
 }
 
 function class1Document(artifact: WorkspaceClass1Artifact): WorkspaceGraphDocument | OscalDiagnostic {
-  const registered = SOURCE_REGISTRY.find(entry => entry.artifactKey === artifact.artifactKey);
-  const supported = artifact.lifecycle === 'supported'
-    && artifact.trustClass === 'class-1-verified-public'
-    && registered?.lifecycle === 'supported'
-    && registered.kind === 'oscal'
-    && registered.expectedRootType === artifact.rootType
-    && registered.oscalVersion === artifact.oscalVersion;
-  if (!supported) return workspaceDiagnostic(WORKSPACE_DIAGNOSTIC_CODES.artifactUnsupported);
+  const registered = workspaceSource(artifact.artifactKey, artifact.sourceCommit);
+  if (registered === undefined || artifact.lifecycle !== 'supported'
+    || artifact.trustClass !== 'class-1-verified-public'
+    || registered.expectedRootType !== artifact.rootType
+    || registered.oscalVersion !== artifact.oscalVersion) {
+    return workspaceDiagnostic(WORKSPACE_DIAGNOSTIC_CODES.artifactUnsupported);
+  }
   return {
     key: { kind: 'class-1', artifactKey: artifact.artifactKey, lifecycle: 'supported' },
     source: artifact.source,

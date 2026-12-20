@@ -12,7 +12,7 @@ import { validateSspTargets } from '@/domain/sspTargetObjects';
 const processUuid = 'aaaaaaaa-0000-4000-8000-000000000002';
 const partyUuid = 'aaaaaaaa-0000-4000-8000-000000000005';
 const decisionParties = [{ 'role-id': 'institution-management', 'party-uuids': [partyUuid] }];
-const hashes = ['52fbb117f6b08864545649a04d95893ce245be47808b43b8ebc2524b72f6c6cf', '7bfc32828d8f29ef903595334fef5c058c9685b4c529a7f4362fb540b5aa77b7', '586a5a2270cb22adca1ab7f5cfa3b9ffc47c26da6939005aa47cba03a8d1f950', '24dbad90c73d6cdb255e97f7826be3e9e7770ccbdca6b66f8c22cce3bb13f640'];
+const hashes = ['52fbb117f6b08864545649a04d95893ce245be47808b43b8ebc2524b72f6c6cf', '7bfc32828d8f29ef903595334fef5c058c9685b4c529a7f4362fb540b5aa77b7', '586a5a2270cb22adca1ab7f5cfa3b9ffc47c26da6939005aa47cba03a8d1f950', '24dbad90c73d6cdb255e97f7826be3e9e7770ccbdca6b66f8c22cce3bb13f640', '4639980655699d6f2fa507ee5f297ac8fd95a9cd06d7cadef6666b8d3f02584a'];
 
 function fixture(category = false) {
   const source = makeProcessCiaSsp('1.2.2', category);

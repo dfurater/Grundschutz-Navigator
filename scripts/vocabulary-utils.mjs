@@ -94,7 +94,7 @@ function walkJson(value, visit) {
 /**
  * BSI-Namespaces, die Kataloge am gepinnten Snapshot referenzieren, deren CSV
  * das BSI aber nicht veröffentlicht hat: `Taxonomy-L1` bis `-L4` in
- * WLAN-Enterprise und WLAN-Einzelplatz-und-Gastnetze (gemeldet in
+ * WLAN-Enterprise und den WLAN-Gastnetzen (gemeldet in
  * BSI-Bund/Stand-der-Technik-Bibliothek#121). Sie bleiben reine
  * Namensraum-Kennungen ohne Vokabular. Der Vergleich ist exakt; jede andere
  * nicht auflösbare CSV-Angabe bricht weiter ab.

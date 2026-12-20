@@ -261,7 +261,9 @@ Für die vier per-subject-Modelle ist dies eine **Normanforderung**: Ein Neuverg
 
 ### Dokumente unterschiedlicher OSCAL-Versionen nebeneinander
 
-Der Arbeitsbereich hält Dokumente jeder OSCAL-Version unverändert nebeneinander; es findet **keine Vereinheitlichung** statt. Beim Laden wählt `resolveSchemaBinding({ rootType, oscalVersion })` aus [`oscalVersionMatrix.mjs`](../src/domain/oscalVersionMatrix.mjs) das gepinnte NIST-Schema — umgesetzt, ohne Fallback:
+Der Arbeitsbereich speichert Dokumente mit ihrer jeweiligen OSCAL-Version. Beim Laden wählt `resolveSchemaBinding({ rootType, oscalVersion })` aus [`oscalVersionMatrix.mjs`](../src/domain/oscalVersionMatrix.mjs) das gepinnte NIST-Schema.
+
+Die `storageSchemaVersion` beschreibt die Speicherstruktur. Die lesbaren OSCAL-Versionen bestimmt die Matrix des geladenen Builds. Ein Tab ohne Pin für OSCAL 1.2.3 kann für einen Verbund mit einem solchen Dokument keinen vollständigen Graphen bilden. `buildWorkspaceGraph()` liefert bei einem Dispatch-Fehler einen leeren Graphen mit Diagnose. `workspaceBackupProcessing.ts` prüft die Dokumente vor dem Schreiben und lehnt die Wiederherstellung des gesamten betroffenen Bündels bei einer nicht unterstützten Version ab. Die gespeicherten Daten bleiben erhalten. Graph und Wiederherstellung erfordern einen Build mit Pins für alle enthaltenen Dokumente.
 
 - `metadata.oscal-version` ist die alleinige Versionsautorität. `$schema` ist zulässig, wählt aber nie aus.
 - Für eine unmögliche Kombination — etwa `mapping-collection` unterhalb 1.2.0 — wird fail-closed abgelehnt, weil für diese Kombination kein Schema existiert.

@@ -15,6 +15,7 @@
 // =============================================================================
 
 import { compareStringsByCodeUnit } from '../src/domain/codeUnitOrder.mjs';
+import { sourceRegistryState } from '../src/domain/sourceRegistry.mjs';
 import {
   BSI_PROFILE_RESOLUTION_DIFFERENCES,
   BSI_PROFILE_RESOLUTION_DIGESTS,
@@ -397,11 +398,12 @@ export function reconcileBsiKnownDifferences(
   readonly applied: readonly string[];
   readonly missing: readonly string[];
 } {
+  const state = sourceRegistryState(snapshotCommitSha);
   const differences = BSI_PROFILE_RESOLUTION_DIFFERENCES.filter(
     (difference) => difference.corpusKey === corpusKey && (
       difference.member === 'links'
-      || difference.snapshotCommitSha === undefined
-      || difference.snapshotCommitSha === snapshotCommitSha
+        ? difference.state === state
+        : difference.snapshotCommitSha === undefined || difference.snapshotCommitSha === snapshotCommitSha
     ),
   );
   return reconcileBsiDifferences(differences, strippedActual);
@@ -428,14 +430,14 @@ export function compareBsiCorpusDigests(
   expectedSha256: string,
   inputSha256: Readonly<Record<string, string>>,
 ): 'equal' | 'registered' | 'different' {
-  const registered = BSI_PROFILE_RESOLUTION_DIGESTS.find((entry) => entry.corpusKey === corpusKey);
-  if (registered === undefined) {
+  const candidates = BSI_PROFILE_RESOLUTION_DIGESTS.filter((entry) => entry.corpusKey === corpusKey);
+  if (candidates.length === 0) {
     return actualSha256 === expectedSha256 ? 'equal' : 'different';
   }
 
-  return actualSha256 === registered.actualSha256
+  return candidates.some((registered) => actualSha256 === registered.actualSha256
     && expectedSha256 === registered.expectedSha256
-    && sameInputs(registered.inputSha256, inputSha256)
+    && sameInputs(registered.inputSha256, inputSha256))
     ? 'registered'
     : 'different';
 }

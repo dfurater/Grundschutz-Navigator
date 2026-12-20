@@ -10,6 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const class1 = (): WorkspaceClass1Artifact => ({
   artifactKey: 'catalog-gspp',
+  sourceCommit: '088a667621cf62632dfc729ed541e4ded7ef932f',
   lifecycle: 'supported',
   trustClass: 'class-1-verified-public',
   rootType: 'catalog',
@@ -165,6 +166,10 @@ describe('Verbundgraph: Grenzen und Orakel', () => {
     expect((await buildWorkspaceGraph({ members: [c, c] })).diagnostics[0].code).toBe('OSCAL_WORKSPACE_DOCUMENT_DUPLICATE');
     const artifact = class1();
     expect((await buildWorkspaceGraph({ members: [], class1Artifacts: [{ ...artifact, artifactKey: 'unknown' }] })).diagnostics[0].code).toBe('OSCAL_WORKSPACE_ARTIFACT_UNSUPPORTED');
+    for (const sourceCommit of ['invalid', 'a'.repeat(40)]) {
+      const graph = await buildWorkspaceGraph({ members: [], class1Artifacts: [{ ...artifact, sourceCommit }] });
+      expect(graph.diagnostics[0].code).toBe('OSCAL_WORKSPACE_ARTIFACT_UNSUPPORTED');
+    }
     const unverified = { ...artifact, trustClass: 'class-1-unverified-public' } as unknown as WorkspaceClass1Artifact;
     expect((await buildWorkspaceGraph({ members: [], class1Artifacts: [unverified] })).diagnostics[0].code).toBe('OSCAL_WORKSPACE_ARTIFACT_UNSUPPORTED');
   });
