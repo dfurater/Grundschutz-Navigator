@@ -69,12 +69,14 @@ describe('preflight command', () => {
     await writeFile(stamp, 'alt\n');
     await writeFile(npm, `
       require('node:fs').appendFileSync(${JSON.stringify(calls)}, process.argv[3] + ' ');
-      process.exit(process.argv[3] === process.env.FAILING_SCRIPT ? 1 : 0);
+      if (process.argv[3] === 'lint' && process.env.DURING_LINT) {
+        require('node:child_process').execSync(process.env.DURING_LINT, { stdio: 'inherit' });
+      }
     `);
-    const run = (base: string, failingScript = '') => spawnSync(
+    const run = (args: string[], env: Record<string, string> = {}) => spawnSync(
       process.execPath,
-      [resolve('scripts/preflight.mjs'), '--base', base],
-      { cwd: fixture.work, encoding: 'utf8', env: { ...process.env, npm_execpath: npm, FAILING_SCRIPT: failingScript } },
+      [resolve('scripts/preflight.mjs'), ...args],
+      { cwd: fixture.work, encoding: 'utf8', env: { ...process.env, npm_execpath: npm, ...env } },
     );
     return { ...fixture, stamp, run, readCalls: () => readFileSync(calls, 'utf8').trim().split(' ') };
   }
@@ -82,7 +84,7 @@ describe('preflight command', () => {
   it('records the tree of a clean documentation commit and skips the build', async () => {
     const { run, stamp, readCalls, git } = await setUp();
 
-    expect(run('main').status).toBe(0);
+    expect(run(['--base', 'main']).status).toBe(0);
     expect(readCalls()).toEqual(scriptsFor(SCOPE_DOCS_ONLY));
     expect(readFileSync(stamp, 'utf8').trim()).toBe((await git(['rev-parse', 'HEAD^{tree}'])).stdout.trim());
   });
@@ -91,26 +93,42 @@ describe('preflight command', () => {
     const { run, stamp, readCalls, work } = await setUp();
     await writeFile(join(work, 'extra.test.ts'), '');
 
-    expect(run('main').status).toBe(0);
+    expect(run(['--base', 'main']).status).toBe(0);
     expect(readCalls()).toEqual(scriptsFor(SCOPE_FULL));
+    expect(existsSync(stamp)).toBe(false);
+  });
+
+  it.each([
+    { change: 'the untracked file from the start is removed', untracked: true, command: 'rm extra.test.ts' },
+    { change: 'HEAD gets a different tree', untracked: false, command: 'git rm --quiet docs/a.md && git commit --quiet -m x' },
+  ])('leaves no record when $change during the run', async ({ untracked, command }) => {
+    const { run, stamp, work, git } = await setUp();
+    if (untracked) await writeFile(join(work, 'extra.test.ts'), '');
+
+    expect(run(['--base', 'main'], { DURING_LINT: command }).status).toBe(0);
+    expect((await git(['status', '--porcelain'])).stdout).toBe('');
     expect(existsSync(stamp)).toBe(false);
   });
 
   it('fails with the names of the failed steps and drops the old record', async () => {
     const { run, stamp } = await setUp();
-    const result = run('main', 'lint');
+    const result = run(['--base', 'main'], { DURING_LINT: 'exit 1' });
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Preflight fehlgeschlagen: lint');
     expect(existsSync(stamp)).toBe(false);
   });
 
-  it('drops the old record when the base is missing', async () => {
+  it.each([
+    { args: ['--base', 'origin/fehlt'], env: {}, message: 'Vergleichsbasis origin/fehlt fehlt lokal' },
+    { args: ['--base'], env: {}, message: 'Aufruf: npm run preflight -- --base <Ref>' },
+    { args: [], env: { npm_execpath: '' }, message: 'Aufruf: npm run preflight' },
+  ])('drops the old record and stops with "$message"', async ({ args, env, message }) => {
     const { run, stamp } = await setUp();
-    const result = run('origin/fehlt');
+    const result = run(args, env);
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Vergleichsbasis origin/fehlt fehlt lokal');
+    expect(result.stderr).toContain(message);
     expect(existsSync(stamp)).toBe(false);
   });
 });

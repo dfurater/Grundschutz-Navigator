@@ -76,7 +76,8 @@ function main() {
   const baseSha = resolveBase(base);
 
   const tree = git('rev-parse', 'HEAD^{tree}');
-  const scope = isClean()
+  const startedClean = isClean();
+  const scope = startedClean
     ? classifyChangedFiles(getChangedFiles({
         baseSha,
         headSha: git('rev-parse', 'HEAD'),
@@ -97,11 +98,11 @@ function main() {
   if (failed.length > 0) {
     console.error(`\nPreflight fehlgeschlagen: ${failed.join(', ')}`);
     process.exitCode = 1;
-  } else if (isClean() && git('rev-parse', 'HEAD^{tree}') === tree) {
+  } else if (startedClean && isClean() && git('rev-parse', 'HEAD^{tree}') === tree) {
     writeFileSync(stamp, `${tree}\n`);
     console.log(`\nPreflight grün: Alle ausgeführten Prüfungen (Umfang ${scope}) sind bestanden. Verbindlich ist der CI-Job validate.`);
   } else {
-    console.log('\nPreflight grün, aber ohne Beleg für HEAD: Der Arbeitsbaum ist nicht sauber (git status). Verbindlich ist der CI-Job validate.');
+    console.log('\nPreflight grün, aber ohne Beleg für HEAD: Der Arbeitsbaum war nicht durchgehend sauber oder HEAD hat sich geändert. Verbindlich ist der CI-Job validate.');
   }
 }
 

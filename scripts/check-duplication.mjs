@@ -109,8 +109,9 @@ function runJscpd(ignored) {
         '.',
         '--min-tokens', String(MIN_TOKENS),
         '--min-lines', String(MIN_LINES),
-        '--max-lines', '100000',
-        '--max-size', '10mb',
+        // jscpd überspringt größere Dateien ohne Meldung; die Grenzen liegen deshalb über jeder Quelldatei.
+        '--max-lines', '1000000000',
+        '--max-size', '1gb',
         '--mode', 'weak',
         '--ignore-literals',
         '--format', 'typescript,tsx,javascript',

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -88,43 +88,84 @@ describe('check-duplication command', () => {
   const registry = createFixtureRegistry();
   afterEach(() => registry.cleanup());
 
-  it.each([
-    { duplicated: 3, status: 0, hint: false },
-    { duplicated: 4, status: 0, hint: true },
-    { duplicated: 5, status: 1, hint: false },
-  ])('measures untracked files and ends with $status at $duplicated percent', async ({ duplicated, status, hint }) => {
-    const { work, commit } = await createBranchLineFixture(registry);
+  const lines = 'x\n'.repeat(100);
+
+  /** Repository mit einem Ausschluss und einem Ersatz für jscpd, der `scanner` ausführt. */
+  async function setUp(scanner: string) {
+    const fixture = await createBranchLineFixture(registry);
+    const { root, work, commit } = fixture;
+    const temp = join(root, 'temp');
+    await mkdir(temp);
+    await mkdir(join(work, 'src'));
+    await mkdir(join(work, 'node_modules/jscpd'), { recursive: true });
     await writeFile(join(work, '.gitignore'), 'node_modules\n');
     await writeFile(join(work, 'sonar-project.properties'), 'sonar.cpd.exclusions=src/skip.ts\n');
+    await writeFile(join(work, 'node_modules/jscpd/run-jscpd.js'), scanner);
     await commit('chore: Ausgangsstand');
+    await fixture.run('switch', '--quiet', '--create', 'develop');
+    const run = () => spawnSync(process.execPath, [resolve('scripts/check-duplication.mjs')], {
+      cwd: work,
+      encoding: 'utf8',
+      env: { ...process.env, PREFLIGHT_BASE: 'main', TMPDIR: temp },
+    });
+    return { work, commit, temp, run };
+  }
 
-    const lines = 'x\n'.repeat(100);
-    await mkdir(join(work, 'src'));
-    await writeFile(join(work, 'src/new.ts'), lines);
-    await writeFile(join(work, 'src/skip.ts'), lines);
-    await writeFile(join(work, 'src/empty.ts'), '');
-    await symlink('new.ts', join(work, 'src/link.ts'));
-
+  const reportDuplicate = (duplicated: number) => {
     const report = {
       duplicates: [{
         firstFile: { name: 'src/new.ts', start: 1, end: duplicated },
         secondFile: { name: 'src/old.ts', start: 1, end: duplicated },
       }],
     };
-    await mkdir(join(work, 'node_modules/jscpd'), { recursive: true });
-    await writeFile(join(work, 'node_modules/jscpd/run-jscpd.js'), `
+    return `
       const output = process.argv[process.argv.indexOf('--output') + 1];
       require('node:fs').writeFileSync(output + '/jscpd-report.json', ${JSON.stringify(JSON.stringify(report))});
-    `);
+    `;
+  };
 
-    const result = spawnSync(process.execPath, [resolve('scripts/check-duplication.mjs')], {
-      cwd: work,
-      encoding: 'utf8',
-      env: { ...process.env, PREFLIGHT_BASE: 'main' },
-    });
+  it.each([
+    { duplicated: 3, status: 0, hint: false },
+    { duplicated: 4, status: 0, hint: true },
+    { duplicated: 5, status: 1, hint: false },
+  ])('measures untracked files and ends with $status at $duplicated percent', async ({ duplicated, status, hint }) => {
+    const { work, temp, run } = await setUp(reportDuplicate(duplicated));
+    await writeFile(join(work, 'src/new.ts'), lines);
+    await writeFile(join(work, 'src/skip.ts'), lines);
+    await writeFile(join(work, 'src/empty.ts'), '');
+    await symlink('new.ts', join(work, 'src/link.ts'));
+
+    const result = run();
 
     expect(result.stdout).toContain(`${duplicated}.0 % (${duplicated} von 100 Zeilen gegenüber main)`);
     expect(result.stdout.includes('Hinweis: nahe an')).toBe(hint);
     expect(result.status).toBe(status);
+    expect(await readdir(temp)).toEqual([]);
+  });
+
+  it('measures committed source files and ignores excluded and other files', async () => {
+    const { work, commit, run } = await setUp(reportDuplicate(5));
+    await writeFile(join(work, 'src/new.ts'), lines);
+    await writeFile(join(work, 'src/skip.ts'), lines);
+    await writeFile(join(work, 'README.md'), lines);
+    await commit('feat: Quelldateien');
+
+    expect(run().stdout).toContain('5.0 % (5 von 100 Zeilen gegenüber main)');
+  });
+
+  it('fails and removes its temporary directory when the scanner fails', async () => {
+    const { temp, run } = await setUp('process.exit(3);');
+
+    expect(run().status).toBe(1);
+    expect(await readdir(temp)).toEqual([]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('fails when an untracked source file is not readable', async () => {
+    const { work, run } = await setUp(reportDuplicate(0));
+    await writeFile(join(work, 'src/locked.ts'), lines, { mode: 0o000 });
+    const result = run();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('EACCES');
   });
 });
