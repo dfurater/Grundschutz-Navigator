@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { GitChangedFilesError, getChangedFiles, validateGitSha } from './git-changed-files.mjs';
+import { GitChangedFilesError, getChangedFiles, runGit, validateGitSha } from './git-changed-files.mjs';
 
 /*
  * Kolokierte Suite zur gemeinsamen NUL-basierten, SHA-validierten
@@ -32,6 +32,25 @@ describe('validateGitSha', () => {
     expect(() => validateGitSha(undefined as unknown as string, 'PR_BASE_SHA')).toThrow(
       GitChangedFilesError,
     );
+  });
+});
+
+describe('runGit', () => {
+  afterEach(() => {
+    vi.doUnmock('node:fs');
+    vi.resetModules();
+  });
+
+  it('runs git from a fixed install path', () => {
+    expect(runGit('--version')).toMatch(/^git version /);
+  });
+
+  it('names the searched paths when git is missing', async () => {
+    vi.resetModules();
+    vi.doMock('node:fs', () => ({ existsSync: () => false }));
+    const { runGit: runMissingGit } = await import('./git-changed-files.mjs');
+
+    expect(() => runMissingGit('--version')).toThrow('Git nicht gefunden unter: /usr/bin/git');
   });
 });
 
