@@ -2,13 +2,13 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Chan
 import { Button } from '@/components/Button';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
 import {
-  RISK_CHANGE_TYPES, addressKey, frameworkDigestOf, isOffsetDateTime, riskFrameworkDigest, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
+  RISK_CHANGE_TYPES, addressKey, isOffsetDateTime, riskFrameworkDigest, type RiskRecordDraft, resolveRiskLogAddress, validRiskRecords,
   type RiskChange, type RiskChangeType, type RiskLogAddress, type RiskLogRow, type RiskReview,
 } from '@/domain/riskReviews';
 import type { RiskFramework } from '@/domain/riskFramework';
 import { normalizeText, scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
-import { hasRiskFramework, uuidKey } from '@/domain/scopeItems';
+import { hasRiskFramework, uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { CurrentFramework } from '@/features/workspace/CurrentFramework';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
@@ -382,19 +382,33 @@ function changeText(change: RiskChange): string {
   return `${CHANGE_TYPE_LABELS[change.type]} vom ${offsetDateTimeText(change.occurredAt)}`;
 }
 
-function ReviewForm({ scope, shown, log, section }: Readonly<{ scope: WorkspaceScope; shown?: RiskFramework; log: RiskLog; section: ReturnType<typeof useRecordSection> }>) {
+type FrameworkState = Readonly<{ framework: RiskFramework; active: boolean; digest: string }>;
+
+/** Inhalt, Aktivstatus und Prüfsumme je gespeichertem Risikorahmen, auch ersetzter Versionen, unter dem `uuidKey` seiner `itemId`. */
+function frameworkStates(items: readonly ScopeItem[]): ReadonlyMap<string, FrameworkState> {
+  const active = new Set(foundationIndex(items).active);
+  return new Map(items.filter(hasRiskFramework).map(item => {
+    const framework = item.details.riskFramework;
+    return [uuidKey(item.itemId), { framework, active: active.has(item), digest: riskFrameworkDigest(framework) }];
+  }));
+}
+
+function ReviewForm({ scope, states, shown, log, section }: Readonly<{
+  scope: WorkspaceScope; states: ReadonlyMap<string, FrameworkState>; shown?: RiskFramework; log: RiskLog; section: ReturnType<typeof useRecordSection>;
+}>) {
   const frameworks = foundationIndex(scope.items).active.filter(hasRiskFramework);
   const { draft, remember } = section;
   const { errors, setErrors, clear } = useFieldErrors();
   // Rahmenbezug und Auswahl gehören zur Eingabe: Ein inzwischen ersetzter Rahmen oder ein nicht mehr gelesener Eintrag bleibt gewählt.
   const [framework, setFramework] = useState(() => draftValue(draft, 'framework') ?? frameworks[0]?.itemId ?? '');
   // Geprüft ist der Rahmenstand bei der Auswahl; ein danach geänderter Rahmen muss erneut gewählt werden.
-  const [chosenDigest, setChosenDigest] = useState(() => draftValue(draft, 'frameworkDigest') ?? (framework && frameworkDigestOf(scope.items, framework)) ?? '');
-  const choose = (itemId: string) => { setFramework(itemId); setChosenDigest(itemId && (frameworkDigestOf(scope.items, itemId) ?? '')); };
-  const stale = framework !== '' && frameworkDigestOf(scope.items, framework) !== chosenDigest;
+  const [chosenDigest, setChosenDigest] = useState(() => draftValue(draft, 'frameworkDigest') ?? states.get(uuidKey(framework))?.digest ?? '');
+  const choose = (itemId: string) => { setFramework(itemId); setChosenDigest(states.get(uuidKey(itemId))?.digest ?? ''); };
+  const selected = states.get(uuidKey(framework));
+  const stale = framework !== '' && selected?.digest !== chosenDigest;
   // Weicht der gespeicherte Rahmen von den Feldern des Editors ab, steht sein Inhalt neben der Auswahl; sonst bestätigte sie einen ungesehenen Stand.
-  const selected = scope.items.filter(hasRiskFramework).find(item => framework !== '' && uuidKey(item.itemId) === uuidKey(framework))?.details.riskFramework;
-  const unseen = selected && (!shown || riskFrameworkDigest(shown) !== riskFrameworkDigest(selected)) ? selected : undefined;
+  const editorDigest = useMemo(() => shown && riskFrameworkDigest(shown), [shown]);
+  const unseen = selected && editorDigest !== selected.digest ? selected.framework : undefined;
   const storedId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   // Das verborgene Prüfsummenfeld ändert sich erst nach dem Rendern; der Entwurf übernimmt es danach.
@@ -589,12 +603,10 @@ function coverageText(covering: readonly RiskReview[]): string {
   return 'Abgedeckt durch: ' + covering.map(review => 'Prüfbeleg vom ' + offsetDateTimeText(review.reviewedAt)).join('; ');
 }
 
-function frameworkText(scope: WorkspaceScope, review: RiskReview): string {
-  const { frameworkItemId } = review;
-  if (frameworkItemId === null) return 'Ohne Rahmen';
-  const active = foundationIndex(scope.items).active.some(item => uuidKey(item.itemId) === uuidKey(frameworkItemId));
-  const current = frameworkDigestOf(scope.items, frameworkItemId);
-  const notes = [...(active ? [] : ['frühere Version']), ...(current === undefined || current === review.frameworkDigest ? [] : ['seit der Prüfung geändert'])];
+function frameworkText(states: ReadonlyMap<string, FrameworkState>, review: RiskReview): string {
+  if (review.frameworkItemId === null) return 'Ohne Rahmen';
+  const current = states.get(uuidKey(review.frameworkItemId));
+  const notes = [...(current?.active ? [] : ['frühere Version']), ...(!current || current.digest === review.frameworkDigest ? [] : ['seit der Prüfung geändert'])];
   return 'Institutioneller Risikorahmen' + (notes.length === 0 ? '' : ` (${notes.join(', ')})`);
 }
 
@@ -622,6 +634,8 @@ export function RiskReviewSections({ scope, shown, onWritten, onPending, locked 
   const reviewRows = scope.riskReviews ?? [];
   // Einmal je Bestand indexiert; `coveredChanges` ist je Prüfbeleg eindeutig, die Reihenfolge der Prüfbelege bleibt erhalten.
   const changeById = useMemo(() => new Map(scope.riskChanges?.map(change => [uuidKey(change.changeId), change])), [scope.riskChanges]);
+  // Eingaben im Rahmen rendern diese Abschnitte neu; die Prüfsummen hängen nur am gespeicherten Bestand.
+  const states = useMemo(() => frameworkStates(scope.items), [scope.items]);
   const coveringReviews = useMemo(() => {
     const index = new Map<string, RiskReview[]>();
     for (const review of scope.riskReviews ?? []) for (const entry of review.coveredChanges) {
@@ -633,12 +647,12 @@ export function RiskReviewSections({ scope, shown, onWritten, onPending, locked 
   }, [scope.riskReviews]);
   return <>
     <Section id="risk-reviews" title="Überprüfungen" count={reviewRows.length} section={reviews} addLabel="Prüfbeleg erfassen"
-      form={<ReviewForm scope={scope} shown={shown} log={log} section={reviews} />}>
+      form={<ReviewForm scope={scope} states={states} shown={shown} log={log} section={reviews} />}>
       {reviewRows.length === 0 && <p className={MUTED}>Noch kein Prüfbeleg erfasst.</p>}
       <ul className="space-y-3">
         {byTime(reviewRows, review => review.reviewedAt).map(review => <li key={review.reviewId} className="space-y-1 border-t border-[var(--color-border-default)] pt-2 first:border-t-0 first:pt-0">
           <p className="font-medium">Gesamtprüfung vom {offsetDateTimeText(review.reviewedAt)}</p>
-          <p className={MUTED}>Zuständigkeit: {review.responsibility.role}, {review.responsibility.party} · Rahmen: {frameworkText(scope, review)}</p>
+          <p className={MUTED}>Zuständigkeit: {review.responsibility.role}, {review.responsibility.party} · Rahmen: {frameworkText(states, review)}</p>
           <p className="wrap-anywhere whitespace-pre-line">{review.description}</p>
           <p className={MUTED}>Abgedeckte Änderungen{review.coveredChanges.length === 0 ? ': keine' : ':'}</p>
           {review.coveredChanges.length > 0 && <ul className="list-disc pl-5">

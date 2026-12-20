@@ -6,6 +6,7 @@ import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import { offsetDateTimeText } from '@/features/workspace/RiskReviewSections';
 import { emptyRiskFramework } from '@/domain/riskFramework';
 import { riskFrameworkDigest } from '@/domain/riskReviews';
+import { sha1Bytes } from '@/domain/sha1.mjs';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
@@ -13,6 +14,10 @@ import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
+vi.mock('@/domain/sha1.mjs', async load => {
+  const actual = await load<typeof import('@/domain/sha1.mjs')>();
+  return { ...actual, sha1Bytes: vi.fn(actual.sha1Bytes) };
+});
 vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/workspaceNodeWorkers')).inProcessImportGate());
 vi.mock('@/adapters/workspaceBackup', async () => (await import('@/test/workspaceNodeWorkers')).inProcessBackupParser());
 
@@ -279,6 +284,52 @@ it('kennzeichnet einen Prüfbeleg, dessen Rahmen seit der Prüfung unter derselb
   channel.postMessage('anderer-tab');
   channel.close();
   expect(await reviews.findByText(/· Rahmen: Institutioneller Risikorahmen \(seit der Prüfung geändert\)$/, {}, WAIT)).toBeVisible();
+  view.unmount();
+});
+
+it('bildet die Prüfsumme eines Rahmens einmal je gespeichertem Stand, nicht je Prüfbeleg und Eingabe', async () => {
+  const created = await readStore(store => store.createScope('Netzbetrieb'));
+  const riskFramework = { ...emptyRiskFramework(), criteria: { content: `Stand 1 ${SENTINEL}`, evidenceIds: [] } };
+  const frame = { itemId: crypto.randomUUID(), category: 'leadership-input', details: { purpose: 'other', riskFramework },
+    evidenceIds: [], conflictsWith: [], supersedes: [] } satisfies ScopeContextItem;
+  let { savedAt } = await readStore(store => store.saveRiskFramework(created.scopeId, created.savedAt, frame));
+  // Der dritte Prüfbeleg ohne Rahmen bleibt ohne Kennzeichnung.
+  for (const frameworkItemId of [frame.itemId, frame.itemId.toUpperCase(), null]) {
+    ({ savedAt } = await readStore(store => store.addRiskRecord(created.scopeId, savedAt, { review: {
+      reviewId: crypto.randomUUID(), reviewedAt: '2026-11-01T00:30:00+01:00', responsibility: { role: 'ISB', party: 'Stabsstelle' },
+      description: 'keine neuen Risiken identifiziert', frameworkItemId, frameworkDigest: frameworkItemId && riskFrameworkDigest(riskFramework),
+      coveredChanges: [], riskReviews: [],
+    } })));
+  }
+  const digested = (text: string) => vi.mocked(sha1Bytes).mock.calls.filter(([bytes]) => new TextDecoder().decode(bytes).includes(text)).length;
+  vi.mocked(sha1Bytes).mockClear();
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(created.scopeId));
+  fireEvent.click(await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT));
+  const reviews = section('Überprüfungen');
+  expect(await reviews.findAllByText(/· Rahmen: Institutioneller Risikorahmen$/, {}, WAIT)).toHaveLength(2);
+  expect(digested(SENTINEL)).toBe(1);
+
+  const content = mainLandmark().querySelector('[name="criteria.content"]') as HTMLTextAreaElement;
+  for (const value of ['Eingabe 1', 'Eingabe 2', 'Eingabe 3']) fireEvent.change(content, { target: { value } });
+  expect(digested(SENTINEL)).toBe(1);
+  expect(digested('Eingabe')).toBe(0);
+
+  // Das offene Formular vergleicht jede Eingabe mit dem gespeicherten Stand, ohne dessen Prüfsumme neu zu bilden.
+  fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg erfassen' }));
+  fireEvent.change(content, { target: { value: 'Eingabe 4' } });
+  expect(reviews.getByRole('heading', { name: 'Gespeicherter Stand des Risikorahmens' })).toBeVisible();
+  expect(digested(SENTINEL)).toBe(1);
+  expect(digested('Eingabe 4')).toBe(1);
+  fireEvent.click(reviews.getByRole('button', { name: 'Abbrechen' }));
+
+  const changed = { ...riskFramework, criteria: { content: `Stand 2 ${SENTINEL}`, evidenceIds: [] } };
+  await readStore(store => store.saveRiskFramework(created.scopeId, savedAt, { ...frame, details: { ...frame.details, riskFramework: changed } }));
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer-tab');
+  channel.close();
+  expect(await reviews.findAllByText(/· Rahmen: Institutioneller Risikorahmen \(seit der Prüfung geändert\)$/, {}, WAIT)).toHaveLength(2);
+  expect(reviews.getByText(/· Rahmen: Ohne Rahmen$/)).toBeVisible();
+  expect(digested('Stand 2')).toBe(1);
   view.unmount();
 });
 
