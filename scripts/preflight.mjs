@@ -3,7 +3,7 @@
 /*
  * Lokaler Vorlauf des Pflichtchecks `validate` (GSPP-812).
  *
- * `npm run preflight` führt die lokal ausführbaren Prüfungen des Jobs aus und
+ * `npm run preflight` führt ausgewählte Prüfungen des Jobs aus und
  * läuft nach einem Fehlschlag weiter, damit ein Lauf alle Befunde nennt. Der
  * Umfang folgt `classifyChangedFiles` wie in der CI. Die Vergleichsbasis ist
  * `origin/develop`; `npm run preflight -- --base origin/main` setzt eine andere.

@@ -74,10 +74,12 @@ export function listLineNumbers(content) {
 
 /** Verschneidet die hinzugefügten Zeilen mit den von jscpd gemeldeten Duplikaten. */
 export function measureNewDuplication(addedLines, duplicates) {
-  const sides = duplicates.flatMap(({ firstFile, secondFile }) => [
-    { own: firstFile, other: secondFile },
-    { own: secondFile, other: firstFile },
-  ]);
+  const gitPath = (file) => ({ ...file, name: file.name.replaceAll('\\', '/') });
+  const sides = duplicates.flatMap(({ firstFile, secondFile }) => {
+    const first = gitPath(firstFile);
+    const second = gitPath(secondFile);
+    return [{ own: first, other: second }, { own: second, other: first }];
+  });
   const findings = new Set();
   let newLines = 0;
   let duplicatedLines = 0;
@@ -138,7 +140,7 @@ function main() {
     '-c', 'core.quotePath=false', 'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-renames',
     '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--',
   ));
-  const ignored = ['public/**', ...exclusions];
+  const ignored = ['public/**', '.worktrees/**', ...exclusions];
   const isMeasured = (file) => SOURCE_FILES.test(file) && !ignored.some((pattern) => matchesGlob(file, pattern));
   for (const file of added.keys()) {
     if (!isMeasured(file)) added.delete(file);
@@ -152,7 +154,8 @@ function main() {
     }
   }
 
-  const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, runJscpd(ignored));
+  const hasNewLines = [...added.values()].some((lines) => lines.length > 0);
+  const { newLines, duplicatedLines, percent, findings } = measureNewDuplication(added, hasNewLines ? runJscpd(ignored) : []);
   console.log(`Duplikate im neuen Code: ${percent.toFixed(1)} % (${duplicatedLines} von ${newLines} Zeilen gegenüber ${base}).`);
   if (percent <= SONAR_LIMIT_PERCENT) return;
 

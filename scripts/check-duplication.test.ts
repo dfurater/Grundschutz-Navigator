@@ -72,6 +72,15 @@ describe('measureNewDuplication', () => {
     });
   });
 
+  it('matches both Windows report paths against Git paths', () => {
+    const result = measureNewDuplication(new Map([['src/a.ts', [1]], ['src/b.ts', [2]]]), [{
+      firstFile: { name: 'src\\a.ts', start: 1, end: 10 },
+      secondFile: { name: 'src\\b.ts', start: 2, end: 11 },
+    }]);
+    expect(result.duplicatedLines).toBe(2);
+    expect(result.findings).toContain('src/a.ts:1-10 = src/b.ts:2-11');
+  });
+
   it('reports zero percent for an empty change', () => {
     expect(measureNewDuplication(new Map(), duplicates).percent).toBe(0);
   });
@@ -111,6 +120,11 @@ describe('check-duplication command', () => {
     return { work, commit, temp, run };
   }
 
+  // macOS legt beim Aufruf von /usr/bin/git zusätzlich xcrun_db in TMPDIR an.
+  async function scannerDirectories(temp: string) {
+    return (await readdir(temp)).filter((name) => name.startsWith('gspp-duplication-'));
+  }
+
   const reportDuplicate = (duplicated: number) => {
     const report = {
       duplicates: [{
@@ -119,6 +133,7 @@ describe('check-duplication command', () => {
       }],
     };
     return `
+      if (!process.argv[process.argv.indexOf('--ignore') + 1].split(',').includes('.worktrees/**')) process.exit(2);
       const output = process.argv[process.argv.indexOf('--output') + 1];
       require('node:fs').writeFileSync(output + '/jscpd-report.json', ${JSON.stringify(JSON.stringify(report))});
     `;
@@ -140,7 +155,7 @@ describe('check-duplication command', () => {
     expect(result.stdout).toContain(`${duplicated}.0 % (${duplicated} von 100 Zeilen gegenüber main)`);
     expect(result.stdout.includes('Hinweis: nahe an')).toBe(hint);
     expect(result.status).toBe(status);
-    expect(await readdir(temp)).toEqual([]);
+    expect(await scannerDirectories(temp)).toEqual([]);
   });
 
   it('measures committed source files and ignores excluded and other files', async () => {
@@ -153,11 +168,20 @@ describe('check-duplication command', () => {
     expect(run().stdout).toContain('5.0 % (5 von 100 Zeilen gegenüber main)');
   });
 
+  it('skips the scanner when only worktree copies and empty files are added', async () => {
+    const { work, run } = await setUp('process.exit(3);');
+    await mkdir(join(work, '.worktrees'));
+    await writeFile(join(work, '.worktrees/copy.ts'), lines);
+    await writeFile(join(work, 'src/empty.ts'), '');
+    expect(run().stdout).toContain('0 von 0 Zeilen');
+  });
+
   it('fails and removes its temporary directory when the scanner fails', async () => {
-    const { temp, run } = await setUp('process.exit(3);');
+    const { work, temp, run } = await setUp('process.exit(3);');
+    await writeFile(join(work, 'src/new.ts'), lines);
 
     expect(run().status).toBe(1);
-    expect(await readdir(temp)).toEqual([]);
+    expect(await scannerDirectories(temp)).toEqual([]);
   });
 
   it.skipIf(process.getuid?.() === 0)('fails when an untracked source file is not readable', async () => {

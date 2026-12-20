@@ -89,6 +89,16 @@ describe('preflight command', () => {
     expect(readFileSync(stamp, 'utf8').trim()).toBe((await git(['rev-parse', 'HEAD^{tree}'])).stdout.trim());
   });
 
+  it('uses origin/develop by default and withholds the record if lint adds a file', async () => {
+    const { run, stamp, work } = await setUp();
+    const result = run([], { DURING_LINT: 'echo x > extra.test.ts' });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Preflight gegen origin/develop');
+    expect(existsSync(join(work, 'extra.test.ts'))).toBe(true);
+    expect(existsSync(stamp)).toBe(false);
+  });
+
   it('runs the full scope without a record when an untracked file is present', async () => {
     const { run, stamp, readCalls, work } = await setUp();
     await writeFile(join(work, 'extra.test.ts'), '');

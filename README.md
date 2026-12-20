@@ -108,7 +108,8 @@ npm run dev
 | `npm run test` | Tests einmal ausführen |
 | `npm run test:coverage` | Tests mit Coverage-Bericht |
 | `npm run lint` | ESLint |
-| `npm run preflight` | Alle lokal ausführbaren Prüfungen des CI-Jobs `validate` |
+| `npm run preflight` | Ausgewählte Prüfungen aus `validate` und lokale Duplikatmessung |
+| `npm run check:duplication` | Schätzt den Duplikatanteil neuer Quellzeilen mit jscpd. Über 4 % schlägt der Lauf fehl. Maßgeblich ist SonarCloud mit 3 % |
 | `npm run build` | Produktions-Build nach `dist/` |
 
 ## Mitmachen
@@ -116,11 +117,12 @@ npm run dev
 Issues und Pull Requests sind willkommen. Pull Requests gehen gegen `develop`. Bitte führe vorher aus:
 
 ```bash
+git fetch origin develop
 npx playwright install chromium
 npm run preflight
 ```
 
-Chromium brauchen nur die Browser-Tests; sind ausschließlich Dokumentationsdateien geändert und alle Änderungen committet, entfallen sie.
+Preflight vergleicht standardmäßig mit dem lokalen Stand von `origin/develop`. Ein veralteter Stand kann zusätzliche Codeänderungen in den Vergleich einbeziehen. Bei sauberem Arbeitsbaum entfallen die Browser-Tests für reine Dokumentationsänderungen und für Änderungen allein an `upstream-manifest.json`. Die [Architektur](docs/ARCHITECTURE.md#lokaler-vorlauf-vor-dem-push) beschreibt den Prüfumfang. `CI_ONLY` in [scripts/preflight.mjs](scripts/preflight.mjs) nennt die ausgelassenen Prüfungen und Gründe.
 
 Die [Pull-Request-Vorlage](.github/pull_request_template.md) fragt unter anderem, ob die Änderung die Dokumentation betrifft. Externe Pull Requests durchlaufen dieselben Prüfungen wie alle anderen (siehe [Qualitätssicherung](#qualitätssicherung)). Sicherheitslücken bitte nicht als Issue melden, sondern wie in [SECURITY.md](SECURITY.md) beschrieben.
 
