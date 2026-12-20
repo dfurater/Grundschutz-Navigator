@@ -141,20 +141,23 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
   });
 
-  it('bleibt bei einer unbekannten Pflichtangabe generisch', async () => {
-    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
-    await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+  it.each([
+    ['bleibt bei einer unbekannten Pflichtangabe generisch', 'profile', 'Profil', 'oscal-version', 'fehlt.'],
+    ['benennt die fehlende Profil-Pflichtangabe an einer fremden Zielstation nicht', 'ssp', 'SSP', 'title', 'Titel fehlt.'],
+  ] as const)('%s', async (_name, station, label, field, absent) => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, station));
+    await within(main()).findByRole('button', { name: `${label}-Datei einlesen` });
     const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
     const document = makeSchemaValidOscalDocument('profile', '1.2.2');
     const profile = document.profile as Record<string, unknown>;
     const metadata = { ...(profile.metadata as Record<string, unknown>) };
-    delete metadata['oscal-version'];
+    delete metadata[field];
 
     fireEvent.change(input, { target: { files: [new File([JSON.stringify({ profile: { ...profile, metadata } })], 'profil.json')] } });
 
     const alert = await within(main()).findByRole('alert');
     expect(alert).toHaveTextContent('Nicht aufgenommen:');
-    expect(alert).not.toHaveTextContent('fehlt.');
+    expect(alert).not.toHaveTextContent(absent);
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
   });
 });

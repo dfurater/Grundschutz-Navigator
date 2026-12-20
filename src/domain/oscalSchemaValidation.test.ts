@@ -162,9 +162,9 @@ describe('validateAgainstPinnedSchema', () => {
         code: 'OSCAL_SCHEMA_ADDITIONAL_PROPERTY',
         stage: 'json-schema',
         path: `/catalog/metadata/${REDACTED_PATH_SEGMENT}`,
-        params: {},
       },
     });
+    if (!result.ok) expect(result.diagnostic.params).toEqual({});
     expect(JSON.stringify(result)).not.toContain(marker);
     expect(JSON.stringify(result)).not.toContain('must NOT have additional properties');
   });
@@ -217,8 +217,12 @@ describe('validateAgainstPinnedSchema', () => {
 
     expect(result).toMatchObject({
       ok: false,
-      diagnostic: { code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING', params: {} },
+      diagnostic: { code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING' },
     });
+    if (!result.ok) {
+      expect(result.diagnostic.params).toEqual({});
+      expect(result.diagnostic.params).not.toHaveProperty('missingField');
+    }
   });
 });
 

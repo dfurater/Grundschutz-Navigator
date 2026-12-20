@@ -20,9 +20,9 @@ type Rejection = {
 
 /** Deutsche Feldtexte für die drei Profil-Metadaten-Pflichtfelder (GSPP-778). */
 const MISSING_FIELD_TEXT: Readonly<Record<ProfileMetadataRequiredField, string>> = {
-  title: 'Titel fehlt. Bitte `metadata.title` in der Datei ergänzen.',
-  version: 'Versionsangabe fehlt. Bitte `metadata.version` in der Datei ergänzen.',
-  'last-modified': 'Änderungsdatum fehlt. Bitte `metadata.last-modified` in der Datei ergänzen.',
+  title: 'Titel fehlt. Bitte metadata.title in der Datei ergänzen.',
+  version: 'Versionsangabe fehlt. Bitte metadata.version in der Datei ergänzen.',
+  'last-modified': 'Änderungsdatum fehlt. Bitte metadata.last-modified in der Datei ergänzen.',
 };
 
 /** Dateiaufnahme über das Klasse-2-Importgate. */
@@ -64,7 +64,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     const imported = await importClass2OscalDocument(bytes, { trustClass: 'class-2-local-user' });
     if (!imported.ok) {
       const { stage, code } = imported.diagnostic;
-      const missingField = toProfileMetadataRequiredField(imported.diagnostic);
+      const missingField = rootType === 'profile' ? toProfileMetadataRequiredField(imported.diagnostic) : undefined;
       return missingField === undefined ? { stage, code } : { stage, code, missingField };
     }
     if (imported.document.rootType !== rootType) return { stage: 'root-dispatch', code: rejectionCode };
@@ -97,7 +97,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
       <Button variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => input.current?.click()}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
-      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words [overflow-wrap:anywhere] text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="font-mono [overflow-wrap:anywhere]">{rejected.stage} · {rejected.code}</span>. Eine gültige OSCAL-{label}-JSON-Datei auswählen.</p>}
+      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. Eine gültige OSCAL-{label}-JSON-Datei auswählen.</p>}
     </div>
   );
 }

@@ -97,4 +97,12 @@ test('benennt bei 320 px den fehlenden Titel, läuft nicht über und nimmt die k
   upload(shell, JSON.stringify(document));
   await expect.poll(() => router!.state.location.pathname, { timeout: 15_000 }).toContain('/dokument/');
   expect(await readStore((store) => store.listDocuments(seeded.verbundId))).toHaveLength(6);
+
+  // Reload-Wiederkehr: Nach erneutem Mounten ist das importierte Profil
+  // weiterhin vorhanden, ohne Fehlermeldung und ohne Duplikat.
+  unmount();
+  const reloaded = await renderProfileStation(seeded.verbundId, 320);
+  await expect.poll(() => reloaded.querySelector('input[type="file"]'), { timeout: 15_000 }).toBeTruthy();
+  expect(reloaded.querySelector('[role="alert"]')).toBeNull();
+  expect(await readStore((store) => store.listDocuments(seeded.verbundId))).toHaveLength(6);
 });
