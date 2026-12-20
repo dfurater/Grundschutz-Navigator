@@ -119,6 +119,21 @@ describe('storage boundary failures', () => {
     });
     expect(deletion).toBe('deleted');
   });
+  it('recreates a database deleted between the shape read and the open with its metadata row', async () => {
+    store.close();
+    const original = Dexie.prototype.open;
+    // The first open belongs to Dexie.exists(); the second is the store's own connection.
+    vi.spyOn(Dexie.prototype, 'open').mockImplementationOnce(function (this: Dexie) { return original.call(this); }).mockImplementationOnce(function (this: Dexie) {
+      return new Promise<void>((resolve, fail) => {
+        const request = indexedDB.deleteDatabase(WORKSPACE_DATABASE_NAME);
+        request.onsuccess = () => resolve();
+        request.onerror = () => fail(request.error);
+      }).then(() => original.call(this)) as ReturnType<Dexie['open']>;
+    });
+    store = value(await WorkspaceStore.open());
+    expect(value(await store.listVerbuende())).toEqual([]);
+    expect(value(await store.createVerbund('Neu')).name).toBe('Neu');
+  });
   it.each([undefined, 0, 1.5])('blocks writes when workspace metadata is missing or corrupt %#', async schema => {
     const db = await raw();
     if (schema === undefined) await db.table('workspaceMeta').delete('workspace');

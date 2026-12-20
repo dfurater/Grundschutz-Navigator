@@ -247,7 +247,7 @@ test('verweigert Migration in einer gewöhnlichen Schreibtransaktion', async () 
   expect(await rows(db)).toEqual(before);
 });
 
-test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const)('öffnet v%i atomar als v11 mit Datenbank-ID und unveränderten Quellen', async version => {
+test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const)('öffnet v%i atomar als v12 mit Datenbank-ID und unveränderten Quellen', async version => {
   const legacy = fixture();
   const data = version === 1 ? legacy : {
     ...legacy, storageSchemaVersion: version,
@@ -275,12 +275,12 @@ test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const)('öffnet v%i atomar als v11 
     const exported = await opened.value.exportBackup();
     if (!exported.ok) throw new Error(exported.diagnostic.code);
     const result = JSON.parse(exported.value);
-    expect(result.storageSchemaVersion).toBe(11);
+    expect(result.storageSchemaVersion).toBe(12);
     expect(result.methodikScopes).toEqual('methodikScopes' in data ? data.methodikScopes : []);
     expect(result.verbuende).toEqual(legacy.verbuende);
     expect(result.bindings).toEqual(legacy.bindings);
-    expect(result.workspaceMeta[0]).toEqual({ ...legacy.workspaceMeta[0], storageSchemaVersion: 11, databaseId: version >= 3 && 'databaseId' in data.workspaceMeta[0] ? data.workspaceMeta[0].databaseId : expect.stringMatching(/^[0-9a-f-]{36}$/) });
-    expect(result.documents).toEqual([...legacy.documents].sort((a, b) => a.localId.localeCompare(b.localId)).map(row => ({ ...row, storageSchemaVersion: 11 })));
+    expect(result.workspaceMeta[0]).toEqual({ ...legacy.workspaceMeta[0], storageSchemaVersion: 12, databaseId: version >= 3 && 'databaseId' in data.workspaceMeta[0] ? data.workspaceMeta[0].databaseId : expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(result.documents).toEqual([...legacy.documents].sort((a, b) => a.localId.localeCompare(b.localId)).map(row => ({ ...row, storageSchemaVersion: 12 })));
     expect(result.drafts).toEqual(legacy.drafts);
     expect(result.reviewTrail).toEqual('reviewTrail' in data ? data.reviewTrail : []);
     expect(result.reviewBaseline).toEqual('reviewBaseline' in data ? data.reviewBaseline : []);

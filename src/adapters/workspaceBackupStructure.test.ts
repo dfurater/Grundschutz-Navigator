@@ -29,10 +29,10 @@ const stand = {
 function bundle(): WorkspaceBackup {
   return {
     format: 'gspp-workspace', methodikScopes: [],
-    storageSchemaVersion: 11,
+    storageSchemaVersion: 12,
     verbuende: [{ verbundId, name: 'Test', createdAt: timestamp, savedAt: timestamp }],
     documents: [{
-      localId, verbundId, storageSchemaVersion: 11, rootType: 'catalog', oscalVersion: '1.1.3',
+      localId, verbundId, storageSchemaVersion: 12, rootType: 'catalog', oscalVersion: '1.1.3',
       trustClass: 'class-2-local-user', documentState: 'export-ready', createdAt: timestamp, savedAt: timestamp, source,
     }],
     drafts: [],
@@ -47,7 +47,7 @@ function bundle(): WorkspaceBackup {
       { localId, sequence: 4, kind: 'decision', createdAt: timestamp, decision: 'withdrawn', stand, withdraws: { sequence: 3, actionUuid } },
     ],
     reviewBaseline: [{ localId, sequence: 1, stand, source }],
-    workspaceMeta: [{ id: 'workspace', databaseId: '66666666-6666-4666-8666-666666666666', storageSchemaVersion: 11, createdAt: timestamp, savedAt: timestamp }],
+    workspaceMeta: [{ id: 'workspace', databaseId: '66666666-6666-4666-8666-666666666666', storageSchemaVersion: 12, createdAt: timestamp, savedAt: timestamp }],
   };
 }
 
@@ -91,7 +91,7 @@ describe('workspace backup structure v10', () => {
     expect(adoptAnyBackup(single)).toBe(single);
     // Eine Verbundsicherung mit Metadaten ist weder die eine noch die andere Art.
     expect(adoptAnyBackup({ ...whole, format: 'gspp-workspace-verbund' })).toBeNull();
-    for (const value of [{ ...whole, format: 'gspp-other' }, { ...whole, storageSchemaVersion: 12 }, null, []]) expect(adoptAnyBackup(value)).toBeNull();
+    for (const value of [{ ...whole, format: 'gspp-other' }, { ...whole, storageSchemaVersion: 13 }, null, []]) expect(adoptAnyBackup(value)).toBeNull();
   });
 
   it.each(rejected)('weist %s ab', (_name, mutate) => {
@@ -120,7 +120,7 @@ describe('workspace backup structure v10', () => {
   });
 
   it('validiert inkrementell in Abhängigkeitsreihenfolge', () => {
-    const validator = createWorkspaceStructureValidator(11);
+    const validator = createWorkspaceStructureValidator(12);
     const backup = bundle();
     for (const row of backup.verbuende) expect(validator.verbuende(row)).toBe(true);
     for (const row of backup.documents) expect(validator.documents(row)).toBe(true);
@@ -310,5 +310,37 @@ describe('Kontexteinträge im Anwendungsbereich (v7)', () => {
       expect(adoptAnyBackup(whole(row))).toBeNull();
       expect(adoptAnyBackup(partition(row))).toBeNull();
     }
+  });
+
+  it('kennt Prüfbelege und Änderungsanlässe erst ab Speicherversion 12, auch als leere Listen', () => {
+    for (const lists of [{ riskReviews: [] }, { riskChanges: [] }]) {
+      for (const backup of [whole(scope(items, lists)), partition(scope(items, lists))]) {
+        expect(adoptAnyBackup(backup)).not.toBeNull();
+        expect(adoptAnyBackup(atVersion(backup, 11))).toBeNull();
+      }
+    }
+    expect(adoptAnyBackup(atVersion(whole(scope(items)), 11))).not.toBeNull();
+    expect(adoptAnyBackup(atVersion(partition(scope(items)), 11))).not.toBeNull();
+  });
+
+  it('lehnt einen Prüfbeleg und einen Änderungsanlass mit derselben ID in beiden Bündeln ab', () => {
+    const responsibility = { role: 'ISB', party: 'Stabsstelle' };
+    const lists = (changeId: string) => ({
+      riskReviews: [{ reviewId: 'abcdef00-0000-4000-8000-000000000000', reviewedAt: timestamp, responsibility, description: 'geprüft', frameworkItemId: null, frameworkDigest: null, coveredChanges: [], riskReviews: [] }],
+      riskChanges: [{ changeId, occurredAt: timestamp, type: 'planned-material-change', description: 'Umzug', source: { label: 'Auftrag' }, responsibility }],
+    });
+    for (const wrap of [whole, partition]) {
+      expect(adoptAnyBackup(wrap(scope(items, lists(ID(9)))))).not.toBeNull();
+      expect(adoptAnyBackup(wrap(scope(items, lists('ABCDEF00-0000-4000-8000-000000000000'))))).toBeNull();
+    }
+  });
+
+  it('misst die Größengrenze ohne Speicherstempel, damit sie in Datei, Speicher und Export gleich ausfällt', () => {
+    const row = scope([]);
+    const full = { ...row, name: 'x'.repeat(10 * 1024 * 1024 - new TextEncoder().encode(JSON.stringify({ ...row, savedAt: undefined })).byteLength + row.name.length) };
+    for (const stamps of [{}, { savedAt: '2026-10-16T12:00:00Z' }, { backupSavedAt: '2026-10-16T12:00:00Z' }, { savedAt: '2026-10-16T12:00:00Z', backupSavedAt: timestamp }]) {
+      expect(createWorkspaceStructureValidator(11).methodikScopes({ ...full, ...stamps })).toBe(true);
+    }
+    expect(createWorkspaceStructureValidator(11).methodikScopes({ ...full, name: `${full.name}x` })).toBe(false);
   });
 });

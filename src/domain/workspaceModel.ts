@@ -2,6 +2,7 @@ import type { OscalRootKey } from '@/domain/oscalVersionMatrix';
 import type { OscalDiagnostic } from '@/domain/oscalDiagnostics';
 import type { DocumentDiff } from '@/domain/documentDiff';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
+import type { RiskChange, RiskReview } from '@/domain/riskReviews';
 import type { ScopeItem } from '@/domain/scopeItems';
 
 declare const localIdBrand: unique symbol;
@@ -10,7 +11,7 @@ declare const scopeIdBrand: unique symbol;
 export type LocalId = string & { readonly [localIdBrand]: 'LocalId' };
 export type VerbundId = string & { readonly [verbundIdBrand]: 'VerbundId' };
 export type ScopeId = string & { readonly [scopeIdBrand]: 'ScopeId' };
-export const STORAGE_SCHEMA_VERSION = 11;
+export const STORAGE_SCHEMA_VERSION = 12;
 export type DocumentState = 'imported' | 'draft' | 'export-ready';
 
 /** A verbund name carries at least one non-whitespace character. */
@@ -61,6 +62,10 @@ export interface WorkspaceScope {
   readonly items: readonly ScopeItem[];
   /** Belegindex (`scopeEvidence.ts`); bis Schemaversion 8 leer, ebenso die `evidenceIds` der Einträge. */
   readonly evidence: readonly ScopeEvidence[];
+  /** Gesamtprüfungen der Risikobetrachtung (`riskReviews.ts`), ab Schemaversion 12; eine fehlende Liste ist leer. */
+  readonly riskReviews?: readonly RiskReview[];
+  /** Wesentliche Änderungsanlässe (`riskReviews.ts`), ab Schemaversion 12; eine fehlende Liste ist leer. */
+  readonly riskChanges?: readonly RiskChange[];
 }
 
 export type ScopeSnapshot = Pick<WorkspaceScope, 'scopeId' | 'savedAt'>;

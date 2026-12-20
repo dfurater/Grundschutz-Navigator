@@ -327,6 +327,16 @@ describe('Sicherung wiederherstellen', () => {
     expect(workspace.scopeDrafts.size).toBe(0);
   });
 
+  it('verwirft beim Gesamt-Restore einen begonnenen Änderungsanlass, bevor die Vorschau erscheint', async () => {
+    renderWith(fakePort({ previewRestore: () => ok(workspacePreview), listScopes: () => ok([SCOPE]) }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    workspace.riskRecordDrafts.set(SCOPE.scopeId, new Map([['change', { base: SCOPE.savedAt, values: [['description', 'Umzug']] }]]));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: `Verwerfen: Änderungsanlass · ${SCOPE.name}` }));
+    expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeInTheDocument();
+    expect(workspace.riskRecordDrafts.size).toBe(0);
+  });
+
   it('klärt beim Gesamt-Restore Abgrenzungsentwürfe durch Speichern oder Verwerfen', async () => {
     const netz = { scopeId: '3c2b1a00-5b3f-4c6d-8e9f-0a1b2c3d4e5f' as ScopeId, name: 'Netz', createdAt: TODAY, savedAt: '2026-11-14T00:00:00.000Z', items: [], evidence: [] } as const;
     const portal = { ...netz, scopeId: '4d3c2b11-5b3f-4c6d-8e9f-0a1b2c3d4e5f' as ScopeId, name: 'Portal' };
@@ -452,6 +462,39 @@ describe('Sicherung wiederherstellen', () => {
     expect(workspace.foundationDrafts.has(SCOPE.scopeId)).toBe(false);
     expect(saveScopeItem).toHaveBeenCalledOnce();
     expect(restoreBackup).not.toHaveBeenCalled();
+  });
+
+  it('wartet mit Klärung und Vorschau auf einen laufenden Risikoeintrag', async () => {
+    type Result = Awaited<ReturnType<WorkspacePort['addRiskRecord']>>;
+    let finish: (result: Result) => void = () => undefined;
+    const previewRestore = vi.fn(() => ok(workspacePreview));
+    renderWith(fakePort({ previewRestore, listScopes: () => ok([SCOPE]), addRiskRecord: () => new Promise<Result>(resolve => { finish = resolve; }) }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    const saving = workspace.addRiskRecord(SCOPE.scopeId, SCOPE.savedAt, {} as Parameters<WorkspacePort['addRiskRecord']>[2]);
+    const collected = vi.fn();
+    const checking = workspace.pendingRestoreInputs({ kind: 'workspace', documents: [] }).then(collected);
+    const previewing = workspace.previewRestore(new Uint8Array());
+    await act(async () => {});
+    expect(collected).not.toHaveBeenCalled();
+    expect(previewRestore).not.toHaveBeenCalled();
+    const result = await ok(SCOPE);
+    await act(async () => { finish(result); await Promise.all([saving, checking, previewing]); });
+    expect(collected).toHaveBeenCalledOnce();
+    expect(previewRestore).toHaveBeenCalledOnce();
+  });
+
+  it('behält eine erst während der Gesamtwiederherstellung begonnene Risikoeingabe', async () => {
+    let finish = () => {};
+    const restoreBackup = vi.fn<WorkspacePort['restoreBackup']>(() => new Promise(resolve => { finish = () => resolve({ ok: true, value: undefined }); }));
+    renderWith(fakePort({ listScopes: () => ok([SCOPE]), restoreBackup }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    const draft = (description: string) => ({ base: SCOPE.savedAt, values: [['description', description]] as [string, string][] });
+    workspace.riskRecordDrafts.set(SCOPE.scopeId, new Map([['change', draft('bestätigt')]]));
+    const running = workspace.restoreBackup(workspacePreview);
+    const later = draft('währenddessen begonnen');
+    workspace.riskRecordDrafts.get(SCOPE.scopeId)!.set('review', later);
+    await act(async () => { finish(); await running; });
+    expect([...workspace.riskRecordDrafts.get(SCOPE.scopeId)!]).toEqual([['review', later]]);
   });
 
   it('speichert Name, Abgrenzung und Grundlagen eines Bereichs nacheinander', async () => {

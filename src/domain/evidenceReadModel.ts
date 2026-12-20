@@ -148,7 +148,9 @@ export function parseTimestamp(value: unknown): number {
   const match = typeof value === 'string' ? DATE_TIME_WITH_TIMEZONE.exec(value) : null;
   if (match === null) return Number.NaN;
   const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
-  const calendarDay = new Date(Date.UTC(year, month - 1, day));
+  // `Date.UTC` deutet die Jahre 0 bis 99 als 1900 bis 1999.
+  const calendarDay = new Date(0);
+  calendarDay.setUTCFullYear(year, month - 1, day);
   const valid =
     calendarDay.getUTCFullYear() === year &&
     calendarDay.getUTCMonth() === month - 1 &&
