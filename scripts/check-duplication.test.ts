@@ -106,7 +106,7 @@ describe('check-duplication command', () => {
     const run = () => spawnSync(process.execPath, [resolve('scripts/check-duplication.mjs')], {
       cwd: work,
       encoding: 'utf8',
-      env: { ...process.env, PREFLIGHT_BASE: 'main', TMPDIR: temp },
+      env: { ...process.env, PREFLIGHT_BASE: 'main', TMPDIR: temp, TEMP: temp, TMP: temp },
     });
     return { work, commit, temp, run };
   }
