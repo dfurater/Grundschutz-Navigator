@@ -109,9 +109,9 @@ function runJscpd(ignored) {
         '.',
         '--min-tokens', String(MIN_TOKENS),
         '--min-lines', String(MIN_LINES),
-        // jscpd überspringt größere Dateien ohne Meldung; die Grenzen liegen deshalb über jeder Quelldatei.
+        // jscpd überspringt größere Dateien ohne Meldung. 4 GB liegen über den 2 GiB, die `readFileSync` höchstens liest.
         '--max-lines', '1000000000',
-        '--max-size', '1gb',
+        '--max-size', '4gb',
         '--mode', 'weak',
         '--ignore-literals',
         '--format', 'typescript,tsx,javascript',
