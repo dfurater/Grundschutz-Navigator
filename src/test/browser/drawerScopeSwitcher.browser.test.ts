@@ -177,6 +177,7 @@ test.each(PROFILES)('hält die Kontextwahl bei $width px (Touch: $touch) sichtba
     expect(item).not.toBeNull();
     const title = document.getElementById(item.getAttribute('aria-labelledby')!)!;
     expect(title.textContent?.trim()).toBe(directoryTitle(catalog.key));
+    expect(directoryTitle(catalog.key)).not.toBe(catalog.key);
     expect(title.scrollWidth).toBe(title.clientWidth);
     if (directoryTitle(catalog.key).length > 30) {
       expect(title.getBoundingClientRect().height).toBeGreaterThan(Number.parseFloat(getComputedStyle(title).lineHeight));
