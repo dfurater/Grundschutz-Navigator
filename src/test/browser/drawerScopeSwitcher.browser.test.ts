@@ -15,12 +15,19 @@ import '@/index.css';
 
 // Echter Provider mit den ausgelieferten Katalogen: aktive Schlüssel und Titel
 // werden wie in der App geladen, nicht mit einem leeren Testverzeichnis ersetzt.
+// Die Titel kommen aus dem geladenen Verzeichnis, nicht aus Literalen: Der
+// Datenstand benennt Kataloge um (WLAN-Titel), ein Literal liefe dann ins Leere.
 const CATALOGS = [
-  { key: 'gspp', title: 'Anwenderkatalog Grundschutz++', shortTitle: 'Grundschutz++' },
-  { key: 'lieferkette', title: 'Supply Chain Security', shortTitle: 'Supply Chain Security' },
-  { key: 'diva', title: 'DIVA - Durchgängige Identitätsprüfung, Verifikation und Absicherung', shortTitle: 'DIVA' },
-  { key: 'wlan-gastnetze', title: 'Stand der Technik WLAN-Personal- und Gastnetze mit gemeinsamem Kennwort', shortTitle: 'WLAN-Personal- und Gastnetze' },
+  { key: 'gspp', shortTitle: 'Grundschutz++' },
+  { key: 'lieferkette', shortTitle: 'Supply Chain Security' },
+  { key: 'diva', shortTitle: 'DIVA' },
+  { key: 'wlan-gastnetze', shortTitle: 'WLAN-Personal- und Gastnetze' },
 ] as const;
+
+function directoryTitle(key: string) {
+  return catalogState!.catalogDirectory.find((entry) => entry.catalogKey === key)!.title;
+}
+
 const PROFILES = [
   { width: 320, height: 568, touch: true },
   { width: 390, height: 844, touch: true },
@@ -138,7 +145,7 @@ test.each(PROFILES)('hält die Kontextwahl bei $width px (Touch: $touch) sichtba
   trigger.focus();
   await userEvent.keyboard('{Enter}');
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  expect(trigger).toHaveAccessibleDescription(CATALOGS[0].title);
+  expect(trigger).toHaveAccessibleDescription(directoryTitle(CATALOGS[0].key));
   expect(document.activeElement).toBe(trigger);
   await userEvent.tab();
   expect(document.activeElement).toBe(list()?.querySelector('[aria-current="true"]'));
@@ -163,11 +170,15 @@ test.each(PROFILES)('hält die Kontextwahl bei $width px (Touch: $touch) sichtba
     expect(document.getElementById(currentStatusId ?? '')?.textContent).toBe('Geöffnet');
     const currentCount = catalogState!.catalog!.totalControls.toLocaleString('de-DE');
     expect(current.textContent).toContain(currentCount);
-    const item = items.find((entry) => entry.textContent?.includes(catalog.title))!;
+    // Auswahl über die Adresse bzw. die geöffnete Zeile, nicht über den Titeltext.
+    const item = catalog.key === catalogState!.activeCatalogKey
+      ? current
+      : listElement.querySelector<HTMLElement>(`a[href="/katalog/${catalog.key}"]`)!;
+    expect(item).not.toBeNull();
     const title = document.getElementById(item.getAttribute('aria-labelledby')!)!;
-    expect(title).toHaveTextContent(catalog.title);
+    expect(title.textContent?.trim()).toBe(directoryTitle(catalog.key));
     expect(title.scrollWidth).toBe(title.clientWidth);
-    if (catalog.title.length > 30) {
+    if (directoryTitle(catalog.key).length > 30) {
       expect(title.getBoundingClientRect().height).toBeGreaterThan(Number.parseFloat(getComputedStyle(title).lineHeight));
     }
     if (touch) expect(item.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
