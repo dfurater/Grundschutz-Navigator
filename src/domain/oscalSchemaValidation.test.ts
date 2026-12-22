@@ -193,22 +193,24 @@ describe('validateAgainstPinnedSchema', () => {
   );
 
   it.each([
-    ['unbekannte Pflichtangabe', 'profile', (body: Record<string, unknown>) => {
+    ['unbekannte Pflichtangabe', 'profile', '/profile/metadata', (body: Record<string, unknown>) => {
       const metadata = { ...(body.metadata as Record<string, unknown>) };
       delete metadata['oscal-version'];
       return { ...body, metadata };
     }],
-    ['fremder Root-Typ', 'catalog', (body: Record<string, unknown>) => {
+    ['fremder Root-Typ', 'catalog', '/catalog/metadata', (body: Record<string, unknown>) => {
       const metadata = { ...(body.metadata as Record<string, unknown>) };
       delete metadata.title;
       return { ...body, metadata };
     }],
-    ['fremder Pfad', 'profile', (body: Record<string, unknown>) => {
+    // Nur der Pfad weicht ab: Profiltitel bleibt, der Rolle fehlt ihr eigener
+    // Pflichtwert `title` — so trägt allein die Pfadprüfung den Negativfall.
+    ['fremder Pfad', 'profile', '/profile/metadata/roles/0', (body: Record<string, unknown>) => {
       const rest = { ...body };
-      delete rest.imports;
+      rest.metadata = { ...(body.metadata as Record<string, unknown>), roles: [{ id: 'test' }] };
       return rest;
     }],
-  ] as const)('mappt %s nicht auf eine Feldkennung (GSPP-778)', async (_name, rootKey, mutate) => {
+  ] as const)('mappt %s nicht auf eine Feldkennung (GSPP-778)', async (_name, rootKey, path, mutate) => {
     const pin = getSchemaPin(rootKey, '1.2.2')!;
     const document = makeSchemaValidOscalDocument(rootKey, '1.2.2');
     const body = document[rootKey] as Record<string, unknown>;
@@ -217,7 +219,7 @@ describe('validateAgainstPinnedSchema', () => {
 
     expect(result).toMatchObject({
       ok: false,
-      diagnostic: { code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING' },
+      diagnostic: { code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING', path },
     });
     if (!result.ok) {
       expect(result.diagnostic.params).toEqual({});
