@@ -232,8 +232,8 @@ it('beendet eine offene Löschbestätigung bei neuer Abdeckung und führt den Fo
   set(reviews, 'Beschreibung', 'keine neuen Risiken identifiziert');
   fireEvent.click(reviews.getByRole('checkbox', { name: /Neues Leitstellensystem/ }));
   fireEvent.click(reviews.getByRole('button', { name: 'Prüfbeleg speichern' }));
-  await waitFor(() => expect(changes.getByText(/^Abgedeckt durch:/)).toBeVisible(), WAIT);
-  expect(changes.queryByRole('button', { name: 'Entfernen bestätigen' })).toBeNull();
+  await waitFor(() => expect(changes.queryByRole('button', { name: 'Entfernen bestätigen' })).toBeNull(), WAIT);
+  expect(changes.getByText(/^Abgedeckt durch:/)).toBeVisible();
   expect(main().getByRole('heading', { name: 'Wesentliche Änderungen', level: 2 })).toHaveFocus();
   expect(changes.getByRole('button', { name: /^Geplante wesentliche Änderung .* entfernen$/ })).toBeDisabled();
   expect(changes.getByRole('button', { name: 'Änderungsanlass erfassen' })).toBeEnabled();
