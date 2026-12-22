@@ -347,14 +347,13 @@ describe('check CLI', () => {
 
 /*
  * Paketabdeckung gegen den gepinnten Pages-Uploader
- * (actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9,
- * action.yml, Linux-Zweig). Die tar-Optionen sind dort wörtlich übernommen,
+ * (UPLOAD_PAGES_PIN, action.yml, Linux-Zweig). Die tar-Optionen sind dort wörtlich übernommen,
  * mit `include-hidden-files: true` also ohne `--exclude=.[^/]*`; `deploy.yml`
  * pinnt denselben SHA mit derselben Eingabe, eine Abweichung fällt im Test unten auf.
  * Nur GNU tar kennt `--hard-dereference`, deshalb läuft der Test auf Linux
  * (CI) und wird mit bsdtar übersprungen.
  */
-const UPLOAD_PAGES_PIN = 'actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9';
+const UPLOAD_PAGES_PIN = 'actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf';
 
 function isGnuTar() {
   try {
