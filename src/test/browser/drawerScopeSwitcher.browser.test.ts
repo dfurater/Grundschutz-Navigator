@@ -175,11 +175,15 @@ test.each(PROFILES)('hält die Kontextwahl bei $width px (Touch: $touch) sichtba
       ? current
       : listElement.querySelector<HTMLElement>(`a[href="/katalog/${catalog.key}"]`)!;
     expect(item).not.toBeNull();
-    const title = document.getElementById(item.getAttribute('aria-labelledby')!)!;
     // Verzeichniseinträge laden unabhängig: erst auf den echten Titel warten,
     // sonst vergleichen Anzeige und Erwartung beide nur den Katalogschlüssel.
+    // Auch den gerenderten Titel pollen und den Knoten danach frisch holen,
+    // weil React die Zeile beim Laden neu rendern kann (Gitar-Befund).
     await expect.poll(() => directoryTitle(catalog.key)).not.toBe(catalog.key);
-    expect(title.textContent?.trim()).toBe(directoryTitle(catalog.key));
+    await expect.poll(
+      () => document.getElementById(item.getAttribute('aria-labelledby')!)?.textContent?.trim(),
+    ).toBe(directoryTitle(catalog.key));
+    const title = document.getElementById(item.getAttribute('aria-labelledby')!)!;
     expect(title.scrollWidth).toBe(title.clientWidth);
     if (directoryTitle(catalog.key).length > 30) {
       expect(title.getBoundingClientRect().height).toBeGreaterThan(Number.parseFloat(getComputedStyle(title).lineHeight));
