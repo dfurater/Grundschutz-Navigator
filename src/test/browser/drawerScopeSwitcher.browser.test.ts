@@ -176,8 +176,10 @@ test.each(PROFILES)('hält die Kontextwahl bei $width px (Touch: $touch) sichtba
       : listElement.querySelector<HTMLElement>(`a[href="/katalog/${catalog.key}"]`)!;
     expect(item).not.toBeNull();
     const title = document.getElementById(item.getAttribute('aria-labelledby')!)!;
+    // Verzeichniseinträge laden unabhängig: erst auf den echten Titel warten,
+    // sonst vergleichen Anzeige und Erwartung beide nur den Katalogschlüssel.
+    await expect.poll(() => directoryTitle(catalog.key)).not.toBe(catalog.key);
     expect(title.textContent?.trim()).toBe(directoryTitle(catalog.key));
-    expect(directoryTitle(catalog.key)).not.toBe(catalog.key);
     expect(title.scrollWidth).toBe(title.clientWidth);
     if (directoryTitle(catalog.key).length > 30) {
       expect(title.getBoundingClientRect().height).toBeGreaterThan(Number.parseFloat(getComputedStyle(title).lineHeight));
