@@ -1,5 +1,7 @@
 import type Dexie from 'dexie';
 import type { Collection } from 'dexie';
+import type { MethodikDecision } from '@/domain/methodikDecision';
+import { uuidKey } from '@/domain/scopeItems';
 import { STORAGE_SCHEMA_VERSION, type LocalId, type VerbundId, type WorkspaceBackup, type WorkspaceVerbundBackup, type WorkspaceRestoreTarget, type WorkspaceVerbundRestoreTarget, type WorkspaceVerbundRestorePreview, type WorkspaceMeta, type WorkspaceEnvelope, type WorkspaceDraft, type WorkspaceBinding, type WorkspaceVerbund, type ReviewTrailRow, type ReviewBaseline, type ScopeId, type WorkspaceScope, type VerbundRestoreScope } from '@/domain/workspaceModel';
 import { CLASS_2_IMPORT_LIMITS, WORKSPACE_BACKUP_MAX_BYTES } from '@/domain/class2ImportLimits.mjs';
 import { countObjectGraphNodesCapped, enforceClass2ObjectGraphInvariants, enforceWorkspaceBackupGraphInvariants } from '@/domain/oscalObjectGraph';
@@ -121,12 +123,13 @@ export async function exportVerbundBackupSnapshot(db: Dexie, verbundId: VerbundI
   const meta = await db.table<WorkspaceMeta>('workspaceMeta').get('workspace');
   if (!meta || !Number.isInteger(meta.storageSchemaVersion) || meta.storageSchemaVersion < 1) reject('WORKSPACE_SCHEMA_INVALID');
   if (meta.storageSchemaVersion > STORAGE_SCHEMA_VERSION) reject('WORKSPACE_SCHEMA_NEWER');
-  // Frame of this export — root, `format`, `storageSchemaVersion`, seven lists — plus the verbund row itself.
+  // Frame of this export — root, `format`, `storageSchemaVersion`, eight lists — plus the verbund row itself.
   const budget: BackupBudget = {
     bytes: new TextEncoder().encode(serializeWorkspaceJson(verbund)).byteLength,
-    nodes: frameNodes(7) + countObjectGraphNodesCapped(verbund, CLASS_2_IMPORT_LIMITS.maxNodes),
+    nodes: frameNodes(8) + countObjectGraphNodesCapped(verbund, CLASS_2_IMPORT_LIMITS.maxNodes),
   };
   // Only the own scope row travels; other members of the scope are neither copied nor read.
+  const methodikDecisions = verbund.scopeId === undefined ? [] : await readRows(db.table<MethodikDecision>('methodikDecisions').where('scopeId').equals(verbund.scopeId), budget);
   const methodikScopes = verbund.scopeId === undefined ? [] : await readRows(db.table<WorkspaceScope>('methodikScopes').where('scopeId').equals(verbund.scopeId), budget);
   const documents = await readRows(db.table<WorkspaceEnvelope>('documents').where('verbundId').equals(verbundId), budget);
   const ids = new Set(documents.map(row => row.localId));
@@ -134,7 +137,7 @@ export async function exportVerbundBackupSnapshot(db: Dexie, verbundId: VerbundI
   const bindings = await readRows(db.table<WorkspaceBinding>('bindings').filter(row => ids.has(row.fromLocalId)), budget);
   const reviewTrail = await readRows(db.table<ReviewTrailRow>('reviewTrail').filter(row => ids.has(row.localId)), budget);
   const reviewBaseline = await readRows(db.table<ReviewBaseline>('reviewBaseline').filter(row => ids.has(row.localId)), budget);
-  return serializeBackup({ format: 'gspp-workspace-verbund', storageSchemaVersion: meta.storageSchemaVersion, verbuende: [verbund], methodikScopes, documents, drafts, bindings, reviewTrail, reviewBaseline });
+  return serializeBackup({ format: 'gspp-workspace-verbund', storageSchemaVersion: meta.storageSchemaVersion, verbuende: [verbund], methodikScopes, methodikDecisions, documents, drafts, bindings, reviewTrail, reviewBaseline });
 }
 
 /**
@@ -181,6 +184,7 @@ export async function restoreWorkspaceBackupSnapshot(db: Dexie, backup: Workspac
   ]);
   for (const table of db.tables) await table.clear();
   await db.table('verbuende').bulkAdd(backup.verbuende.map(row => restoredRow(row, stamp)));
+  await db.table('methodikDecisions').bulkAdd(backup.methodikDecisions);
   await db.table('methodikScopes').bulkAdd(backup.methodikScopes.map(row => restoredRow(row, stamp)));
   await db.table('documents').bulkAdd(backup.documents.map(row => restoredRow({ ...row, storageSchemaVersion: STORAGE_SCHEMA_VERSION }, stamp)));
   await db.table('drafts').bulkAdd(backup.drafts.map(row => restoredRow(row, stamp)));
@@ -214,6 +218,14 @@ async function foreignEvidenceTarget(db: Dexie, scope: WorkspaceScope, verbundId
   return false;
 }
 
+/** Der Primärschlüssel in IndexedDB unterscheidet Großschreibung, die UUID im Bündel nicht. */
+async function decisionIdCollision(db: Dexie, rows: readonly MethodikDecision[] = []): Promise<boolean> {
+  if (!rows.length) return false;
+  const incoming = new Set(rows.map(row => uuidKey(row.decisionId)));
+  const ids = await db.table<MethodikDecision, string>('methodikDecisions').toCollection().primaryKeys();
+  return ids.some(id => incoming.has(uuidKey(id)));
+}
+
 /** Caller owns one transaction covering all workspace stores, in preview and before replacement. */
 export async function readVerbundRestorePreviewSnapshot(db: Dexie, backup: WorkspaceVerbundBackup): Promise<WorkspaceVerbundRestorePreview> {
   if (db.backendDB().version > STORAGE_SCHEMA_VERSION * 10) reject('WORKSPACE_SCHEMA_NEWER');
@@ -228,7 +240,7 @@ export async function readVerbundRestorePreviewSnapshot(db: Dexie, backup: Works
   const existingVerbund = await db.table<WorkspaceVerbund>('verbuende').get(verbundId) ?? null;
   if (requirementPackageConflict(backup.verbuende[0], existingVerbund) || await foreignPackageReference(db, backup)) reject('WORKSPACE_BACKUP_CONFLICT');
   const { scope, targetScope } = await readRestoreScope(db, backup.methodikScopes?.[0] ?? null, existingVerbund);
-  if (scope.kind === 'created' && await foreignEvidenceTarget(db, scope.file, verbundId)) reject('WORKSPACE_BACKUP_CONFLICT');
+  if (scope.kind === 'created' && (await foreignEvidenceTarget(db, scope.file, verbundId) || await decisionIdCollision(db, backup.methodikDecisions))) reject('WORKSPACE_BACKUP_CONFLICT');
   const members: Pick<WorkspaceEnvelope, 'localId' | 'savedAt'>[] = [];
   await documents.where('verbundId').equals(verbundId).each(row => { members.push({ localId: row.localId, savedAt: row.savedAt }); });
   members.sort((a, b) => a.localId < b.localId ? -1 : 1);
@@ -286,7 +298,10 @@ export async function restoreVerbundBackupSnapshot(db: Dexie, backup: WorkspaceV
   await documents.bulkDelete([...oldIds]);
   await db.table('verbuende').put(restoredRow(backup.verbuende[0], stamp));
   // R2: an existing scope row stays as it is unless its membership grows; a missing one is taken from the file.
-  if (current.scope.kind === 'created') await db.table('methodikScopes').add(restoredRow(current.scope.file, stamp));
+  if (current.scope.kind === 'created') {
+    await db.table('methodikScopes').add(restoredRow(current.scope.file, stamp));
+    await db.table('methodikDecisions').bulkAdd(backup.methodikDecisions ?? []);
+  }
   if (joined) await db.table('methodikScopes').put(joined);
   await documents.bulkAdd(backup.documents.map(row => restoredRow({ ...row, storageSchemaVersion: STORAGE_SCHEMA_VERSION }, stamp)));
   await db.table('drafts').bulkAdd(backup.drafts.map(row => restoredRow(row, stamp)));

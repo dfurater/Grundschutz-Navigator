@@ -19,7 +19,9 @@ test('legt die acht aktuellen Stores mit ausschließlich strukturellen Indizes a
   const db = new Dexie(WORKSPACE_DATABASE_NAME);
   await db.open();
   try {
-    expect(db.tables.map(table => table.name).sort()).toEqual(['bindings', 'documents', 'drafts', 'methodikScopes', 'reviewBaseline', 'reviewTrail', 'verbuende', 'workspaceMeta']);
+    expect(db.tables.map(table => table.name).sort()).toEqual(['bindings', 'documents', 'drafts', 'methodikDecisions', 'methodikScopes', 'reviewBaseline', 'reviewTrail', 'verbuende', 'workspaceMeta']);
+    expect(db.table('methodikDecisions').schema.primKey.keyPath).toBe('decisionId');
+    expect(db.table('methodikDecisions').schema.indexes.map(index => index.name)).toEqual(['scopeId']);
     expect(db.table('methodikScopes').schema.primKey.keyPath).toBe('scopeId');
     expect(db.table('verbuende').schema.indexes).toEqual([]);
     expect(db.table('documents').schema.primKey.keyPath).toBe('localId');

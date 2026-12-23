@@ -34,9 +34,9 @@ function verbundPreview(existing = true, scope: WorkspaceVerbundRestorePreview['
 
 const workspacePreview = {
   kind: 'workspace',
-  backup: { format: 'gspp-workspace', methodikScopes: [], storageSchemaVersion: 4, verbuende: [VERBUND], documents: [], drafts: [], bindings: [], reviewTrail: [], reviewBaseline: [], workspaceMeta: [{ id: 'workspace', databaseId: 'db', storageSchemaVersion: 4, createdAt: VERBUND.createdAt, savedAt: VERBUND.savedAt }] },
+  backup: { format: 'gspp-workspace', methodikScopes: [], methodikDecisions: [], storageSchemaVersion: 4, verbuende: [VERBUND], documents: [], drafts: [], bindings: [], reviewTrail: [], reviewBaseline: [], workspaceMeta: [{ id: 'workspace', databaseId: 'db', storageSchemaVersion: 4, createdAt: VERBUND.createdAt, savedAt: VERBUND.savedAt }] },
   target: { databaseId: 'db', storageSchemaVersion: 4, savedAt: VERBUND.savedAt },
-  counts: { verbuende: counts(1, 2), documents: counts(0, 3), drafts: counts(0, 1), bindings: counts(0, 0), reviewTrail: counts(0, 0), reviewBaseline: counts(0, 0), workspaceMeta: counts(1, 1), methodikScopes: counts(0, 0) },
+  counts: { verbuende: counts(1, 2), documents: counts(0, 3), drafts: counts(0, 1), bindings: counts(0, 0), reviewTrail: counts(0, 0), reviewBaseline: counts(0, 0), workspaceMeta: counts(1, 1), methodikScopes: counts(0, 0), methodikDecisions: counts(0, 0) },
 } as unknown as WorkspaceRestorePreview;
 
 let workspace: WorkspaceContextValue;

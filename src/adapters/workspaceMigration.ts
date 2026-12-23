@@ -1,3 +1,4 @@
+import { STORAGE_SCHEMA_VERSION } from '@/domain/workspaceModel';
 import Dexie, { type Transaction } from 'dexie';
 import { createWorkspaceStructureValidator } from '@/adapters/workspaceBackupStructure';
 import { bindsEnvelopeSource, withinSourceLimits } from '@/adapters/workspaceDraftSource';
@@ -33,14 +34,17 @@ function visitRows(transaction: Transaction, store: string, visit: (cursor: IDBC
 /** Each declared step validates its input inside the shared versionchange transaction. */
 export async function migrateWorkspaceStorage(transaction: Transaction, fromVersion: number, toVersion: number): Promise<void> {
   try {
-    if ((fromVersion !== 1 && fromVersion !== 2 && fromVersion !== 3 && fromVersion !== 4 && fromVersion !== 5 && fromVersion !== 6 && fromVersion !== 7 && fromVersion !== 8 && fromVersion !== 9 && fromVersion !== 10 && fromVersion !== 11) || toVersion !== fromVersion + 1 || transaction.idbtrans.mode !== 'versionchange') invalid();
+    if (!Number.isInteger(fromVersion) || fromVersion < 1 || toVersion > STORAGE_SCHEMA_VERSION
+      || toVersion !== fromVersion + 1 || transaction.idbtrans.mode !== 'versionchange') invalid();
     const stores = ['verbuende', 'documents', 'drafts', 'bindings', 'workspaceMeta', 'reviewTrail', 'reviewBaseline'];
     if (toVersion >= 4) stores.push('methodikScopes');
+    if (toVersion >= 13) stores.push('methodikDecisions');
     // The native list reflects intermediate steps. At the final step Dexie's list also detects planned removals.
     const names = toVersion === transaction.db.verno ? transaction.storeNames : transaction.idbtrans.objectStoreNames;
     const present = Array.from(names).filter(name => name !== '$meta');
     if (present.length !== stores.length || stores.some(name => !present.includes(name))) invalid();
-    const validate = createWorkspaceStructureValidator(fromVersion);
+    if (toVersion === 13) await visitRows(transaction, 'methodikDecisions', invalid);
+    const validate = createWorkspaceStructureValidator(fromVersion as Parameters<typeof createWorkspaceStructureValidator>[0]);
     // v4 legt den Store leer an; ab v4 werden vorhandene Scopezeilen vor den Verbünden geprüft.
     if (toVersion >= 4) await visitRows(transaction, 'methodikScopes', cursor => { if (toVersion === 4 || !validate.methodikScopes(cursor.value)) invalid(); });
     await visitRows(transaction, 'verbuende', cursor => { if (!validate.verbuende(cursor.value)) invalid(); });

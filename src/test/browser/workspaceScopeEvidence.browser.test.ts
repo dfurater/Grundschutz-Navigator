@@ -298,3 +298,26 @@ it('lehnt ein Zieldokument ohne metadata.version mit fachlicher Diagnose ab, ohn
   })).toMatchObject(code('WORKSPACE_EVIDENCE_STAND_INCOMPLETE'));
   expect(value(await store.exportBackup())).toBe(before);
 });
+
+it('bindet den gespeicherten Beleg an die Entscheidung und prüft den Zielverlust auch bei unverändertem Bereichsstempel', async () => {
+  const { store, scope, va, p1, compliance } = await fixture();
+  const role = { itemId: crypto.randomUUID(), category: 'roles', details: { role: 'Leitung' }, evidenceIds: [], conflictsWith: [], supersedes: [] } as const;
+  const withRole = value(await store.saveScopeItem(scope.scopeId, scope.savedAt, role));
+  const saved = value(await store.addScopeEvidence(scope.scopeId, local(withRole, p1, va.savedAt), compliance.itemId, {
+    title: 'Profil', sourceVersion: '1', target: { kind: 'local-document', localId: p1.localId },
+  }));
+  const subject = { scopeId: scope.scopeId, kind: 'scope' } as const;
+  const read = async () => value(await store.readMethodikDecision(subject, '2026-12-01'));
+  const hash = (await read()).current!.hash;
+  const input = {
+    subject, decision: 'approved', boundHash: hash, roleItemId: role.itemId, party: 'Person A',
+    decidedAt: '2026-11-30T12:00:00Z', reason: 'DECISION_REASON_LOCAL',
+  } as const;
+  const approval = value(await store.appendMethodikDecision(input, { hash, lastSequence: 0, savedAt: saved.savedAt }));
+  expect((await read()).state).toBe('approved');
+  expect(JSON.stringify(value(await store.getDocument(p1.localId)))).not.toContain(input.reason);
+  value(await store.deleteDocument(p1.localId));
+  expect((await scopeOf(store, scope.scopeId)).savedAt).toBe(approval.recordedAt);
+  expect(await read()).toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
+  expect(await store.appendMethodikDecision(input, { hash, lastSequence: 1, savedAt: approval.recordedAt })).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
+});
