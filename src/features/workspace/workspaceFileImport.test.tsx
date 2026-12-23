@@ -165,6 +165,23 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
   });
 
+  it('unterscheidet einen fehlenden Verbund vom Speicherplatzfehler', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    vi.spyOn(WorkspaceStore.prototype, 'addDocument')
+      .mockResolvedValueOnce(failure(new StorageFailure('WORKSPACE_VERBUND_NOT_FOUND')));
+    const document = JSON.stringify(makeSchemaValidOscalDocument('profile', '1.2.2'));
+
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+
+    const alert = (await within(main()).findByText(/domain · WORKSPACE_VERBUND_NOT_FOUND/))
+      .closest('[role="alert"]')!;
+    expect(alert).toHaveTextContent('Der angezeigte Verbund wurde nicht gefunden. Bitte die Seite neu laden.');
+    expect(alert).not.toHaveTextContent('Speicherplatz prüfen');
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+  });
+
   it.each([
     ['bleibt bei einer unbekannten Pflichtangabe generisch', 'profile', 'Profil', 'oscal-version', 'fehlt.'],
     ['benennt die fehlende Profil-Pflichtangabe an einer fremden Zielstation nicht', 'ssp', 'SSP', 'title', 'Titel fehlt.'],
