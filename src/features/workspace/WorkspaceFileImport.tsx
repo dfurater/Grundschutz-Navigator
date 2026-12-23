@@ -37,6 +37,8 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   const inputId = useId();
   const statusId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const mounted = useRef(true);
   const cancellation = useRef<AbortController | null>(null);
   const running = useRef(false);
@@ -81,6 +83,8 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || running.current || importedLocalId || !writable) return;
+    const shouldRestoreFocus = restoreFocus.current;
+    restoreFocus.current = false;
     running.current = true;
     setBusy(true);
     setRejected(undefined);
@@ -90,7 +94,19 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
         if (!mounted.current) return;
         running.current = false;
         setBusy(false);
-        if (result) setRejected(result);
+        if (result) {
+          setRejected(result);
+          // Der Button ist während der Prüfung disabled und verliert dabei den
+          // Fokus an <body>. Nur dann zurückholen; ein bewusst gewähltes
+          // anderes Element (oder Unmount) bleibt unangetastet.
+          if (shouldRestoreFocus) requestAnimationFrame(() => {
+            const active = document.activeElement;
+            if (mounted.current && button.current?.isConnected
+              && (active?.tagName === 'BODY' || active === button.current || active === input.current)) {
+              button.current.focus();
+            }
+          });
+        }
       });
   };
 
@@ -103,7 +119,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} id={inputId} aria-label={`${label}-Datei`} type="file" accept="application/json,.json" className="hidden" tabIndex={-1} disabled={!writable || busy || importedLocalId !== undefined} onChange={read} />
-      <Button variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => input.current?.click()}>
+      <Button ref={button} variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => { restoreFocus.current = true; input.current?.click(); }}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
       {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. {rejectionHint}</p>}
