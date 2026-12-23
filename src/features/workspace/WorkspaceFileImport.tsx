@@ -39,6 +39,8 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
+  /** Ablehnung steht, Fokus-Restore wartet auf den Commit (Button wieder enabled). */
+  const pendingRestore = useRef(false);
   /** Bewusster Fokuswechsel während der laufenden Prüfung, auch nach späterem Blur. */
   const deliberateFocusMove = useRef(false);
   const mounted = useRef(true);
@@ -68,7 +70,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     document.addEventListener('focusin', onFocusIn);
     // React verdrahtet onCancel nur für <dialog>; Dateiabbruch nativ hören.
     const fileInput = input.current;
-    const onCancel = () => { restoreFocus.current = false; deliberateFocusMove.current = false; };
+    const onCancel = () => { restoreFocus.current = false; pendingRestore.current = false; deliberateFocusMove.current = false; };
     // eslint-disable-next-line no-restricted-syntax -- siehe oben, derselbe Effekt.
     fileInput?.addEventListener('cancel', onCancel);
     return () => {
@@ -83,6 +85,21 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
       void navigate(buildWorkspaceDocumentUrl(verbundId, importedLocalId));
     }
   }, [importedLocalId, verbund, navigate, verbundId]);
+
+  // Restore erst nach dem Commit: ein rAF im Promise-then kann vor Reacts
+  // DOM-Commit laufen, dann ist der Button noch disabled und focus() ein
+  // No-op ohne Retry (sporadischer Positivfehler, GSPP-778).
+  useEffect(() => {
+    if (busy || !rejected || !pendingRestore.current) return;
+    pendingRestore.current = false;
+    const moved = deliberateFocusMove.current;
+    deliberateFocusMove.current = false;
+    const active = document.activeElement;
+    if (!moved && mounted.current && button.current?.isConnected && !button.current.disabled
+      && (active?.tagName === 'BODY' || active === button.current || active === input.current)) {
+      button.current.focus();
+    }
+  }, [busy, rejected]);
 
   const admit = async (file: File): Promise<Rejection | null> => {
     if (file.size > CLASS_2_IMPORT_LIMITS.maxBytes) return createClass2ByteLimitDiagnostic();
@@ -122,21 +139,13 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
         running.current = false;
         setBusy(false);
         if (result) {
-          setRejected(result);
           // Der Button ist während der Prüfung disabled und verliert dabei den
           // Fokus an <body>. Nur dann zurückholen; ein bewusst gewähltes
           // anderes Element (auch nach dessen Blur) oder Unmount bleibt
-          // unangetastet.
-          if (shouldRestoreFocus) requestAnimationFrame(() => {
-            const moved = deliberateFocusMove.current;
-            deliberateFocusMove.current = false;
-            const active = document.activeElement;
-            if (!moved && mounted.current && button.current?.isConnected
-              && (active?.tagName === 'BODY' || active === button.current || active === input.current)) {
-              button.current.focus();
-            }
-          });
+          // unangetastet. Ausgeführt wird im Effekt oben, nach dem Commit.
+          if (shouldRestoreFocus) pendingRestore.current = true;
           else deliberateFocusMove.current = false;
+          setRejected(result);
         } else deliberateFocusMove.current = false;
       });
   };
@@ -150,7 +159,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} id={inputId} aria-label={`${label}-Datei`} type="file" accept="application/json,.json" className="hidden" tabIndex={-1} disabled={!writable || busy || importedLocalId !== undefined} onChange={read} />
-      <Button ref={button} variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => { restoreFocus.current = true; deliberateFocusMove.current = false; input.current?.click(); }}>
+      <Button ref={button} variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => { restoreFocus.current = true; pendingRestore.current = false; deliberateFocusMove.current = false; input.current?.click(); }}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
       {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. {rejectionHint}</p>}
