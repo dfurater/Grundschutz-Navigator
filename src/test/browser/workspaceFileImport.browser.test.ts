@@ -98,11 +98,12 @@ test('benennt bei 320 px den fehlenden Titel, läuft nicht über und nimmt die k
   await expect.poll(() => router!.state.location.pathname, { timeout: 15_000 }).toContain('/dokument/');
   expect(await readStore((store) => store.listDocuments(seeded.verbundId))).toHaveLength(6);
 
-  // Reload-Wiederkehr: Nach erneutem Mounten ist das importierte Profil
-  // weiterhin vorhanden, ohne Fehlermeldung und ohne Duplikat.
+  // Erneutes Mounten (kein Seiten-Reload): Das importierte Profil ist
+  // weiterhin vorhanden und ohne Duplikat; die Dokumentzählung belegt die
+  // Persistenz. Kein Alert, weil `rejected` bei jedem Mount leer startet.
   unmount();
-  const reloaded = await renderProfileStation(seeded.verbundId, 320);
-  await expect.poll(() => reloaded.querySelector('input[type="file"]'), { timeout: 15_000 }).toBeTruthy();
-  expect(reloaded.querySelector('[role="alert"]')).toBeNull();
+  const remounted = await renderProfileStation(seeded.verbundId, 320);
+  await expect.poll(() => remounted.querySelector('input[type="file"]'), { timeout: 15_000 }).toBeTruthy();
+  expect(remounted.querySelector('[role="alert"]')).toBeNull();
   expect(await readStore((store) => store.listDocuments(seeded.verbundId))).toHaveLength(6);
 });

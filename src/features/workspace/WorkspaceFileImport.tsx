@@ -70,7 +70,8 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     if (imported.document.rootType !== rootType) return { stage: 'root-dispatch', code: rejectionCode };
     if (!mounted.current) return null;
     const added = await documents.addDocument(verbundId, imported.document, 'imported', [], cancellation.current?.signal);
-    if (added.ok && mounted.current) setImportedLocalId(added.value.localId);
+    if (!added.ok) return { stage: added.diagnostic.stage, code: added.diagnostic.code };
+    if (mounted.current) setImportedLocalId(added.value.localId);
     return null;
   };
 

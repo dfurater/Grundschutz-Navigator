@@ -141,6 +141,28 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
   });
 
+  it('meldet einen Speicherfehler beim Import, legt nichts an und erlaubt die Datei erneut', async () => {
+    const { router } = renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    vi.spyOn(WorkspaceStore.prototype, 'addDocument')
+      .mockResolvedValueOnce(failure(new StorageFailure('WORKSPACE_STORAGE_FAILED')));
+    const document = JSON.stringify(makeSchemaValidOscalDocument('profile', '1.2.2'));
+
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+
+    const alert = (await within(main()).findByText(/domain · WORKSPACE_STORAGE_FAILED/))
+      .closest('[role="alert"]')!;
+    expect(alert).toHaveTextContent('Nicht aufgenommen:');
+    expect(button.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(button).toBeEnabled();
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+    await waitFor(() => expect(router.state.location.pathname).toContain('/dokument/'));
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
+  });
+
   it.each([
     ['bleibt bei einer unbekannten Pflichtangabe generisch', 'profile', 'Profil', 'oscal-version', 'fehlt.'],
     ['benennt die fehlende Profil-Pflichtangabe an einer fremden Zielstation nicht', 'ssp', 'SSP', 'title', 'Titel fehlt.'],
