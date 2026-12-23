@@ -269,3 +269,25 @@ it('nimmt die externe Reihenfolgeprojektion entgegen und validiert auch die Besc
     .toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
   expect(evaluateMethodikDecision(scope, target, [row], { hash: boundHash, projection }, '2026-11-01').state).toBe('approved');
 });
+
+it('verlangt je Ebene der Reihenfolge eindeutige und sortierte UUIDs in Datei und Lesestand', async () => {
+  const target = { kind: 'process-order', scopeId } as const;
+  const first = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const second = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const a = { sspUuid: first, approvalUuid: crypto.randomUUID(), contentHash: 'process-cia/3:sha-256:' + 'b'.repeat(64) };
+  const b = { ...a, sspUuid: second, approvalUuid: crypto.randomUUID() };
+  const one = { processUuid: first, priority: 1, descriptions: [a, b] };
+  const two = { processUuid: second, priority: 2, descriptions: [a] };
+  const projection = { subject: target, processes: [one, two] };
+  const row = { ...approval, subject: target, projection, boundHash: await methodikHash(projection) };
+  expect(validMethodikDecision(row)).toBe(true);
+  for (const processes of [
+    [one, { ...two, processUuid: first.toUpperCase() }], [two, one],
+    [{ ...one, descriptions: [a, { ...b, sspUuid: first.toUpperCase() }] }], [{ ...one, descriptions: [b, a] }],
+  ]) {
+    const invalid = { subject: target, processes };
+    const hash = await methodikHash(invalid);
+    expect(validMethodikDecision({ ...row, projection: invalid, boundHash: hash })).toBe(false);
+    expect(evaluateMethodikDecision(scope, target, [row], { hash, projection: invalid }, '2026-11-01').state).toBe('conflict');
+  }
+});

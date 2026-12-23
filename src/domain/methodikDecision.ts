@@ -65,18 +65,35 @@ function orderSubject(value: unknown): value is OrderSubject {
   return closed(value, ['kind', 'scopeId']) && value.kind === 'process-order' && isUuid(value.scopeId);
 }
 
+/** §5a: Streng aufsteigende kanonische UUIDs schließen auch Dubletten anderer Schreibweise aus. */
+function orderedRows(rows: readonly unknown[], key: 'processUuid' | 'sspUuid', valid: (row: unknown) => boolean) {
+  let previous = '';
+  for (const row of rows) {
+    if (!isJsonObject(row) || !isUuid(row[key]) || !valid(row)) return false;
+    const id = uuidKey(row[key]);
+    if (compareStringsByCodeUnit(previous, id) >= 0) return false;
+    previous = id;
+  }
+  return true;
+}
+
 function validDescription(value: unknown, approved: boolean): boolean {
-  if (!closed(value, ['sspUuid', 'approvalUuid', 'contentHash']) || !isUuid(value.sspUuid)) return false;
+  if (!closed(value, ['sspUuid', 'approvalUuid', 'contentHash'])) return false;
   if (value.approvalUuid === null) return !approved && value.contentHash === null;
   return isUuid(value.approvalUuid) && typeof value.contentHash === 'string' && /^process-cia\/3:sha-256:[a-f0-9]{64}$/.test(value.contentHash);
+}
+
+function validProcess(row: unknown, approved: boolean) {
+  return closed(row, ['processUuid', 'priority', 'descriptions'])
+    && (row.priority === null ? !approved : (Number.isSafeInteger(row.priority) && Number(row.priority) > 0))
+    && Array.isArray(row.descriptions) && row.descriptions.length > 0
+    && orderedRows(row.descriptions, 'sspUuid', entry => validDescription(entry, approved));
 }
 
 function validOrder(value: unknown, scopeId: string, approved: boolean): boolean {
   return closed(value, ['subject', 'processes']) && orderSubject(value.subject) && value.subject.scopeId === scopeId
     && Array.isArray(value.processes) && (!approved || value.processes.length > 0)
-    && value.processes.every(row => closed(row, ['processUuid', 'priority', 'descriptions'])
-      && isUuid(row.processUuid) && (row.priority === null ? !approved : (Number.isSafeInteger(row.priority) && Number(row.priority) > 0))
-      && Array.isArray(row.descriptions) && row.descriptions.length > 0 && row.descriptions.every((entry: unknown) => validDescription(entry, approved)));
+    && orderedRows(value.processes, 'processUuid', row => validProcess(row, approved));
 }
 
 function validEvent(row: Record<string, unknown>): boolean {
