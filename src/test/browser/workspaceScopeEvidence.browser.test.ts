@@ -299,7 +299,7 @@ it('lehnt ein Zieldokument ohne metadata.version mit fachlicher Diagnose ab, ohn
   expect(value(await store.exportBackup())).toBe(before);
 });
 
-it('bindet den gespeicherten Beleg an die Entscheidung und prüft den Zielverlust auch bei unverändertem Bereichsstempel', async () => {
+it.each(['Löschung', 'Root-UUID-Wechsel'])('erkennt Zielverlust durch %s unter unverändertem Bereichsstempel', async change => {
   const { store, scope, va, p1, compliance } = await fixture();
   const role = { itemId: crypto.randomUUID(), category: 'roles', details: { role: 'Leitung' }, evidenceIds: [], conflictsWith: [], supersedes: [] } as const;
   const withRole = value(await store.saveScopeItem(scope.scopeId, scope.savedAt, role));
@@ -316,7 +316,17 @@ it('bindet den gespeicherten Beleg an die Entscheidung und prüft den Zielverlus
   const approval = value(await store.appendMethodikDecision(input, { hash, lastSequence: 0, savedAt: saved.savedAt }));
   expect((await read()).state).toBe('approved');
   expect(JSON.stringify(value(await store.getDocument(p1.localId)))).not.toContain(input.reason);
-  value(await store.deleteDocument(p1.localId));
+  if (change === 'Löschung') {
+    value(await store.deleteDocument(p1.localId));
+  } else {
+    const source = makeSchemaValidOscalDocument('profile', '1.1.3');
+    Object.assign(source.profile as object, { uuid: crypto.randomUUID() });
+    const imported = await importClass2OscalDocument(bytes(JSON.stringify(source)), { trustClass: 'class-2-local-user' });
+    if (!imported.ok) throw new Error(imported.diagnostic.code);
+    const replaced = value(await store.replaceDocument(p1.localId, p1.savedAt, null, imported.document));
+    expect(replaced.localId).toBe(p1.localId);
+  }
+  expect((await read()).current?.hash).not.toBe(hash);
   expect((await scopeOf(store, scope.scopeId)).savedAt).toBe(approval.recordedAt);
   expect(await read()).toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
   expect(await store.appendMethodikDecision(input, { hash, lastSequence: 1, savedAt: approval.recordedAt })).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
