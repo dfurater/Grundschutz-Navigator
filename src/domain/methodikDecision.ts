@@ -5,7 +5,7 @@ import { foundationIndex } from '@/domain/scopeFoundations';
 import { computeSHA256 } from '@/domain/integrity';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
-import { isInstitutionManagement, isNormalizedText, isUuid, uuidKey, type ScopeItem } from '@/domain/scopeItems';
+import { hasRiskFramework, isInstitutionManagement, isNormalizedText, isUuid, uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
 import type { ScopeId, WorkspaceScope } from '@/domain/workspaceModel';
 
@@ -117,9 +117,16 @@ function relevantItems(scope: WorkspaceScope, subject: LocalSubject) {
   });
 }
 
+function projectDetails(item: ScopeItem) {
+  if (!hasRiskFramework(item)) return item.details;
+  const riskFramework = Object.fromEntries(Object.entries(item.details.riskFramework).map(([name, slot]) =>
+    [name, slot && { ...slot, evidenceIds: [...slot.evidenceIds].sort(compareStringsByCodeUnit) }]));
+  return { ...item.details, riskFramework };
+}
+
 function projectItem(item: ScopeItem) {
   return {
-    itemId: item.itemId, category: item.category, content: item.content ?? null, details: item.details,
+    itemId: item.itemId, category: item.category, content: item.content ?? null, details: projectDetails(item),
     source: item.source ?? null, responsibility: item.responsibility ?? null,
     evidenceIds: [...(item.evidenceIds ?? [])].sort(compareStringsByCodeUnit),
     conflictsWith: [...(item.conflictsWith ?? [])].sort(compareStringsByCodeUnit),
@@ -199,10 +206,17 @@ function roleFinding(scope: WorkspaceScope, row?: MethodikDecision) {
   return isInstitutionManagement(role) ? undefined : 'Rolle nicht als Institutionsleitung gekennzeichnet';
 }
 
+function standChanged(row: Extract<MethodikDecision, { decision: 'approved' }>, current: DecisionStand) {
+  if (row.boundHash !== current.hash) return true;
+  // Die externe Reihenfolge muss auch inhaltlich passen, etwa nach einem Teil-Restore mit weniger Beschreibungen.
+  if (!('projection' in row) || !validMethodikDecision(row) || !validOrder(current.projection, row.scopeId, false)) return false;
+  return serializeWorkspaceJsonSorted(row.projection) !== serializeWorkspaceJsonSorted(current.projection);
+}
+
 function eventCauses(latest: MethodikDecision | undefined, current: DecisionStand | null, day: string): string[] {
   const causes: string[] = [];
   if (latest?.decision === 'approved') {
-    if (current && latest.boundHash !== current.hash) causes.push('Freigabe überholt');
+    if (current && standChanged(latest, current)) causes.push('Freigabe überholt');
     if (latest.validUntil && latest.validUntil < day) causes.push('Geltung abgelaufen');
   }
   if (latest?.decision === 'withdrawn') causes.push('Freigabe zurückgenommen');

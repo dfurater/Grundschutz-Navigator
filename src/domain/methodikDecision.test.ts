@@ -3,6 +3,7 @@ import {
   evaluateMethodikDecision, methodikHash, methodikProjection, validMethodikDecision,
   type LocalSubject, type MethodikDecision, type OrderProjection,
 } from '@/domain/methodikDecision';
+import { emptyRiskFramework } from '@/domain/riskFramework';
 import type { ScopeId, WorkspaceScope } from '@/domain/workspaceModel';
 
 // Scope-Vertrag §10, Orakel F16. D1, va und vb sind wörtliche Test-IDs.
@@ -148,6 +149,25 @@ it('bindet Einträge, Quellen, Belegindex, Zielauflösung, Zuordnung und Mitglie
   expect(await hash(fixture, subject, ['va', 'vb'], new Map())).not.toBe(basis);
 });
 
+it('bindet je Risikorahmen-Slot die Menge seiner Belege ohne die Eingabe umzusortieren', async () => {
+  const itemId = crypto.randomUUID();
+  const ids = scope.evidence.map(row => row.evidenceId);
+  const slotHash = (target: LocalSubject, evidenceIds: string[]) => {
+    const item = {
+      itemId, category: 'leadership-input', evidenceIds: ids, conflictsWith: [], supersedes: [],
+      details: { purpose: 'other', subjectTitle: 'Rahmen', riskFramework: { ...emptyRiskFramework(), roles: { evidenceIds } } },
+    } as const;
+    return methodikHash(methodikProjection({ ...scope, items: [item] }, target, [], present)!);
+  };
+  for (const target of [subject, { kind: 'other', scopeId, itemId }] as const) {
+    const reversed = [...ids].reverse();
+    const expected = await slotHash(target, ids);
+    expect(await slotHash(target, reversed)).toBe(expected);
+    expect(reversed).toEqual([...ids].reverse());
+    expect(await slotHash(target, ids.slice(1))).not.toBe(expected);
+  }
+});
+
 it('begrenzt Einzelvorlagen und Ressourcen auf einschlägige Einträge und zugeordnete Belege', async () => {
   const policy = { kind: 'policy', scopeId, itemId: scope.items[1].itemId } as const;
   const copy = structuredClone(fixture);
@@ -167,6 +187,8 @@ it('begrenzt Einzelvorlagen und Ressourcen auf einschlägige Einträge und zugeo
   expect(project(other)?.evidenceTargets).toHaveLength(1);
   expect(project({ kind: 'resources', scopeId })?.scope.items).toMatchObject([items[1]]);
   expect(project(policy)).toBeNull();
+  items[0].details.subjectTitle = ' ';
+  expect(project(other)).toBeNull();
   expect(project({ ...subject, scopeId: crypto.randomUUID() as ScopeId })).toBeNull();
 });
 
@@ -193,6 +215,10 @@ it('validiert geschlossene Zeilen, Varianten, echte Kalendertage und Rollen', ()
 it('wertet die Sequenz aus, nennt gleichzeitige Ursachen und reaktiviert keine Rücknahme', () => {
   const read = (rows: MethodikDecision[], day = '2026-11-01', hash = basis) => evaluateMethodikDecision(scope, subject, rows, { hash }, day);
   expect(read([]).state).toBe('none');
+  expect(read([{ ...approval, reason: '' }])).toMatchObject({ state: 'conflict', causes: ['Ungültige Entscheidungszeile'] });
+  expect(read([approval], '2026-02-29')).toMatchObject({ state: 'conflict', causes: ['Ungültiger Prüftag'] });
+  expect(evaluateMethodikDecision({ ...scope, scopeId: crypto.randomUUID() as ScopeId }, subject, [approval], { hash: basis }, '2026-11-01'))
+    .toMatchObject({ state: 'conflict', causes: ['Gegenstand nicht auflösbar'] });
   expect(read([approval]).state).toBe('approved');
   expect(read([approval], '2026-11-02', 'abweichend')).toMatchObject({ state: 'stale', causes: ['Freigabe überholt', 'Geltung abgelaufen'] });
   expect(read([withdrawal, approval])).toMatchObject({ state: 'withdrawn', latest: withdrawal });
@@ -210,9 +236,11 @@ it('trennt die heutige Rollenauflösung vom unveränderten Ereignis und seinen F
     supersedes: [], conflictsWith: [], evidenceIds: [],
   } as const;
   const marked = { ...scope, items: [role] };
+  const unmarked = { ...scope, items: [{ ...role, details: { role: role.details.role } }] };
   const replaced = { ...scope, items: [role, { ...role, itemId: crypto.randomUUID(), supersedes: [role.itemId] }] };
   const read = (data: WorkspaceScope, day = '2026-11-01') =>
     evaluateMethodikDecision(data, subject, [approval], { hash: basis }, day);
+  expect(read(unmarked)).toMatchObject({ state: 'approved', roleFinding: 'Rolle nicht als Institutionsleitung gekennzeichnet' });
   expect(read(marked)).toMatchObject({ state: 'approved', latest: approval, roleFinding: undefined });
   expect(read(replaced)).toMatchObject({ state: 'approved', latest: approval, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
   expect(read(replaced, '2026-11-02')).toMatchObject({ state: 'stale', causes: ['Geltung abgelaufen'], roleFinding: 'Rolle nicht mehr in den Grundlagen' });
@@ -231,5 +259,11 @@ it('nimmt die externe Reihenfolgeprojektion entgegen und validiert auch die Besc
     expect(validMethodikDecision({ ...row, projection: { subject: target, processes } })).toBe(false);
   }
   expect(validMethodikDecision({ ...row, projection: { subject: target, processes: [{ ...process, descriptions: [{ ...description, extra: true }] }] } })).toBe(false);
+  const incomplete = { subject: target, processes: [{ ...process, descriptions: [{ ...description, approvalUuid: null, contentHash: null }] }] };
+  expect(validMethodikDecision({ ...withdrawal, subject: target, projection: incomplete })).toBe(true);
+  expect(evaluateMethodikDecision(scope, target, [row], { hash: boundHash }, '2026-11-01'))
+    .toMatchObject({ state: 'conflict', causes: ['Gegenstand nicht auflösbar'] });
+  expect(evaluateMethodikDecision(scope, target, [row], { hash: boundHash, projection: incomplete }, '2026-11-01'))
+    .toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
   expect(evaluateMethodikDecision(scope, target, [row], { hash: boundHash, projection }, '2026-11-01').state).toBe('approved');
 });

@@ -11,8 +11,8 @@ vi.mock('@/adapters/oscalImportGate', async () => {
 });
 vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTrailFixtures')).reviewTrailWorkMock());
 vi.mock('@/adapters/workspaceBackup', async () => {
-  const { processWorkspaceBackupBytes, processVerbundBackupBytes } = await import('@/adapters/workspaceBackupProcessing');
-  return { parseWorkspaceBackup: processWorkspaceBackupBytes, parseVerbundBackup: processVerbundBackupBytes };
+  const { processWorkspaceBackupBytes, processVerbundBackupBytes, processAnyBackupBytes } = await import('@/adapters/workspaceBackupProcessing');
+  return { parseAnyBackup: processAnyBackupBytes, parseWorkspaceBackup: processWorkspaceBackupBytes, parseVerbundBackup: processVerbundBackupBytes };
 });
 
 await import('@/test/browser/workspaceStore.browser.test');

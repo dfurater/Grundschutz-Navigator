@@ -2,6 +2,7 @@ import Dexie from 'dexie';
 import { expect, it, vi } from 'vitest';
 import { WORKSPACE_DATABASE_NAME, WORKSPACE_SCHEMA_V12, WorkspaceStore } from '@/adapters/workspaceStore';
 import { open, value } from '@/test/browser/workspaceStoreFixtures';
+import { evaluateMethodikDecision, methodikHash } from '@/domain/methodikDecision';
 import { riskFrameworkDigest } from '@/domain/riskReviews';
 import { emptyRiskFramework } from '@/domain/riskFramework';
 import type { ScopeId, WorkspaceScope } from '@/domain/workspaceModel';
@@ -173,6 +174,37 @@ it('übernimmt unter R2 nur beim Anlegen die Dateikette und wertet eine geänder
   value(await restoreVerbundBackup(store, bytes(partition)));
   expect(await scope()).toMatchObject({ items: initial.items, ...riskData });
   expect(await read()).toMatchObject({ state: 'approved', latest: fileRow });
+});
+
+it('bewahrt beim Teil-Restore aus zwei Verbünden die Historie und erkennt die fehlende Grundlage', async () => {
+  await seed(12);
+  const empty = value(await store.exportBackup());
+  const first = value(await store.createVerbund('A', initial));
+  value(await store.createVerbund('B', await scope()));
+  const approval = await approve();
+  const order = { kind: 'process-order', scopeId } as const;
+  const processes = [1, 2].map(priority => ({
+    processUuid: crypto.randomUUID(), priority,
+    descriptions: [{ sspUuid: crypto.randomUUID(), approvalUuid: crypto.randomUUID(), contentHash: 'process-cia/3:sha-256:' + 'a'.repeat(64) }],
+  })).sort((a, b) => a.processUuid.localeCompare(b.processUuid));
+  const projection = { subject: order, processes };
+  const orderRow = { ...approval, subject: order, decisionId: crypto.randomUUID(), projection, boundHash: await methodikHash(projection) };
+  // Reihenfolgeentscheidungen kommen über das Bündel. Der lokale Writer erfasst nur seine vier Gegenstandsarten.
+  const full = JSON.parse(value(await store.exportBackup()));
+  full.methodikDecisions.push(orderRow);
+  value(await restoreWorkspaceBackup(store, bytes(JSON.stringify(full))));
+  const part = value(await store.exportVerbundBackup(first.verbundId));
+  value(await restoreWorkspaceBackup(store, bytes(empty)));
+  value(await store.deleteScope(scopeId, { scopeSavedAt: (await scope()).savedAt, verbuende: [] }, 'delete-scope'));
+  const preview = value(await store.previewRestore(bytes(part)));
+  if (preview.kind !== 'verbund') throw new Error('Verbundvorschau erwartet');
+  value(await store.restoreVerbundBackup(preview));
+  expect(await read()).toMatchObject({ state: 'stale', latest: approval });
+  const rows = value(await store.listMethodikDecisions(scopeId)).filter(row => row.subject.kind === 'process-order');
+  expect(rows).toEqual([orderRow]);
+  const partial = { subject: order, processes: processes.slice(0, 1) };
+  const current = { hash: await methodikHash(partial), projection: partial };
+  expect(evaluateMethodikDecision(await scope(), order, rows, current, day)).toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
 });
 
 it('verwirft Kollisionen mit fremden Entscheidungs-IDs vor der Wiederherstellung', async () => {
