@@ -184,6 +184,7 @@ export async function restoreWorkspaceBackupSnapshot(db: Dexie, backup: Workspac
   ]);
   for (const table of db.tables) await table.clear();
   await db.table('verbuende').bulkAdd(backup.verbuende.map(row => restoredRow(row, stamp)));
+  // readRestorePreview ergänzt bei v2–v12 die leere Liste vor dem Einfrieren des Gesamtbündels.
   await db.table('methodikDecisions').bulkAdd(backup.methodikDecisions);
   await db.table('methodikScopes').bulkAdd(backup.methodikScopes.map(row => restoredRow(row, stamp)));
   await db.table('documents').bulkAdd(backup.documents.map(row => restoredRow({ ...row, storageSchemaVersion: STORAGE_SCHEMA_VERSION }, stamp)));

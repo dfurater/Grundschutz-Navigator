@@ -203,6 +203,22 @@ it('wertet die Sequenz aus, nennt gleichzeitige Ursachen und reaktiviert keine R
   expect(evaluateMethodikDecision(scope, subject, [], null, '2026-11-01').state).toBe('conflict');
 });
 
+it('liefert einen aktuellen Leitungsbeleg nur bei intakter Kette, passendem Stand und aktiver Leitungsrolle', () => {
+  const role = {
+    itemId: approval.role.itemId, category: 'roles', details: { role: approval.role.title, designation: 'institution-management' },
+    supersedes: [], conflictsWith: [], evidenceIds: [],
+  } as const;
+  const marked = { ...scope, items: [role] };
+  const read = (data: WorkspaceScope, rows: MethodikDecision[], day = '2026-11-01') =>
+    evaluateMethodikDecision(data, subject, rows, { hash: basis }, day);
+  expect(read(marked, [approval]).currentManagementEvidence).toEqual(approval);
+  const replaced = { ...scope, items: [role, { ...role, itemId: crypto.randomUUID(), supersedes: [role.itemId] }] };
+  expect(read(replaced, [approval])).toMatchObject({ state: 'approved', currentManagementEvidence: null, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
+  for (const result of [read(marked, []), read(marked, [approval], '2026-11-02'), read(marked, [approval, withdrawal]), read(marked, [approval, approval])]) {
+    expect(result.currentManagementEvidence).toBeNull();
+  }
+});
+
 it('nimmt die externe Reihenfolgeprojektion entgegen und validiert auch die Beschreibungen geschlossen', async () => {
   const target = { kind: 'process-order', scopeId } as const;
   const description = { sspUuid: crypto.randomUUID(), approvalUuid: crypto.randomUUID(), contentHash: 'process-cia/3:sha-256:' + 'a'.repeat(64) };

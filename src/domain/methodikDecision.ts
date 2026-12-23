@@ -182,18 +182,31 @@ export function decisionConflicts(subject: MethodikSubject, ordered: readonly Me
 
 export type DecisionStand = { hash: string; projection?: OrderProjection };
 export interface MethodikResult {
+  /** Stand der erklärten Entscheidung nach GSPP-753, unabhängig von den Rollenbefunden. */
   state: 'none' | 'approved' | 'stale' | 'withdrawn' | 'conflict';
   causes: string[];
   latest?: MethodikDecision;
   roleFinding?: string;
+  /** Aktueller Leitungsbeleg nach R42. Nur dieses Feld verbindet Stand und auflösbare Leitungsrolle. */
+  currentManagementEvidence: Extract<MethodikDecision, { decision: 'approved' }> | null;
   current: DecisionStand | null;
 }
 
 function roleFinding(scope: WorkspaceScope, row?: MethodikDecision) {
   if (!row || !validMethodikDecision(row)) return undefined;
   const role = activeRole(scope, row.role.itemId);
-  if (!role) return 'Rolle nicht mehr in den Grundlagen';
+  if (!role?.details.role) return 'Rolle nicht mehr in den Grundlagen';
   return isInstitutionManagement(role) ? undefined : 'Rolle nicht als Institutionsleitung gekennzeichnet';
+}
+
+function eventCauses(latest: MethodikDecision | undefined, current: DecisionStand | null, day: string): string[] {
+  const causes: string[] = [];
+  if (latest?.decision === 'approved') {
+    if (current && latest.boundHash !== current.hash) causes.push('Freigabe überholt');
+    if (latest.validUntil && latest.validUntil < day) causes.push('Geltung abgelaufen');
+  }
+  if (latest?.decision === 'withdrawn') causes.push('Freigabe zurückgenommen');
+  return causes;
 }
 
 /** Die Eingabe enthält genau die Kette eines Gegenstands. Der Prüftag ist ein Kalenderdatum. */
@@ -204,16 +217,13 @@ export function evaluateMethodikDecision(scope: WorkspaceScope, subject: Methodi
   const causes = decisionConflicts(subject, ordered);
   if (!isIssuedAt(day)) causes.push('Ungültiger Prüftag');
   if (!current || scope.scopeId !== subject.scopeId || (subject.kind === 'process-order'
-    && (!validOrder(current.projection, subject.scopeId, false)))) causes.push('Gegenstand nicht auflösbar');
+    && !validOrder(current.projection, subject.scopeId, false))) causes.push('Gegenstand nicht auflösbar');
   const conflict = causes.length > 0;
-  if (latest?.decision === 'approved') {
-    if (current && latest.boundHash !== current.hash) causes.push('Freigabe überholt');
-    if (latest.validUntil && latest.validUntil < day) causes.push('Geltung abgelaufen');
-  }
-  if (latest?.decision === 'withdrawn') causes.push('Freigabe zurückgenommen');
-  const result = { causes, latest, current, roleFinding: roleFinding(scope, latest) };
+  causes.push(...eventCauses(latest, current, day));
+  const result = { causes, latest, current, roleFinding: roleFinding(scope, latest), currentManagementEvidence: null };
   if (conflict) return { ...result, state: 'conflict' };
   if (!latest) return { ...result, state: 'none', causes: ['Keine Entscheidung'] };
   if (latest.decision === 'withdrawn') return { ...result, state: 'withdrawn' };
-  return { ...result, state: causes.length ? 'stale' : 'approved' };
+  if (causes.length) return { ...result, state: 'stale' };
+  return { ...result, state: 'approved', currentManagementEvidence: result.roleFinding ? null : latest };
 }

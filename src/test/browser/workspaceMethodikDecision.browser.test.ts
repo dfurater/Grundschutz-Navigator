@@ -95,18 +95,18 @@ it('schreibt nur einmal je Stand und Sequenz und verwirft abweichende Vergleichs
 it('erhält die erklärte Rolle nach Ersetzung und nimmt ausschließlich die aktuelle Freigabe zurück', async () => {
   await seed(12);
   const approval = await approve();
-  expect(await read()).toMatchObject({ state: 'approved', latest: approval, roleFinding: 'Rolle nicht als Institutionsleitung gekennzeichnet' });
+  expect(await read()).toMatchObject({ state: 'approved', latest: approval, currentManagementEvidence: null, roleFinding: 'Rolle nicht als Institutionsleitung gekennzeichnet' });
   value(await store.saveScopeItem(scopeId, (await scope()).savedAt, { ...role, itemId: crypto.randomUUID(), supersedes: [role.itemId] }));
-  expect(await read()).toMatchObject({ state: 'approved', latest: { role: { title: 'Leitung' } }, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
+  expect(await read()).toMatchObject({ state: 'approved', currentManagementEvidence: null, latest: { role: { title: 'Leitung' } }, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
   const { input, expected } = await prepare();
   expect(await store.appendMethodikDecision(input, expected)).toMatchObject(invalid);
   const latest = value(await store.appendMethodikDecision({ ...input, roleItemId: marked.itemId }, expected));
-  expect(await read()).toMatchObject({ state: 'approved', latest, roleFinding: undefined });
+  expect(await read()).toMatchObject({ state: 'approved', latest, roleFinding: undefined, currentManagementEvidence: latest });
   const withdrawal = { subject, reason: 'Korrektur', decidedAt: stamp, party: 'Person B', roleItemId: marked.itemId, decision: 'withdrawn' } as const;
   const next = (await prepare()).expected;
   expect(await store.appendMethodikDecision({ ...withdrawal, withdraws: approval.decisionId }, next)).toMatchObject(conflict);
   value(await store.appendMethodikDecision({ ...withdrawal, withdraws: latest.decisionId }, next));
-  expect((await read()).state).toBe('withdrawn');
+  expect(await read()).toMatchObject({ state: 'withdrawn', currentManagementEvidence: null });
 });
 
 it('löscht nur die zugehörige Kette und stellt im Gesamtbackup alle Zeiten und Hashes wieder her', async () => {
@@ -160,9 +160,12 @@ it('verwirft Kollisionen mit fremden Entscheidungs-IDs vor der Wiederherstellung
   value(await store.saveScopeItem(other.scopeId, other.savedAt, role));
   const existing = await approve(other.scopeId);
   file.methodikDecisions[0].decisionId = existing.decisionId.toUpperCase();
-  file.methodikScopes[0].scopeId = file.verbuende[0].scopeId = crypto.randomUUID();
+  const incoming = crypto.randomUUID();
+  file.methodikScopes[0].scopeId = incoming;
+  file.verbuende[0].scopeId = incoming;
   file.verbuende[0].verbundId = crypto.randomUUID();
-  file.methodikDecisions[0].scopeId = file.methodikDecisions[0].subject.scopeId = file.verbuende[0].scopeId;
+  file.methodikDecisions[0].scopeId = incoming;
+  file.methodikDecisions[0].subject.scopeId = incoming;
   const before = value(await store.exportBackup());
   expect(await store.previewRestoreVerbundBackup(bytes(JSON.stringify(file)))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_CONFLICT' } });
   expect(value(await store.exportBackup())).toBe(before);
@@ -201,7 +204,10 @@ it('liest v12-Gesamt- und Verbundbackups mit Risikodaten und ohne Entscheidungsf
   const kept = await approve();
   value(await restoreVerbundBackup(store, part));
   expect((await read()).latest).toEqual(kept);
-  value(await restoreWorkspaceBackup(store, full));
+  const preview = value(await store.previewRestoreBackup(full));
+  expect(preview.backup.methodikDecisions).toEqual([]);
+  expect(preview.counts.methodikDecisions).toEqual({ file: 0, target: 1 });
+  value(await store.restoreBackup(preview));
   expect(await scope()).toMatchObject(riskData);
   expect((await read()).state).toBe('none');
 });

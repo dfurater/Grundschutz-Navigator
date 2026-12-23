@@ -422,6 +422,10 @@ export class WorkspaceStore {
     });
   }
 
+  /**
+   * Dokumentiert die Erklärung mit jeder aktiven, benannten Rolle (GSPP-753, AK 5 und 6).
+   * Erst readMethodikDecision prüft die Leitungskennzeichnung für currentManagementEvidence.
+   */
   appendMethodikDecision(input: MethodikDecisionInput, expected: DecisionExpectation): Promise<WorkspaceResult<MethodikDecision>> {
     const { subject: requested, roleItemId, ...declaration } = input;
     const subject = { ...requested };
@@ -1427,7 +1431,7 @@ export class WorkspaceStore {
       if (this.newerSchema || this.db.backendDB().version > STORAGE_SCHEMA_VERSION * 10) reject('WORKSPACE_SCHEMA_NEWER');
       const meta = await this.meta.get('workspace');
       if (meta?.storageSchemaVersion !== STORAGE_SCHEMA_VERSION || typeof meta.databaseId !== 'string') reject('WORKSPACE_SCHEMA_INVALID');
-      const backup = {
+      const backup: WorkspaceRestorePreview['backup'] = {
         ...file,
         methodikScopes: file.methodikScopes ?? [],
         methodikDecisions: file.methodikDecisions ?? [],
