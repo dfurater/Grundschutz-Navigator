@@ -133,6 +133,29 @@ test('kein Fokus-Stehlen bei bewusstem Wechsel während der Prüfung', async () 
   expect(document.activeElement).not.toBe(button);
 });
 
+test('kein Fokus-Stehlen bei Wechsel zwischen Commit und Restore', async () => {
+  await renderProfileStation();
+  const button = importButton()!;
+  const other = [...document.querySelectorAll<HTMLButtonElement>('main button')]
+    .find((candidate) => candidate !== button && !candidate.disabled)!;
+  // Bewusster Wechsel genau in der Pending-Phase: Button ist per Commit
+  // wieder enabled, der Restore-Effekt aber noch nicht gelaufen.
+  const observer = new MutationObserver(() => {
+    if (!button.disabled) {
+      observer.disconnect();
+      other.focus();
+      other.blur();
+    }
+  });
+  observer.observe(button, { attributes: true, attributeFilter: ['disabled'] });
+  startImport(invalidProfileFile());
+  await alertShown();
+  await expect.poll(() => button.disabled).toBe(false);
+  await twoFrames();
+  observer.disconnect();
+  expect(document.activeElement).toBe(document.body);
+});
+
 test('kein Zurückspringen nach Unmount während der Prüfung', async () => {
   await renderProfileStation();
   const file = invalidProfileFile();

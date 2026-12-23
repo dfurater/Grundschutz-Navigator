@@ -61,7 +61,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   useEffect(() => {
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
-      if (running.current && target !== button.current && target !== input.current
+      if ((running.current || pendingRestore.current) && target !== button.current && target !== input.current
         && target instanceof HTMLElement && target.tagName !== 'BODY' && target.tagName !== 'HTML') {
         deliberateFocusMove.current = true;
       }
