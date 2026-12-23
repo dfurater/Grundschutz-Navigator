@@ -94,13 +94,17 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
       });
   };
 
+  let rejectionHint = `Eine gültige OSCAL-${label}-JSON-Datei auswählen.`;
+  if (rejected?.code === 'WORKSPACE_VERBUND_NOT_FOUND') rejectionHint = 'Der angezeigte Verbund wurde nicht gefunden. Bitte die Seite neu laden.';
+  else if (rejected?.storage) rejectionHint = 'Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.';
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} id={inputId} aria-label={`${label}-Datei`} type="file" accept="application/json,.json" className="hidden" tabIndex={-1} disabled={!writable || busy || importedLocalId !== undefined} onChange={read} />
       <Button variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => input.current?.click()}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
-      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. {rejected.code === 'WORKSPACE_VERBUND_NOT_FOUND' ? 'Der angezeigte Verbund wurde nicht gefunden. Bitte die Seite neu laden.' : rejected.storage ? 'Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.' : `Eine gültige OSCAL-${label}-JSON-Datei auswählen.`}</p>}
+      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. {rejectionHint}</p>}
     </div>
   );
 }
