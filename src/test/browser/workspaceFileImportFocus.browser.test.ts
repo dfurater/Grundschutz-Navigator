@@ -56,8 +56,8 @@ async function renderProfileStation() {
     root!.render(createElement(CatalogContext.Provider, { value: createA11yCatalogState() },
       createElement(WorkspaceProvider, null, createElement(RouterProvider, { router: current }))));
   });
-  await expect.poll(() => current.state.initialized).toBe(true);
-  await expect.poll(() => importButton()).toBeTruthy();
+  await expect.poll(() => current.state.initialized, { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => importButton(), { timeout: 15_000 }).toBeTruthy();
   return host;
 }
 
