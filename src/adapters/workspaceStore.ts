@@ -355,7 +355,12 @@ export class WorkspaceStore {
   }
 
   /** Every savedAt written in one transaction is its stamp; workspaceMeta.savedAt therefore bounds every issued comparison value. Without `touchMeta` the operation is a restore and issues its own stamp (`restoredStamp()`). */
-  private async write<T>(operation: (stamp: string) => Promise<T>, touchMeta = true, announce = true): Promise<WorkspaceResult<T>> {
+  private async write<T>(operation: (stamp: string) => Promise<T>, options: {
+    touchMeta?: boolean;
+    announce?: boolean;
+    beforeCommit?: () => Promise<void>;
+  } = {}): Promise<WorkspaceResult<T>> {
+    const { touchMeta = true, announce = true, beforeCommit } = options;
     try {
       if (this.newerSchema) reject('WORKSPACE_SCHEMA_NEWER');
       const value = await this.db.transaction('rw', this.db.tables, async () => {
@@ -365,6 +370,7 @@ export class WorkspaceStore {
         const stamp = touchMeta ? timestamp(meta.savedAt) : meta.savedAt;
         const result = await operation(stamp);
         if (touchMeta) await this.meta.put({ ...meta, savedAt: stamp });
+        if (beforeCommit) await beforeCommit();
         return result;
       });
       if (announce) announceWorkspaceChange();
@@ -422,6 +428,18 @@ export class WorkspaceStore {
     });
   }
 
+  /** Ohne Gesamtbündel muss jeder Mitgliedsverbund die gemeinsame Kette aufnehmen können. Kein Dateidownload. */
+  private async checkDecisionBackup(scopeId: ScopeId): Promise<void> {
+    try {
+      await exportWorkspaceBackupSnapshot(this.db);
+    } catch (error) {
+      if (!(error instanceof StorageFailure) || error.code !== 'WORKSPACE_BACKUP_LIMIT_EXCEEDED') throw error;
+      const members = await this.verbuende.filter(row => row.scopeId === scopeId).primaryKeys();
+      if (!members.length) throw error;
+      for (const id of members) await exportVerbundBackupSnapshot(this.db, id);
+    }
+  }
+
   /**
    * Dokumentiert die Erklärung mit jeder aktiven, benannten Rolle (GSPP-753, AK 5 und 6).
    * Die heutige Leitungskennzeichnung dient ausschließlich dem Rollenbefund beim Lesen.
@@ -449,7 +467,7 @@ export class WorkspaceStore {
       await this.scopes.put(touchedScope(scope, recordedAt));
       await this.decisions.add(row);
       return row;
-    });
+    }, { beforeCommit: () => this.checkDecisionBackup(subject.scopeId) });
   }
 
   listScopes(): Promise<WorkspaceResult<WorkspaceScope[]>> { return this.read(['methodikScopes'], () => this.scopes.toArray()); }
@@ -1225,7 +1243,7 @@ export class WorkspaceStore {
         const draft: WorkspaceDraft = { localId, source: snapshot, savedAt: stamp, ...(origins ? { adoptionOrigins: origins } : {}) };
         await this.drafts.put(draft);
         return draft;
-      }, true, false);
+      }, { announce: false });
     } catch (error) { return failure(error); }
   }
 
@@ -1465,7 +1483,7 @@ export class WorkspaceStore {
 
   async restoreBackup(preview: WorkspaceRestorePreview): Promise<WorkspaceResult<void>> {
     if (!this.restorePreviews.has(preview) || preview.kind !== 'workspace') return failure(new StorageFailure('WORKSPACE_CONFIRMATION_REQUIRED'));
-    const restored = await this.write(() => restoreWorkspaceBackupSnapshot(this.db, preview.backup, preview.target), false);
+    const restored = await this.write(() => restoreWorkspaceBackupSnapshot(this.db, preview.backup, preview.target), { touchMeta: false });
     return !restored.ok && restored.diagnostic.code === 'WORKSPACE_SCHEMA_NEWER'
       ? failure(new StorageFailure('WORKSPACE_SAVE_CONFLICT')) : restored;
   }
@@ -1486,7 +1504,7 @@ export class WorkspaceStore {
 
   async restoreVerbundBackup(preview: WorkspaceVerbundRestorePreview): Promise<WorkspaceResult<void>> {
     if (!this.restorePreviews.has(preview) || preview.kind !== 'verbund') return failure(new StorageFailure('WORKSPACE_CONFIRMATION_REQUIRED'));
-    const restored = await this.write(() => restoreVerbundBackupSnapshot(this.db, preview.backup, preview.target), false);
+    const restored = await this.write(() => restoreVerbundBackupSnapshot(this.db, preview.backup, preview.target), { touchMeta: false });
     return !restored.ok && restored.diagnostic.code === 'WORKSPACE_SCHEMA_NEWER'
       ? failure(new StorageFailure('WORKSPACE_SAVE_CONFLICT')) : restored;
   }

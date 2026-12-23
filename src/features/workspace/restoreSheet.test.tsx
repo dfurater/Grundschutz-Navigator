@@ -109,6 +109,15 @@ describe('Sicherung wiederherstellen', () => {
     await waitFor(() => expect(downloads).toEqual([`informationsverbuende-sicherung-${TODAY}.json`]));
   });
 
+  it('zeigt vor dem Gesamt-Restore den Verlust der Entscheidungen bei einer Altsicherung', async () => {
+    const preview = { ...workspacePreview, counts: { ...workspacePreview.counts, methodikScopes: counts(0, 1), methodikDecisions: counts(0, 3) } };
+    renderWith(fakePort({ previewRestore: () => ok(preview) }));
+    const sheet = await choose();
+    const row = await sheet.findByRole('row', { name: /Entscheidungen der Leitung/ });
+    expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '3']);
+    expect(sheet.getByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeEnabled();
+  });
+
   it('zeigt einen Anwendungsbereich ohne Verbünde als bestehenden Zielbestand an', async () => {
     const preview = { ...workspacePreview, counts: { ...workspacePreview.counts, verbuende: counts(1, 0), methodikScopes: counts(0, 1) } };
     renderWith(fakePort({ previewRestore: () => ok(preview) }));
@@ -617,6 +626,7 @@ describe('Sicherung wiederherstellen', () => {
     expect(value.textContent!.split('In der Datei')[0]).toBe(text);
     if (scope.kind === 'kept') expect(value).toHaveTextContent(`In der Datei: „${FILE_SCOPE.name}“ · Stand ${fileDate} · wird nicht übernommen`);
     else expect(value).not.toHaveTextContent('In der Datei');
+    expect(value.textContent?.includes('eine Freigabe für den gesamten Anwendungsbereich überholt')).toBe(scope.kind === 'kept');
     expect(sheet.getByRole('button', { name: existing ? `„${VERBUND.name}“ ersetzen` : `„${VERBUND.name}“ wiederherstellen` })).toBeEnabled();
   });
 

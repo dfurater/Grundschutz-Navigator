@@ -299,12 +299,18 @@ it('lehnt ein Zieldokument ohne metadata.version mit fachlicher Diagnose ab, ohn
   expect(value(await store.exportBackup())).toBe(before);
 });
 
-it.each(['Löschung', 'Root-UUID-Wechsel'])('erkennt Zielverlust durch %s unter unverändertem Bereichsstempel', async change => {
+it.each(['Löschung', 'Root-UUID-Wechsel', 'Ressourcenverlust', 'mehrdeutige Ressource'])('erkennt Zielverlust durch %s unter unverändertem Bereichsstempel', async change => {
   const { store, scope, va, p1, compliance } = await fixture();
+  const resource = { uuid: crypto.randomUUID(), title: 'Anlage' };
+  const bindResource = change === 'Ressourcenverlust' || change === 'mehrdeutige Ressource';
+  const document = bindResource
+    ? value(await store.saveDocument(p1.localId, p1.savedAt, null, await oscal('profile', 'Anlage', undefined, [resource])))
+    : p1;
+  const member = value(await store.listVerbuende()).find(row => row.verbundId === va.verbundId)!;
   const role = { itemId: crypto.randomUUID(), category: 'roles', details: { role: 'Leitung' }, evidenceIds: [], conflictsWith: [], supersedes: [] } as const;
   const withRole = value(await store.saveScopeItem(scope.scopeId, scope.savedAt, role));
-  const saved = value(await store.addScopeEvidence(scope.scopeId, local(withRole, p1, va.savedAt), compliance.itemId, {
-    title: 'Profil', sourceVersion: '1', target: { kind: 'local-document', localId: p1.localId },
+  const saved = value(await store.addScopeEvidence(scope.scopeId, local(withRole, document, member.savedAt), compliance.itemId, {
+    title: 'Profil', sourceVersion: '1', target: { kind: 'local-document', localId: p1.localId, ...(bindResource && { resourceUuid: resource.uuid }) },
   }));
   const subject = { scopeId: scope.scopeId, kind: 'scope' } as const;
   const read = async () => value(await store.readMethodikDecision(subject, '2026-12-01'));
@@ -316,7 +322,10 @@ it.each(['Löschung', 'Root-UUID-Wechsel'])('erkennt Zielverlust durch %s unter 
   const approval = value(await store.appendMethodikDecision(input, { hash, lastSequence: 0, savedAt: saved.savedAt }));
   expect((await read()).state).toBe('approved');
   expect(JSON.stringify(value(await store.getDocument(p1.localId)))).not.toContain(input.reason);
-  if (change === 'Löschung') {
+  if (bindResource) {
+    const resources = change === 'Ressourcenverlust' ? [] : [resource, { ...resource, uuid: resource.uuid.toUpperCase() }];
+    value(await store.saveDocument(document.localId, document.savedAt, null, await oscal('profile', 'Geändert', undefined, resources.length ? resources : undefined)));
+  } else if (change === 'Löschung') {
     value(await store.deleteDocument(p1.localId));
   } else {
     const source = makeSchemaValidOscalDocument('profile', '1.1.3');
