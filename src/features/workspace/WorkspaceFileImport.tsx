@@ -96,7 +96,9 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
 
   let rejectionHint = `Eine gültige OSCAL-${label}-JSON-Datei auswählen.`;
   if (rejected?.code === 'WORKSPACE_VERBUND_NOT_FOUND') rejectionHint = 'Der angezeigte Verbund wurde nicht gefunden. Bitte die Seite neu laden.';
-  else if (rejected?.storage) rejectionHint = 'Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.';
+  else if (rejected?.code === 'WORKSPACE_SCHEMA_NEWER') rejectionHint = 'Die Datei wurde nicht gespeichert. Das Speicherschema ist neuer als diese Anwendung; das Schreiben ist gesperrt.';
+  else if (rejected?.code === 'WORKSPACE_QUOTA_EXCEEDED') rejectionHint = 'Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.';
+  else if (rejected?.storage) rejectionHint = 'Die Datei wurde nicht gespeichert. Bitte die Seite neu laden und die Auswahl erneut versuchen.';
 
   return (
     <div className="flex flex-wrap items-center gap-2">

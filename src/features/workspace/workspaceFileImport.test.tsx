@@ -154,7 +154,8 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     const alert = (await within(main()).findByText(/domain · WORKSPACE_STORAGE_FAILED/))
       .closest('[role="alert"]')!;
     expect(alert).toHaveTextContent('Nicht aufgenommen:');
-    expect(alert).toHaveTextContent('Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.');
+    expect(alert).toHaveTextContent('Die Datei wurde nicht gespeichert. Bitte die Seite neu laden und die Auswahl erneut versuchen.');
+    expect(alert).not.toHaveTextContent('Speicherplatz prüfen');
     expect(alert).not.toHaveTextContent('Eine gültige OSCAL-Profil-JSON-Datei auswählen.');
     expect(button.getAttribute('aria-describedby')).toBe(alert.id);
     expect(button).toBeEnabled();
@@ -165,20 +166,24 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
   });
 
-  it('unterscheidet einen fehlenden Verbund vom Speicherplatzfehler', async () => {
+  it.each([
+    ['WORKSPACE_VERBUND_NOT_FOUND', 'Der angezeigte Verbund wurde nicht gefunden. Bitte die Seite neu laden.'],
+    ['WORKSPACE_SCHEMA_NEWER', 'Die Datei wurde nicht gespeichert. Das Speicherschema ist neuer als diese Anwendung; das Schreiben ist gesperrt.'],
+    ['WORKSPACE_QUOTA_EXCEEDED', 'Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.'],
+  ] as const)('benennt den Speicherfehler %s korrekt statt pauschal Speicherplatz zu nennen', async (code, hint) => {
     renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
     await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
     const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
     vi.spyOn(WorkspaceStore.prototype, 'addDocument')
-      .mockResolvedValueOnce(failure(new StorageFailure('WORKSPACE_VERBUND_NOT_FOUND')));
+      .mockResolvedValueOnce(failure(new StorageFailure(code)));
     const document = JSON.stringify(makeSchemaValidOscalDocument('profile', '1.2.2'));
 
     fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
 
-    const alert = (await within(main()).findByText(/domain · WORKSPACE_VERBUND_NOT_FOUND/))
+    const alert = (await within(main()).findByText(new RegExp(`domain · ${code}`)))
       .closest('[role="alert"]')!;
-    expect(alert).toHaveTextContent('Der angezeigte Verbund wurde nicht gefunden. Bitte die Seite neu laden.');
-    expect(alert).not.toHaveTextContent('Speicherplatz prüfen');
+    expect(alert).toHaveTextContent(hint);
+    if (code !== 'WORKSPACE_QUOTA_EXCEEDED') expect(alert).not.toHaveTextContent('Speicherplatz prüfen');
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
   });
 
