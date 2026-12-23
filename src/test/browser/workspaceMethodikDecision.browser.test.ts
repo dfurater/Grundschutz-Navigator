@@ -113,6 +113,7 @@ it.each(['approved', 'withdrawn'] as const)('erhält bei exakter Inhaltsrückkeh
     subject, reason: 'Entfällt', party: 'Person A', decidedAt: stamp, decision: 'withdrawn', withdraws: event.decisionId, roleItemId: role.itemId,
   }, (await prepare()).expected));
   value(await store.renameScope(scopeId, initial.name, (await scope()).savedAt));
+  value(await restoreWorkspaceBackup(store, bytes(value(await store.exportBackup()))));
   expect(await read()).toMatchObject({ state, latest, current: original });
   expect(value(await store.listMethodikDecisions(scopeId))).toStrictEqual(state === 'approved' ? [event] : [event, latest]);
 });
@@ -122,6 +123,7 @@ it('erhält die erklärte Rolle nach Ersetzung und nimmt ausschließlich die akt
   const approval = await approve();
   expect(await read()).toMatchObject({ state: 'approved', latest: approval, roleFinding: 'Rolle nicht als Institutionsleitung gekennzeichnet' });
   value(await store.saveScopeItem(scopeId, (await scope()).savedAt, { ...role, itemId: crypto.randomUUID(), supersedes: [role.itemId] }));
+  value(await restoreWorkspaceBackup(store, bytes(value(await store.exportBackup()))));
   expect(await read()).toMatchObject({ state: 'approved', latest: { role: { title: 'Leitung' } }, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
   const { input, expected } = await prepare();
   expect(await store.appendMethodikDecision(input, expected)).toMatchObject(invalid);

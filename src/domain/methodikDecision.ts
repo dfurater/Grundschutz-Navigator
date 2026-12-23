@@ -223,7 +223,12 @@ function eventCauses(latest: MethodikDecision | undefined, current: DecisionStan
   return causes;
 }
 
-/** Die Eingabe enthält genau die Kette eines Gegenstands. Der Prüftag ist ein Kalenderdatum. */
+/**
+ * GSPP-753 AK 4–6: Zustand der letzten dokumentierten Erklärung je Gegenstand.
+ * Standidentität ist Inhaltsgleichheit nach §5/F16. Eine spätere Rücknahme hat auch beim gleichen Inhalt Vorrang.
+ * Der Prüftag prüft ausschließlich validUntil. Die Sequenz ordnet die Erklärungen, decidedAt dokumentiert die Angabe.
+ * Der heutige Rollenbefund bleibt separat. Aus state allein folgt keine aktuelle Leitungszuständigkeit.
+ */
 export function evaluateMethodikDecision(scope: WorkspaceScope, subject: MethodikSubject, rows: readonly MethodikDecision[],
   current: DecisionStand | null, day: string): MethodikResult {
   const ordered = [...rows].sort((a, b) => a.sequence - b.sequence);
@@ -239,6 +244,5 @@ export function evaluateMethodikDecision(scope: WorkspaceScope, subject: Methodi
   if (!latest) return { ...result, state: 'none', causes: ['Keine Entscheidung'] };
   if (latest.decision === 'withdrawn') return { ...result, state: 'withdrawn' };
   if (causes.length) return { ...result, state: 'stale' };
-  // AK 4–6: Inhaltsgleichheit am Prüftag für die letzte Erklärung. Eine Rücknahme bleibt über jeden Standwechsel erhalten.
   return { ...result, state: 'approved' };
 }

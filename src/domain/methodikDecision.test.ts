@@ -220,6 +220,8 @@ it('wertet die Sequenz aus, nennt gleichzeitige Ursachen und reaktiviert keine R
   expect(evaluateMethodikDecision({ ...scope, scopeId: crypto.randomUUID() as ScopeId }, subject, [approval], { hash: basis }, '2026-11-01'))
     .toMatchObject({ state: 'conflict', causes: ['Gegenstand nicht auflösbar'] });
   expect(read([approval]).state).toBe('approved');
+  // Der Prüftag ist keine historische Abfrage. Er testet das Geltungsende der letzten dokumentierten Erklärung.
+  expect(read([approval], '2026-09-30')).toMatchObject({ state: 'approved', latest: approval });
   expect(read([approval], '2026-11-02', 'abweichend')).toMatchObject({ state: 'stale', causes: ['Freigabe überholt', 'Geltung abgelaufen'] });
   expect(read([withdrawal, approval])).toMatchObject({ state: 'withdrawn', latest: withdrawal });
   const renewed = { ...approval, sequence: 3, decisionId: crypto.randomUUID() };
