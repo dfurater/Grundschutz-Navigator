@@ -154,6 +154,8 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     const alert = (await within(main()).findByText(/domain · WORKSPACE_STORAGE_FAILED/))
       .closest('[role="alert"]')!;
     expect(alert).toHaveTextContent('Nicht aufgenommen:');
+    expect(alert).toHaveTextContent('Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.');
+    expect(alert).not.toHaveTextContent('Eine gültige OSCAL-Profil-JSON-Datei auswählen.');
     expect(button.getAttribute('aria-describedby')).toBe(alert.id);
     expect(button).toBeEnabled();
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);

@@ -16,6 +16,8 @@ type Rejection = {
   readonly code: string;
   /** Nur die allowlist-geprüfte Feldkennung, nie rohe Diagnose-`params`. */
   readonly missingField?: ProfileMetadataRequiredField;
+  /** Speicherfehler nach erfolgreicher Dateivalidierung: kein Dateikorrekturhinweis. */
+  readonly storage?: boolean;
 };
 
 /** Deutsche Feldtexte für die drei Profil-Metadaten-Pflichtfelder (GSPP-778). */
@@ -70,7 +72,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     if (imported.document.rootType !== rootType) return { stage: 'root-dispatch', code: rejectionCode };
     if (!mounted.current) return null;
     const added = await documents.addDocument(verbundId, imported.document, 'imported', [], cancellation.current?.signal);
-    if (!added.ok) return { stage: added.diagnostic.stage, code: added.diagnostic.code };
+    if (!added.ok) return { stage: added.diagnostic.stage, code: added.diagnostic.code, storage: true };
     if (mounted.current) setImportedLocalId(added.value.localId);
     return null;
   };
@@ -98,7 +100,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
       <Button variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => input.current?.click()}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
-      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. Eine gültige OSCAL-{label}-JSON-Datei auswählen.</p>}
+      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. {rejected.storage ? 'Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.' : `Eine gültige OSCAL-${label}-JSON-Datei auswählen.`}</p>}
     </div>
   );
 }
