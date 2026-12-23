@@ -22,7 +22,7 @@ import { parseAnyBackup, parseWorkspaceBackup, parseVerbundBackup } from '@/adap
 import { CLASS_2_IMPORT_LIMITS } from '@/domain/oscalImportContract';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { exportNewerWorkspaceBackup } from '@/adapters/workspaceRecoveryStorage';
-import { decisionsForRestore, exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
+import { checkDecisionBackup, decisionsForRestore, exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
 import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspaceStorageFailure';
 import { announceWorkspaceChange } from '@/adapters/workspaceChangeSignal';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
@@ -428,18 +428,6 @@ export class WorkspaceStore {
     });
   }
 
-  /** Ohne Gesamtbündel muss jeder Mitgliedsverbund die gemeinsame Kette aufnehmen können. Kein Dateidownload. */
-  private async checkDecisionBackup(scopeId: ScopeId): Promise<void> {
-    try {
-      await exportWorkspaceBackupSnapshot(this.db);
-    } catch (error) {
-      if (!(error instanceof StorageFailure) || error.code !== 'WORKSPACE_BACKUP_LIMIT_EXCEEDED') throw error;
-      const members = await this.verbuende.filter(row => row.scopeId === scopeId).primaryKeys();
-      if (!members.length) throw error;
-      for (const id of members) await exportVerbundBackupSnapshot(this.db, id);
-    }
-  }
-
   /**
    * Dokumentiert die Erklärung mit jeder aktiven, benannten Rolle (GSPP-753, AK 5 und 6).
    * Die heutige Leitungskennzeichnung dient ausschließlich dem Rollenbefund beim Lesen.
@@ -467,7 +455,7 @@ export class WorkspaceStore {
       await this.scopes.put(touchedScope(scope, recordedAt));
       await this.decisions.add(row);
       return row;
-    }, { beforeCommit: () => this.checkDecisionBackup(subject.scopeId) });
+    }, { beforeCommit: () => checkDecisionBackup(this.db, subject.scopeId) });
   }
 
   listScopes(): Promise<WorkspaceResult<WorkspaceScope[]>> { return this.read(['methodikScopes'], () => this.scopes.toArray()); }
@@ -973,10 +961,12 @@ export class WorkspaceStore {
   }
 
   changeVerbundScope(verbundId: VerbundId, expectedFrom: ScopeSnapshot | null, to: ScopeSnapshot | null, expectedSavedAt: string): Promise<WorkspaceResult<WorkspaceVerbund>> {
+    const from = expectedFrom && { ...expectedFrom };
+    const target = to && { ...to };
     return this.write(async stamp => {
-      const verbund = await this.expectedVerbund(verbundId, { savedAt: expectedSavedAt, scope: expectedFrom });
-      const oldScope = expectedFrom && await this.expectedScope(expectedFrom);
-      const newScope = to && await this.expectedScope(to);
+      const verbund = await this.expectedVerbund(verbundId, { savedAt: expectedSavedAt, scope: from });
+      const oldScope = from && await this.expectedScope(from);
+      const newScope = target && await this.expectedScope(target);
       if (oldScope?.scopeId === newScope?.scopeId) return verbund;
       const updated = writtenRow({ ...verbund, savedAt: stamp, scopeId: newScope?.scopeId });
       if (!newScope) delete updated.scopeId;
@@ -985,7 +975,7 @@ export class WorkspaceStore {
         if (scope) await this.scopes.put(touchedScope(scope, stamp));
       }
       return updated;
-    });
+    }, { beforeCommit: from && from.scopeId !== target?.scopeId ? () => checkDecisionBackup(this.db, from.scopeId, true) : undefined });
   }
 
   createVerbund(name: string, scope?: ScopeSnapshot): Promise<WorkspaceResult<WorkspaceVerbund>> {
@@ -1417,14 +1407,16 @@ export class WorkspaceStore {
     return this.write(async stamp => { await this.current(localId); await this.removeDocument(localId, stamp); });
   }
   deleteVerbund(verbundId: VerbundId, expected?: VerbundWriteExpectation): Promise<WorkspaceResult<void>> {
+    const from = expected?.scope && { ...expected.scope };
+    const snapshot = expected && { savedAt: expected.savedAt, scope: from ?? null };
     return this.write(async stamp => {
-      await this.expectedVerbund(verbundId, expected);
-      const scope = expected?.scope && await this.expectedScope(expected.scope);
+      await this.expectedVerbund(verbundId, snapshot);
+      const scope = from && await this.expectedScope(from);
       const ids = await this.documents.where('verbundId').equals(verbundId).primaryKeys();
       for (const id of ids) await this.removeDocument(id, stamp);
       await this.verbuende.delete(verbundId);
       if (scope) await this.scopes.put(touchedScope(scope, stamp));
-    });
+    }, { beforeCommit: from ? () => checkDecisionBackup(this.db, from.scopeId, true) : undefined });
   }
 
   exportBackup(): Promise<WorkspaceResult<string>> { return this.newerSchema ? exportNewerWorkspaceBackup(this.db) : this.read(this.db.tables.map(table => table.name), () => exportWorkspaceBackupSnapshot(this.db)); }

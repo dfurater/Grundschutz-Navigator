@@ -3,41 +3,13 @@ import { expect, it, vi } from 'vitest';
 import { WORKSPACE_DATABASE_NAME, WORKSPACE_SCHEMA_V12, WorkspaceStore } from '@/adapters/workspaceStore';
 import { open, value } from '@/test/browser/workspaceStoreFixtures';
 import { evaluateMethodikDecision, methodikHash } from '@/domain/methodikDecision';
-import { riskFrameworkDigest } from '@/domain/riskReviews';
-import { emptyRiskFramework } from '@/domain/riskFramework';
-import type { ScopeId, WorkspaceScope } from '@/domain/workspaceModel';
+import { day, initial, marked, riskData, role, scopeId, stamp, subject } from '@/test/browser/methodikDecisionFixtures';
 import { restoreVerbundBackup, restoreWorkspaceBackup } from '@/test/restoreWorkspaceBackup';
 
-const scopeId = crypto.randomUUID() as ScopeId;
-const subject = { scopeId, kind: 'scope' } as const;
-const stamp = '2026-12-01T10:00:00.000Z';
-const day = '2026-12-02';
-const lists = () => ({ evidenceIds: [], supersedes: [], conflictsWith: [] });
-const role = { ...lists(), itemId: crypto.randomUUID(), category: 'roles', details: { role: 'Leitung' } } as const;
-const marked = { ...role, ...lists(), itemId: crypto.randomUUID(), details: { role: 'Direktion', designation: 'institution-management' } } as const;
-const evidence = { evidenceId: crypto.randomUUID(), title: 'Verfahren', sourceVersion: '1', recordedAt: stamp, target: { kind: 'external', locator: 'Akte 1' } } as const;
-const initial: WorkspaceScope = {
-  scopeId, name: 'Bereich', createdAt: stamp, savedAt: stamp, evidence: [evidence],
-  items: [role, marked, {
-    ...lists(), itemId: crypto.randomUUID(), category: 'leadership-input', evidenceIds: [evidence.evidenceId],
-    details: { purpose: 'other', subjectTitle: 'Risikorahmen', riskFramework: emptyRiskFramework() },
-  }],
-};
 const bytes = (text: string) => new TextEncoder().encode(text);
 const conflict = { ok: false, diagnostic: { code: 'WORKSPACE_SAVE_CONFLICT' } };
 const invalid = { ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_INVALID' } };
 let store: WorkspaceStore;
-
-const changeId = crypto.randomUUID();
-const responsibility = { role: 'ISB', party: 'Stabsstelle' };
-const riskData = {
-  riskChanges: [{ changeId, occurredAt: stamp, type: 'planned-material-change', description: 'Umzug', source: { label: 'Antrag' }, responsibility }],
-  riskReviews: [{
-    reviewId: crypto.randomUUID(), reviewedAt: stamp, responsibility: { ...responsibility }, description: 'Geprüft',
-    frameworkItemId: initial.items[2].itemId, frameworkDigest: riskFrameworkDigest(emptyRiskFramework()), coveredChanges: [changeId],
-    riskReviews: [{ rootUuid: crypto.randomUUID(), resultUuid: null, riskUuid: crypto.randomUUID(), logEntryUuid: crypto.randomUUID() }],
-  }],
-} as const;
 
 async function seed(version: 11 | 12) {
   const db = new Dexie(WORKSPACE_DATABASE_NAME);
@@ -296,4 +268,22 @@ it.each(['previewRestoreBackup', 'previewRestore'] as const)('liest v12-Backups 
   value(await store.restoreBackup(preview));
   expect(await scope()).toMatchObject(riskData);
   expect((await read()).state).toBe('none');
+});
+
+it.each([true, false])('R2 übernimmt nur die zuerst eingespielte Historie, Rücknahme zuerst %s', async withdrawalFirst => {
+  await seed(12);
+  const empty = value(await store.exportBackup());
+  const first = value(await store.createVerbund('A', initial));
+  const second = value(await store.createVerbund('B', await scope()));
+  const approval = await approve();
+  const older = bytes(value(await store.exportVerbundBackup(first.verbundId)));
+  const withdrawal = value(await store.appendMethodikDecision({
+    subject, reason: 'Entfällt', party: 'Person A', decidedAt: stamp, decision: 'withdrawn', withdraws: approval.decisionId, roleItemId: role.itemId,
+  }, (await prepare()).expected));
+  const newer = bytes(value(await store.exportVerbundBackup(second.verbundId)));
+  value(await restoreWorkspaceBackup(store, bytes(empty)));
+  value(await store.deleteScope(scopeId, { scopeSavedAt: (await scope()).savedAt, verbuende: [] }, 'delete-scope'));
+  for (const part of withdrawalFirst ? [newer, older] : [older, newer]) value(await restoreVerbundBackup(store, part));
+  expect(await read()).toMatchObject(withdrawalFirst ? { state: 'withdrawn', latest: withdrawal } : { state: 'approved', latest: approval });
+  expect(value(await store.listMethodikDecisions(scopeId))).toEqual(withdrawalFirst ? [approval, withdrawal] : [approval]);
 });

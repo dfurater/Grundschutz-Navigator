@@ -560,6 +560,7 @@ src/                              # Anwendungsquellcode
 │   │   ├── egressOracleContract.d.mts    # Typen der Negativfälle
 │   │   ├── egressOracleContract.mjs      # Negativfälle des Egress-Orakels
 │   │   ├── __screenshots__/              # Linux-Referenzbilder der visuellen Regression
+│   │   ├── methodikDecisionFixtures.ts   # Synthetischer Bereich mit Rollen, Beleg und Risikodaten für v11 und v12
 │   │   ├── mobileDrawerHarness.ts        # App-Shell-Aufbau der Drawer-Browser-Tests
 │   │   ├── tabletCatalogFixture.ts       # Katalogzustand mit langer Liste und vollen Details für Tablet-Prüfungen
 │   │   └── workspaceStoreFixtures.ts    # Gemeinsame Speicherfixtures und Verbindungsbereinigung
