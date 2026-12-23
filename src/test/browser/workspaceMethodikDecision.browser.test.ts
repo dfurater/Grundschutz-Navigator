@@ -103,6 +103,16 @@ it('lässt eine spätere Kennzeichnung nur den Rollenbefund ändern', async () =
   expect(value(await store.listMethodikDecisions(scopeId))).toStrictEqual([event]);
 });
 
+it('vergleicht ohne Rücknahme nach AK 4 den exakten Inhalt und behält die ursprüngliche Erklärung', async () => {
+  await seed(12);
+  const event = await approve();
+  const changed = value(await store.renameScope(scopeId, 'Abweichend', (await scope()).savedAt));
+  expect((await read()).state).toBe('stale');
+  value(await store.renameScope(scopeId, initial.name, changed.savedAt));
+  expect(await read()).toMatchObject({ state: 'approved', latest: event });
+  expect(value(await store.listMethodikDecisions(scopeId))).toStrictEqual([event]);
+});
+
 it('hält die Rücknahme auch nach Rückkehr zum exakt gebundenen Inhalt fest', async () => {
   await seed(12);
   const event = await approve();
@@ -212,16 +222,17 @@ it('verwirft Kollisionen mit fremden Entscheidungs-IDs vor der Wiederherstellung
   const member = value(await store.createVerbund('Verbund', initial));
   await approve();
   const file = JSON.parse(value(await store.exportVerbundBackup(member.verbundId)));
+  // Das Originalbündel bleibt fachlich unverändert. Nur die ID kollidiert mit der neuen Entscheidung.
+  value(await store.deleteScope(scopeId, {
+    scopeSavedAt: (await scope()).savedAt, verbuende: [{ verbundId: member.verbundId, savedAt: member.savedAt }],
+  }, 'delete-scope'));
+  value(await store.deleteVerbund(member.verbundId));
   const other = value(await store.createScope('Weiterer Bereich'));
   value(await store.saveScopeItem(other.scopeId, other.savedAt, role));
   const existing = await approve(other.scopeId);
+  const control = value(await store.previewRestoreVerbundBackup(bytes(JSON.stringify(file))));
+  expect(control.scope.kind).toBe('created');
   file.methodikDecisions[0].decisionId = existing.decisionId.toUpperCase();
-  const incoming = crypto.randomUUID();
-  file.methodikScopes[0].scopeId = incoming;
-  file.verbuende[0].scopeId = incoming;
-  file.verbuende[0].verbundId = crypto.randomUUID();
-  file.methodikDecisions[0].scopeId = incoming;
-  file.methodikDecisions[0].subject.scopeId = incoming;
   const before = value(await store.exportBackup());
   expect(await store.previewRestoreVerbundBackup(bytes(JSON.stringify(file)))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_CONFLICT' } });
   expect(value(await store.exportBackup())).toBe(before);
@@ -259,7 +270,19 @@ it('schützt die Gesamtvorschau und hält Partei und Begründung aus Diagnose, N
   if (typeof document !== 'undefined') expect(document.title + document.URL).not.toContain(secret);
 });
 
-it('liest v12-Gesamt- und Verbundbackups mit Risikodaten und ohne Entscheidungsfeld', async () => {
+it('weist bei v13 die fehlende Entscheidungsliste auf beiden Vorschauwegen vor jeder Änderung zurück', async () => {
+  await seed(12);
+  await approve();
+  const before = value(await store.exportBackup());
+  const file = JSON.parse(before);
+  delete file.methodikDecisions;
+  for (const method of ['previewRestoreBackup', 'previewRestore'] as const) {
+    expect(await store[method](bytes(JSON.stringify(file)))).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_INVALID' } });
+    expect(value(await store.exportBackup())).toBe(before);
+  }
+});
+
+it.each(['previewRestoreBackup', 'previewRestore'] as const)('liest v12-Backups mit Risikodaten und ohne Entscheidungsfeld über %s', async method => {
   await seed(12);
   const member = value(await store.createVerbund('Verbund', initial));
   const legacy = (text: string) => {
@@ -274,7 +297,8 @@ it('liest v12-Gesamt- und Verbundbackups mit Risikodaten und ohne Entscheidungsf
   const kept = await approve();
   value(await restoreVerbundBackup(store, part));
   expect((await read()).latest).toEqual(kept);
-  const preview = value(await store.previewRestoreBackup(full));
+  const preview = value(await store[method](full));
+  if (preview.kind !== 'workspace') throw new Error('Gesamtvorschau erwartet');
   expect(preview.backup.methodikDecisions).toEqual([]);
   expect(preview.counts.methodikDecisions).toEqual({ file: 0, target: 1 });
   value(await store.restoreBackup(preview));

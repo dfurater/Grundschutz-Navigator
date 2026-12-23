@@ -2,7 +2,7 @@ import type Dexie from 'dexie';
 import type { Collection } from 'dexie';
 import type { MethodikDecision } from '@/domain/methodikDecision';
 import { uuidKey } from '@/domain/scopeItems';
-import { STORAGE_SCHEMA_VERSION, type LocalId, type VerbundId, type WorkspaceBackup, type WorkspaceVerbundBackup, type WorkspaceRestoreTarget, type WorkspaceVerbundRestoreTarget, type WorkspaceVerbundRestorePreview, type WorkspaceMeta, type WorkspaceEnvelope, type WorkspaceDraft, type WorkspaceBinding, type WorkspaceVerbund, type ReviewTrailRow, type ReviewBaseline, type ScopeId, type WorkspaceScope, type VerbundRestoreScope } from '@/domain/workspaceModel';
+import { STORAGE_SCHEMA_VERSION, type LocalId, type VerbundId, type WorkspaceBackup, type WorkspaceBackupFile, type WorkspaceVerbundBackup, type WorkspaceRestoreTarget, type WorkspaceVerbundRestoreTarget, type WorkspaceVerbundRestorePreview, type WorkspaceMeta, type WorkspaceEnvelope, type WorkspaceDraft, type WorkspaceBinding, type WorkspaceVerbund, type ReviewTrailRow, type ReviewBaseline, type ScopeId, type WorkspaceScope, type VerbundRestoreScope } from '@/domain/workspaceModel';
 import { CLASS_2_IMPORT_LIMITS, WORKSPACE_BACKUP_MAX_BYTES } from '@/domain/class2ImportLimits.mjs';
 import { countObjectGraphNodesCapped, enforceClass2ObjectGraphInvariants, enforceWorkspaceBackupGraphInvariants } from '@/domain/oscalObjectGraph';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
@@ -173,6 +173,13 @@ export function touchedScope(scope: WorkspaceScope, stamp: string): WorkspaceSco
   return touched;
 }
 
+/** Vor v13 gibt es keine Ereignisse. Eine fehlende Liste ab v13 darf den Zielbestand nie leeren. */
+export function decisionsForRestore(file: WorkspaceBackupFile | WorkspaceVerbundBackup): MethodikDecision[] {
+  if (file.storageSchemaVersion < 13) return [];
+  if (!Array.isArray(file.methodikDecisions)) reject('WORKSPACE_BACKUP_INVALID');
+  return file.methodikDecisions;
+}
+
 /** Caller owns the single write transaction and has validated the whole bundle. */
 export async function restoreWorkspaceBackupSnapshot(db: Dexie, backup: WorkspaceBackup, target: WorkspaceRestoreTarget): Promise<void> {
   const meta = await db.table<WorkspaceMeta>('workspaceMeta').get('workspace');
@@ -182,10 +189,10 @@ export async function restoreWorkspaceBackupSnapshot(db: Dexie, backup: Workspac
     ...backup.verbuende, ...backup.methodikScopes, ...backup.documents, ...backup.drafts,
     ...backup.reviewTrail.map(row => ({ savedAt: row.createdAt })),
   ]);
+  const decisions = decisionsForRestore(backup);
   for (const table of db.tables) await table.clear();
   await db.table('verbuende').bulkAdd(backup.verbuende.map(row => restoredRow(row, stamp)));
-  // readRestorePreview ergänzt bei v2–v12 die leere Liste vor dem Einfrieren des Gesamtbündels.
-  await db.table('methodikDecisions').bulkAdd(backup.methodikDecisions);
+  await db.table('methodikDecisions').bulkAdd(decisions);
   await db.table('methodikScopes').bulkAdd(backup.methodikScopes.map(row => restoredRow(row, stamp)));
   await db.table('documents').bulkAdd(backup.documents.map(row => restoredRow({ ...row, storageSchemaVersion: STORAGE_SCHEMA_VERSION }, stamp)));
   await db.table('drafts').bulkAdd(backup.drafts.map(row => restoredRow(row, stamp)));
@@ -220,7 +227,7 @@ async function foreignEvidenceTarget(db: Dexie, scope: WorkspaceScope, verbundId
 }
 
 /** Der Primärschlüssel in IndexedDB unterscheidet Großschreibung, die UUID im Bündel nicht. */
-async function decisionIdCollision(db: Dexie, rows: readonly MethodikDecision[] = []): Promise<boolean> {
+async function decisionIdCollision(db: Dexie, rows: readonly MethodikDecision[]): Promise<boolean> {
   if (!rows.length) return false;
   const incoming = new Set(rows.map(row => uuidKey(row.decisionId)));
   const ids = await db.table<MethodikDecision, string>('methodikDecisions').toCollection().primaryKeys();
@@ -241,7 +248,7 @@ export async function readVerbundRestorePreviewSnapshot(db: Dexie, backup: Works
   const existingVerbund = await db.table<WorkspaceVerbund>('verbuende').get(verbundId) ?? null;
   if (requirementPackageConflict(backup.verbuende[0], existingVerbund) || await foreignPackageReference(db, backup)) reject('WORKSPACE_BACKUP_CONFLICT');
   const { scope, targetScope } = await readRestoreScope(db, backup.methodikScopes?.[0] ?? null, existingVerbund);
-  if (scope.kind === 'created' && (await foreignEvidenceTarget(db, scope.file, verbundId) || await decisionIdCollision(db, backup.methodikDecisions))) reject('WORKSPACE_BACKUP_CONFLICT');
+  if (scope.kind === 'created' && (await foreignEvidenceTarget(db, scope.file, verbundId) || await decisionIdCollision(db, decisionsForRestore(backup)))) reject('WORKSPACE_BACKUP_CONFLICT');
   const members: Pick<WorkspaceEnvelope, 'localId' | 'savedAt'>[] = [];
   await documents.where('verbundId').equals(verbundId).each(row => { members.push({ localId: row.localId, savedAt: row.savedAt }); });
   members.sort((a, b) => a.localId < b.localId ? -1 : 1);
@@ -301,7 +308,7 @@ export async function restoreVerbundBackupSnapshot(db: Dexie, backup: WorkspaceV
   // R2: an existing scope row stays as it is unless its membership grows; a missing one is taken from the file.
   if (current.scope.kind === 'created') {
     await db.table('methodikScopes').add(restoredRow(current.scope.file, stamp));
-    await db.table('methodikDecisions').bulkAdd(backup.methodikDecisions ?? []);
+    await db.table('methodikDecisions').bulkAdd(decisionsForRestore(backup));
   }
   if (joined) await db.table('methodikScopes').put(joined);
   await documents.bulkAdd(backup.documents.map(row => restoredRow({ ...row, storageSchemaVersion: STORAGE_SCHEMA_VERSION }, stamp)));

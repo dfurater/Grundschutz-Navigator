@@ -22,7 +22,7 @@ import { parseAnyBackup, parseWorkspaceBackup, parseVerbundBackup } from '@/adap
 import { CLASS_2_IMPORT_LIMITS } from '@/domain/oscalImportContract';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { exportNewerWorkspaceBackup } from '@/adapters/workspaceRecoveryStorage';
-import { exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
+import { decisionsForRestore, exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
 import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspaceStorageFailure';
 import { announceWorkspaceChange } from '@/adapters/workspaceChangeSignal';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
@@ -1434,7 +1434,7 @@ export class WorkspaceStore {
       const backup: WorkspaceRestorePreview['backup'] = {
         ...file,
         methodikScopes: file.methodikScopes ?? [],
-        methodikDecisions: file.methodikDecisions ?? [],
+        methodikDecisions: decisionsForRestore(file),
         workspaceMeta: file.workspaceMeta.map(row => ({ ...row, databaseId: row.databaseId ?? meta.databaseId })),
       };
       const counts = {} as Record<keyof typeof WORKSPACE_SCHEMA, { file: number; target: number }>;
