@@ -103,28 +103,18 @@ it('lässt eine spätere Kennzeichnung nur den Rollenbefund ändern', async () =
   expect(value(await store.listMethodikDecisions(scopeId))).toStrictEqual([event]);
 });
 
-it('vergleicht ohne Rücknahme nach AK 4 den exakten Inhalt und behält die ursprüngliche Erklärung', async () => {
-  await seed(12);
-  const event = await approve();
-  const changed = value(await store.renameScope(scopeId, 'Abweichend', (await scope()).savedAt));
-  expect((await read()).state).toBe('stale');
-  value(await store.renameScope(scopeId, initial.name, changed.savedAt));
-  expect(await read()).toMatchObject({ state: 'approved', latest: event });
-  expect(value(await store.listMethodikDecisions(scopeId))).toStrictEqual([event]);
-});
-
-it('hält die Rücknahme auch nach Rückkehr zum exakt gebundenen Inhalt fest', async () => {
+it.each(['approved', 'withdrawn'] as const)('erhält bei exakter Inhaltsrückkehr die letzte Erklärung %s nach AK 4', async state => {
   await seed(12);
   const event = await approve();
   const original = (await read()).current;
   value(await store.renameScope(scopeId, 'Anderer Name', (await scope()).savedAt));
   expect(await read()).toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
-  const { expected } = await prepare();
-  const withdrawal = value(await store.appendMethodikDecision({
+  const latest = state === 'approved' ? event : value(await store.appendMethodikDecision({
     subject, reason: 'Entfällt', party: 'Person A', decidedAt: stamp, decision: 'withdrawn', withdraws: event.decisionId, roleItemId: role.itemId,
-  }, expected));
+  }, (await prepare()).expected));
   value(await store.renameScope(scopeId, initial.name, (await scope()).savedAt));
-  expect(await read()).toMatchObject({ state: 'withdrawn', latest: withdrawal, current: original });
+  expect(await read()).toMatchObject({ state, latest, current: original });
+  expect(value(await store.listMethodikDecisions(scopeId))).toStrictEqual(state === 'approved' ? [event] : [event, latest]);
 });
 
 it('erhält die erklärte Rolle nach Ersetzung und nimmt ausschließlich die aktuelle Freigabe zurück', async () => {
