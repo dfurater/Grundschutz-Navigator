@@ -74,6 +74,13 @@ function invalidProfileFile() {
   return new File([JSON.stringify({ profile: { ...profile, metadata } })], 'profil.json');
 }
 
+function deliverFile(input: HTMLInputElement, file: File) {
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 /** Button fokussieren und klicken (Dateidialog unterdrückt), dann Datei liefern. */
 function startImport(file: File) {
   const button = importButton()!;
@@ -82,11 +89,13 @@ function startImport(file: File) {
   button.focus();
   expect(document.activeElement).toBe(button);
   button.click();
-  const transfer = new DataTransfer();
-  transfer.items.add(file);
-  input.files = transfer.files;
-  input.dispatchEvent(new Event('change', { bubbles: true }));
+  deliverFile(input, file);
   return { button, input };
+}
+
+/** Zwei rAF-Ticks: der produktive Restore-Callback ist dann sicher gelaufen. */
+function twoFrames() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
 async function alertShown() {
@@ -108,14 +117,20 @@ test('kein Fokus-Stehlen bei bewusstem Wechsel während der Prüfung', async () 
   let finish!: (value: ArrayBuffer) => void;
   vi.spyOn(file, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   const { button } = startImport(file);
+  const focusSpy = vi.spyOn(button, 'focus');
   const other = [...document.querySelectorAll<HTMLButtonElement>('main button')]
     .find((candidate) => candidate !== button && !candidate.disabled)!;
   other.focus();
   expect(document.activeElement).toBe(other);
+  // Bewusster Wechsel bleibt gemerkt, auch wenn der Fokus danach an <body> fällt.
+  other.blur();
+  expect(document.activeElement).toBe(document.body);
   finish(await invalidProfileFile().arrayBuffer());
   await alertShown();
   await expect.poll(() => button.disabled).toBe(false);
-  expect(document.activeElement).toBe(other);
+  await twoFrames();
+  expect(focusSpy).not.toHaveBeenCalled();
+  expect(document.activeElement).not.toBe(button);
 });
 
 test('kein Zurückspringen nach Unmount während der Prüfung', async () => {
@@ -124,9 +139,32 @@ test('kein Zurückspringen nach Unmount während der Prüfung', async () => {
   let finish!: (value: ArrayBuffer) => void;
   vi.spyOn(file, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   const { button } = startImport(file);
+  const focusSpy = vi.spyOn(button, 'focus');
   unmount();
   finish(await invalidProfileFile().arrayBuffer());
   await new Promise((resolve) => setTimeout(resolve, 300));
+  await twoFrames();
   expect(button.isConnected).toBe(false);
+  expect(focusSpy).not.toHaveBeenCalled();
+  expect(document.activeElement).not.toBe(button);
+});
+
+test('abgebrochener Dateidialog hinterlässt kein Restore-Flag', async () => {
+  await renderProfileStation();
+  const button = importButton()!;
+  const input = document.querySelector<HTMLInputElement>('main input[type="file"]')!;
+  vi.spyOn(input, 'click').mockImplementation(() => undefined);
+  button.focus();
+  button.click();
+  input.dispatchEvent(new Event('cancel', { bubbles: true }));
+  button.blur();
+  expect(document.activeElement).toBe(document.body);
+  const focusSpy = vi.spyOn(button, 'focus');
+  // Spätere programmatische Auswahl ohne neuen Klick darf keinen Fokus holen.
+  deliverFile(input, invalidProfileFile());
+  await alertShown();
+  await expect.poll(() => button.disabled).toBe(false);
+  await twoFrames();
+  expect(focusSpy).not.toHaveBeenCalled();
   expect(document.activeElement).not.toBe(button);
 });

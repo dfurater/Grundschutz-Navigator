@@ -39,6 +39,8 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
+  /** Bewusster Fokuswechsel während der laufenden Prüfung, auch nach späterem Blur. */
+  const deliberateFocusMove = useRef(false);
   const mounted = useRef(true);
   const cancellation = useRef<AbortController | null>(null);
   const running = useRef(false);
@@ -53,6 +55,28 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     const controller = new AbortController();
     cancellation.current = controller;
     return () => { active.current = false; controller.abort(); };
+  }, []);
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (running.current && target !== button.current && target !== input.current
+        && target instanceof HTMLElement && target.tagName !== 'BODY' && target.tagName !== 'HTML') {
+        deliberateFocusMove.current = true;
+      }
+    };
+    // eslint-disable-next-line no-restricted-syntax -- Fokuswechsel und Dateiabbruch teilen denselben Effekt/Cleanup (single owner).
+    document.addEventListener('focusin', onFocusIn);
+    // React verdrahtet onCancel nur für <dialog>; Dateiabbruch nativ hören.
+    const fileInput = input.current;
+    const onCancel = () => { restoreFocus.current = false; deliberateFocusMove.current = false; };
+    // eslint-disable-next-line no-restricted-syntax -- siehe oben, derselbe Effekt.
+    fileInput?.addEventListener('cancel', onCancel);
+    return () => {
+      // eslint-disable-next-line no-restricted-syntax -- Cleanup des obigen Listeners im selben Effekt.
+      document.removeEventListener('focusin', onFocusIn);
+      // eslint-disable-next-line no-restricted-syntax -- siehe oben, derselbe Cleanup.
+      fileInput?.removeEventListener('cancel', onCancel);
+    };
   }, []);
   useEffect(() => {
     if (importedLocalId && verbund?.view?.documents.some(document => document.localId === importedLocalId)) {
@@ -82,9 +106,12 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   const read = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || running.current || importedLocalId || !writable) return;
+    // Flag bei jedem read() konsumieren, auch vor dem frühen Return.
     const shouldRestoreFocus = restoreFocus.current;
     restoreFocus.current = false;
+    if (!file) { deliberateFocusMove.current = false; return; }
+    if (running.current || importedLocalId || !writable) return;
+    deliberateFocusMove.current = false;
     running.current = true;
     setBusy(true);
     setRejected(undefined);
@@ -98,15 +125,19 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
           setRejected(result);
           // Der Button ist während der Prüfung disabled und verliert dabei den
           // Fokus an <body>. Nur dann zurückholen; ein bewusst gewähltes
-          // anderes Element (oder Unmount) bleibt unangetastet.
+          // anderes Element (auch nach dessen Blur) oder Unmount bleibt
+          // unangetastet.
           if (shouldRestoreFocus) requestAnimationFrame(() => {
+            const moved = deliberateFocusMove.current;
+            deliberateFocusMove.current = false;
             const active = document.activeElement;
-            if (mounted.current && button.current?.isConnected
+            if (!moved && mounted.current && button.current?.isConnected
               && (active?.tagName === 'BODY' || active === button.current || active === input.current)) {
               button.current.focus();
             }
           });
-        }
+          else deliberateFocusMove.current = false;
+        } else deliberateFocusMove.current = false;
       });
   };
 
@@ -119,7 +150,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} id={inputId} aria-label={`${label}-Datei`} type="file" accept="application/json,.json" className="hidden" tabIndex={-1} disabled={!writable || busy || importedLocalId !== undefined} onChange={read} />
-      <Button ref={button} variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => { restoreFocus.current = true; input.current?.click(); }}>
+      <Button ref={button} variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => { restoreFocus.current = true; deliberateFocusMove.current = false; input.current?.click(); }}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
       {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. {rejectionHint}</p>}
