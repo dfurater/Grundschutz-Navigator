@@ -117,6 +117,7 @@ it('reproduziert beide F16-Hashes und schließt Reihenfolge, Byte-Stand und Zeit
   const copy = structuredClone(fixture);
   const [local, external] = copy.evidence;
   Object.assign(local.target.stand!, { lastModified: '2026-10-20T08:00:00+00:00', contentHash: { value: 'b'.repeat(64) } });
+  local.target.stand!.rootType = 'catalog';
   local.recordedAt = copy.savedAt;
   Object.assign(external.target, { checkedAt: copy.savedAt });
   Object.assign(copy, { savedAt: copy.createdAt, createdAt: copy.savedAt, backupSavedAt: copy.savedAt });
@@ -203,20 +204,18 @@ it('wertet die Sequenz aus, nennt gleichzeitige Ursachen und reaktiviert keine R
   expect(evaluateMethodikDecision(scope, subject, [], null, '2026-11-01').state).toBe('conflict');
 });
 
-it('liefert einen aktuellen Leitungsbeleg nur bei intakter Kette, passendem Stand und aktiver Leitungsrolle', () => {
+it('trennt die heutige Rollenauflösung vom unveränderten Ereignis und seinen Fristen', () => {
   const role = {
     itemId: approval.role.itemId, category: 'roles', details: { role: approval.role.title, designation: 'institution-management' },
     supersedes: [], conflictsWith: [], evidenceIds: [],
   } as const;
   const marked = { ...scope, items: [role] };
-  const read = (data: WorkspaceScope, rows: MethodikDecision[], day = '2026-11-01') =>
-    evaluateMethodikDecision(data, subject, rows, { hash: basis }, day);
-  expect(read(marked, [approval]).currentManagementEvidence).toEqual(approval);
   const replaced = { ...scope, items: [role, { ...role, itemId: crypto.randomUUID(), supersedes: [role.itemId] }] };
-  expect(read(replaced, [approval])).toMatchObject({ state: 'approved', currentManagementEvidence: null, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
-  for (const result of [read(marked, []), read(marked, [approval], '2026-11-02'), read(marked, [approval, withdrawal]), read(marked, [approval, approval])]) {
-    expect(result.currentManagementEvidence).toBeNull();
-  }
+  const read = (data: WorkspaceScope, day = '2026-11-01') =>
+    evaluateMethodikDecision(data, subject, [approval], { hash: basis }, day);
+  expect(read(marked)).toMatchObject({ state: 'approved', latest: approval, roleFinding: undefined });
+  expect(read(replaced)).toMatchObject({ state: 'approved', latest: approval, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
+  expect(read(replaced, '2026-11-02')).toMatchObject({ state: 'stale', causes: ['Geltung abgelaufen'], roleFinding: 'Rolle nicht mehr in den Grundlagen' });
 });
 
 it('nimmt die externe Reihenfolgeprojektion entgegen und validiert auch die Beschreibungen geschlossen', async () => {

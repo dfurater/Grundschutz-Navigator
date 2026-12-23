@@ -129,6 +129,7 @@ function projectItem(item: ScopeItem) {
 }
 
 export type EvidenceResolution = 'present' | 'missing' | 'ambiguous';
+/** §5/F16: Vom lokalen Snapshot gehört ausschließlich die Root-UUID zur Zielidentität, auch bei Root-Typwechsel. */
 function projectEvidence(row: ScopeEvidence, resolution: EvidenceResolution) {
   const { target } = row;
   return {
@@ -186,9 +187,8 @@ export interface MethodikResult {
   state: 'none' | 'approved' | 'stale' | 'withdrawn' | 'conflict';
   causes: string[];
   latest?: MethodikDecision;
+  /** Heutige Auflösung. Die Zeile speichert nur Rollen-ID und damaligen Titel, keine historische Kennzeichnung. */
   roleFinding?: string;
-  /** Aktueller Leitungsbeleg nach R42. Nur dieses Feld verbindet Stand und auflösbare Leitungsrolle. */
-  currentManagementEvidence: Extract<MethodikDecision, { decision: 'approved' }> | null;
   current: DecisionStand | null;
 }
 
@@ -220,10 +220,11 @@ export function evaluateMethodikDecision(scope: WorkspaceScope, subject: Methodi
     && !validOrder(current.projection, subject.scopeId, false))) causes.push('Gegenstand nicht auflösbar');
   const conflict = causes.length > 0;
   causes.push(...eventCauses(latest, current, day));
-  const result = { causes, latest, current, roleFinding: roleFinding(scope, latest), currentManagementEvidence: null };
+  const result = { causes, latest, current, roleFinding: roleFinding(scope, latest) };
   if (conflict) return { ...result, state: 'conflict' };
   if (!latest) return { ...result, state: 'none', causes: ['Keine Entscheidung'] };
   if (latest.decision === 'withdrawn') return { ...result, state: 'withdrawn' };
   if (causes.length) return { ...result, state: 'stale' };
-  return { ...result, state: 'approved', currentManagementEvidence: result.roleFinding ? null : latest };
+  // AK 4–6: Inhaltsgleichheit am Prüftag für die letzte Erklärung. Eine Rücknahme bleibt über jeden Standwechsel erhalten.
+  return { ...result, state: 'approved' };
 }

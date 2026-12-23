@@ -92,21 +92,45 @@ it('schreibt nur einmal je Stand und Sequenz und verwirft abweichende Vergleichs
   } finally { second.close(); }
 });
 
+it('lässt eine spätere Kennzeichnung nur den Rollenbefund ändern', async () => {
+  await seed(12);
+  const event = await approve();
+  const before = await read();
+  expect(before.roleFinding).toBe('Rolle nicht als Institutionsleitung gekennzeichnet');
+  value(await store.saveScopeItem(scopeId, (await scope()).savedAt, { ...marked, itemId: role.itemId }));
+  expect(await read()).toStrictEqual({ ...before, roleFinding: undefined });
+  expect(value(await store.listMethodikDecisions(scopeId))).toStrictEqual([event]);
+});
+
+it('hält die Rücknahme auch nach Rückkehr zum exakt gebundenen Inhalt fest', async () => {
+  await seed(12);
+  const event = await approve();
+  const original = (await read()).current;
+  value(await store.renameScope(scopeId, 'Anderer Name', (await scope()).savedAt));
+  expect(await read()).toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
+  const { expected } = await prepare();
+  const withdrawal = value(await store.appendMethodikDecision({
+    subject, reason: 'Entfällt', party: 'Person A', decidedAt: stamp, decision: 'withdrawn', withdraws: event.decisionId, roleItemId: role.itemId,
+  }, expected));
+  value(await store.renameScope(scopeId, initial.name, (await scope()).savedAt));
+  expect(await read()).toMatchObject({ state: 'withdrawn', latest: withdrawal, current: original });
+});
+
 it('erhält die erklärte Rolle nach Ersetzung und nimmt ausschließlich die aktuelle Freigabe zurück', async () => {
   await seed(12);
   const approval = await approve();
-  expect(await read()).toMatchObject({ state: 'approved', latest: approval, currentManagementEvidence: null, roleFinding: 'Rolle nicht als Institutionsleitung gekennzeichnet' });
+  expect(await read()).toMatchObject({ state: 'approved', latest: approval, roleFinding: 'Rolle nicht als Institutionsleitung gekennzeichnet' });
   value(await store.saveScopeItem(scopeId, (await scope()).savedAt, { ...role, itemId: crypto.randomUUID(), supersedes: [role.itemId] }));
-  expect(await read()).toMatchObject({ state: 'approved', currentManagementEvidence: null, latest: { role: { title: 'Leitung' } }, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
+  expect(await read()).toMatchObject({ state: 'approved', latest: { role: { title: 'Leitung' } }, roleFinding: 'Rolle nicht mehr in den Grundlagen' });
   const { input, expected } = await prepare();
   expect(await store.appendMethodikDecision(input, expected)).toMatchObject(invalid);
   const latest = value(await store.appendMethodikDecision({ ...input, roleItemId: marked.itemId }, expected));
-  expect(await read()).toMatchObject({ state: 'approved', latest, roleFinding: undefined, currentManagementEvidence: latest });
+  expect(await read()).toMatchObject({ state: 'approved', latest, roleFinding: undefined });
   const withdrawal = { subject, reason: 'Korrektur', decidedAt: stamp, party: 'Person B', roleItemId: marked.itemId, decision: 'withdrawn' } as const;
   const next = (await prepare()).expected;
   expect(await store.appendMethodikDecision({ ...withdrawal, withdraws: approval.decisionId }, next)).toMatchObject(conflict);
   value(await store.appendMethodikDecision({ ...withdrawal, withdraws: latest.decisionId }, next));
-  expect(await read()).toMatchObject({ state: 'withdrawn', currentManagementEvidence: null });
+  expect(await read()).toMatchObject({ state: 'withdrawn' });
 });
 
 it('löscht nur die zugehörige Kette und stellt im Gesamtbackup alle Zeiten und Hashes wieder her', async () => {
@@ -171,6 +195,20 @@ it('verwirft Kollisionen mit fremden Entscheidungs-IDs vor der Wiederherstellung
   expect(value(await store.exportBackup())).toBe(before);
 });
 
+function diagnosticText(data: unknown) {
+  return JSON.stringify(data, (_key, value: unknown) => {
+    if (value instanceof Error || value instanceof DOMException) {
+      return { ...value, name: value.name, message: value.message, stack: value.stack, cause: value.cause };
+    }
+    return value;
+  });
+}
+
+it('erfasst auch nicht aufzählbare Fehlermeldungen im Protokolltest', () => {
+  expect(diagnosticText([new Error('Fehlertext')])).toContain('Fehlertext');
+  expect(diagnosticText(new DOMException('DOM-Text'))).toContain('DOM-Text');
+});
+
 it('schützt die Gesamtvorschau und hält Partei und Begründung aus Diagnose, Netz und Protokoll heraus', async () => {
   await seed(12);
   const preview = value(await store.previewRestoreBackup(bytes(value(await store.exportBackup()))));
@@ -185,7 +223,7 @@ it('schützt die Gesamtvorschau und hält Partei und Begründung aus Diagnose, N
   expect(await store.restoreBackup(preview)).toMatchObject(conflict);
   expect(await read()).toMatchObject({ state: 'approved', latest: { party: secret, reason: secret } });
   expect(network).not.toHaveBeenCalled();
-  expect(JSON.stringify([failure, ...logs.map(log => log.mock.calls)])).not.toContain(secret);
+  expect(diagnosticText([failure, ...logs.map(log => log.mock.calls)])).not.toContain(secret);
   if (typeof document !== 'undefined') expect(document.title + document.URL).not.toContain(secret);
 });
 

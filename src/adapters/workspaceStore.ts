@@ -194,7 +194,7 @@ function resourceCounts(resources: readonly JsonObject[]) {
 type DecisionTarget = NonNullable<ReturnType<typeof methodikProjection>>['evidenceTargets'][number]['target'];
 type LocalDecisionTarget = Extract<DecisionTarget, { kind: 'local-document' }>;
 
-/** Die Projektion startet mit fehlenden Zielen. Nur ein passendes Dokument kann sie auflösen. */
+/** §5/F16 bindet localId, Root- und Ressourcen-UUID. Der Root-Typ gehört zum ausgeschlossenen Byte-Stand. */
 function resolveDecisionTargets(document: WorkspaceEnvelope, targets: LocalDecisionTarget[]) {
   const root = documentBody(document.source, document.rootType)?.uuid;
   if (typeof root !== 'string') return;
@@ -424,7 +424,7 @@ export class WorkspaceStore {
 
   /**
    * Dokumentiert die Erklärung mit jeder aktiven, benannten Rolle (GSPP-753, AK 5 und 6).
-   * Erst readMethodikDecision prüft die Leitungskennzeichnung für currentManagementEvidence.
+   * Die heutige Leitungskennzeichnung dient ausschließlich dem Rollenbefund beim Lesen.
    */
   appendMethodikDecision(input: MethodikDecisionInput, expected: DecisionExpectation): Promise<WorkspaceResult<MethodikDecision>> {
     const { subject: requested, roleItemId, ...declaration } = input;
