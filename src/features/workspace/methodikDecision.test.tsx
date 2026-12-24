@@ -269,6 +269,12 @@ it('hält bei einem Speicherkonflikt die Eingaben und bindet nach „Stand neu l
   confirm('Freigeben');
   fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
   expect(await dialog().findByText(/Landesamt West/)).toBeVisible();
+  // Neuladen legt nur vor; die Eingaben gelten für den neuen Stand erst nach ausdrücklicher Übernahme.
+  const takeOver = dialog().getByRole('button', { name: 'Eingaben übernehmen' });
+  expect(takeOver).toHaveFocus();
+  confirm('Freigeben');
+  expect(await decisions()).toEqual([]);
+  fireEvent.click(takeOver);
   expect(dialog().queryByRole('alert')).toBeNull();
   expect(dialog().getByLabelText('Partei')).toHaveValue('Leitung Nord');
   confirm('Freigeben');
@@ -611,15 +617,56 @@ it('behält Eingaben, die während „Stand neu laden“ entstehen', async () =>
   await waitFor(() => expect(appendMethodikDecision.mock.lastCall?.[0]).toMatchObject({ party: 'Leitung Süd', reason: 'Neuer Zuschnitt' }));
 });
 
-it('macht den Verlauf nur dann per Tastatur erreichbar, wenn er scrollt', async () => {
+it('bindet Eingaben durch Neuladen auch nach dem Schließen nicht an eine andere Freigabe', async () => {
+  const later = { ...DECISION, decisionId: ids(95), sequence: 3, party: 'Leitung Süd' } as const satisfies MethodikDecision;
+  let latest: MethodikDecision = DECISION;
+  const releases: (() => void)[] = [];
+  let held = false;
+  const state = () => ok({ state: 'approved' as const, causes: [], latest, current: { hash: 'alt' } });
+  const appendMethodikDecision = vi.fn<WorkspacePort['appendMethodikDecision']>(() => fail('WORKSPACE_SAVE_CONFLICT'));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [LEAD] }]), listMethodikDecisions: () => ok([latest]), appendMethodikDecision,
+    readMethodikDecision: () => held ? new Promise(resolve => { releases.push(() => resolve(state())); }) : state(),
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung erfassen/);
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  fill('Partei', 'Leitung Nord');
+  fill('Anlass', 'Neuer Zuschnitt');
+  confirm('Zurücknehmen');
+  const reload = await dialog().findByRole('button', { name: 'Stand neu laden' });
+  latest = later;
+  held = true;
+  fireEvent.click(reload);
+  await waitFor(() => expect(releases).not.toHaveLength(0));
+  fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
+  await act(async () => { held = false; releases.forEach(release => release()); });
+  await waitFor(() => expect(row('Partei')).toHaveTextContent('Leitung Süd'));
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  expect(dialog().getByLabelText('Anlass')).toHaveValue('Neuer Zuschnitt');
+  confirm('Zurücknehmen');
+  expect(appendMethodikDecision).toHaveBeenCalledOnce();
+  expect(dialog().getByRole('button', { name: 'Eingaben übernehmen' })).toBeVisible();
+});
+
+it('macht den Verlauf nur dann per Tastatur erreichbar, wenn er scrollt, auch nach einem Breitenwechsel', async () => {
   const width = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(0);
-  renderState({ state: 'approved' });
-  await openRendered(/Abgrenzung bearbeiten/);
-  fireEvent.click(button('Verlauf 1 Eintrag'));
-  expect(panel().getByRole('region', { name: 'Verlauf der Entscheidungen' })).not.toHaveAttribute('tabindex');
-  fireEvent.click(button('Verlauf 1 Eintrag'));
-  width.mockReturnValue(768);
-  fireEvent.click(button('Verlauf 1 Eintrag'));
-  expect(panel().getByRole('region', { name: 'Verlauf der Entscheidungen' })).toHaveAttribute('tabindex', '0');
-  width.mockRestore();
+  let resized: () => void = () => undefined;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized = callback; }
+    observe() { /* Der Test löst die Messung selbst aus. */ }
+    disconnect() { /* Nichts zu lösen. */ }
+  });
+  try {
+    renderState({ state: 'approved' });
+    await openRendered(/Abgrenzung bearbeiten/);
+    fireEvent.click(button('Verlauf 1 Eintrag'));
+    const frame = panel().getByRole('region', { name: 'Verlauf der Entscheidungen' });
+    expect(frame).not.toHaveAttribute('tabindex');
+    width.mockReturnValue(768);
+    resized();
+    expect(frame).toHaveAttribute('tabindex', '0');
+    width.mockReturnValue(0);
+    resized();
+    expect(frame).not.toHaveAttribute('tabindex');
+  } finally { width.mockRestore(); vi.unstubAllGlobals(); }
 });

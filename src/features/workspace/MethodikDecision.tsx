@@ -138,7 +138,17 @@ function binding(row: MethodikDecision, current: MethodikResult['current'] | und
 
 /** Ein Rahmen ist nur dann ein Tabstopp, wenn er scrollt; am Desktop passt die Tabelle meist ganz hinein. */
 function focusIfScrolling(frame: HTMLElement | null) {
-  if (frame && frame.scrollWidth > frame.clientWidth) frame.tabIndex = 0;
+  if (!frame) return undefined;
+  const measure = () => {
+    if (frame.scrollWidth > frame.clientWidth) frame.tabIndex = 0;
+    else frame.removeAttribute('tabindex');
+  };
+  measure();
+  if (typeof ResizeObserver === 'undefined') return undefined;
+  const observer = new ResizeObserver(measure);
+  observer.observe(frame);
+  if (frame.firstElementChild) observer.observe(frame.firstElementChild);
+  return () => observer.disconnect();
 }
 
 /** Unveränderliche Ereignisfolge des Gegenstands, neueste zuerst. */

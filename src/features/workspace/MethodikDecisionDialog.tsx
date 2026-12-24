@@ -137,16 +137,19 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   const first = mode === 'approved' ? 'party' : 'reason';
   const focusField = useCallback((name: string) => form.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus(), []);
   const takeOver = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { if (takeOver.current) takeOver.current.focus(); else focusField(first); }, [focusField, first]);
+  useLayoutEffect(() => { if (takeOver.current) takeOver.current.focus(); else focusField(first); }, [focusField, first, stand]);
   useLayoutEffect(() => { if (failure) (failure.conflict ? reload.current : form.current?.querySelector<HTMLElement>(`[name="${first}"]`))?.focus(); }, [failure, first]);
   const [invalid, setInvalid] = useState(0);
   useLayoutEffect(() => { if (invalid) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [invalid]);
 
-  const set = (name: keyof MethodikDecisionDraft) => (event: { readonly target: { readonly value: string } }) => {
-    const { value } = event.target;
-    const next = { ...draft, [name]: value };
+  /** Nur Tippen und „Eingaben übernehmen“ ändern den Entwurf, nie das Ergebnis einer Lesung. */
+  const keep = (next: MethodikDecisionDraft) => {
     methodikDecisionDrafts.set(subject.scopeId, new Map(methodikDecisionDrafts.get(subject.scopeId)).set(draftKey, next));
     setDraft(next);
+  };
+  const set = (name: keyof MethodikDecisionDraft) => (event: { readonly target: { readonly value: string } }) => {
+    const { value } = event.target;
+    keep({ ...draft, [name]: value });
     setErrors(current => ({ ...current, [name]: undefined }));
   };
   const discard = () => {
@@ -164,15 +167,10 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   const differs = mode === 'approved' ? unsaved?.(stand.scope) : undefined;
   const absent = mode === 'approved' ? missing?.(stand.scope) : undefined;
   const refused = refusal(stand, mode) ?? absent ?? (differs && `${text.title}: ${differs}`);
-  // Wieder geöffnete Eingaben können zu einer anderen Freigabe oder einem anderen Stand gehören; sie gelten erst nach ausdrücklicher Übernahme.
+  // Wieder geöffnete oder neu vorgelegte Eingaben können zu einer anderen Freigabe oder einem anderen Stand gehören; sie gelten erst nach ausdrücklicher Übernahme.
   const moved = draft.target !== draftTarget(stand, mode);
-  const adopt = (shown: MethodikStand) => {
-    const scoped = methodikDecisionDrafts.get(subject.scopeId);
-    // Während „Stand neu laden“ bleiben die Felder bedienbar; die Map hält dann die jüngste Eingabe.
-    const newest = scoped?.get(draftKey);
-    const next = { ...(newest ?? draft), target: draftTarget(shown, mode) };
-    if (newest) scoped?.set(draftKey, next);
-    setDraft(next);
+  const adopt = () => {
+    keep({ ...draft, target: draftTarget(stand, mode) });
     focusField(first);
   };
   const { latest, current } = stand.result;
@@ -208,8 +206,6 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     if (!next) return;
     setStand(next);
     setFailure(undefined);
-    // „Stand neu laden“ legt den neuen Stand ausdrücklich vor und verschwindet; der Fokus bleibt im Dialog.
-    adopt(next);
   };
 
   return <ConfirmDialog open form title={`${text.title} · ${texts.label}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
@@ -225,7 +221,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       {refused && <p role="alert" className="font-medium text-[var(--color-danger-text)]">{refused}</p>}
       {moved && !refused && !failure && <div role="alert" className={`${BOX} space-y-1`}>
         <p className="font-semibold">Diese Eingaben wurden zu einem anderen Stand begonnen.</p>
-        <Button ref={takeOver} variant="secondary" size="sm" className={ROW_BUTTON} onClick={() => adopt(stand)}>Eingaben übernehmen</Button>
+        <Button ref={takeOver} variant="secondary" size="sm" className={ROW_BUTTON} onClick={adopt}>Eingaben übernehmen</Button>
       </div>}
       {mode === 'approved' ? <>
         <div className={BOX}>
