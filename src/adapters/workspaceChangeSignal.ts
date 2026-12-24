@@ -16,6 +16,7 @@ export function announceWorkspaceChange(): void {
     // Das Signal läuft erst nach dem Commit; sein Fehler darf einen
     // erfolgreichen Schreibvorgang nicht als Speicherfehler melden.
     // Nächster Schreibvorgang versucht es mit einem neuen Kanal erneut.
+    try { sender?.close(); } catch { /* bereits geschlossen */ }
     sender = undefined;
   }
 }
