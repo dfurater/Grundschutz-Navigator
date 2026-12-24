@@ -118,7 +118,7 @@ test('ohne Web Locks bleibt die Löschung mit stabiler Diagnose gesperrt; der Ge
   expect(await databases()).toContain(WORKSPACE_DATABASE_NAME);
 });
 
-test('Gesamtlöschung entfernt alle acht Stores einschließlich Anwendungsbereichen', async () => {
+test('Gesamtlöschung entfernt alle neun befüllten Stores einschließlich Leitungsentscheidungen', async () => {
   const store = await open();
   const scope = value(await store.createScope('Testbereich'));
   const verbund = value(await store.createVerbund('One', scope));
@@ -127,10 +127,21 @@ test('Gesamtlöschung entfernt alle acht Stores einschließlich Anwendungsbereic
   value(await store.appendCheckpoint(a.localId, a.savedAt, null, 0));
   value(await store.setBinding({ fromLocalId: b.localId, pointer: '/catalog/metadata/title', href: 'B', target: { kind: 'local', localId: a.localId } }, b.savedAt));
   value(await store.autosaveDraft(b.localId, value(await store.getDocument(b.localId))!.savedAt, null, { text: 'B' }));
+  const current = value(await store.listScopes()).find(row => row.scopeId === scope.scopeId)!;
+  const itemId = crypto.randomUUID();
+  const saved = value(await store.saveScopeItem(scope.scopeId, current.savedAt, {
+    itemId, category: 'roles', details: { role: 'Leitung' }, evidenceIds: [], supersedes: [], conflictsWith: [],
+  }));
+  const subject = { kind: 'scope', scopeId: scope.scopeId } as const;
+  const hash = value(await store.readMethodikDecision(subject, '2026-12-01')).current!.hash;
+  value(await store.appendMethodikDecision({
+    subject, decision: 'approved', boundHash: hash, roleItemId: itemId,
+    party: 'Person A', reason: 'Geprüft', decidedAt: '2026-12-01T10:00:00Z',
+  }, { savedAt: saved.savedAt, lastSequence: 0, hash }));
   const db = new Dexie(WORKSPACE_DATABASE_NAME);
   await db.open();
   try {
-    expect(db.tables).toHaveLength(8);
+    expect(db.tables).toHaveLength(9);
     for (const table of db.tables) expect(await table.count(), table.name).toBeGreaterThan(0);
   } finally { db.close(); }
   value(await store.deleteAll('delete-workspace'));

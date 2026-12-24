@@ -169,13 +169,17 @@ export function PreviewTable({ preview }: Readonly<{ preview: RestorePreview }>)
         </tr>
       </thead>
       <tbody className="divide-y divide-[var(--color-border-subtle)]">
-        {preview.kind === 'workspace' && preview.counts.methodikScopes.file + preview.counts.methodikScopes.target > 0 && (
-          <tr>
-            <th scope="row" className="py-2 text-left font-normal">Anwendungsbereiche</th>
-            <td className="py-2 pl-3 text-right tabular-nums">{preview.counts.methodikScopes.file}</td>
-            <td className="py-2 pl-3 text-right font-semibold tabular-nums">{preview.counts.methodikScopes.target}</td>
-          </tr>
-        )}
+        {preview.kind === 'workspace' && (['methodikScopes', 'methodikDecisions'] as const).map(part => {
+          const { file, target } = preview.counts[part];
+          if (!file && !target) return null;
+          return (
+            <tr key={part}>
+              <th scope="row" className="wrap-anywhere py-2 text-left font-normal">{part === 'methodikScopes' ? 'Anwendungsbereiche' : 'Entscheidungen der Leitung'}</th>
+              <td className="py-2 pl-3 text-right tabular-nums">{file}</td>
+              <td className="py-2 pl-3 text-right font-semibold tabular-nums">{target}</td>
+            </tr>
+          );
+        })}
         {parts.map((part) => (
           <tr key={part}>
             <th scope="row" className="py-2 text-left font-normal">{PART_LABELS[part]}</th>
@@ -289,6 +293,7 @@ function scopeFact(scope: Exclude<VerbundRestoreScope, { kind: 'conflict' }>): R
     <>
       {scope.current.name} · bleibt unverändert{scope.assigns && ' · Verbund wird zugeordnet'}
       <span className="block text-xs text-[var(--color-text-secondary)]">In der Datei: „{scope.file.name}“ · Stand {formatDate(scope.file.savedAt)} · wird nicht übernommen</span>
+      <span className="block text-xs text-[var(--color-text-secondary)]">Gespeicherte Leitungsentscheidungen bleiben erhalten. Ändern sich Belegziele oder die Verbundzuordnung, kann eine Freigabe für den gesamten Anwendungsbereich überholt sein.</span>
     </>
   );
 }

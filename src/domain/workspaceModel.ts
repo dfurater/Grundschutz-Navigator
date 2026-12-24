@@ -1,6 +1,7 @@
 import type { OscalRootKey } from '@/domain/oscalVersionMatrix';
 import type { OscalDiagnostic } from '@/domain/oscalDiagnostics';
 import type { DocumentDiff } from '@/domain/documentDiff';
+import type { MethodikDecision } from '@/domain/methodikDecision';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { RiskChange, RiskReview } from '@/domain/riskReviews';
 import type { ScopeItem } from '@/domain/scopeItems';
@@ -11,7 +12,7 @@ declare const scopeIdBrand: unique symbol;
 export type LocalId = string & { readonly [localIdBrand]: 'LocalId' };
 export type VerbundId = string & { readonly [verbundIdBrand]: 'VerbundId' };
 export type ScopeId = string & { readonly [scopeIdBrand]: 'ScopeId' };
-export const STORAGE_SCHEMA_VERSION = 12;
+export const STORAGE_SCHEMA_VERSION = 13;
 export type DocumentState = 'imported' | 'draft' | 'export-ready';
 
 /** A verbund name carries at least one non-whitespace character. */
@@ -204,6 +205,7 @@ export interface WorkspaceBackup {
   readonly storageSchemaVersion: number;
   readonly verbuende: WorkspaceVerbund[];
   readonly methodikScopes: WorkspaceScope[];
+  readonly methodikDecisions: MethodikDecision[];
   readonly documents: WorkspaceEnvelope[];
   readonly drafts: WorkspaceDraft[];
   readonly bindings: WorkspaceBinding[];
@@ -212,14 +214,16 @@ export interface WorkspaceBackup {
   readonly reviewBaseline: ReviewBaseline[];
 }
 
-export type WorkspaceBackupFile = Omit<WorkspaceBackup, 'methodikScopes' | 'workspaceMeta'> & {
+export type WorkspaceBackupFile = Omit<WorkspaceBackup, 'methodikDecisions' | 'methodikScopes' | 'workspaceMeta'> & {
+  readonly methodikDecisions?: MethodikDecision[];
   readonly methodikScopes?: WorkspaceScope[];
   readonly workspaceMeta: (Omit<WorkspaceMeta, 'databaseId'> & { readonly databaseId?: string })[];
 };
 
-export type WorkspaceVerbundBackup = Omit<WorkspaceBackup, 'format' | 'workspaceMeta' | 'verbuende' | 'methodikScopes'> & {
+export type WorkspaceVerbundBackup = Omit<WorkspaceBackup, 'format' | 'workspaceMeta' | 'verbuende' | 'methodikDecisions' | 'methodikScopes'> & {
   readonly format: 'gspp-workspace-verbund';
   readonly verbuende: [WorkspaceVerbund];
+  readonly methodikDecisions?: MethodikDecision[];
   /** Die Scopezeile eines zugeordneten Verbunds, sonst leer; v3-Bündel tragen das Feld nicht. */
   readonly methodikScopes?: [] | [WorkspaceScope];
 };
@@ -267,7 +271,7 @@ export interface WorkspaceVerbundRestorePreview {
   readonly name: string;
   readonly existingVerbund: WorkspaceVerbund | null;
   readonly scope: VerbundRestoreScope;
-  readonly counts: Readonly<Record<Exclude<keyof WorkspaceVerbundBackup, 'format' | 'storageSchemaVersion' | 'methodikScopes'>, { readonly file: number; readonly target: number }>>;
+  readonly counts: Readonly<Record<Exclude<keyof WorkspaceVerbundBackup, 'format' | 'storageSchemaVersion' | 'methodikScopes' | 'methodikDecisions'>, { readonly file: number; readonly target: number }>>;
 }
 
 export type WorkspaceResult<T> =

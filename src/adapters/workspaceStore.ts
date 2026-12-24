@@ -1,3 +1,7 @@
+import {
+  activeRole, decisionConflicts, evaluateMethodikDecision, methodikHash, methodikProjection, sameSubject, validLocalSubject, validMethodikDecision,
+  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikResult,
+} from '@/domain/methodikDecision';
 import Dexie, { type Table } from 'dexie';
 import { enforceClass2ObjectGraphInvariants } from '@/domain/oscalObjectGraph';
 import { listArtifacts } from '@/domain/sourceRegistry';
@@ -18,7 +22,7 @@ import { parseAnyBackup, parseWorkspaceBackup, parseVerbundBackup } from '@/adap
 import { CLASS_2_IMPORT_LIMITS } from '@/domain/oscalImportContract';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { exportNewerWorkspaceBackup } from '@/adapters/workspaceRecoveryStorage';
-import { exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
+import { checkDecisionBackup, decisionsForRestore, exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
 import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspaceStorageFailure';
 import { announceWorkspaceChange } from '@/adapters/workspaceChangeSignal';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
@@ -57,8 +61,9 @@ export const WORKSPACE_SCHEMA_V3 = Object.freeze({
   workspaceMeta: 'id',
 });
 
-/** Layout from v4 on; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts`, v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds`, v10 only the optional institution-management designation `details.designation` of a roles entry, v11 only the optional risk framework `details.riskFramework` of a leadership input and v12 only the optional lists `riskReviews` and `riskChanges` of `methodikScopes`. */
-export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
+/** Layout v4–v12; v5 adds only the optional `requirementPackage` field of `verbuende`, v6 only the boundary entry, v7 only the context entries in `methodikScopes.items`, v8 only the optional `adoptionOrigins` field of `drafts`, v9 only the evidence index `methodikScopes.evidence` with the item assignments `evidenceIds`, v10 only the optional institution-management designation `details.designation` of a roles entry, v11 only the optional risk framework `details.riskFramework` of a leadership input and v12 only the optional lists `riskReviews` and `riskChanges` of `methodikScopes`. */
+export const WORKSPACE_SCHEMA_V12 = Object.freeze({ ...WORKSPACE_SCHEMA_V3, methodikScopes: 'scopeId' });
+export const WORKSPACE_SCHEMA = Object.freeze({ ...WORKSPACE_SCHEMA_V12, methodikDecisions: 'decisionId, scopeId' });
 
 export const WORKSPACE_SCHEMA_V1 = Object.freeze({
   verbuende: 'verbundId',
@@ -70,7 +75,8 @@ export const WORKSPACE_SCHEMA_V1 = Object.freeze({
 
 /** Die native Freigabe wird mit dem Dokumentenschreibvorgang atomar geschrieben. */
 function schemaForVersion(version: number) {
-  if (version >= 4) return WORKSPACE_SCHEMA;
+  if (version >= 13) return WORKSPACE_SCHEMA;
+  if (version >= 4) return WORKSPACE_SCHEMA_V12;
   return version >= 2 ? WORKSPACE_SCHEMA_V3 : WORKSPACE_SCHEMA_V1;
 }
 
@@ -179,11 +185,31 @@ function oneResource(document: WorkspaceEnvelope, resourceUuid: string): JsonObj
 
 function hasOneResource(document: WorkspaceEnvelope, resourceUuid: string): boolean { return oneResource(document, resourceUuid) !== undefined; }
 
+function resourceCounts(resources: readonly JsonObject[]) {
+  const counts = new Map<string, number>();
+  for (const { uuid } of resources) if (typeof uuid === 'string') counts.set(uuidKey(uuid), (counts.get(uuidKey(uuid)) ?? 0) + 1);
+  return counts;
+}
+
+type DecisionTarget = NonNullable<ReturnType<typeof methodikProjection>>['evidenceTargets'][number]['target'];
+type LocalDecisionTarget = Extract<DecisionTarget, { kind: 'local-document' }>;
+
+/** §5/F16 bindet localId, Root- und Ressourcen-UUID. Der Root-Typ gehört zum ausgeschlossenen Byte-Stand. */
+function resolveDecisionTargets(document: WorkspaceEnvelope, targets: LocalDecisionTarget[]) {
+  const root = documentBody(document.source, document.rootType)?.uuid;
+  if (typeof root !== 'string') return;
+  const counts = resourceCounts(resourcesOf(document));
+  for (const target of targets) {
+    if (uuidKey(root) !== uuidKey(target.rootUuid)) continue;
+    const count = target.resourceUuid ? counts.get(uuidKey(target.resourceUuid)) : 1;
+    if (count) target.resolution = count === 1 ? 'present' : 'ambiguous';
+  }
+}
+
 /** Als Beleg wählbare Ressourcen: UUID-Form und genau einmal vorhanden; ein Durchlauf zählt die Schlüssel. */
 function selectableResources(document: WorkspaceEnvelope): EvidenceCandidate['resources'] {
   const resources = resourcesOf(document);
-  const counts = new Map<string, number>();
-  for (const { uuid } of resources) if (typeof uuid === 'string') counts.set(uuidKey(uuid), (counts.get(uuidKey(uuid)) ?? 0) + 1);
+  const counts = resourceCounts(resources);
   return resources
     .filter((entry): entry is JsonObject & { uuid: string } => isUuid(entry.uuid) && counts.get(uuidKey(entry.uuid)) === 1)
     .map(entry => ({ uuid: entry.uuid, ...(typeof entry.title === 'string' ? { title: entry.title } : {}) }));
@@ -223,6 +249,7 @@ export class WorkspaceStore {
   // Bound on use: a newer schema without one of these stores still opens for the global export.
   private get documents(): Table<WorkspaceEnvelope, LocalId> { return this.db.table('documents'); }
   private get verbuende(): Table<WorkspaceVerbund, VerbundId> { return this.db.table('verbuende'); }
+  private get decisions(): Table<MethodikDecision, string> { return this.db.table('methodikDecisions'); }
   private get scopes(): Table<WorkspaceScope, ScopeId> { return this.db.table('methodikScopes'); }
   private get drafts(): Table<WorkspaceDraft, LocalId> { return this.db.table('drafts'); }
   private get bindings(): Table<WorkspaceBinding, [LocalId, string]> { return this.db.table('bindings'); }
@@ -291,7 +318,7 @@ export class WorkspaceStore {
       return transaction.table('workspaceMeta').add({ id: 'workspace', databaseId: crypto.randomUUID(), storageSchemaVersion: STORAGE_SCHEMA_VERSION, createdAt: now, savedAt: now });
     });
     db.version(1).stores(WORKSPACE_SCHEMA_V1);
-    for (const version of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, STORAGE_SCHEMA_VERSION]) {
+    for (let version = 2; version <= STORAGE_SCHEMA_VERSION; version++) {
       db.version(version).stores(schemaForVersion(version)).upgrade(async transaction => {
         try { await migrateWorkspaceStorage(transaction, version - 1, version); }
         catch { reject('WORKSPACE_MIGRATION_FAILED'); }
@@ -328,7 +355,12 @@ export class WorkspaceStore {
   }
 
   /** Every savedAt written in one transaction is its stamp; workspaceMeta.savedAt therefore bounds every issued comparison value. Without `touchMeta` the operation is a restore and issues its own stamp (`restoredStamp()`). */
-  private async write<T>(operation: (stamp: string) => Promise<T>, touchMeta = true, announce = true): Promise<WorkspaceResult<T>> {
+  private async write<T>(operation: (stamp: string) => Promise<T>, options: {
+    touchMeta?: boolean;
+    announce?: boolean;
+    beforeCommit?: () => Promise<void>;
+  } = {}): Promise<WorkspaceResult<T>> {
+    const { touchMeta = true, announce = true, beforeCommit } = options;
     try {
       if (this.newerSchema) reject('WORKSPACE_SCHEMA_NEWER');
       const value = await this.db.transaction('rw', this.db.tables, async () => {
@@ -338,6 +370,7 @@ export class WorkspaceStore {
         const stamp = touchMeta ? timestamp(meta.savedAt) : meta.savedAt;
         const result = await operation(stamp);
         if (touchMeta) await this.meta.put({ ...meta, savedAt: stamp });
+        if (beforeCommit) await beforeCommit();
         return result;
       });
       if (announce) announceWorkspaceChange();
@@ -354,6 +387,77 @@ export class WorkspaceStore {
   }
 
   listVerbuende(): Promise<WorkspaceResult<WorkspaceVerbund[]>> { return this.read(['verbuende'], () => this.verbuende.toArray()); }
+  listMethodikDecisions(scopeId: ScopeId): Promise<WorkspaceResult<MethodikDecision[]>> {
+    return this.read(['methodikDecisions'], () => this.decisions.where('scopeId').equals(scopeId).sortBy('sequence'));
+  }
+
+  private decisionChain(subject: LocalSubject) {
+    return this.decisions.where('scopeId').equals(subject.scopeId).filter(row => sameSubject(row.subject, subject)).sortBy('sequence');
+  }
+
+  private async decisionHash(scope: WorkspaceScope, subject: LocalSubject) {
+    const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).primaryKeys();
+    const memberIds = new Set(members);
+    const projection = methodikProjection(scope, subject, members);
+    if (!projection) return null;
+    // Nur benötigte Dokumente laden, jedes einmal. Den Quellgraphen nach dem Zählen freigeben.
+    const targets = new Map<LocalId, LocalDecisionTarget[]>();
+    for (const { target } of projection.evidenceTargets) {
+      if (target.kind !== 'local-document') continue;
+      const group = targets.get(target.localId) ?? [];
+      group.push(target);
+      targets.set(target.localId, group);
+    }
+    for (const [id, group] of targets) {
+      const document = await this.documents.get(id);
+      if (!document || !memberIds.has(document.verbundId)) continue;
+      resolveDecisionTargets(document, group);
+    }
+    // Web Crypto läuft außerhalb von IndexedDB. Die Transaktion muss während des Hashens offen bleiben.
+    return Dexie.waitFor(methodikHash(projection));
+  }
+
+  readMethodikDecision(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikResult>> {
+    const subject = { ...requested };
+    return this.read(['methodikScopes', 'methodikDecisions', 'verbuende', 'documents'], async () => {
+      if (!validLocalSubject(subject)) reject('WORKSPACE_SCOPE_INVALID');
+      const scope = await this.scopes.get(subject.scopeId);
+      if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
+      const hash = await this.decisionHash(scope, subject);
+      return evaluateMethodikDecision(scope, subject, await this.decisionChain(subject), hash ? { hash } : null, day);
+    });
+  }
+
+  /**
+   * Dokumentiert die Erklärung mit jeder aktiven, benannten Rolle (GSPP-753, AK 5 und 6).
+   * Die heutige Leitungskennzeichnung dient ausschließlich dem Rollenbefund beim Lesen.
+   */
+  appendMethodikDecision(input: MethodikDecisionInput, expected: DecisionExpectation): Promise<WorkspaceResult<MethodikDecision>> {
+    const { subject: requested, roleItemId, ...declaration } = input;
+    const subject = { ...requested };
+    const { savedAt, lastSequence, hash: expectedHash } = expected;
+    return this.write(async recordedAt => {
+      if (!validLocalSubject(subject) || !isUuid(roleItemId)) reject('WORKSPACE_SCOPE_INVALID');
+      const scope = await this.expectedScope({ scopeId: subject.scopeId, savedAt });
+      const role = activeRole(scope, roleItemId);
+      if (!role?.details.role) reject('WORKSPACE_SCOPE_INVALID');
+      const chain = await this.decisionChain(subject);
+      if (chain.length !== lastSequence) reject('WORKSPACE_SAVE_CONFLICT');
+      const hash = await this.decisionHash(scope, subject);
+      if (!hash || hash !== expectedHash || (declaration.decision === 'approved' && hash !== declaration.boundHash)) reject('WORKSPACE_SAVE_CONFLICT');
+      const row: MethodikDecision = {
+        ...declaration, subject, scopeId: scope.scopeId, sequence: chain.length + 1, decisionId: crypto.randomUUID(), recordedAt,
+        role: { itemId: role.itemId, title: normalizeText(role.details.role) },
+      };
+      if (!validMethodikDecision(row)) reject('WORKSPACE_SCOPE_INVALID');
+      if (decisionConflicts(subject, [...chain, row]).length) reject('WORKSPACE_SAVE_CONFLICT');
+      // Eine offen gebliebene Lösch- oder Restorebestätigung darf die neue Entscheidung nicht übergehen.
+      await this.scopes.put(touchedScope(scope, recordedAt));
+      await this.decisions.add(row);
+      return row;
+    }, { beforeCommit: () => checkDecisionBackup(this.db, subject.scopeId, 'append') });
+  }
+
   listScopes(): Promise<WorkspaceResult<WorkspaceScope[]>> { return this.read(['methodikScopes'], () => this.scopes.toArray()); }
   listDocuments(verbundId?: VerbundId): Promise<WorkspaceResult<WorkspaceDocumentSummary[]>> {
     return this.read(['documents'], async () => {
@@ -836,6 +940,7 @@ export class WorkspaceStore {
         delete updated.scopeId;
         return updated;
       }));
+      await this.decisions.where('scopeId').equals(scopeId).delete();
       await this.scopes.delete(scopeId);
     });
   }
@@ -852,14 +957,17 @@ export class WorkspaceStore {
       if (updates.length === 0) return;
       await this.verbuende.bulkPut(updates);
       await this.scopes.put(touchedScope(scope, stamp));
+      await checkDecisionBackup(this.db, scopeId, { joining: updates.map(row => row.verbundId) });
     });
   }
 
   changeVerbundScope(verbundId: VerbundId, expectedFrom: ScopeSnapshot | null, to: ScopeSnapshot | null, expectedSavedAt: string): Promise<WorkspaceResult<WorkspaceVerbund>> {
+    const from = expectedFrom && { ...expectedFrom };
+    const target = to && { ...to };
     return this.write(async stamp => {
-      const verbund = await this.expectedVerbund(verbundId, { savedAt: expectedSavedAt, scope: expectedFrom });
-      const oldScope = expectedFrom && await this.expectedScope(expectedFrom);
-      const newScope = to && await this.expectedScope(to);
+      const verbund = await this.expectedVerbund(verbundId, { savedAt: expectedSavedAt, scope: from });
+      const oldScope = from && await this.expectedScope(from);
+      const newScope = target && await this.expectedScope(target);
       if (oldScope?.scopeId === newScope?.scopeId) return verbund;
       const updated = writtenRow({ ...verbund, savedAt: stamp, scopeId: newScope?.scopeId });
       if (!newScope) delete updated.scopeId;
@@ -867,8 +975,9 @@ export class WorkspaceStore {
       for (const scope of [oldScope, newScope]) {
         if (scope) await this.scopes.put(touchedScope(scope, stamp));
       }
+      if (newScope) await checkDecisionBackup(this.db, newScope.scopeId, { joining: [verbundId] });
       return updated;
-    });
+    }, { beforeCommit: from && from.scopeId !== target?.scopeId ? () => checkDecisionBackup(this.db, from.scopeId, 'leave') : undefined });
   }
 
   createVerbund(name: string, scope?: ScopeSnapshot): Promise<WorkspaceResult<WorkspaceVerbund>> {
@@ -877,7 +986,10 @@ export class WorkspaceStore {
       const current = scope && await this.expectedScope(scope);
       const verbund = { verbundId: crypto.randomUUID() as VerbundId, name, createdAt: stamp, savedAt: stamp, ...(current && { scopeId: current.scopeId }) };
       await this.verbuende.add(verbund);
-      if (current) await this.scopes.put(touchedScope(current, stamp));
+      if (current) {
+        await this.scopes.put(touchedScope(current, stamp));
+        await checkDecisionBackup(this.db, current.scopeId, { joining: [verbund.verbundId] });
+      }
       return verbund;
     });
   }
@@ -1126,7 +1238,7 @@ export class WorkspaceStore {
         const draft: WorkspaceDraft = { localId, source: snapshot, savedAt: stamp, ...(origins ? { adoptionOrigins: origins } : {}) };
         await this.drafts.put(draft);
         return draft;
-      }, true, false);
+      }, { announce: false });
     } catch (error) { return failure(error); }
   }
 
@@ -1300,14 +1412,16 @@ export class WorkspaceStore {
     return this.write(async stamp => { await this.current(localId); await this.removeDocument(localId, stamp); });
   }
   deleteVerbund(verbundId: VerbundId, expected?: VerbundWriteExpectation): Promise<WorkspaceResult<void>> {
+    const from = expected?.scope && { ...expected.scope };
+    const snapshot = expected && { savedAt: expected.savedAt, scope: from ?? null };
     return this.write(async stamp => {
-      await this.expectedVerbund(verbundId, expected);
-      const scope = expected?.scope && await this.expectedScope(expected.scope);
+      await this.expectedVerbund(verbundId, snapshot);
+      const scope = from && await this.expectedScope(from);
       const ids = await this.documents.where('verbundId').equals(verbundId).primaryKeys();
       for (const id of ids) await this.removeDocument(id, stamp);
       await this.verbuende.delete(verbundId);
       if (scope) await this.scopes.put(touchedScope(scope, stamp));
-    });
+    }, { beforeCommit: from ? () => checkDecisionBackup(this.db, from.scopeId, 'leave') : undefined });
   }
 
   exportBackup(): Promise<WorkspaceResult<string>> { return this.newerSchema ? exportNewerWorkspaceBackup(this.db) : this.read(this.db.tables.map(table => table.name), () => exportWorkspaceBackupSnapshot(this.db)); }
@@ -1332,9 +1446,10 @@ export class WorkspaceStore {
       if (this.newerSchema || this.db.backendDB().version > STORAGE_SCHEMA_VERSION * 10) reject('WORKSPACE_SCHEMA_NEWER');
       const meta = await this.meta.get('workspace');
       if (meta?.storageSchemaVersion !== STORAGE_SCHEMA_VERSION || typeof meta.databaseId !== 'string') reject('WORKSPACE_SCHEMA_INVALID');
-      const backup = {
+      const backup: WorkspaceRestorePreview['backup'] = {
         ...file,
         methodikScopes: file.methodikScopes ?? [],
+        methodikDecisions: decisionsForRestore(file),
         workspaceMeta: file.workspaceMeta.map(row => ({ ...row, databaseId: row.databaseId ?? meta.databaseId })),
       };
       const counts = {} as Record<keyof typeof WORKSPACE_SCHEMA, { file: number; target: number }>;
@@ -1365,7 +1480,7 @@ export class WorkspaceStore {
 
   async restoreBackup(preview: WorkspaceRestorePreview): Promise<WorkspaceResult<void>> {
     if (!this.restorePreviews.has(preview) || preview.kind !== 'workspace') return failure(new StorageFailure('WORKSPACE_CONFIRMATION_REQUIRED'));
-    const restored = await this.write(() => restoreWorkspaceBackupSnapshot(this.db, preview.backup, preview.target), false);
+    const restored = await this.write(() => restoreWorkspaceBackupSnapshot(this.db, preview.backup, preview.target), { touchMeta: false });
     return !restored.ok && restored.diagnostic.code === 'WORKSPACE_SCHEMA_NEWER'
       ? failure(new StorageFailure('WORKSPACE_SAVE_CONFLICT')) : restored;
   }
@@ -1386,7 +1501,7 @@ export class WorkspaceStore {
 
   async restoreVerbundBackup(preview: WorkspaceVerbundRestorePreview): Promise<WorkspaceResult<void>> {
     if (!this.restorePreviews.has(preview) || preview.kind !== 'verbund') return failure(new StorageFailure('WORKSPACE_CONFIRMATION_REQUIRED'));
-    const restored = await this.write(() => restoreVerbundBackupSnapshot(this.db, preview.backup, preview.target), false);
+    const restored = await this.write(() => restoreVerbundBackupSnapshot(this.db, preview.backup, preview.target), { touchMeta: false });
     return !restored.ok && restored.diagnostic.code === 'WORKSPACE_SCHEMA_NEWER'
       ? failure(new StorageFailure('WORKSPACE_SAVE_CONFLICT')) : restored;
   }

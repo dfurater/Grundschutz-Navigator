@@ -11,8 +11,8 @@ vi.mock('@/adapters/oscalImportGate', async () => {
 });
 vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTrailFixtures')).reviewTrailWorkMock());
 vi.mock('@/adapters/workspaceBackup', async () => {
-  const { processWorkspaceBackupBytes, processVerbundBackupBytes } = await import('@/adapters/workspaceBackupProcessing');
-  return { parseWorkspaceBackup: processWorkspaceBackupBytes, parseVerbundBackup: processVerbundBackupBytes };
+  const { processWorkspaceBackupBytes, processVerbundBackupBytes, processAnyBackupBytes } = await import('@/adapters/workspaceBackupProcessing');
+  return { parseAnyBackup: processAnyBackupBytes, parseWorkspaceBackup: processWorkspaceBackupBytes, parseVerbundBackup: processVerbundBackupBytes };
 });
 
 await import('@/test/browser/workspaceStore.browser.test');
@@ -24,6 +24,7 @@ await import('@/test/browser/workspaceRequirementPackage.browser.test');
 await import('@/test/browser/workspaceScopeBoundary.browser.test');
 await import('@/test/browser/workspaceScopeItems.browser.test');
 await import('@/test/browser/workspaceScopeEvidence.browser.test');
+await import('@/test/browser/workspaceMethodikDecision.browser.test');
 it('classifies nested quota causes and terminates on cyclic error chains', async () => {
   const opened = await WorkspaceStore.open();
   expect(opened.ok).toBe(true);

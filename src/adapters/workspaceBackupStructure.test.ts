@@ -28,11 +28,11 @@ const stand = {
 /** Bündel der aktuellen Version mit Prüfpunkt, Entscheidungen und Vergleichsbasis. */
 function bundle(): WorkspaceBackup {
   return {
-    format: 'gspp-workspace', methodikScopes: [],
-    storageSchemaVersion: 12,
+    format: 'gspp-workspace', methodikScopes: [], methodikDecisions: [],
+    storageSchemaVersion: 13,
     verbuende: [{ verbundId, name: 'Test', createdAt: timestamp, savedAt: timestamp }],
     documents: [{
-      localId, verbundId, storageSchemaVersion: 12, rootType: 'catalog', oscalVersion: '1.1.3',
+      localId, verbundId, storageSchemaVersion: 13, rootType: 'catalog', oscalVersion: '1.1.3',
       trustClass: 'class-2-local-user', documentState: 'export-ready', createdAt: timestamp, savedAt: timestamp, source,
     }],
     drafts: [],
@@ -47,7 +47,7 @@ function bundle(): WorkspaceBackup {
       { localId, sequence: 4, kind: 'decision', createdAt: timestamp, decision: 'withdrawn', stand, withdraws: { sequence: 3, actionUuid } },
     ],
     reviewBaseline: [{ localId, sequence: 1, stand, source }],
-    workspaceMeta: [{ id: 'workspace', databaseId: '66666666-6666-4666-8666-666666666666', storageSchemaVersion: 12, createdAt: timestamp, savedAt: timestamp }],
+    workspaceMeta: [{ id: 'workspace', databaseId: '66666666-6666-4666-8666-666666666666', storageSchemaVersion: 13, createdAt: timestamp, savedAt: timestamp }],
   };
 }
 
@@ -77,7 +77,7 @@ const rejected: readonly (readonly [string, Mutation])[] = [
   ['baseline-fehlt', (b) => ({ ...b, reviewBaseline: undefined })],
 ];
 
-describe('workspace backup structure v10', () => {
+describe('workspace backup structure v13', () => {
   it('akzeptiert Trail, Entscheidungen und Vergleichsbasis in Dokumentreihenfolge', () => {
     expect(validWorkspaceBackupStructure(bundle())).toBe(true);
   });
@@ -91,7 +91,7 @@ describe('workspace backup structure v10', () => {
     expect(adoptAnyBackup(single)).toBe(single);
     // Eine Verbundsicherung mit Metadaten ist weder die eine noch die andere Art.
     expect(adoptAnyBackup({ ...whole, format: 'gspp-workspace-verbund' })).toBeNull();
-    for (const value of [{ ...whole, format: 'gspp-other' }, { ...whole, storageSchemaVersion: 13 }, null, []]) expect(adoptAnyBackup(value)).toBeNull();
+    for (const value of [{ ...whole, format: 'gspp-other' }, { ...whole, storageSchemaVersion: 14 }, null, []]) expect(adoptAnyBackup(value)).toBeNull();
   });
 
   it.each(rejected)('weist %s ab', (_name, mutate) => {
@@ -120,7 +120,7 @@ describe('workspace backup structure v10', () => {
   });
 
   it('validiert inkrementell in Abhängigkeitsreihenfolge', () => {
-    const validator = createWorkspaceStructureValidator(12);
+    const validator = createWorkspaceStructureValidator(13);
     const backup = bundle();
     for (const row of backup.verbuende) expect(validator.verbuende(row)).toBe(true);
     for (const row of backup.documents) expect(validator.documents(row)).toBe(true);
@@ -225,6 +225,7 @@ describe('Abgrenzung im Anwendungsbereich', () => {
     expect(createWorkspaceStructureValidator(5).methodikScopes(scope)).toBe(false);
     expect(createWorkspaceStructureValidator(5).methodikScopes({ ...scope, items: [] })).toBe(true);
     const v5 = { ...withScope({ ...scope, items: [] }), storageSchemaVersion: 5 };
+    Reflect.deleteProperty(v5, 'methodikDecisions');
     expect(adoptAnyBackup({ ...v5, documents: v5.documents.map((row) => ({ ...row, storageSchemaVersion: 5 })), workspaceMeta: v5.workspaceMeta.map((row) => ({ ...row, storageSchemaVersion: 5 })) })).not.toBeNull();
   });
 });
@@ -247,11 +248,15 @@ describe('Kontexteinträge im Anwendungsbereich (v7)', () => {
     delete verbund.workspaceMeta;
     return verbund;
   };
-  const atVersion = (backup: Record<string, unknown>, version: number) => ({
-    ...backup, storageSchemaVersion: version,
-    documents: (backup.documents as object[]).map((row) => ({ ...row, storageSchemaVersion: version })),
-    ...(backup.workspaceMeta ? { workspaceMeta: (backup.workspaceMeta as object[]).map((row) => ({ ...row, storageSchemaVersion: version })) } : {}),
-  });
+  const atVersion = (backup: Record<string, unknown>, version: number) => {
+    const legacy = { ...backup };
+    delete legacy.methodikDecisions;
+    return {
+      ...legacy, storageSchemaVersion: version,
+      documents: (backup.documents as object[]).map((row) => ({ ...row, storageSchemaVersion: version })),
+      ...(backup.workspaceMeta ? { workspaceMeta: (backup.workspaceMeta as object[]).map((row) => ({ ...row, storageSchemaVersion: version })) } : {}),
+    };
+  };
 
   it('nimmt Abgrenzung und Kontexteinträge mit Ersetzung im Gesamt- und Verbundbündel an', () => {
     expect(validWorkspaceBackupStructure(whole(scope(items)))).toBe(true);

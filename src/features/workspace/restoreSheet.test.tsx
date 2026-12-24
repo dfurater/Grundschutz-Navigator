@@ -34,9 +34,9 @@ function verbundPreview(existing = true, scope: WorkspaceVerbundRestorePreview['
 
 const workspacePreview = {
   kind: 'workspace',
-  backup: { format: 'gspp-workspace', methodikScopes: [], storageSchemaVersion: 4, verbuende: [VERBUND], documents: [], drafts: [], bindings: [], reviewTrail: [], reviewBaseline: [], workspaceMeta: [{ id: 'workspace', databaseId: 'db', storageSchemaVersion: 4, createdAt: VERBUND.createdAt, savedAt: VERBUND.savedAt }] },
+  backup: { format: 'gspp-workspace', methodikScopes: [], methodikDecisions: [], storageSchemaVersion: 4, verbuende: [VERBUND], documents: [], drafts: [], bindings: [], reviewTrail: [], reviewBaseline: [], workspaceMeta: [{ id: 'workspace', databaseId: 'db', storageSchemaVersion: 4, createdAt: VERBUND.createdAt, savedAt: VERBUND.savedAt }] },
   target: { databaseId: 'db', storageSchemaVersion: 4, savedAt: VERBUND.savedAt },
-  counts: { verbuende: counts(1, 2), documents: counts(0, 3), drafts: counts(0, 1), bindings: counts(0, 0), reviewTrail: counts(0, 0), reviewBaseline: counts(0, 0), workspaceMeta: counts(1, 1), methodikScopes: counts(0, 0) },
+  counts: { verbuende: counts(1, 2), documents: counts(0, 3), drafts: counts(0, 1), bindings: counts(0, 0), reviewTrail: counts(0, 0), reviewBaseline: counts(0, 0), workspaceMeta: counts(1, 1), methodikScopes: counts(0, 0), methodikDecisions: counts(0, 0) },
 } as unknown as WorkspaceRestorePreview;
 
 let workspace: WorkspaceContextValue;
@@ -107,6 +107,15 @@ describe('Sicherung wiederherstellen', () => {
     expect(sheet.getByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeEnabled();
     fireEvent.click(sheet.getByRole('button', { name: 'Vorher sichern: gesamter Bestand' }));
     await waitFor(() => expect(downloads).toEqual([`informationsverbuende-sicherung-${TODAY}.json`]));
+  });
+
+  it('zeigt vor dem Gesamt-Restore den Verlust der Entscheidungen bei einer Altsicherung', async () => {
+    const preview = { ...workspacePreview, counts: { ...workspacePreview.counts, methodikScopes: counts(0, 1), methodikDecisions: counts(0, 3) } };
+    renderWith(fakePort({ previewRestore: () => ok(preview) }));
+    const sheet = await choose();
+    const row = await sheet.findByRole('row', { name: /Entscheidungen der Leitung/ });
+    expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['0', '3']);
+    expect(sheet.getByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeEnabled();
   });
 
   it('zeigt einen Anwendungsbereich ohne Verbünde als bestehenden Zielbestand an', async () => {
@@ -617,6 +626,7 @@ describe('Sicherung wiederherstellen', () => {
     expect(value.textContent!.split('In der Datei')[0]).toBe(text);
     if (scope.kind === 'kept') expect(value).toHaveTextContent(`In der Datei: „${FILE_SCOPE.name}“ · Stand ${fileDate} · wird nicht übernommen`);
     else expect(value).not.toHaveTextContent('In der Datei');
+    expect(value.textContent?.includes('eine Freigabe für den gesamten Anwendungsbereich überholt')).toBe(scope.kind === 'kept');
     expect(sheet.getByRole('button', { name: existing ? `„${VERBUND.name}“ ersetzen` : `„${VERBUND.name}“ wiederherstellen` })).toBeEnabled();
   });
 
