@@ -137,7 +137,7 @@ it('weist fehlende Pflichtangaben am Feld aus und dokumentiert dann Freigabe und
   expect(row('Begründung')).toHaveTextContent('Vorlage geprüft');
   expect(row('Gilt bis')).toHaveTextContent('31.12.2999');
   const [approval] = await decisions();
-  expect(approval).toMatchObject({ decision: 'approved', party: 'Leitung Nord', validUntil: '2999-12-31', role: { itemId: LEAD.itemId } });
+  expect(approval).toMatchObject({ decision: 'approved', party: 'Leitung Nord', decidedAt: '2026-12-02T12:00:00Z', validUntil: '2999-12-31', role: { itemId: LEAD.itemId } });
 
   fireEvent.click(button('Freigabe zurücknehmen…'));
   expect(dialog().getByLabelText('Anlass')).toHaveFocus();
@@ -745,4 +745,47 @@ it('nennt bei erreichter Sicherungsgrenze den Weg zur Rücknahme und erhält die
   expect(dialog().getByLabelText('Anlass')).toHaveValue('Neuer Zuschnitt');
   confirm('Zurücknehmen');
   await waitFor(() => expect(appendMethodikDecision).toHaveBeenCalledTimes(2));
+});
+
+it('zeigt den erklärten Tag in jeder Zeitzone des Geräts unverändert', async () => {
+  // 00:30 Uhr am 1. Juni in Kiritimati ist in Europa und in UTC noch der 31. Mai.
+  const latest = { ...DECISION, decidedAt: '2026-06-01T00:30:00+14:00' } as const satisfies MethodikDecision;
+  renderState({ state: 'approved', causes: [], latest }, [latest]);
+  await waitFor(() => expect(card().getByText(/freigegeben 01\.06\.2026/)).toBeVisible());
+  await openRendered(/Abgrenzung bearbeiten/);
+  expect(row('Freigegeben am')).toHaveTextContent('01.06.2026');
+  fireEvent.click(button('Verlauf 1 Eintrag'));
+  expect(panel().getByRole('cell', { name: '01.06.2026' })).toBeVisible();
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  expect(dialog().getByText('Nr. 1 · 01.06.2026')).toBeVisible();
+});
+
+it('übernimmt beim Neuladen keine Lesung, die der Wechsel des Prüftags überholt hat', async () => {
+  vi.useFakeTimers({ now: new Date('2026-11-30T23:59:50'), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const state = (latest: MethodikDecision) => ({ state: 'approved' as const, causes: [], latest, current: { hash: 'alt' } });
+    const reads: ((latest: MethodikDecision) => void)[] = [];
+    let held = false;
+    renderWorkspaceWithPort(fakePort({
+      listScopes: () => ok([{ ...SCOPE, items: [LEAD] }]), listMethodikDecisions: () => ok([DECISION]), appendMethodikDecision: () => fail('WORKSPACE_SAVE_CONFLICT'),
+      methodikResult: () => held ? new Promise(resolve => { reads.push(latest => resolve({ ok: true, value: state(latest) })); }) : ok(state(DECISION)),
+    }), buildScopeUrl(SCOPE.scopeId));
+    await vi.waitFor(() => expect(main().getByRole('button', { name: /Abgrenzung erfassen/ })).toBeEnabled());
+    fireEvent.click(main().getByRole('button', { name: /Abgrenzung erfassen/ }));
+    await vi.waitFor(() => expect(button('Freigabe zurücknehmen…')).toBeEnabled());
+    fireEvent.click(button('Freigabe zurücknehmen…'));
+    fill('Partei', 'Leitung Nord');
+    fill('Anlass', 'Neuer Zuschnitt');
+    confirm('Zurücknehmen');
+    await vi.waitFor(() => expect(dialog().getByRole('button', { name: 'Stand neu laden' })).toBeVisible());
+    held = true;
+    fireEvent.click(dialog().getByRole('button', { name: 'Stand neu laden' }));
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(reads.length).toBeGreaterThan(1);
+    await act(async () => { reads.slice(1).forEach(resolve => resolve({ ...DECISION, party: 'Leitung Süd' })); });
+    await act(async () => { reads[0]({ ...DECISION, party: 'Leitung von gestern' }); });
+    await vi.waitFor(() => expect(dialog().queryByRole('button', { name: 'Stand neu laden' })).toBeNull());
+    expect(dialog().getByText('Partei', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Leitung Süd');
+  } finally { vi.useRealTimers(); }
 });

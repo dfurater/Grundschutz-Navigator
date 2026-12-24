@@ -6,11 +6,11 @@ import { IconChevronDown, IconChevronRight } from '@/components/icons';
 import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikResult, type MethodikStand } from '@/domain/methodikDecision';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import {
-  CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, decisionRoles, type DecisionTexts, type Mode, type Obstacle,
+  CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, day, decisionDay, decisionRoles, type DecisionTexts, type Mode, type Obstacle,
 } from '@/features/workspace/MethodikDecisionDialog';
 import { useReviewDay } from '@/features/workspace/ScopeEvidence';
 import { foundationOptionLabel } from '@/features/workspace/ScopeFoundationsSummary';
-import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
+import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
 
@@ -39,8 +39,6 @@ function Chip({ text, tone }: Readonly<{ text: string; tone: keyof typeof TONES 
   return <span className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-xs font-medium leading-4 ${TONES[tone]}`}>{text}</span>;
 }
 
-const day = (value: string) => value.split('-').reverse().join('.');
-
 /** Freigabestand eines Gegenstands; liest nach jedem Bestandslauf, auch aus einem anderen Tab, und zum Tageswechsel neu. */
 function useMethodikStand(subject: LocalSubject) {
   const { scopes, verbuende, analysisRevision, readMethodikStand } = useWorkspace();
@@ -54,7 +52,7 @@ function useMethodikStand(subject: LocalSubject) {
   const currentPass = useRef(pass);
   useLayoutEffect(() => { currentPass.current = pass; }, [pass]);
   const [read, setRead] = useState<{ key: string; pass: object; stand: MethodikStand | null }>();
-  const runs = useRef({ started: 0, applied: 0 });
+  const runs = useRef<{ started: number; applied: number; stand?: MethodikStand }>({ started: 0, applied: 0 });
   const refresh = useCallback(async () => {
     const run = ++runs.current.started;
     let started: object;
@@ -67,9 +65,11 @@ function useMethodikStand(subject: LocalSubject) {
     // Eine ältere Lesung überschreibt nie eine jüngere; nach dem Speichern zählt sie, sobald sie vorliegt.
     if (run > runs.current.applied) {
       runs.current.applied = run;
+      runs.current.stand = result.ok ? result.value : undefined;
       setRead({ key, pass: started, stand: result.ok ? result.value : null });
     }
-    return result.ok ? result.value : undefined;
+    // Auch der Dialog erhält nach einer überholten Lesung den jüngeren Stand.
+    return runs.current.stand;
   }, [readMethodikStand, target, today, key]);
   useEffect(() => { void refresh(); }, [refresh, pass]);
   const stand = read?.key === key ? read.stand : undefined;
@@ -106,7 +106,7 @@ export function MethodikDecisionLine({ subject, missing }: Readonly<{ subject: L
   const { state, latest } = stand.result;
   const short = state === 'stale' ? causes.map(cause => cause.startsWith('Geltung') ? 'Geltung abgelaufen' : 'weicht ab') : causes;
   const last = latest && state !== 'conflict'
-    ? [`${latest.decision === 'approved' ? 'freigegeben' : 'zurückgenommen'} ${formatDecisionDate(latest.decidedAt)}`, latest.role.title, latest.party] : [];
+    ? [`${latest.decision === 'approved' ? 'freigegeben' : 'zurückgenommen'} ${decisionDay(latest.decidedAt)}`, latest.role.title, latest.party] : [];
   return <><StateChips stand={stand} chip={chip} /><span className="min-w-0 tabular-nums wrap-anywhere">{[...short, ...last].join(' · ')}</span></>;
 }
 
@@ -115,7 +115,7 @@ function DecisionRows({ result, summary }: Readonly<{ result: MethodikResult; su
   if (!latest || state === 'conflict') return null;
   const text = MODES[latest.decision];
   return <>
-    <Row term={text.date}><span className="tabular-nums">{formatDecisionDate(latest.decidedAt)}</span></Row>
+    <Row term={text.date}><span className="tabular-nums">{decisionDay(latest.decidedAt)}</span></Row>
     <Row term="Rolle"><span>{latest.role.title}{!result.roleFinding && <span className={NOTE}> · Institutionsleitung</span>}</span></Row>
     <Row term="Partei">{latest.party}</Row>
     <Row term={text.reason}><span className="whitespace-pre-line">{latest.reason}</span></Row>
@@ -170,7 +170,7 @@ function History({ rows, current }: Readonly<{ rows: readonly MethodikDecision[]
           {rows.toReversed().map(row => <tr key={row.decisionId}>
             <td className={`${CELL} tabular-nums`}>{row.sequence}</td>
             <td className={CELL}><Chip text={row.decision === 'approved' ? 'Freigabe' : 'Rücknahme'} tone="neutral" /></td>
-            <td className={`${CELL} tabular-nums`}>{formatDecisionDate(row.decidedAt)}</td>
+            <td className={`${CELL} tabular-nums`}>{decisionDay(row.decidedAt)}</td>
             <td className={`${CELL} wrap-break-word`}>{row.role.title}</td>
             <td className={`${CELL} wrap-break-word`}>{row.party}</td>
             <td className={CELL}>{binding(row, current)}</td>

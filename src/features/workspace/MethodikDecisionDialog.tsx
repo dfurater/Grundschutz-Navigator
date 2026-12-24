@@ -9,7 +9,7 @@ import { foundationIndex } from '@/domain/scopeFoundations';
 import { isInstitutionManagement, uuidKey } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
-import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
+import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { DESKTOP_QUERY } from '@/hooks/breakpointQueries';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -27,6 +27,10 @@ export const MODES = {
   withdrawn: { title: 'Freigabe zurücknehmen', confirm: 'Rücknahme dokumentieren', compact: 'Zurücknehmen', date: 'Zurückgenommen am', reason: 'Anlass', placeholder: 'Warum wird die Freigabe zurückgenommen?', done: 'Rücknahme dokumentiert' },
 } as const;
 export const CONFLICT = 'Bei Konflikt ist keine neue Entscheidung möglich. Verlauf prüfen oder eine Sicherung wiederherstellen.';
+
+export const day = (value: string) => value.split('-').reverse().join('.');
+/** Der erklärte Kalendertag, wie er geschrieben steht, ohne Umrechnung in die Zeitzone des Geräts. */
+export const decisionDay = (decidedAt: string) => day(decidedAt.slice(0, 10));
 
 export type Mode = keyof typeof MODES;
 /** Grund gegen eine Freigabe des übergebenen Bereichsstands; der Dialog prüft ihn auch nach „Stand neu laden“. */
@@ -187,8 +191,8 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     setFailure(undefined);
     const declaration = {
       subject, roleItemId: role.itemId, party: draft.party.trim(), reason: draft.reason.trim(),
-      // Ein nachgetragener Tag steht für den lokalen Mittag, damit die Anzeige in jeder Zeitzone denselben Tag nennt.
-      decidedAt: (draft.decidedAt === today ? new Date() : new Date(`${draft.decidedAt}T12:00:00`)).toISOString(),
+      // Erklärt wird ein Kalendertag; den Zeitpunkt der Erfassung hält `recordedAt` fest.
+      decidedAt: `${draft.decidedAt}T12:00:00Z`,
     };
     const result = await appendMethodikDecision(latest && mode === 'withdrawn'
       ? { ...declaration, decision: 'withdrawn', withdraws: latest.decisionId }
@@ -234,7 +238,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       </> : latest?.decision === 'approved' && <div className={`${BOX} space-y-1`}>
         <p className="font-semibold">Zurückgenommen wird</p>
         <dl className={FACTS}>
-          <Row term="Freigabe"><span className="tabular-nums">Nr. {latest.sequence} · {formatDecisionDate(latest.decidedAt)}</span></Row>
+          <Row term="Freigabe"><span className="tabular-nums">Nr. {latest.sequence} · {decisionDay(latest.decidedAt)}</span></Row>
           <Row term="Partei">{latest.party}</Row>
           <Row term="Gebundener Stand"><span className="font-mono text-xs">{shortHash(latest.boundHash)}</span></Row>
         </dl>
