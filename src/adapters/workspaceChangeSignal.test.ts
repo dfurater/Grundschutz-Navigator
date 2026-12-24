@@ -22,6 +22,21 @@ it('ruft den Listener für die Meldung eines anderen Tabs auf, nicht für eine e
   otherTab.close();
 });
 
+it('meldet einen Broadcast-Fehler nicht als Schreibfehler und versucht es beim nächsten Signal erneut', async () => {
+  let channels = 0;
+  class FlakyBroadcastChannel {
+    onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+    constructor() { channels += 1; }
+    postMessage() { if (channels === 1) throw new DOMException('Kanal geschlossen', 'InvalidStateError'); }
+    close() { /* Testdouble */ }
+  }
+  vi.stubGlobal('BroadcastChannel', FlakyBroadcastChannel);
+  const { announceWorkspaceChange } = await load();
+  expect(() => announceWorkspaceChange()).not.toThrow();
+  expect(() => announceWorkspaceChange()).not.toThrow();
+  expect(channels).toBe(2);
+});
+
 it('kommt ohne BroadcastChannel ohne Fehler aus', async () => {
   vi.stubGlobal('BroadcastChannel', undefined);
   const { announceWorkspaceChange, onWorkspaceChange } = await load();

@@ -5,12 +5,19 @@ let sender: BroadcastChannel | undefined;
 
 export function announceWorkspaceChange(): void {
   if (typeof BroadcastChannel === 'undefined') return;
-  if (!sender) {
-    sender = new BroadcastChannel(CHANNEL);
-    // Node hält einen offenen Kanal sonst am Leben; Browser kennen `unref` nicht.
-    (sender as BroadcastChannel & { unref?: () => void }).unref?.();
+  try {
+    if (!sender) {
+      sender = new BroadcastChannel(CHANNEL);
+      // Node hält einen offenen Kanal sonst am Leben; Browser kennen `unref` nicht.
+      (sender as BroadcastChannel & { unref?: () => void }).unref?.();
+    }
+    sender.postMessage(tab);
+  } catch {
+    // Das Signal läuft erst nach dem Commit; sein Fehler darf einen
+    // erfolgreichen Schreibvorgang nicht als Speicherfehler melden.
+    // Nächster Schreibvorgang versucht es mit einem neuen Kanal erneut.
+    sender = undefined;
   }
-  sender.postMessage(tab);
 }
 
 /** Ruft `listener` auf, wenn ein anderer Tab in den Arbeitsbereich geschrieben hat; liefert die Abmeldung. */
