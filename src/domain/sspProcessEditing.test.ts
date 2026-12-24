@@ -39,6 +39,15 @@ describe('Geschäftsprozess im SSP bearbeiten', () => {
     expect(exported.ok && JSON.parse(exported.json)).toEqual(after);
   });
 
+  it.each([['', []], ['1', ['1']]])('zeigt mehrere Prioritäten gemeinsam und ersetzt sie alle durch „%s“', (priority, expected) => {
+    const source = sourceWith([{ ns, name: 'process-priority', value: '1' }, foreign, { ns, name: 'process-priority', value: '2' }]);
+    const before = readProcessDraft(source, path);
+    expect(before.priority).toBe('1 und 2');
+    const props = readSspValue(writeProcessDraft(source, path, { ...before, priority }), [...path, 'props']) as RawOscalProp[];
+    expect(props.filter(prop => prop.name === 'process-priority').map(prop => prop.value)).toEqual(expected);
+    expect(props).toContainEqual(foreign);
+  });
+
   it('verwirft konkurrierende Kategorienänderungen und erhält fachlich unabhängige Felder', () => {
     const source = sourceWith([], true);
     const before = readProcessDraft(source, path);

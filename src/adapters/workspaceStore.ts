@@ -35,6 +35,7 @@ import { hasRiskFramework, isUuid, normalizeScopeItem, sameProcess, uuidKey, val
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import { readSspValue } from '@/domain/sspAuthoring';
+import { readOrderSsp, type OrderSsp } from '@/domain/sspProcessOrder';
 import { validAdoptionOrigins, validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
 import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, sameStand, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
@@ -715,6 +716,25 @@ export class WorkspaceStore {
   listScopeProcesses(scopeId: ScopeId): Promise<WorkspaceResult<ScopeProcessSsp[]>> {
     // Dexie erkennt nur eine async-Funktion als Transaktionsrumpf mit nativen awaits; sonst endet die Lesetransaktion vorzeitig.
     return this.read(['verbuende', 'documents'], async () => this.scopeSspRows(scopeId));
+  }
+
+  /** Grundlage der Gesamtreihenfolge (Scope-Vertrag §5a) aus einer Lesetransaktion: der Anwendungsbereich, seine gespeicherten SSPs, auch mit `documentState: 'draft'`, und seine Entscheidungen; ohne die Tabelle `drafts`. */
+  readProcessOrder(scopeId: ScopeId): Promise<WorkspaceResult<{ readonly scope: WorkspaceScope; readonly ssps: OrderSsp[]; readonly decisions: MethodikDecision[] }>> {
+    return this.read(['methodikScopes', 'verbuende', 'documents', 'methodikDecisions'], async () => {
+      const scope = await this.scopes.get(scopeId);
+      if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
+      const ssps: OrderSsp[] = [];
+      for (const { verbundId, name } of await this.verbuende.filter(row => row.scopeId === scopeId).toArray()) {
+        // Einzeln gelesen: Höchstens eine Dokumentquelle ist zugleich im Speicher; `waitFor` hält die Transaktion über das Hashen offen.
+        for (const localId of await this.documents.where('verbundId').equals(verbundId).primaryKeys()) {
+          const document = await this.documents.get(localId);
+          if (document?.rootType !== 'system-security-plan') continue;
+          const { source, savedAt, backupSavedAt } = document;
+          ssps.push(await Dexie.waitFor(readOrderSsp({ verbundId, verbundName: name, localId, source, savedAt, restored: backupSavedAt !== undefined })));
+        }
+      }
+      return { scope, ssps, decisions: await this.decisions.where('scopeId').equals(scopeId).sortBy('sequence') };
+    });
   }
 
   /** Aktueller Stand eines Dokuments gegenüber einem gebundenen: vollständig bei gleichem Stempel, sonst nur sein Stempel. */

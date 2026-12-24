@@ -2,7 +2,7 @@ import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/j
 import type { RawOscalProp } from '@/domain/models';
 import { BUSINESS_PROCESS_COMPONENT_TYPE, PROJECT_PROPS_NAMESPACE as ns, type ProjectPropName } from '@/domain/projectProps';
 import { readSspValue, SspPatchError, type SspPath } from '@/domain/sspAuthoring';
-import { targetProps } from '@/domain/sspTargetObjects';
+import { processPriorities, targetProps } from '@/domain/sspTargetObjects';
 
 export const SSP_COMPONENT_PATH = ['system-implementation', 'components'] as const;
 export const PROCESS_OWNER_ROLE = 'process-owner';
@@ -34,6 +34,8 @@ export interface ProcessDraft {
   readonly description: string;
   readonly purpose: string;
   readonly status: string;
+  /** `process-priority` in der Reihenfolge des Anwendungsbereichs; leer ohne Priorität, mehrere Werte gemeinsam als ungültiger Text. */
+  readonly priority: string;
   readonly owners: readonly string[];
   readonly applications: readonly string[];
   readonly noApplications: boolean;
@@ -79,6 +81,7 @@ export function readProcessDraft(source: unknown, path: SspPath): ProcessDraft {
     description: readString(item.description) ?? '',
     purpose: readString(item.purpose) ?? '',
     status: readString(readSspValue(source, [...path, 'status', 'state'])) ?? '',
+    priority: processPriorities(item).join(' und '),
     owners: readArray(owner?.['party-uuids']).filter((party): party is string => typeof party === 'string'),
     applications: targetProps(item, 'process-application-uuid').map(prop => prop.value).filter(value => typeof value === 'string'),
     noApplications: none !== undefined,
@@ -229,6 +232,12 @@ export function writeProcessDraft(source: unknown, path: SspPath, draft: Process
   }
   if (before.status !== draft.status) writeStatus(item, draft.status);
   if (before.id !== draft.id) setProp(item, 'process-id', draft.id.normalize('NFC').trim());
+  // `process-cia/3` enthält die Priorität nicht; die Einzelfreigabe bleibt bei einer reinen Prioritätsänderung aktuell.
+  if (before.priority !== draft.priority) {
+    const rest = targetProps(item, 'process-priority').slice(1);
+    if (rest.length) item.props = readArray<RawOscalProp>(item.props).filter(prop => !rest.includes(prop));
+    setProp(item, 'process-priority', draft.priority.trim());
+  }
   if (JSON.stringify(before.owners) !== JSON.stringify(draft.owners)) writeOwners(item, metadata, draft.owners);
   writeApplications(item, before, draft);
   writeObjectives(item, before.objectives, draft.objectives);

@@ -24,6 +24,11 @@ export function targetProps(item: unknown, name: string): readonly RawOscalProp[
   return readArray<RawOscalProp>(isJsonObject(item) ? item.props : undefined).filter(prop => isJsonObject(prop) && prop.ns === ns && prop.name === name);
 }
 
+/** Verschiedene Werte von `process-priority` an einer Component; mehr als einer ist ein Widerspruch. */
+export function processPriorities(item: unknown): string[] {
+  return [...new Set(targetProps(item, 'process-priority').map(prop => readString(prop.value) ?? ''))];
+}
+
 export function targetCoverage(source: unknown): { assessed: number; total: number; value: 'complete' | 'incomplete' } {
   const targets = sspTargets(source);
   const assessed = targets.filter(({ item, carrier }) => readProjectProps(item.props, carrier).writeAllowed && targetProps(item, 'protection-need-level').length === 1).length;

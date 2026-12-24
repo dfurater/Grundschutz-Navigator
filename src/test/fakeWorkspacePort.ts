@@ -67,6 +67,7 @@ export function fakePort(overrides: Partial<WorkspacePort> = {}): WorkspacePort 
     listScopeEvidence: () => ok([]),
     listEvidenceCandidates: () => ok([]),
     listScopeProcesses: () => ok([]),
+    readProcessOrder: () => fail('WORKSPACE_SCOPE_NOT_FOUND'),
     addScopeEvidence: () => fail('WORKSPACE_STORAGE_FAILED'),
     assignScopeEvidence: () => fail('WORKSPACE_STORAGE_FAILED'),
     removeScopeEvidence: () => fail('WORKSPACE_STORAGE_FAILED'),

@@ -139,6 +139,7 @@ export interface WorkspaceContextValue {
   readonly clearRequirementPackage: WorkspacePort['clearRequirementPackage'];
   readonly listEvidenceCandidates: WorkspacePort['listEvidenceCandidates'];
   readonly listScopeProcesses: WorkspacePort['listScopeProcesses'];
+  readonly readProcessOrder: WorkspacePort['readProcessOrder'];
   readonly addScopeEvidence: WorkspacePort['addScopeEvidence'];
   readonly assignScopeEvidence: WorkspacePort['assignScopeEvidence'];
   readonly removeScopeEvidence: WorkspacePort['removeScopeEvidence'];
@@ -231,6 +232,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   clearRequirementPackage: unavailable,
   listEvidenceCandidates: unavailable,
   listScopeProcesses: unavailable,
+  readProcessOrder: unavailable,
   addScopeEvidence: unavailable,
   assignScopeEvidence: unavailable,
   removeScopeEvidence: unavailable,
@@ -616,6 +618,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
   const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
   const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
+  const readProcessOrder = useCallback<WorkspacePort['readProcessOrder']>((scopeId) => quiet(store => store.readProcessOrder(scopeId)), [quiet]);
 
   const documents = useMemo(
     () => createWorkspaceDocuments({ port, write, quiet, class1, delivery, targets: importTargets, analysisVersion }),
@@ -779,6 +782,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     clearRequirementPackage: (...args) => writeMembership((store) => store.clearRequirementPackage(...args)),
     listEvidenceCandidates: (scopeId) => quiet((store) => store.listEvidenceCandidates(scopeId)),
     listScopeProcesses,
+    readProcessOrder,
     // Belegwriter schreiben den Bereich fort; offene Grundlagenentwürfe auf genau diesem Stand behalten ihre Eingabe.
     // Das ist sicher, weil saveScopeItem() die gespeicherten evidenceIds übernimmt und die des Entwurfs ignoriert.
     addScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.addScopeEvidence(scopeId, expected, ...args)), expected.savedAt),
@@ -902,7 +906,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     riskRecordDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
+  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, readProcessOrder, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

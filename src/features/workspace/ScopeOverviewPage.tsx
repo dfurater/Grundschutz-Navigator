@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, UNSAFE_DataRouterContext as DataRouterContext, useLocation, useNavigate, useParams } from 'react-router';
 import { PageTitle } from '@/app/PageTitle';
 import { PAGE_TITLES } from '@/app/pageTitles';
-import { buildScopeUrl, buildVerbundUrl, buildWorkspaceIndexUrl, isLocalIdentity } from '@/app/routes';
+import { buildScopeOrderUrl, buildScopeUrl, buildVerbundUrl, buildWorkspaceIndexUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { ScopeMembershipExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
@@ -251,6 +251,12 @@ function ScopeOverviewContent({ scope, members, now, writable, open }: Readonly<
               <ScopeBoundaryCard scope={scope} writable={writable} onEdit={edit} />
               <ScopeFoundationsCard scope={scope} />
             </div>
+            <Link
+              to={buildScopeOrderUrl(scope.scopeId)}
+              className={`flex min-h-touch items-center justify-between gap-2 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] px-4 text-sm font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-surface-subtle)] ${FOCUS_RING}`}
+            >
+              {PAGE_TITLES.scopeOrder} <span aria-hidden="true">→</span>
+            </Link>
             <section aria-labelledby="scope-verbuende">
               <SectionHead id="scope-verbuende" title="Informationsverbünde" count={members.length} />
               <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)]">
