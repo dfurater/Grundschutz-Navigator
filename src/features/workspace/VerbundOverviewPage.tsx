@@ -5,6 +5,7 @@ import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { VerbundDeleteDetails } from '@/features/workspace/VerbundDeleteDetails';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import type { WorkspaceContextValue } from '@/state/WorkspaceContext';
 import { NEW_SCOPE_DRAFT } from '@/state/workspaceRestore';
@@ -490,9 +491,7 @@ export function VerbundOverviewPage() {
           if (target) void deleteVerbund(target.verbundId);
         }}
       >
-        <p>
-          „{pendingDelete?.name}“ wird mit allen Dokumenten, Entwürfen und Verknüpfungen aus diesem Browser gelöscht. Das lässt sich nicht rückgängig machen. Bereits exportierte Dateien bleiben erhalten.
-        </p>
+        <VerbundDeleteDetails name={verbuende?.find((row) => row.verbundId === pendingDelete?.verbundId)?.name ?? pendingDelete?.name ?? ''} />
       </ConfirmDialog>
     </>
   );

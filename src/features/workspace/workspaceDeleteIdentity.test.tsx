@@ -1,0 +1,51 @@
+import 'fake-indexeddb/auto';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/routes';
+import { mainLandmark as main, renderWorkspaceArea as renderArea } from '@/test/renderWorkspaceArea';
+import { SENTINEL_VERBUND, readStore, resetWorkspace, seedWorkspace } from '@/test/workspaceAreaFixture';
+
+vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/reviewTrailFixtures')).importGateMock());
+vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTrailFixtures')).reviewTrailWorkMock());
+vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
+
+afterEach(async () => { await resetWorkspace(); });
+
+it('löscht bei gleichnamigen Verbünden nur die bestätigte ID mit ihren abhängigen Daten', async () => {
+  const seeded = await seedWorkspace();
+  await readStore(store => store.renameVerbund(seeded.otherVerbundId, SENTINEL_VERBUND));
+  const scope = await readStore(store => store.createScope('Gemeinsamer Bereich'));
+  const rows = await readStore(store => store.listVerbuende());
+  await readStore(store => store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: rows }));
+  await readStore(store => store.autosaveDraft(seeded.ssp.localId, seeded.ssp.savedAt, null, seeded.ssp.source));
+  await readStore(store => store.appendCheckpoint(seeded.profile.localId, seeded.profile.savedAt, null, 0));
+  await readStore(store => store.appendCheckpoint(seeded.foreign.localId, seeded.foreign.savedAt, null, 0));
+  const snapshot = await readStore(store => store.exportBackup());
+  const before = JSON.parse(snapshot);
+  expect(before.drafts).toEqual(expect.arrayContaining([expect.objectContaining({ localId: seeded.ssp.localId })]));
+  expect(before.bindings).toEqual(expect.arrayContaining([expect.objectContaining({ fromLocalId: seeded.ssp.localId, target: { kind: 'local', localId: seeded.profile.localId } })]));
+  expect(before.reviewTrail).toEqual(expect.arrayContaining([expect.objectContaining({ localId: seeded.profile.localId })]));
+  expect(before.reviewBaseline).toEqual(expect.arrayContaining([expect.objectContaining({ localId: seeded.profile.localId })]));
+  const { router } = renderArea(buildWorkspaceIndexUrl());
+  const targetLink = (await within(main()).findAllByRole('link', { name: SENTINEL_VERBUND })).find(link => link.getAttribute('href') === buildVerbundUrl(seeded.verbundId))!;
+  const target = within(targetLink.closest('li')!).getByRole('button', { name: 'Löschen…' });
+  fireEvent.click(target);
+  const dialog = within(screen.getByRole('alertdialog'));
+  expect(dialog.getByText('Zu löschender Informationsverbund:')).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+  expect(await readStore(store => store.exportBackup())).toBe(snapshot);
+  fireEvent.click(target);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Endgültig löschen' }));
+  await waitFor(() => expect(within(main()).getAllByRole('link', { name: SENTINEL_VERBUND })).toHaveLength(1));
+  const after = JSON.parse(await readStore(store => store.exportBackup()));
+  expect(after.verbuende).toEqual(before.verbuende.filter((row: { verbundId: string }) => row.verbundId === seeded.otherVerbundId));
+  expect(after.documents).toEqual([seeded.foreign]);
+  expect(after.drafts).toEqual([]);
+  expect(after.bindings).toEqual([]);
+  expect(after.reviewTrail).toEqual(before.reviewTrail.filter((row: { localId: string }) => row.localId === seeded.foreign.localId));
+  expect(after.reviewBaseline).toEqual(before.reviewBaseline.filter((row: { localId: string }) => row.localId === seeded.foreign.localId));
+  expect(after.methodikScopes).toEqual([expect.objectContaining({ scopeId: scope.scopeId, name: scope.name })]);
+  expect(JSON.parse(snapshot).verbuende).toHaveLength(2);
+  await act(() => router.navigate(buildWorkspaceIndexUrl(), { replace: true }));
+  expect(within(main()).getByRole('link', { name: SENTINEL_VERBUND })).toHaveAttribute('href', buildVerbundUrl(seeded.otherVerbundId));
+});

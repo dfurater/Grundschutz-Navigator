@@ -440,6 +440,7 @@ src/                              # Anwendungsquellcode
 │       ├── ScopeEvidence.tsx             # Belegstand-Chips, Befundtexte und Abschnitt „Belege“ der Grundlageneditoren
 │       ├── useScopeProcesses.ts          # Gespeicherte SSPs der Bereichsverbünde mit ihren Geschäftsprozessen für Grundlagenseite und -karte
 │       ├── StationStrip.tsx              # Stationsreiter unter der Kopfzeile mit Statuspunkt, alle Layoutstufen
+│       ├── VerbundDeleteDetails.tsx      # Gemeinsame Ziel- und Umfangsangabe für die Einzelverbundlöschung
 │       ├── VerbundExportDialog.tsx       # Verbundsicherung aller Einstiege (useVerbundExport) und Umfangsdialog bei mitgeführtem Anwendungsbereich, Angaben aus der erstellten Datei
 │       ├── VerbundOverviewPage.tsx       # Arbeitsbereich: Anwendungsbereiche und alle Verbünde; Verbünde anlegen, umbenennen, mit Bestätigung löschen, sichern, wiederherstellen
 │       ├── VerbundPage.tsx               # Verbund-Übersicht mit Kopf und Stationskarten; Stationsrouten mit Dokumentliste und Diagnosen
