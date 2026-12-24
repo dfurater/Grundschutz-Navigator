@@ -6,6 +6,7 @@ import { StorageFailure, failure } from '@/adapters/workspaceStorageFailure';
 import type { ScopeId, VerbundId, WorkspaceResult, WorkspaceVerbund } from '@/domain/workspaceModel';
 import { CatalogContext } from '@/state/CatalogContext';
 import { WorkspaceProvider } from '@/state/WorkspaceContext';
+import { withNotice } from '@/state/workspaceNotices';
 import type { WorkspacePort } from '@/state/workspaceVerbundView';
 import { VERBUND, fail, fakePort, findNotice as notice, ok } from '@/test/fakeWorkspacePort';
 import { EMPTY_CATALOG_STATE } from '@/test/renderWorkspaceArea';
@@ -40,7 +41,7 @@ describe('Speichermeldungen', () => {
     downloads.length = 0;
     renderWith(fakePort({ schemaStatus: () => ok('newer' as const) }));
     const lock = await notice('Schreibsperre');
-    expect(lock).toHaveAttribute('role', 'alert');
+    expect(lock.querySelector('[role="alert"]')).not.toBeNull();
     expect(await screen.findByRole('link', { name: 'Lesbarer Verbund' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Anlegen' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Umbenennen' })).toBeDisabled();
@@ -102,7 +103,7 @@ describe('Speichermeldungen', () => {
   it('Quota-Vorwarnung mit Hinweis auf den Export', async () => {
     renderWith(fakePort({ estimate: () => ok({ usage: 85, quota: 100 }) }));
     const warning = await notice('Speicher fast voll');
-    expect(warning).toHaveAttribute('role', 'status');
+    expect(warning.querySelector('[role="status"]')).not.toBeNull();
     expect(warning).toHaveTextContent('Sichern Sie Ihre Daten mit einem Export.');
     expect(within(warning).getByRole('button', { name: 'Sicherung exportieren' })).toBeEnabled();
   });
@@ -118,14 +119,24 @@ describe('Speichermeldungen', () => {
   });
 
   it('kündigt einen wiederholten Speicherfehler erneut an, ohne die Meldung zu duplizieren', async () => {
-    renderWith(fakePort({ createVerbund: () => fail('WORKSPACE_QUOTA_EXCEEDED') }));
+    const createVerbund = vi.fn(() => fail('WORKSPACE_QUOTA_EXCEEDED'));
+    renderWith(fakePort({ createVerbund }));
     await screen.findByRole('link', { name: 'Lesbarer Verbund' });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Neu' } });
     fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
     const first = await notice('Speicher voll');
+    const firstAlert = first.querySelector('[role="alert"]');
+    const exportButton = within(first).getByRole('button', { name: 'Sicherung exportieren' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Anlegen' })).toBeEnabled());
+    exportButton.focus();
     fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
-    await waitFor(() => expect(screen.getByText('Speicher voll').closest('[role="alert"]')).not.toBe(first));
+        await waitFor(() => expect(screen.getByText('Speicher voll').closest('[role="alert"]')).not.toBe(firstAlert), { timeout: 5000 });
+    expect(within(await notice('Speicher voll')).getByRole('button', { name: 'Sicherung exportieren' })).toBe(exportButton);
     expect(screen.getAllByText('Speicher voll')).toHaveLength(1);
+    expect(document.activeElement).toBe(exportButton);
+    // Passive Quota-Vorwarnung bleibt bei erneuter Schätzung stabil (kein Attempt, kein Knotenwechsel).
+    const passive = withNotice([], 'quota-warning');
+    expect(withNotice(passive, 'quota-warning')).toBe(passive);
   });
 
   it('Multi-Tab-Konflikt mit „Neu laden“, das den Stand neu liest', async () => {

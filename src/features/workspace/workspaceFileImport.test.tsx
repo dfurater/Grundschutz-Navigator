@@ -175,6 +175,26 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
   });
 
+  it('kündigt zwei gleichartige Speicherablehnungen beim Dateiimport erneut an, ohne Duplikat, Button stabil', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    vi.spyOn(WorkspaceStore.prototype, 'addDocument')
+      .mockResolvedValue(failure(new StorageFailure('WORKSPACE_QUOTA_EXCEEDED')));
+    const document = JSON.stringify(makeSchemaValidOscalDocument('profile', '1.2.2'));
+
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+    const firstTitle = await within(main()).findByText('Speicher voll');
+    const firstAlert = firstTitle.closest('[role="alert"]');
+    const exportButton = within(main()).getByRole('button', { name: 'Sicherung exportieren' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+    await waitFor(() => expect(within(main()).getByText('Speicher voll').closest('[role="alert"]')).not.toBe(firstAlert));
+    expect(within(main()).getAllByText('Speicher voll')).toHaveLength(1);
+    expect(within(main()).getByRole('button', { name: 'Sicherung exportieren' })).toBe(exportButton);
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+  });
+
   it('bleibt bei einer unbekannten Pflichtangabe generisch und erreicht den Required-Code', async () => {
     renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
     await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });

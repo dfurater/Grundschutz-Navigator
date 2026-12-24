@@ -92,6 +92,18 @@ export function useBackupExport(): {
   };
 }
 
+function NoticeText({ role, title, text, attempt }: Readonly<{ role: 'status' | 'alert'; title: string; text: string; attempt: number }>) {
+  // Alternierendes Wurzelelement: Jede Wiederholung ersetzt den Alert-Knoten
+  // (erneute Ansage), während Eintrag und Button stabil bleiben.
+  const Root = attempt % 2 === 0 ? 'section' : 'div';
+  return (
+    <Root role={role} className="min-w-0">
+      <p className="text-sm font-semibold text-[var(--color-text-primary)]">{title}</p>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--color-text-secondary)]">{text}</p>
+    </Root>
+  );
+}
+
 /** Benannte Speichermeldungen; jede trägt ihre Handlung. */
 export function WorkspaceNotices({ refreshOnConflict = false }: Readonly<{ refreshOnConflict?: boolean }> = {}) {
   const { notices, reload, status } = useWorkspace();
@@ -104,17 +116,13 @@ export function WorkspaceNotices({ refreshOnConflict = false }: Readonly<{ refre
         const refreshing = notice === 'conflict' && refreshOnConflict;
         return (
           <li
-            key={`${notice}-${attempt}`}
+            key={notice}
             data-notice={notice}
-            role={notice === 'quota-warning' ? 'status' : 'alert'}
             className="flex flex-col gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-base)] p-4 sm:flex-row sm:items-start sm:justify-between"
           >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-[var(--color-text-primary)]">{title}</p>
-              <p className="mt-1 text-sm leading-relaxed text-[var(--color-text-secondary)]">
-                {refreshing ? 'Ein anderer Tab hat die Zuordnung inzwischen geändert. Der aktuelle Stand wird geladen. Prüfen Sie Ihre Auswahl erneut.' : text}
-              </p>
-            </div>
+            {/* Nur der Text wird bei Wiederholung ersetzt (erneute Ansage); Eintrag und Button bleiben stabil, Fokus geht nicht verloren. */}
+            <NoticeText attempt={attempt} role={notice === 'quota-warning' ? 'status' : 'alert'} title={title}
+              text={refreshing ? 'Ein anderer Tab hat die Zuordnung inzwischen geändert. Der aktuelle Stand wird geladen. Prüfen Sie Ihre Auswahl erneut.' : text} />
             {action === 'export' ? (
               <Button variant="secondary" className="min-h-touch shrink-0 desktop:min-h-0" onClick={() => void exportBackup()} disabled={exporting || (status !== 'ready' && notice !== 'migration-failed')}>
                 Sicherung exportieren

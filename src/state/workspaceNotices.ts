@@ -39,6 +39,8 @@ export interface WorkspaceNoticeEntry {
 
 export function withNotice(notices: readonly WorkspaceNoticeEntry[], notice: WorkspaceNotice): readonly WorkspaceNoticeEntry[] {
   const existing = notices.find((entry) => entry.notice === notice);
+  // Passive Quota-Vorwarnung: erneute Schätzung darf weder erneut ansagen noch den Eintrag ersetzen.
+  if (existing && notice === 'quota-warning') return notices;
   return existing
     ? notices.map((entry) => entry === existing ? { notice, attempt: entry.attempt + 1 } : entry)
     : [...notices, { notice, attempt: 1 }];
