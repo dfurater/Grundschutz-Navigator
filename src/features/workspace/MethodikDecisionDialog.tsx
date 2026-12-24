@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { sameSubject, type LocalSubject } from '@/domain/methodikDecision';
+import { sameSubject, type LocalSubject, type MethodikStand } from '@/domain/methodikDecision';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { isInstitutionManagement, uuidKey } from '@/domain/scopeItems';
@@ -15,7 +15,7 @@ import { DESKTOP_QUERY } from '@/hooks/breakpointQueries';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
-import type { MethodikDecisionDraft, MethodikStand } from '@/state/WorkspaceContext';
+import type { MethodikDecisionDraft } from '@/state/WorkspaceContext';
 
 export const TERM = 'text-[var(--color-text-secondary)]';
 export const NOTE = 'text-xs text-[var(--color-text-secondary)]';
@@ -133,7 +133,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   const role = roles.find(entry => uuidKey(entry.itemId) === uuidKey(draft.roleItemId));
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ readonly conflict: boolean }>();
+  const [failure, setFailure] = useState<{ readonly conflict: boolean; readonly limit: boolean }>();
   const form = useRef<HTMLDivElement>(null);
   const reload = useRef<HTMLButtonElement>(null);
   const first = mode === 'approved' ? 'party' : 'reason';
@@ -160,9 +160,9 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     scoped.delete(draftKey);
     if (!scoped.size) methodikDecisionDrafts.delete(subject.scopeId);
   };
-  // Nach einem Speicherkonflikt und bis zur erneuten Vorlage bleibt die Eingabe auch beim Abbrechen erhalten.
+  // Nach einem Speicherkonflikt, bei erreichter Sicherungsgrenze und bis zur erneuten Vorlage bleibt die Eingabe auch beim Abbrechen erhalten.
   const cancel = () => {
-    if (!failure?.conflict && !differs) discard();
+    if (!failure?.conflict && !failure?.limit && !differs) discard();
     onClose();
   };
   const warning = roleWarning(roles, role);
@@ -197,7 +197,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     });
     if (result.ok) { discard(); await onDone(result.value.recordedAt); return; }
     setBusy(false);
-    setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' });
+    setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT', limit: result.diagnostic.code === 'WORKSPACE_BACKUP_LIMIT_EXCEEDED' });
   };
   const [reloading, setReloading] = useState(false);
   const reloadStand = async () => {
@@ -215,9 +215,9 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     <div ref={form} className="space-y-4 p-1 text-[var(--color-text-primary)]">
       {failure && <div role="alert" className="space-y-1 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-[var(--color-danger-text)]">
         <p className="font-semibold">Nicht gespeichert</p>
-        <p>{failure.conflict
-          ? `${texts.subject} oder ihre Entscheidungen wurden inzwischen geändert, etwa in einem anderen Tab. Ihre Eingaben bleiben erhalten.`
-          : 'Lokal speichern fehlgeschlagen. Ihre Eingaben bleiben erhalten.'}</p>
+        <p>{failure.conflict && `${texts.subject} oder ihre Entscheidungen wurden inzwischen geändert, etwa in einem anderen Tab.`}
+          {failure.limit && `Die Sicherung würde die zulässige Größe überschreiten.${mode === 'withdrawn' ? ' Die Freigabe ist nicht zurückgenommen.' : ''} Bestand verkleinern, etwa Dokumente löschen, und erneut speichern.`}
+          {!failure.conflict && !failure.limit && 'Lokal speichern fehlgeschlagen.'} Ihre Eingaben bleiben erhalten.</p>
         {failure.conflict && <Button ref={reload} variant="secondary" size="sm" className={`mt-1 ${ROW_BUTTON}`} onClick={() => { void reloadStand(); }}>Stand neu laden</Button>}
       </div>}
       {refused && <p role="alert" className="font-medium text-[var(--color-danger-text)]">{refused}</p>}

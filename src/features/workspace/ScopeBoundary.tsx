@@ -15,7 +15,7 @@ import type { DecisionTexts } from '@/features/workspace/MethodikDecisionDialog'
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
-import type { MethodikStand } from '@/state/WorkspaceContext';
+import type { MethodikStand } from '@/domain/methodikDecision';
 import { EvidenceSection, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
 
 const PANEL = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)]';
@@ -45,7 +45,6 @@ function boundaryDecisionTexts(): DecisionTexts {
     const count = stand.scope.items.filter(item => item.category !== 'scope' && item.category !== 'roles').length - foundations(stand).length;
     return count ? [counted(count, 'ersetzter Eintrag', 'ersetzte Einträge')] : [];
   };
-  // Lokale Ziele zählt die Lesung, aus der auch der Hash stammt; der Bestandslauf der Ansicht kann älter sein.
   const evidence = ({ scope, result }: MethodikStand) => {
     if (scope.evidence.length === 0) return 'keine';
     const external = scope.evidence.filter(row => row.target.kind === 'external');

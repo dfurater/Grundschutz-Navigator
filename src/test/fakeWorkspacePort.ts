@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react';
 import { StorageFailure, failure } from '@/adapters/workspaceStorageFailure';
+import type { MethodikResult } from '@/domain/methodikDecision';
 import type { ScopeId, VerbundId, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import type { WorkspacePort } from '@/state/workspaceVerbundView';
 
@@ -23,8 +24,10 @@ export const SCOPE: WorkspaceScope = {
 export const ok = <T,>(value: T): Promise<WorkspaceResult<T>> => Promise.resolve({ ok: true, value });
 export const fail = (code: string) => Promise.resolve(failure(new StorageFailure(code)));
 
-export function fakePort(overrides: Partial<WorkspacePort> = {}): WorkspacePort {
-  return {
+type FakeOverrides = Partial<WorkspacePort> & { /** Nur die Bewertung; den übrigen Stand ergänzen die Listen des Fakes. */ readonly methodikResult?: () => Promise<WorkspaceResult<MethodikResult>> };
+
+export function fakePort({ methodikResult = () => ok({ state: 'none', causes: ['Keine Entscheidung'], current: null }), ...overrides }: FakeOverrides = {}): WorkspacePort {
+  const port: WorkspacePort = {
     schemaStatus: () => ok('current' as const),
     listVerbuende: () => ok([VERBUND]),
     listDocuments: () => ok([]),
@@ -32,7 +35,16 @@ export function fakePort(overrides: Partial<WorkspacePort> = {}): WorkspacePort 
     getDraft: () => ok(undefined),
     listBindings: () => ok([]),
     listMethodikDecisions: () => ok([]),
-    readMethodikDecision: () => ok({ state: 'none' as const, causes: ['Keine Entscheidung'], current: null }),
+    readMethodikStand: async ({ scopeId }) => {
+      const [scopes, verbuende, decisions, result] = await Promise.all([port.listScopes(), port.listVerbuende(), port.listMethodikDecisions(scopeId), methodikResult()]);
+      if (!scopes.ok) return scopes;
+      if (!verbuende.ok) return verbuende;
+      if (!decisions.ok) return decisions;
+      if (!result.ok) return result;
+      const scope = scopes.value.find(row => row.scopeId === scopeId);
+      if (!scope) return fail('WORKSPACE_SCOPE_NOT_FOUND');
+      return ok({ scope, members: verbuende.value.filter(row => row.scopeId === scopeId), decisions: decisions.value, result: result.value });
+    },
     appendMethodikDecision: () => fail('WORKSPACE_STORAGE_FAILED'),
     listScopes: () => ok([]),
     createScope: () => fail('WORKSPACE_STORAGE_FAILED'),
@@ -78,6 +90,7 @@ export function fakePort(overrides: Partial<WorkspacePort> = {}): WorkspacePort 
     close: () => undefined,
     ...overrides,
   };
+  return port;
 }
 
 /** Benannte Speichermeldung des Bereichs als Listeneintrag. */

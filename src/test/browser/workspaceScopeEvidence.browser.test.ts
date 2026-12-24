@@ -313,7 +313,7 @@ it.each(['Löschung', 'Root-UUID-Wechsel', 'Ressourcenverlust', 'mehrdeutige Res
     title: 'Profil', sourceVersion: '1', target: { kind: 'local-document', localId: p1.localId, ...(bindResource && { resourceUuid: resource.uuid }) },
   }));
   const subject = { scopeId: scope.scopeId, kind: 'scope' } as const;
-  const read = async () => value(await store.readMethodikDecision(subject, '2026-12-01'));
+  const read = async () => value(await store.readMethodikStand(subject, '2026-12-01')).result;
   const { hash, unresolvedEvidence } = (await read()).current!;
   expect(unresolvedEvidence).toBe(0);
   const input = {

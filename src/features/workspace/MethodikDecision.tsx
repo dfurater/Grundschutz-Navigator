@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { IconChevronDown, IconChevronRight } from '@/components/icons';
-import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikResult } from '@/domain/methodikDecision';
+import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikResult, type MethodikStand } from '@/domain/methodikDecision';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import {
   CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, decisionRoles, type DecisionTexts, type Mode, type Obstacle,
@@ -13,7 +13,6 @@ import { foundationOptionLabel } from '@/features/workspace/ScopeFoundationsSumm
 import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
-import type { MethodikStand } from '@/state/WorkspaceContext';
 
 const CELL = 'px-3 py-2 text-left align-top';
 

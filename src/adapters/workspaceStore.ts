@@ -1,6 +1,6 @@
 import {
   activeRole, decisionConflicts, evaluateMethodikDecision, methodikHash, methodikProjection, sameSubject, validLocalSubject, validMethodikDecision,
-  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikResult,
+  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikStand,
 } from '@/domain/methodikDecision';
 import Dexie, { type Table } from 'dexie';
 import { enforceClass2ObjectGraphInvariants } from '@/domain/oscalObjectGraph';
@@ -413,19 +413,22 @@ export class WorkspaceStore {
       if (!document || !memberIds.has(document.verbundId)) continue;
       resolveDecisionTargets(document, group);
     }
-    // Web Crypto läuft außerhalb von IndexedDB. Die Transaktion muss während des Hashens offen bleiben.
     const unresolvedEvidence = projection.evidenceTargets.filter(({ target }) => target.kind === 'local-document' && target.resolution !== 'present').length;
+    // Web Crypto läuft außerhalb von IndexedDB. Die Transaktion muss während des Hashens offen bleiben.
     return { hash: await Dexie.waitFor(methodikHash(projection)), unresolvedEvidence };
   }
 
-  readMethodikDecision(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikResult>> {
+  readMethodikStand(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikStand>> {
     const subject = { ...requested };
     return this.read(['methodikScopes', 'methodikDecisions', 'verbuende', 'documents'], async () => {
       if (!validLocalSubject(subject)) reject('WORKSPACE_SCOPE_INVALID');
       const scope = await this.scopes.get(subject.scopeId);
       if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
+      const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).toArray();
+      const decisions = await this.decisions.where('scopeId').equals(scope.scopeId).sortBy('sequence');
+      const chain = decisions.filter(row => sameSubject(row.subject, subject));
       const stand = await this.decisionStand(scope, subject);
-      return evaluateMethodikDecision(scope, subject, await this.decisionChain(subject), stand, day);
+      return { scope, members, decisions, result: evaluateMethodikDecision(scope, subject, chain, stand, day) };
     });
   }
 

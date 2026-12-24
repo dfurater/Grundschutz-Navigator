@@ -8,7 +8,7 @@ import type { CatalogDelivery } from '@/domain/workspaceCatalogPin';
 import { catalogDelivery, verifiedCatalogArtifacts } from '@/state/workspaceCatalogSession';
 import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
-import type { LocalSubject, MethodikDecision, MethodikResult } from '@/domain/methodikDecision';
+import type { MethodikStand } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { evidenceStateKey, type EvidencePickDrafts, type LocalEvidenceResolution } from '@/domain/scopeEvidence';
 import type { RiskRecordDrafts } from '@/domain/riskReviews';
@@ -104,27 +104,6 @@ export interface MethodikDecisionDraft {
   readonly target: string;
 }
 
-export interface MethodikStand {
-  readonly scope: WorkspaceScope;
-  readonly members: readonly WorkspaceVerbund[];
-  /** Alle Entscheidungen des Bereichs, auch zu anderen Gegenständen. */
-  readonly decisions: readonly MethodikDecision[];
-  readonly result: MethodikResult;
-}
-
-/** Der Bereich wird zuerst gelesen: Eine spätere Änderung hinterlässt einen alten `savedAt` und scheitert beim Schreiben als Konflikt. */
-async function loadMethodikStand(port: WorkspacePort, subject: LocalSubject, day: string): Promise<WorkspaceResult<MethodikStand>> {
-  const scopes = await port.listScopes();
-  if (!scopes.ok) return scopes;
-  const scope = scopes.value.find(entry => entry.scopeId === subject.scopeId);
-  if (!scope) return failure(new StorageFailure('WORKSPACE_SCOPE_NOT_FOUND'));
-  const [verbuende, decisions, result] = await Promise.all([port.listVerbuende(), port.listMethodikDecisions(subject.scopeId), port.readMethodikDecision(subject, day)]);
-  if (!verbuende.ok) return verbuende;
-  if (!decisions.ok) return decisions;
-  if (!result.ok) return result;
-  return { ok: true, value: { scope, members: verbuende.value.filter(row => row.scopeId === scope.scopeId).sort(byName), decisions: decisions.value, result: result.value } };
-}
-
 export interface VerbundViewState {
   readonly verbundId: string;
   readonly status: 'loading' | 'ready' | 'not-found' | 'failed';
@@ -181,7 +160,7 @@ export interface WorkspaceContextValue {
   readonly removeRiskRecord: WorkspacePort['removeRiskRecord'];
   readonly listScopeRiskLog: WorkspacePort['listScopeRiskLog'];
   readonly listMethodikDecisions: WorkspacePort['listMethodikDecisions'];
-  readonly readMethodikStand: (subject: LocalSubject, day: string) => Promise<WorkspaceResult<MethodikStand>>;
+  readonly readMethodikStand: WorkspacePort['readMethodikStand'];
   readonly appendMethodikDecision: WorkspacePort['appendMethodikDecision'];
   /** Stand der Gesamtlöschung; `pending` heißt: Der gestartete Löschrequest wartet auf eine andere Verbindung. */
   readonly deletion: 'idle' | 'deleting' | 'pending' | 'failed';
@@ -666,8 +645,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   // Ein inzwischen gelöschter Bereich ist kein Speicherfehler; seine Ansicht endet mit dem nächsten Bestandslauf.
   const readMethodikStand = useCallback<WorkspaceContextValue['readMethodikStand']>(async (subject, day) => {
     if (!port) return storageFailed();
-    const result = await loadMethodikStand(port, subject, day).catch(storageFailed);
-    if (!result.ok && result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') report(result.diagnostic);
+    const result: WorkspaceResult<MethodikStand> = await port.readMethodikStand(subject, day).catch(storageFailed);
+    if (result.ok) return { ok: true, value: { ...result.value, members: [...result.value.members].sort(byName) } };
+    if (result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') report(result.diagnostic);
     return result;
   }, [port, report]);
 
