@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { expect, it, vi } from 'vitest';
+import * as workspaceJson from '@/domain/workspaceJson';
 import { open, value } from '@/test/browser/workspaceStoreFixtures';
 import { WORKSPACE_BACKUP_MAX_BYTES } from '@/domain/class2ImportLimits.mjs';
 
@@ -7,6 +8,11 @@ import { WORKSPACE_BACKUP_MAX_BYTES } from '@/domain/class2ImportLimits.mjs';
 vi.mock('@/domain/class2ImportLimits.mjs', async importOriginal => {
   const limits = await importOriginal<typeof import('@/domain/class2ImportLimits.mjs')>();
   return { ...limits, WORKSPACE_BACKUP_MAX_BYTES: 4096, CLASS_2_IMPORT_LIMITS: { ...limits.CLASS_2_IMPORT_LIMITS, maxNodes: 200 } };
+});
+
+vi.mock('@/adapters/workspaceBackup', async () => {
+  const { processVerbundBackupBytes } = await import('@/adapters/workspaceBackupProcessing');
+  return { parseVerbundBackup: processVerbundBackupBytes };
 });
 
 const limit = { ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_LIMIT_EXCEEDED' } };
@@ -94,8 +100,9 @@ it.each([true, false])('misst Rahmen, UTF-8 und Komma exakt bis auf ein Byte, mi
 it('erkennt den letzten sicherbaren Verbund auch neben einer übergroßen Partition', async () => {
   const { store, append, member, scopeId } = await setup(true);
   const event = value(await append('Gültig'));
-  const oversized = value(await store.createVerbund('ä'.repeat(WORKSPACE_BACKUP_MAX_BYTES / 2), { scopeId, savedAt: event.recordedAt }));
+  const second = value(await store.createVerbund('B', { scopeId, savedAt: event.recordedAt }));
   const current = value(await store.listScopes())[0];
+  const oversized = value(await store.renameVerbund(second.verbundId, 'ä'.repeat(WORKSPACE_BACKUP_MAX_BYTES / 2), { scope: current, savedAt: second.savedAt }));
   const { verbundId, savedAt } = member!;
   expect(await append('Zu groß für ein Mitglied')).toMatchObject(limit);
   expect(await store.deleteVerbund(verbundId, { scope: current, savedAt })).toMatchObject(limit);
@@ -103,4 +110,64 @@ it('erkennt den letzten sicherbaren Verbund auch neben einer übergroßen Partit
   const updated = value(await store.listScopes())[0];
   value(await store.changeVerbundScope(verbundId, updated, null, savedAt));
   expect(JSON.parse(value(await store.exportBackup())).methodikDecisions).toEqual([event]);
+});
+
+it('erhält den Einzelexport bei zu großer Zielhistorie auf allen Zuordnungswegen', async () => {
+  const { store, append, scopeId } = await setup(false);
+  const event = value(await append('x'.repeat(1200)));
+  const scope = { scopeId, savedAt: event.recordedAt };
+  const small = value(await store.createVerbund('B'));
+  const name = 'x'.repeat(2300);
+  const member = value(await store.createVerbund(name));
+  const before = value(await store.exportVerbundBackup(member.verbundId));
+  expect(await store.assignVerbuende(scopeId, { scopeSavedAt: scope.savedAt, verbuende: [small, member] })).toMatchObject(limit);
+  expect(await store.changeVerbundScope(member.verbundId, null, scope, member.savedAt)).toMatchObject(limit);
+  expect(await store.createVerbund(name, scope)).toMatchObject(limit);
+  expect(value(await store.listVerbuende())).toEqual(expect.arrayContaining([small, member]));
+  expect(value(await store.listVerbuende())).toHaveLength(2);
+  expect(value(await store.exportVerbundBackup(member.verbundId))).toBe(before);
+  value(await store.changeVerbundScope(small.verbundId, null, scope, small.savedAt));
+  expect(JSON.parse(value(await store.exportVerbundBackup(small.verbundId))).methodikDecisions).toEqual([event]);
+});
+
+it('meldet eine nicht gespeicherte Rücknahme und erlaubt die Wiederholung bei ausreichendem Budget', async () => {
+  const { store, append, scopeId } = await setup(false);
+  const event = value(await append('Freigabe'));
+  const other = value(await store.createScope('x'.repeat(3000)));
+  const subject = { kind: 'scope', scopeId } as const;
+  const read = async () => value(await store.readMethodikDecision(subject, '2026-12-01'));
+  const expected = { savedAt: event.recordedAt, lastSequence: 1, hash: (await read()).current!.hash };
+  const withdraw = () => store.appendMethodikDecision({
+    decision: 'withdrawn', subject, roleItemId: event.role.itemId, withdraws: event.decisionId,
+    reason: 'Korrektur', party: 'A', decidedAt: '2026-12-01T10:01:00Z',
+  }, expected);
+  expect(await withdraw()).toMatchObject(limit);
+  expect(await read()).toMatchObject({ state: 'approved', latest: event });
+  value(await store.renameScope(other.scopeId, 'B', other.savedAt));
+  value(await withdraw());
+  expect((await read()).state).toBe('withdrawn');
+});
+
+it('misst jede gemeinsame Erklärung auch bei mehreren Mitgliedern nur einmal', async () => {
+  const { store, append, scopeId } = await setup(true);
+  const event = value(await append('Gültig'));
+  value(await store.createVerbund('B', { scopeId, savedAt: event.recordedAt }));
+  const serialize = vi.spyOn(workspaceJson, 'serializeWorkspaceJson');
+  const next = value(await append('Erneuert'));
+  const ids = serialize.mock.calls.flatMap(([row]) =>
+    row && typeof row === 'object' && 'decisionId' in row ? [row.decisionId] : []);
+  expect(ids.sort()).toEqual([event.decisionId, next.decisionId].sort());
+});
+
+it('rollt einen R2-Beitritt mit zu großer beibehaltener Zielhistorie zurück', async () => {
+  const { store, append, member, scopeId } = await setup(true);
+  const incoming = JSON.parse(value(await store.exportVerbundBackup(member!.verbundId)));
+  incoming.verbuende[0].verbundId = crypto.randomUUID();
+  incoming.verbuende[0].name = 'x'.repeat(2300);
+  value(await append('x'.repeat(1200)));
+  const before = value(await store.exportBackup());
+  const preview = value(await store.previewRestoreVerbundBackup(new TextEncoder().encode(JSON.stringify(incoming))));
+  expect(preview.scope).toMatchObject({ kind: 'kept', assigns: true, current: { scopeId } });
+  expect(await store.restoreVerbundBackup(preview)).toMatchObject(limit);
+  expect(value(await store.exportBackup())).toBe(before);
 });

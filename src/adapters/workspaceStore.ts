@@ -455,7 +455,7 @@ export class WorkspaceStore {
       await this.scopes.put(touchedScope(scope, recordedAt));
       await this.decisions.add(row);
       return row;
-    }, { beforeCommit: () => checkDecisionBackup(this.db, subject.scopeId) });
+    }, { beforeCommit: () => checkDecisionBackup(this.db, subject.scopeId, 'append') });
   }
 
   listScopes(): Promise<WorkspaceResult<WorkspaceScope[]>> { return this.read(['methodikScopes'], () => this.scopes.toArray()); }
@@ -957,6 +957,7 @@ export class WorkspaceStore {
       if (updates.length === 0) return;
       await this.verbuende.bulkPut(updates);
       await this.scopes.put(touchedScope(scope, stamp));
+      await checkDecisionBackup(this.db, scopeId, { joining: updates.map(row => row.verbundId) });
     });
   }
 
@@ -974,8 +975,9 @@ export class WorkspaceStore {
       for (const scope of [oldScope, newScope]) {
         if (scope) await this.scopes.put(touchedScope(scope, stamp));
       }
+      if (newScope) await checkDecisionBackup(this.db, newScope.scopeId, { joining: [verbundId] });
       return updated;
-    }, { beforeCommit: from && from.scopeId !== target?.scopeId ? () => checkDecisionBackup(this.db, from.scopeId, true) : undefined });
+    }, { beforeCommit: from && from.scopeId !== target?.scopeId ? () => checkDecisionBackup(this.db, from.scopeId, 'leave') : undefined });
   }
 
   createVerbund(name: string, scope?: ScopeSnapshot): Promise<WorkspaceResult<WorkspaceVerbund>> {
@@ -984,7 +986,10 @@ export class WorkspaceStore {
       const current = scope && await this.expectedScope(scope);
       const verbund = { verbundId: crypto.randomUUID() as VerbundId, name, createdAt: stamp, savedAt: stamp, ...(current && { scopeId: current.scopeId }) };
       await this.verbuende.add(verbund);
-      if (current) await this.scopes.put(touchedScope(current, stamp));
+      if (current) {
+        await this.scopes.put(touchedScope(current, stamp));
+        await checkDecisionBackup(this.db, current.scopeId, { joining: [verbund.verbundId] });
+      }
       return verbund;
     });
   }
@@ -1416,7 +1421,7 @@ export class WorkspaceStore {
       for (const id of ids) await this.removeDocument(id, stamp);
       await this.verbuende.delete(verbundId);
       if (scope) await this.scopes.put(touchedScope(scope, stamp));
-    }, { beforeCommit: from ? () => checkDecisionBackup(this.db, from.scopeId, true) : undefined });
+    }, { beforeCommit: from ? () => checkDecisionBackup(this.db, from.scopeId, 'leave') : undefined });
   }
 
   exportBackup(): Promise<WorkspaceResult<string>> { return this.newerSchema ? exportNewerWorkspaceBackup(this.db) : this.read(this.db.tables.map(table => table.name), () => exportWorkspaceBackupSnapshot(this.db)); }

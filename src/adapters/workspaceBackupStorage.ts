@@ -133,16 +133,35 @@ async function workspaceSnapshot(db: Dexie, measureOnly: boolean) {
 
 function checkFrame({ backup, budget }: { backup: unknown; budget?: BackupBudget }): void {
   if (!budget?.measureOnly) reject('WORKSPACE_SCHEMA_INVALID');
-  if (budget.bytes + byteLength(backup) > WORKSPACE_BACKUP_MAX_BYTES) reject('WORKSPACE_BACKUP_LIMIT_EXCEEDED');
+  if (budget.nodes > CLASS_2_IMPORT_LIMITS.maxNodes || budget.bytes + byteLength(backup) > WORKSPACE_BACKUP_MAX_BYTES) reject('WORKSPACE_BACKUP_LIMIT_EXCEEDED');
 }
 
 /** Partition only a known schema; unknown future stores remain available through the global export. */
 export async function exportVerbundBackupSnapshot(db: Dexie, verbundId: VerbundId): Promise<string> {
-  const { backup } = await verbundSnapshot(db, verbundId, false);
+  const { backup } = await verbundSnapshot(db, verbundId);
   return serializeBackup(backup);
 }
 
-async function verbundSnapshot(db: Dexie, verbundId: VerbundId, measureOnly: boolean) {
+function scopeRows(db: Dexie, scopeId: ScopeId) {
+  return {
+    decisions: db.table<MethodikDecision>('methodikDecisions').where('scopeId').equals(scopeId),
+    scopes: db.table<WorkspaceScope>('methodikScopes').where('scopeId').equals(scopeId),
+  };
+}
+
+type SharedSize = Readonly<Pick<BackupBudget, 'bytes' | 'nodes'> & { scopeId: ScopeId }>;
+
+function memberBudget(verbund: WorkspaceVerbund, shared?: SharedSize): BackupBudget {
+  if (shared && shared.scopeId !== verbund.scopeId) reject('WORKSPACE_SCHEMA_INVALID');
+  return {
+    measureOnly: !!shared,
+    // Die Verbundzeile ist bei der Größenprüfung Teil des Rahmens.
+    bytes: shared?.bytes ?? byteLength(verbund),
+    nodes: (shared?.nodes ?? 0) + frameNodes(8) + countObjectGraphNodesCapped(verbund, CLASS_2_IMPORT_LIMITS.maxNodes),
+  };
+}
+
+async function verbundSnapshot(db: Dexie, verbundId: VerbundId, shared?: SharedSize) {
   // Before the first store access: a newer schema may lack a known store.
   if (db.verno > STORAGE_SCHEMA_VERSION) reject('WORKSPACE_SCHEMA_NEWER');
   const storedVerbund = await db.table<WorkspaceVerbund>('verbuende').get(verbundId);
@@ -151,16 +170,10 @@ async function verbundSnapshot(db: Dexie, verbundId: VerbundId, measureOnly: boo
   const meta = await db.table<WorkspaceMeta>('workspaceMeta').get('workspace');
   if (!meta || !Number.isInteger(meta.storageSchemaVersion) || meta.storageSchemaVersion < 1) reject('WORKSPACE_SCHEMA_INVALID');
   if (meta.storageSchemaVersion > STORAGE_SCHEMA_VERSION) reject('WORKSPACE_SCHEMA_NEWER');
-  // Frame of this export — root, `format`, `storageSchemaVersion`, eight lists — plus the verbund row itself.
-  const budget: BackupBudget = {
-    measureOnly,
-    // Die Verbundzeile ist im Rahmen enthalten.
-    bytes: measureOnly ? 0 : byteLength(verbund),
-    nodes: frameNodes(8) + countObjectGraphNodesCapped(verbund, CLASS_2_IMPORT_LIMITS.maxNodes),
-  };
-  // Only the own scope row travels; other members of the scope are neither copied nor read.
-  const methodikDecisions = verbund.scopeId === undefined ? [] : await readRows(db.table<MethodikDecision>('methodikDecisions').where('scopeId').equals(verbund.scopeId), budget);
-  const methodikScopes = verbund.scopeId === undefined ? [] : await readRows(db.table<WorkspaceScope>('methodikScopes').where('scopeId').equals(verbund.scopeId), budget);
+  const budget = memberBudget(verbund, shared);
+  const rows = verbund.scopeId !== undefined && !shared ? scopeRows(db, verbund.scopeId) : undefined;
+  const methodikDecisions = rows ? await readRows(rows.decisions, budget) : [];
+  const methodikScopes = rows ? await readRows(rows.scopes, budget) : [];
   const ids = new Set<LocalId>();
   const documents = await readRows(db.table<WorkspaceEnvelope>('documents').where('verbundId').equals(verbundId), budget, undefined, row => ids.add(row.localId));
   const drafts = await readRows(db.table<WorkspaceDraft>('drafts').where('localId').anyOf([...ids]), budget);
@@ -172,19 +185,26 @@ async function verbundSnapshot(db: Dexie, verbundId: VerbundId, measureOnly: boo
 }
 
 /** Prüft die realen Exportgrenzen ohne Bündelkopie. Nur ein mitgliedsloser Bereich braucht den Gesamtbestand. */
-export async function checkDecisionBackup(db: Dexie, scopeId: ScopeId, removingMember = false): Promise<void> {
-  if (removingMember && !await db.table('methodikDecisions').where('scopeId').equals(scopeId).count()) return;
-  const members = await db.table<WorkspaceVerbund, VerbundId>('verbuende').filter(row => row.scopeId === scopeId).primaryKeys();
+export async function checkDecisionBackup(db: Dexie, scopeId: ScopeId, change: 'append' | 'leave' | { joining: VerbundId[] }): Promise<void> {
+  if (change !== 'append' && !await db.table('methodikDecisions').where('scopeId').equals(scopeId).count()) return;
+  const members = typeof change === 'object' ? change.joining
+    : await db.table<WorkspaceVerbund, VerbundId>('verbuende').filter(row => row.scopeId === scopeId).primaryKeys();
   if (members.length === 0) return checkFrame(await workspaceSnapshot(db, true));
-  if (removingMember) return requireRemainingBackup(db, members);
-  for (const id of members) checkFrame(await verbundSnapshot(db, id, true));
+  // Größen nur für diese Transaktion teilen. Die Listen und ihre Feldnamen zählen je Verbund im Rahmen mit.
+  const budget = { measureOnly: true, bytes: 0, nodes: 0 };
+  const rows = scopeRows(db, scopeId);
+  await readRows(rows.decisions, budget);
+  await readRows(rows.scopes, budget);
+  const shared = { scopeId, bytes: budget.bytes, nodes: budget.nodes };
+  if (change === 'leave') return requireRemainingBackup(db, members, shared);
+  for (const id of members) checkFrame(await verbundSnapshot(db, id, shared));
 }
 
 // Beim Austritt genügt ein verbleibender Sicherungsweg. Andere Mitglieder können selbst über der Grenze liegen.
-async function requireRemainingBackup(db: Dexie, members: readonly VerbundId[]): Promise<void> {
+async function requireRemainingBackup(db: Dexie, members: readonly VerbundId[], shared: SharedSize): Promise<void> {
   for (const id of members) {
     try {
-      return checkFrame(await verbundSnapshot(db, id, true));
+      return checkFrame(await verbundSnapshot(db, id, shared));
     } catch (error) {
       if (!(error instanceof StorageFailure) || error.code !== 'WORKSPACE_BACKUP_LIMIT_EXCEEDED') throw error;
     }
@@ -369,4 +389,5 @@ export async function restoreVerbundBackupSnapshot(db: Dexie, backup: WorkspaceV
   await db.table('reviewTrail').bulkAdd(backup.reviewTrail);
   await db.table('reviewBaseline').bulkAdd(backup.reviewBaseline);
   await db.table('workspaceMeta').update('workspace', { savedAt: stamp });
+  if (current.scope.kind === 'kept') await checkDecisionBackup(db, current.scope.current.scopeId, { joining: [verbundId] });
 }
