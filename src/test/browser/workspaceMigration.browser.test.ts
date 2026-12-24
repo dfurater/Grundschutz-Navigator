@@ -1,7 +1,7 @@
 import Dexie from 'dexie';
 import { afterEach, expect, test, vi } from 'vitest';
 import { migrateWorkspaceStorage } from '@/adapters/workspaceMigration';
-import { WORKSPACE_DATABASE_NAME, WORKSPACE_SCHEMA, WORKSPACE_SCHEMA_V3, WORKSPACE_SCHEMA_V1, WorkspaceStore } from '@/adapters/workspaceStore';
+import { WORKSPACE_DATABASE_NAME, WORKSPACE_SCHEMA_V12, WORKSPACE_SCHEMA_V3, WORKSPACE_SCHEMA_V1, WorkspaceStore } from '@/adapters/workspaceStore';
 import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixtures';
 import type { LocalId, VerbundId, WorkspaceBackup } from '@/domain/workspaceModel';
 import { documentSnapshot } from '@/domain/reviewTrail';
@@ -12,7 +12,7 @@ const databases: Dexie[] = [];
 const names: string[] = [];
 const now = '2026-10-16T10:00:00.000Z';
 const BOUNDARY = buildScopeBoundary('88888888-8888-4888-8888-888888888888', { ...scopeBoundaryInput(undefined), organization: 'Verwaltung' });
-type V1Backup = Omit<WorkspaceBackup, 'storageSchemaVersion' | 'methodikScopes' | 'reviewTrail' | 'reviewBaseline' | 'workspaceMeta'> & { storageSchemaVersion: 1; workspaceMeta: Omit<WorkspaceBackup['workspaceMeta'][number], 'databaseId'>[] };
+type V1Backup = Omit<WorkspaceBackup, 'storageSchemaVersion' | 'methodikDecisions' | 'methodikScopes' | 'reviewTrail' | 'reviewBaseline' | 'workspaceMeta'> & { storageSchemaVersion: 1; workspaceMeta: Omit<WorkspaceBackup['workspaceMeta'][number], 'databaseId'>[] };
 function fixture(): V1Backup {
   const verbundId = crypto.randomUUID() as VerbundId;
   const documents = [0, 1].map(() => ({
@@ -193,7 +193,7 @@ test.each(['document', 'draft', 'binding', 'cross-verbund-binding', 'verbund', '
     data.documents[1] = { ...data.documents[1], verbundId: verbund.verbundId };
   }
   if (kind === 'verbund') data.verbuende[0] = { ...data.verbuende[0], savedAt: 'PRIVATE_INVALID_VALUE' };
-  if (kind === 'meta') data.workspaceMeta[0] = { ...data.workspaceMeta[0], storageSchemaVersion: 11 };
+  if (kind === 'meta') data.workspaceMeta[0] = { ...data.workspaceMeta[0], storageSchemaVersion: 13 };
   if (kind === 'missing-meta') data.workspaceMeta.splice(0);
   if (kind === 'version') data.documents[1] = { ...data.documents[1], oscalVersion: '9.9.9' };
   if (kind === 'root') data.documents[1] = { ...data.documents[1], rootType: 'profile' };
@@ -247,7 +247,7 @@ test('verweigert Migration in einer gewöhnlichen Schreibtransaktion', async () 
   expect(await rows(db)).toEqual(before);
 });
 
-test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const)('öffnet v%i atomar als v12 mit Datenbank-ID und unveränderten Quellen', async version => {
+test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const)('öffnet v%i atomar als v13 mit Datenbank-ID und unveränderten Quellen', async version => {
   const legacy = fixture();
   const data = version === 1 ? legacy : {
     ...legacy, storageSchemaVersion: version,
@@ -265,7 +265,7 @@ test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const)('öffnet v%i atomar als 
   }
   names.push(WORKSPACE_DATABASE_NAME);
   const seedDb = new Dexie(WORKSPACE_DATABASE_NAME);
-  seedDb.version(version).stores(version === 1 ? WORKSPACE_SCHEMA_V1 : version >= 4 ? WORKSPACE_SCHEMA : WORKSPACE_SCHEMA_V3);
+  seedDb.version(version).stores(version === 1 ? WORKSPACE_SCHEMA_V1 : version >= 4 ? WORKSPACE_SCHEMA_V12 : WORKSPACE_SCHEMA_V3);
   await seedDb.open();
   for (const table of seedDb.tables) await table.bulkAdd(data[table.name as keyof typeof data] as object[]);
   seedDb.close();
@@ -275,12 +275,13 @@ test.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const)('öffnet v%i atomar als 
     const exported = await opened.value.exportBackup();
     if (!exported.ok) throw new Error(exported.diagnostic.code);
     const result = JSON.parse(exported.value);
-    expect(result.storageSchemaVersion).toBe(12);
+    expect(result.storageSchemaVersion).toBe(13);
+    expect(result.methodikDecisions).toEqual([]);
     expect(result.methodikScopes).toEqual('methodikScopes' in data ? data.methodikScopes : []);
     expect(result.verbuende).toEqual(legacy.verbuende);
     expect(result.bindings).toEqual(legacy.bindings);
-    expect(result.workspaceMeta[0]).toEqual({ ...legacy.workspaceMeta[0], storageSchemaVersion: 12, databaseId: version >= 3 && 'databaseId' in data.workspaceMeta[0] ? data.workspaceMeta[0].databaseId : expect.stringMatching(/^[0-9a-f-]{36}$/) });
-    expect(result.documents).toEqual([...legacy.documents].sort((a, b) => a.localId.localeCompare(b.localId)).map(row => ({ ...row, storageSchemaVersion: 12 })));
+    expect(result.workspaceMeta[0]).toEqual({ ...legacy.workspaceMeta[0], storageSchemaVersion: 13, databaseId: version >= 3 && 'databaseId' in data.workspaceMeta[0] ? data.workspaceMeta[0].databaseId : expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(result.documents).toEqual([...legacy.documents].sort((a, b) => a.localId.localeCompare(b.localId)).map(row => ({ ...row, storageSchemaVersion: 13 })));
     expect(result.drafts).toEqual(legacy.drafts);
     expect(result.reviewTrail).toEqual('reviewTrail' in data ? data.reviewTrail : []);
     expect(result.reviewBaseline).toEqual('reviewBaseline' in data ? data.reviewBaseline : []);
@@ -359,7 +360,7 @@ test('ein defekter v6-Anwendungsbereich bricht v6→v7 ab und lässt den Rettung
   const data = fixture();
   names.push(WORKSPACE_DATABASE_NAME);
   const db = new Dexie(WORKSPACE_DATABASE_NAME);
-  db.version(6).stores(WORKSPACE_SCHEMA);
+  db.version(6).stores(WORKSPACE_SCHEMA_V12);
   await db.open();
   for (const table of db.tables) {
     const legacy = (data[table.name as keyof V1Backup] ?? []) as object[];

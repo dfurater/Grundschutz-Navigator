@@ -146,6 +146,7 @@ it('verweigert den Verbund-Restore auf ein abweichendes oder fehlendes Zielpaket
   // Ein v4-Bündel ohne Paketfeld bleibt gegen einen Zielverbund ohne Paket wiederherstellbar.
   const legacy = JSON.parse(withoutPackage);
   legacy.storageSchemaVersion = 4;
+  delete legacy.methodikDecisions;
   legacy.documents = legacy.documents.map((row: object) => ({ ...row, storageSchemaVersion: 4 }));
   value(await restoreVerbundBackup(store, bytes(JSON.stringify(legacy))));
   expect(await verbund(store, va.verbundId)).not.toHaveProperty('requirementPackage');

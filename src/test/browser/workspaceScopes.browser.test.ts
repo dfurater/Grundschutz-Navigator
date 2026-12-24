@@ -180,6 +180,7 @@ it.each([2, 3])('restores v%i without inventing a scope', async version => {
   const member = value(await store.createVerbund('Altbestand'));
   const legacy = JSON.parse(value(await store.exportBackup()));
   delete legacy.methodikScopes;
+  delete legacy.methodikDecisions;
   legacy.storageSchemaVersion = version;
   legacy.workspaceMeta[0].storageSchemaVersion = version;
   if (version === 2) delete legacy.workspaceMeta[0].databaseId;
