@@ -22,6 +22,10 @@ let own: WorkspaceSession | undefined;
 let other: WorkspaceSession | undefined;
 let frame: HTMLIFrameElement | undefined;
 
+const READY_TIMEOUT = 15_000;
+const ENTRY = 'Alle lokalen Daten löschen…';
+const CONFIRM = 'Alle lokalen Daten endgültig löschen';
+
 afterEach(async () => {
   other?.leave(); frame?.remove(); other = undefined; frame = undefined;
   flushSync(() => root?.unmount()); own?.leave(); own = undefined; router?.dispose(); host?.remove(); root = undefined; router = undefined; host = undefined;
@@ -39,24 +43,29 @@ async function renderAt(width: number, path = buildWorkspaceIndexUrl()) {
   own = createWorkspaceSession();
   flushSync(() => root!.render(createElement(CatalogContext.Provider, { value: createA11yCatalogState() },
     createElement(WorkspaceProvider, { session: own, children: createElement(RouterProvider, { router: router! }) }))));
-  await expect.poll(() => router!.state.initialized).toBe(true);
-  await expect.poll(() => host!.querySelector('main')?.textContent).toContain('Eigene Daten · kein Integritätsnachweis');
+  await expect.poll(() => router!.state.initialized, { timeout: READY_TIMEOUT }).toBe(true);
+  // Die Shell meldet sich bereits, während Speicher und Inventar noch laden.
+  // Erst ein bedienbarer, vollständig gerenderter Arbeitsbereich ist der Teststart.
+  if (path === buildWorkspaceIndexUrl()) {
+    await expect.element(page.getByRole('link', { name: 'Zweiter Verbund', exact: true }), { timeout: READY_TIMEOUT }).toBeVisible();
+    await expect.element(page.getByRole('button', { name: ENTRY, exact: true }), { timeout: READY_TIMEOUT }).toBeEnabled();
+  } else {
+    await expect.element(page.getByRole('button', { name: 'Löschen…', exact: true }), { timeout: READY_TIMEOUT }).toBeEnabled();
+  }
   await document.fonts.ready;
 }
-
-const ENTRY = 'Alle lokalen Daten löschen…';
-const CONFIRM = 'Alle lokalen Daten endgültig löschen';
 
 test.each([320, 390])('Gesamtlöschung bei %i px: Abbrechen zuerst sichtbar und fokussiert, Escape kehrt zurück', async width => {
   await seedWorkspace();
   await renderAt(width);
   const entry = page.getByRole('button', { name: ENTRY });
   (entry.element() as HTMLElement).focus();
-  await userEvent.keyboard('{Enter}');
+  expect(document.activeElement).toBe(entry.element());
+  await commands.pressBrowserKey(entry.selector, 'Enter');
   const dialog = page.getByRole('alertdialog');
   const cancel = dialog.getByRole('button', { name: 'Abbrechen' });
   const confirm = dialog.getByRole('button', { name: CONFIRM });
-  await expect.poll(() => (confirm.element() as HTMLButtonElement).disabled).toBe(false);
+  await expect.element(confirm, { timeout: READY_TIMEOUT }).toBeEnabled();
   expect(document.activeElement).toBe(cancel.element());
   expect(cancel.element().matches(':focus-visible')).toBe(true);
   expect(getComputedStyle(cancel.element()).boxShadow).toContain('0px 0px 0px 3px');
@@ -84,7 +93,7 @@ test('Gesamtlöschung: zweiter echter Lock-Client erfordert ausdrücklich erneut
   const recheck = dialog.getByRole('button', { name: 'Erneut prüfen' });
   const confirm = dialog.getByRole('button', { name: CONFIRM });
   const backup = dialog.getByRole('button', { name: 'Vorher sichern' });
-  await expect.element(recheck).toBeVisible();
+  await expect.element(recheck, { timeout: READY_TIMEOUT }).toBeVisible();
   expect((confirm.element() as HTMLButtonElement).disabled).toBe(true);
   expect((backup.element() as HTMLButtonElement).disabled).toBe(true);
   expect(dialog.element().textContent).toContain('Wählen Sie anschließend hier „Erneut prüfen“.');
@@ -99,7 +108,7 @@ test('Gesamtlöschung: zweiter echter Lock-Client erfordert ausdrücklich erneut
   expect(await exclusiveGateHeld()).toBe(false);
   await recheck.click();
   await expect.poll(exclusiveGateHeld).toBe(true);
-  await expect.poll(() => (confirm.element() as HTMLButtonElement).disabled).toBe(false);
+  await expect.element(confirm, { timeout: READY_TIMEOUT }).toBeEnabled();
   expect((backup.element() as HTMLButtonElement).disabled).toBe(false);
   await userEvent.keyboard('{Escape}');
   await expect.poll(exclusiveGateHeld).toBe(false);
@@ -114,13 +123,14 @@ test.each([320, 390])('Einzelverbund bei %i px: Zielangabe, Startfokus, Escape u
   await renderAt(width);
   const link = page.getByRole('link', { name: longName });
   // Die Route erscheint, bevor IndexedDB geöffnet und die Liste befüllt ist.
-  await expect.element(link).toBeVisible();
+  await expect.element(link, { timeout: READY_TIMEOUT }).toBeVisible();
   const row = link.element().closest('li')!;
   const entry = [...row.querySelectorAll('button')].find(button => button.textContent === 'Löschen…')!;
   await userEvent.click(entry);
   const dialog = page.getByRole('alertdialog');
   const cancel = dialog.getByRole('button', { name: 'Abbrechen' });
   const confirm = dialog.getByRole('button', { name: 'Endgültig löschen' });
+  await expect.element(dialog, { timeout: READY_TIMEOUT }).toBeVisible();
   expect(dialog.element().textContent).toContain('Zu löschender Informationsverbund:');
   expect(dialog.element().textContent).toContain(longName);
   const name = dialog.getByText('„' + longName + '“', { exact: true }).element() as HTMLElement;
@@ -134,7 +144,7 @@ test.each([320, 390])('Einzelverbund bei %i px: Zielangabe, Startfokus, Escape u
   expect(await readStore(store => store.listVerbuende())).toHaveLength(2);
   expect(await readStore(store => store.exportBackup())).toBe(snapshot);
   await userEvent.click(entry);
-  await expect.element(dialog).toBeVisible();
+  await expect.element(dialog, { timeout: READY_TIMEOUT }).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => document.querySelector('dialog')).toBeNull();
   expect(document.activeElement).toBe(entry);
@@ -148,6 +158,7 @@ test('Einzelverbund aus Detailansicht: identische eindeutige Zielangabe', async 
   await renderAt(390, buildVerbundUrl(seeded.verbundId));
   await page.getByRole('button', { name: 'Löschen…', exact: true }).click();
   const dialog = page.getByRole('alertdialog');
+  await expect.element(dialog, { timeout: READY_TIMEOUT }).toBeVisible();
   expect(dialog.element().textContent).toContain('Zu löschender Informationsverbund:');
   const name = dialog.getByText('„' + longName + '“', { exact: true }).element() as HTMLElement;
   expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1);
@@ -160,11 +171,12 @@ test('Einzelverbund: offener Löschdialog zeigt den umbenannten Zielverbund nach
   const seeded = await seedWorkspace();
   await renderAt(390);
   const link = page.getByRole('link', { name: SENTINEL_VERBUND });
-  await expect.element(link).toBeVisible();
+  await expect.element(link, { timeout: READY_TIMEOUT }).toBeVisible();
   const row = link.element().closest('li')!;
   const entry = [...row.querySelectorAll('button')].find(button => button.textContent === 'Löschen…')!;
   await userEvent.click(entry);
   const dialog = page.getByRole('alertdialog');
+  await expect.element(dialog, { timeout: READY_TIMEOUT }).toBeVisible();
   expect(dialog.element().textContent).toContain(SENTINEL_VERBUND);
   const renamed = 'Neuer Name des Zielverbunds';
   await readStore(store => store.renameVerbund(seeded.verbundId, renamed));

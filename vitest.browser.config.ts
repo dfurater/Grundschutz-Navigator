@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { playwright } from '@vitest/browser-playwright';
+import { defineBrowserCommand, playwright } from '@vitest/browser-playwright';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import {
@@ -65,6 +65,10 @@ export default defineConfig({
         getBrowserEgressEnforcements,
         dispatchBrowserTouch,
         setBrowserCoarsePointer,
+        // Echte Tasteneingabe am Element des zugehörigen Testframes.
+        pressBrowserKey: defineBrowserCommand<[selector: string, key: string]>(
+          async ({ iframe }, selector, key) => { await iframe.locator(selector).press(key); },
+        ),
         setBrowserFontSize,
         setBrowserReducedMotion,
         setBrowserSafeArea,
