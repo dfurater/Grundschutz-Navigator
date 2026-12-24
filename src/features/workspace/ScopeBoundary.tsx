@@ -1,5 +1,4 @@
 import { foundationIndex } from '@/domain/scopeFoundations';
-import { evidenceStateKey, itemEvidenceFindings } from '@/domain/scopeEvidence';
 import { SCOPE_ITEM_DETAILS } from '@/domain/scopeItems';
 import { ConflictLink } from '@/features/workspace/ScopeFoundationsSummary';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -38,8 +37,7 @@ function counted(count: number, one: string, many: string): string {
 }
 
 /** Texte und Fakten der Leitungsfreigabe; sie beschreiben genau den gelesenen Stand, den die Freigabe bindet. */
-function useBoundaryDecisionTexts(): DecisionTexts {
-  const { evidenceStates } = useWorkspace();
+function boundaryDecisionTexts(): DecisionTexts {
   // Der gebundene Hash lässt Rollen aus (`methodikProjection()`); gezählt wird nur, was er bindet.
   const foundations = ({ scope }: MethodikStand) => foundationIndex(scope.items).active.filter(item => item.category !== 'scope' && item.category !== 'roles');
   // Der Hash bindet auch ersetzte Einträge; sie stehen deshalb getrennt im Umfang.
@@ -47,12 +45,15 @@ function useBoundaryDecisionTexts(): DecisionTexts {
     const count = stand.scope.items.filter(item => item.category !== 'scope' && item.category !== 'roles').length - foundations(stand).length;
     return count ? [counted(count, 'ersetzter Eintrag', 'ersetzte Einträge')] : [];
   };
-  const evidence = ({ scope }: MethodikStand) => {
+  // Lokale Ziele zählt die Lesung, aus der auch der Hash stammt; der Bestandslauf der Ansicht kann älter sein.
+  const evidence = ({ scope, result }: MethodikStand) => {
     if (scope.evidence.length === 0) return 'keine';
-    const findings = itemEvidenceFindings(scope.evidence.map(row => row.evidenceId), scope.evidence, row => evidenceStates?.get(evidenceStateKey(scope.scopeId, row)));
-    const count = (kind: string) => findings.filter(finding => finding.kind === kind).length;
-    const notes = [count('unresolved') && `${count('unresolved')} nicht auflösbar`, count('external') && `${count('external')} extern referenziert`].filter(Boolean);
-    return [`${scope.evidence.length} zugeordnet`, ...(notes.length || count('pending') ? notes : ['alle auflösbar'])].join(' · ');
+    const external = scope.evidence.filter(row => row.target.kind === 'external');
+    const unavailable = external.filter(row => row.unavailableReason).length;
+    const unresolved = unavailable + (result.current?.unresolvedEvidence ?? 0);
+    const referenced = external.length - unavailable;
+    const notes = [unresolved && `${unresolved} nicht auflösbar`, referenced && `${referenced} extern referenziert`].filter(Boolean);
+    return [`${scope.evidence.length} zugeordnet`, ...(notes.length ? notes : ['alle auflösbar'])].join(' · ');
   };
   return {
     label: 'Abgrenzung',
@@ -186,7 +187,7 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
   // Belege gehören zur gespeicherten Abgrenzung; ihre Writer schreiben den Bereich fort, `boundaryDraftBase` übernimmt den neuen Stempel.
   const stored = scope && boundaryItem(scope.items);
   const pick = useEvidencePick(Boolean(stored));
-  const decisionTexts = useBoundaryDecisionTexts();
+  const decisionTexts = boundaryDecisionTexts();
   // Freigegeben wird nur, was das Formular zeigt; geprüft wird genau der Stand, den die Freigabe binden würde.
   const unsaved = (bound: WorkspaceScope) => {
     if (!draft) return undefined;

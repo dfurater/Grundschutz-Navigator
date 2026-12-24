@@ -6,7 +6,7 @@ import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import type { MethodikDecision, MethodikResult } from '@/domain/methodikDecision';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import type { ScopeContextItem } from '@/domain/scopeItems';
-import type { WorkspaceScope } from '@/domain/workspaceModel';
+import type { LocalId, WorkspaceScope } from '@/domain/workspaceModel';
 import type { WorkspacePort } from '@/state/workspaceVerbundView';
 import { SCOPE, VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
@@ -590,7 +590,7 @@ it('verlangt für Eingaben zu einer anderen Freigabe eine ausdrückliche Überna
   expect(appendMethodikDecision.mock.lastCall?.[0]).toMatchObject({ decision: 'withdrawn', withdraws: later.decisionId });
 });
 
-it('behält Eingaben, die während „Stand neu laden“ entstehen', async () => {
+it('sperrt die Felder während „Stand neu laden“ und erhält ihre Eingaben', async () => {
   // Der Konflikt stößt selbst eine Lesung an; der Test hält deshalb jede fest und gibt alle frei.
   const releases: (() => void)[] = [];
   let held = false;
@@ -609,12 +609,14 @@ it('behält Eingaben, die während „Stand neu laden“ entstehen', async () =>
   held = true;
   fireEvent.click(reload);
   await waitFor(() => expect(releases).not.toHaveLength(0));
-  fill('Partei', 'Leitung Süd');
+  expect(dialog().getByLabelText('Partei')).toBeDisabled();
   await act(async () => { held = false; releases.forEach(release => release()); });
   await waitFor(() => expect(dialog().queryByRole('button', { name: 'Stand neu laden' })).toBeNull());
-  expect(dialog().getByLabelText('Partei')).toHaveValue('Leitung Süd');
+  expect(dialog().getByLabelText('Partei')).toBeEnabled();
+  expect(dialog().getByLabelText('Anlass')).toHaveFocus();
   confirm('Zurücknehmen');
-  await waitFor(() => expect(appendMethodikDecision.mock.lastCall?.[0]).toMatchObject({ party: 'Leitung Süd', reason: 'Neuer Zuschnitt' }));
+  await waitFor(() => expect(appendMethodikDecision).toHaveBeenCalledTimes(2));
+  expect(appendMethodikDecision.mock.lastCall?.[0]).toMatchObject({ party: 'Leitung Nord', reason: 'Neuer Zuschnitt' });
 });
 
 it('bindet Eingaben durch Neuladen auch nach dem Schließen nicht an eine andere Freigabe', async () => {
@@ -669,4 +671,41 @@ it('macht den Verlauf nur dann per Tastatur erreichbar, wenn er scrollt, auch na
     resized();
     expect(frame).not.toHaveAttribute('tabindex');
   } finally { width.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('verlangt die Übernahme, wenn eine Freigabe gleicher ID inzwischen anderen Inhalt trägt', async () => {
+  // Eine wiederhergestellte Sicherung kann dieselbe Entscheidungs-ID mit abweichendem Inhalt führen.
+  let latest: MethodikDecision = DECISION;
+  const appendMethodikDecision = vi.fn<WorkspacePort['appendMethodikDecision']>(() => fail('WORKSPACE_SAVE_CONFLICT'));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [LEAD] }]), listMethodikDecisions: () => ok([latest]), appendMethodikDecision,
+    readMethodikDecision: () => ok({ state: 'approved' as const, causes: [], latest, current: { hash: 'alt' } }),
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung erfassen/);
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  fill('Partei', 'Leitung Nord');
+  fill('Anlass', 'Neuer Zuschnitt');
+  latest = { ...DECISION, party: 'Leitung Süd' };
+  confirm('Zurücknehmen');
+  fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
+  expect(await dialog().findByRole('button', { name: 'Eingaben übernehmen' })).toBeVisible();
+  confirm('Zurücknehmen');
+  expect(appendMethodikDecision).toHaveBeenCalledOnce();
+});
+
+it('zeigt die Belegauflösung aus derselben Lesung wie der gebundene Hash', async () => {
+  const boundary = { itemId: ids(70), category: 'scope', details: { interfaces: 'Portal' }, evidenceIds: [], conflictsWith: [], supersedes: [] } as unknown as WorkspaceScope['items'][number];
+  const target = { kind: 'local-document', localId: ids(81) as LocalId, stand: {
+    rootType: 'profile', uuid: ids(82), lastModified: '2026-11-12T10:41:00Z', version: '1.0', oscalVersion: '1.1.3', contentHash: { version: 1, algorithm: 'sha-256', value: 'a'.repeat(64) },
+  } } as const;
+  const evidence = { evidenceId: ids(80), title: 'Profil', sourceVersion: '1.0', recordedAt: '2026-11-01T08:00:00.000Z', target };
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [LEAD, boundary], evidence: [evidence] }]), listMethodikDecisions: () => ok([]),
+    // Der Bestandslauf kennt das Ziel noch; die Lesung der Entscheidung hat es bereits als fehlend gebunden.
+    listScopeEvidence: () => ok([{ scopeId: SCOPE.scopeId, evidenceId: evidence.evidenceId, target, resolution: { kind: 'current' as const, expected: { savedAt: 'd', verbundSavedAt: 'v' } } }]),
+    readMethodikDecision: () => ok({ state: 'none' as const, causes: [], current: { hash: 'neu', unresolvedEvidence: 1 } }),
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung bearbeiten/);
+  fireEvent.click(button('Freigabe dokumentieren…'));
+  expect(dialog().getByText('1 zugeordnet · 1 nicht auflösbar')).toBeVisible();
 });

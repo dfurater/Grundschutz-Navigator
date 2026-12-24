@@ -14,6 +14,7 @@ import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { DESKTOP_QUERY } from '@/hooks/breakpointQueries';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useWorkspace } from '@/hooks/useWorkspace';
+import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
 import type { MethodikDecisionDraft, MethodikStand } from '@/state/WorkspaceContext';
 
 export const TERM = 'text-[var(--color-text-secondary)]';
@@ -59,7 +60,8 @@ function draftErrors(draft: MethodikDecisionDraft, mode: Mode, roleKnown: boolea
 }
 
 /** Woran die Eingaben hängen: die zurückzunehmende Freigabe oder der freizugebende Stand. */
-const draftTarget = ({ result }: MethodikStand, mode: Mode) => (mode === 'withdrawn' ? result.latest?.decisionId : result.current?.hash) ?? '';
+/** Eine Rücknahme bindet den ganzen Inhalt der Freigabe: Eine Sicherung kann dieselbe ID mit anderem Inhalt führen. */
+const draftTarget = ({ result }: MethodikStand, mode: Mode) => (mode === 'withdrawn' ? result.latest && serializeWorkspaceJsonSorted(result.latest) : result.current?.hash) ?? '';
 
 /** Warum der gelesene Stand die gewählte Entscheidung nicht zulässt, etwa nach „Stand neu laden“. */
 function refusal({ result }: MethodikStand, mode: Mode): string | undefined {
@@ -197,12 +199,12 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     setBusy(false);
     setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' });
   };
-  const reloading = useRef(false);
+  const [reloading, setReloading] = useState(false);
   const reloadStand = async () => {
-    if (reloading.current) return;
-    reloading.current = true;
+    if (reloading) return;
+    setReloading(true);
     const next = await refresh();
-    reloading.current = false;
+    setReloading(false);
     if (!next) return;
     setStand(next);
     setFailure(undefined);
@@ -237,7 +239,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
           <Row term="Gebundener Stand"><span className="font-mono text-xs">{shortHash(latest.boundHash)}</span></Row>
         </dl>
       </div>}
-      <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <fieldset disabled={busy || reloading} className="min-w-0 space-y-4">
       <div className="grid items-start gap-3 sm:grid-cols-2">
         <Field label="Rolle" error={errors.roleItemId} hint="Aus den Rollen der Gemeinsamen Grundlagen" warning={warning}
           link={warning && <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={`inline-flex min-h-touch items-center text-xs desktop:min-h-0 ${LINK}`}>Rollen bearbeiten<span aria-hidden="true">&nbsp;→</span></Link>}>

@@ -100,7 +100,7 @@ export interface MethodikDecisionDraft {
   readonly decidedAt: string;
   readonly validUntil: string;
   readonly reason: string;
-  /** Zurückzunehmende Freigabe oder freizugebender Hash, zu dem die Eingaben begonnen wurden. */
+  /** Inhalt der zurückzunehmenden Freigabe oder freizugebender Hash, zu dem die Eingaben begonnen wurden. */
   readonly target: string;
 }
 

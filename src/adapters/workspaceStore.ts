@@ -395,7 +395,7 @@ export class WorkspaceStore {
     return this.decisions.where('scopeId').equals(subject.scopeId).filter(row => sameSubject(row.subject, subject)).sortBy('sequence');
   }
 
-  private async decisionHash(scope: WorkspaceScope, subject: LocalSubject) {
+  private async decisionStand(scope: WorkspaceScope, subject: LocalSubject) {
     const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).primaryKeys();
     const memberIds = new Set(members);
     const projection = methodikProjection(scope, subject, members);
@@ -414,7 +414,8 @@ export class WorkspaceStore {
       resolveDecisionTargets(document, group);
     }
     // Web Crypto läuft außerhalb von IndexedDB. Die Transaktion muss während des Hashens offen bleiben.
-    return Dexie.waitFor(methodikHash(projection));
+    const unresolvedEvidence = projection.evidenceTargets.filter(({ target }) => target.kind === 'local-document' && target.resolution !== 'present').length;
+    return { hash: await Dexie.waitFor(methodikHash(projection)), unresolvedEvidence };
   }
 
   readMethodikDecision(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikResult>> {
@@ -423,8 +424,8 @@ export class WorkspaceStore {
       if (!validLocalSubject(subject)) reject('WORKSPACE_SCOPE_INVALID');
       const scope = await this.scopes.get(subject.scopeId);
       if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
-      const hash = await this.decisionHash(scope, subject);
-      return evaluateMethodikDecision(scope, subject, await this.decisionChain(subject), hash ? { hash } : null, day);
+      const stand = await this.decisionStand(scope, subject);
+      return evaluateMethodikDecision(scope, subject, await this.decisionChain(subject), stand, day);
     });
   }
 
@@ -443,7 +444,7 @@ export class WorkspaceStore {
       if (!role?.details.role) reject('WORKSPACE_SCOPE_INVALID');
       const chain = await this.decisionChain(subject);
       if (chain.length !== lastSequence) reject('WORKSPACE_SAVE_CONFLICT');
-      const hash = await this.decisionHash(scope, subject);
+      const hash = (await this.decisionStand(scope, subject))?.hash;
       if (!hash || hash !== expectedHash || (declaration.decision === 'approved' && hash !== declaration.boundHash)) reject('WORKSPACE_SAVE_CONFLICT');
       const row: MethodikDecision = {
         ...declaration, subject, scopeId: scope.scopeId, sequence: chain.length + 1, decisionId: crypto.randomUUID(), recordedAt,
