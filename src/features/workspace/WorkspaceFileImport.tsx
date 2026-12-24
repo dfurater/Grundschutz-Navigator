@@ -16,8 +16,6 @@ type Rejection = {
   readonly code: string;
   /** Nur die allowlist-geprüfte Feldkennung, nie rohe Diagnose-`params`. */
   readonly missingField?: ProfileMetadataRequiredField;
-  /** Speicherfehler nach erfolgreicher Dateivalidierung: kein Dateikorrekturhinweis. */
-  readonly storage?: boolean;
 };
 
 /** Deutsche Feldtexte für die drei Profil-Metadaten-Pflichtfelder (GSPP-778). */
@@ -90,7 +88,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
   // DOM-Commit laufen, dann ist der Button noch disabled und focus() ein
   // No-op ohne Retry (sporadischer Positivfehler, GSPP-778).
   useEffect(() => {
-    if (busy || !rejected || !pendingRestore.current) return;
+    if (busy || !pendingRestore.current) return;
     pendingRestore.current = false;
     const moved = deliberateFocusMove.current;
     deliberateFocusMove.current = false;
@@ -101,7 +99,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     }
   }, [busy, rejected]);
 
-  const admit = async (file: File): Promise<Rejection | null> => {
+  const admit = async (file: File): Promise<Rejection | 'storage-failed' | null> => {
     if (file.size > CLASS_2_IMPORT_LIMITS.maxBytes) return createClass2ByteLimitDiagnostic();
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!mounted.current) return null;
@@ -115,7 +113,8 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
     if (imported.document.rootType !== rootType) return { stage: 'root-dispatch', code: rejectionCode };
     if (!mounted.current) return null;
     const added = await documents.addDocument(verbundId, imported.document, 'imported', [], cancellation.current?.signal);
-    if (!added.ok) return { stage: added.diagnostic.stage, code: added.diagnostic.code, storage: true };
+    // Speicherfehler meldet der Workspace zentral; hier keine zweite Warnung (B2).
+    if (!added.ok) return 'storage-failed';
     if (mounted.current) setImportedLocalId(added.value.localId);
     return null;
   };
@@ -145,24 +144,19 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
           // unangetastet. Ausgeführt wird im Effekt oben, nach dem Commit.
           if (shouldRestoreFocus) pendingRestore.current = true;
           else deliberateFocusMove.current = false;
-          setRejected(result);
+          if (result !== 'storage-failed') setRejected(result);
         } else deliberateFocusMove.current = false;
       });
   };
 
-  let rejectionHint = `Eine gültige OSCAL-${label}-JSON-Datei auswählen.`;
-  if (rejected?.code === 'WORKSPACE_VERBUND_NOT_FOUND') rejectionHint = 'Der angezeigte Verbund wurde nicht gefunden. Bitte die Seite neu laden.';
-  else if (rejected?.code === 'WORKSPACE_SCHEMA_NEWER') rejectionHint = 'Die Datei wurde nicht gespeichert. Das Speicherschema ist neuer als diese Anwendung; das Schreiben ist gesperrt.';
-  else if (rejected?.code === 'WORKSPACE_QUOTA_EXCEEDED') rejectionHint = 'Die Datei wurde nicht gespeichert. Bitte Speicherplatz prüfen und die Auswahl erneut versuchen.';
-  else if (rejected?.storage) rejectionHint = 'Die Datei wurde nicht gespeichert. Bitte die Seite neu laden und die Auswahl erneut versuchen.';
-
+  const rejectionHint = `Eine gültige OSCAL-${label}-JSON-Datei auswählen.`;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} id={inputId} aria-label={`${label}-Datei`} type="file" accept="application/json,.json" className="hidden" tabIndex={-1} disabled={!writable || busy || importedLocalId !== undefined} onChange={read} />
       <Button ref={button} variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => { restoreFocus.current = true; pendingRestore.current = false; deliberateFocusMove.current = false; input.current?.click(); }}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
-      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} <span className="break-all font-mono">{rejected.stage} · {rejected.code}</span>. {rejectionHint}</p>}
+      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} {rejectionHint} <span className="block break-words font-mono text-[var(--color-text-muted)]">{rejected.stage} · {rejected.code}</span></p>}
     </div>
   );
 }
