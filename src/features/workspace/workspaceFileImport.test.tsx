@@ -135,7 +135,7 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     expect(alert).toHaveTextContent('json-schema · OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING');
     const codeLine = within(alert).getByText('json-schema · OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING');
     expect(codeLine.className).toContain('block');
-    expect(codeLine.className).not.toContain('break-all');
+    expect(codeLine.className).toContain('break-all');
     expect(alert.textContent!.indexOf('Eine gültige OSCAL-Profil-JSON-Datei auswählen.'))
       .toBeLessThan(alert.textContent!.indexOf('json-schema ·'));
     expect(button.getAttribute('aria-describedby')).toBe(alert.id);
@@ -207,5 +207,32 @@ describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
     expect(alert).toHaveTextContent('Nicht aufgenommen:');
     expect(alert).not.toHaveTextContent('Titel fehlt.');
     expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+  });
+
+  it('holt den Fokus nach Ablehnung zum Dateiauslöser zurück, aber nicht nach bewusstem Wechsel', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const profile = document.profile as Record<string, unknown>;
+    const metadata = { ...(profile.metadata as Record<string, unknown>) };
+    delete metadata.title;
+    const invalid = JSON.stringify({ profile: { ...profile, metadata } });
+
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.change(input, { target: { files: [new File([invalid], 'profil.json')] } });
+    button.blur(); // jsdom deaktiviert ohne Fokusverlust; Browser gibt ihn an <body>.
+    await within(main()).findByRole('alert');
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(button));
+
+    // Bewusster Wechsel während der Prüfung: kein Zurückholen, auch nach Blur.
+    const other = within(main()).getAllByRole('button').find(candidate => candidate !== button)!;
+    fireEvent.click(button);
+    fireEvent.change(input, { target: { files: [new File([invalid], 'profil.json')] } });
+    other.focus();
+    other.blur();
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(globalThis.document.activeElement).not.toBe(button);
   });
 });

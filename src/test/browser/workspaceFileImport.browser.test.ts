@@ -92,6 +92,11 @@ test('benennt bei 320 px den fehlenden Titel, läuft nicht über und nimmt die k
   const section = alert.parentElement!;
   expect(alert.scrollWidth).toBeLessThanOrEqual(alert.clientWidth);
   expect(section.scrollWidth).toBeLessThanOrEqual(section.clientWidth);
+  // TREX P2: Der lange Fehlercode darf die Sektion rechts nicht verlassen.
+  const codeLine = alert.querySelector('span')!;
+  expect(codeLine.scrollWidth).toBeLessThanOrEqual(codeLine.clientWidth);
+  expect(codeLine.getBoundingClientRect().right).toBeLessThanOrEqual(section.getBoundingClientRect().right);
+  expect(globalThis.document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
   expect(await readStore((store) => store.listDocuments(seeded.verbundId))).toHaveLength(5);
 
   upload(shell, JSON.stringify(document));

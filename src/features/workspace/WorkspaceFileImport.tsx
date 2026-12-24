@@ -156,7 +156,7 @@ export function WorkspaceFileImport({ verbundId, rootType, rejectionCode, label 
       <Button ref={button} variant="secondary" className="min-h-touch desktop:min-h-0" aria-describedby={rejected ? statusId : undefined} disabled={!writable || busy || importedLocalId !== undefined} onClick={() => { restoreFocus.current = true; pendingRestore.current = false; deliberateFocusMove.current = false; input.current?.click(); }}>
         {busy || importedLocalId ? `${label} wird geprüft…` : `${label}-Datei einlesen`}
       </Button>
-      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} {rejectionHint} <span className="block break-words font-mono text-[var(--color-text-muted)]">{rejected.stage} · {rejected.code}</span></p>}
+      {rejected && <p id={statusId} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-text)]">Nicht aufgenommen{rejected.missingField ? `: ${MISSING_FIELD_TEXT[rejected.missingField]}` : ':'} {rejectionHint} <span className="block break-all font-mono text-[var(--color-text-muted)]">{rejected.stage} · {rejected.code}</span></p>}
     </div>
   );
 }
