@@ -128,12 +128,14 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
   // `ScopeHeader` trägt `key={scopeId}`: Eine verspätete Lesung trifft nach einem Bereichswechsel keine Ansicht mehr.
   // Der Vergleichsstand steht vor der Lesung fest: Eine danach dokumentierte Entscheidung lässt die Löschung als Konflikt scheitern.
   const reading = useRef(false);
+  const [unreadable, setUnreadable] = useState(false);
   const openDeletion = async () => {
     if (reading.current) return;
     reading.current = true;
     const next = { scopeId: scope.scopeId, name: scope.name, expected: { scopeSavedAt: scope.savedAt, verbuende: members.map(({ verbundId, savedAt }) => ({ verbundId, savedAt })) } };
     const decisions = await listMethodikDecisions(scope.scopeId);
     reading.current = false;
+    setUnreadable(!decisions.ok);
     if (decisions.ok) setDeletion({ ...next, decisions: decisions.value });
   };
   const confirmDelete = async () => {
@@ -199,6 +201,7 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
           Automatisch gespeichert · {relativeTime(scope.savedAt, now)}
         </span>
       </div>
+      {unreadable && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Leitungsentscheidungen nicht lesbar. Nichts gelöscht.</p>}
       <ConfirmDialog
         open={deletion !== null}
         title="Anwendungsbereich löschen?"

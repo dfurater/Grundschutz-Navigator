@@ -7,6 +7,7 @@ import type { MethodikDecision, MethodikResult } from '@/domain/methodikDecision
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
+import type { WorkspacePort } from '@/state/workspaceVerbundView';
 import { SCOPE, VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { restoreVerbundBackup } from '@/test/restoreWorkspaceBackup';
@@ -440,4 +441,143 @@ it('meldet eine gespeicherte Entscheidung auch, wenn das Nachlesen scheitert', a
   confirm('Zurücknehmen');
   expect(await panel().findByText('Freigabestand nicht lesbar')).toBeVisible();
   await waitFor(() => expect(panel().getByRole('status')).toHaveTextContent('Rücknahme dokumentiert'));
+});
+
+it('gibt nach „Stand neu laden“ keine Abgrenzung frei, die das Formular nicht zeigt', async () => {
+  const scope = await seed(LEAD);
+  await openEditor(scope.scopeId);
+  fireEvent.click(button('Freigabe dokumentieren…'));
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Vorlage geprüft');
+  // Ein anderer Tab ändert den Inhalt bei gleicher Quelle und Version.
+  await readStore(store => store.saveScopeBoundary(scope.scopeId, scope.savedAt, { ...scopeBoundaryInput(undefined), interfaces: 'Anderer Inhalt', sourceLabel: 'Abgrenzungsvermerk', sourceVersion: 'v2' }));
+  confirm('Freigeben');
+  fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
+  await waitFor(() => expect(dialog().getByRole('alert')).toHaveTextContent('die Abgrenzung ist inzwischen geändert'));
+  confirm('Freigeben');
+  expect(await decisions()).toEqual([]);
+  // Die Eingaben überdauern den Weg zur erneuten Vorlage.
+  fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
+  fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
+  await waitFor(() => expect(card().getByRole('button', { name: /Abgrenzung bearbeiten/ })).toBeEnabled());
+  fireEvent.click(card().getByRole('button', { name: /Abgrenzung bearbeiten/ }));
+  await panel().findByText('Stand');
+  await waitFor(() => expect(button('Freigabe dokumentieren…')).toBeEnabled());
+  fireEvent.click(button('Freigabe dokumentieren…'));
+  expect(dialog().getByLabelText('Partei')).toHaveValue('Leitung Nord');
+});
+
+it('meldet nicht lesbare Entscheidungen beim Löschen und öffnet keine Bestätigung', async () => {
+  let readable = false;
+  renderWorkspaceWithPort(fakePort({ listScopes: () => ok([SCOPE]), listMethodikDecisions: () => readable ? ok([DECISION]) : fail('WORKSPACE_STORAGE_FAILED') }), buildScopeUrl(SCOPE.scopeId));
+  const trigger = await main().findByRole('button', { name: 'Löschen…' });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  fireEvent.click(trigger);
+  expect(await main().findByText('Leitungsentscheidungen nicht lesbar. Nichts gelöscht.')).toHaveAttribute('role', 'alert');
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  readable = true;
+  fireEvent.click(trigger);
+  expect(await screen.findByText('Werden gelöscht')).toBeVisible();
+  expect(screen.queryByText(/nicht lesbar\. Nichts gelöscht/)).toBeNull();
+});
+
+it('zeigt nach dem Löschen eines Belegziels bis zur neuen Lesung keine alte Bewertung', async () => {
+  let changed = false;
+  renderWorkspaceWithPort(fakePort({
+    // Das Löschen eines Dokuments lässt den Stempel des Bereichs unverändert.
+    listScopes: () => ok([SCOPE]), listMethodikDecisions: () => ok([DECISION]),
+    readMethodikDecision: () => changed ? new Promise<never>(() => undefined) : ok({ state: 'approved' as const, causes: [], latest: DECISION, current: { hash: 'alt' } }),
+  }), buildScopeUrl(SCOPE.scopeId));
+  await waitFor(() => expect(card().getByText('Freigegeben')).toBeVisible());
+  changed = true;
+  announceOtherTab();
+  expect(await card().findByText('Freigabestand wird gelesen…')).toBeVisible();
+  expect(card().queryByText('Freigegeben')).toBeNull();
+});
+
+it('sperrt nach „Stand neu laden“ die Freigabe eines Bereichs ohne Abgrenzung', async () => {
+  const boundary = { itemId: ids(70), category: 'scope', details: { interfaces: 'Portal' }, evidenceIds: [], conflictsWith: [], supersedes: [] } as unknown as WorkspaceScope['items'][number];
+  let restored = false;
+  const appendMethodikDecision = vi.fn(() => fail('WORKSPACE_SAVE_CONFLICT'));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: restored ? [LEAD] : [LEAD, boundary] }]), listMethodikDecisions: () => ok([]),
+    readMethodikDecision: () => ok({ state: 'none' as const, causes: [], current: { hash: 'neu' } }), appendMethodikDecision,
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung bearbeiten/);
+  fireEvent.click(button('Freigabe dokumentieren…'));
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Vorlage geprüft');
+  restored = true;
+  confirm('Freigeben');
+  fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
+  await waitFor(() => expect(dialog().getByRole('alert')).toHaveTextContent('Abgrenzung nicht erfasst.'));
+  confirm('Freigeben');
+  expect(appendMethodikDecision).toHaveBeenCalledOnce();
+});
+
+it('kennzeichnet Pflichtfelder, sperrt die Felder während des Schreibens und gibt den Fokus nach einem Fehler zurück', async () => {
+  let finish: () => void = () => undefined;
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [LEAD] }]), listMethodikDecisions: () => ok([DECISION]),
+    readMethodikDecision: () => ok({ state: 'stale' as const, causes: ['Gebundener Stand weicht ab'], latest: DECISION, current: { hash: 'neu' } }),
+    appendMethodikDecision: () => new Promise(resolve => { finish = () => resolve(fail('WORKSPACE_STORAGE_FAILED')); }),
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung erfassen/);
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  for (const label of ['Rolle', 'Partei', 'Zurückgenommen am', 'Anlass']) expect(dialog().getByLabelText(label)).toBeRequired();
+  fill('Partei', 'Leitung Nord');
+  fill('Anlass', 'Neuer Zuschnitt');
+  confirm('Zurücknehmen');
+  for (const label of ['Rolle', 'Partei', 'Zurückgenommen am', 'Anlass']) expect(dialog().getByLabelText(label)).toBeDisabled();
+  await act(async () => { finish(); });
+  expect(await dialog().findByRole('alert')).toHaveTextContent('Lokal speichern fehlgeschlagen');
+  expect(dialog().getByLabelText('Anlass')).toBeEnabled();
+  expect(dialog().getByLabelText('Anlass')).toHaveFocus();
+});
+
+it('nennt ersetzte Grundlageneinträge im Umfang der Freigabe', async () => {
+  const entry = (n: number, supersedes: string[] = []) => ({ itemId: ids(n), category: 'compliance', details: { obligation: 'Meldepflicht' }, evidenceIds: [], conflictsWith: [], supersedes }) as unknown as ScopeContextItem;
+  const boundary = { itemId: ids(70), category: 'scope', details: { interfaces: 'Portal' }, evidenceIds: [], conflictsWith: [], supersedes: [] } as unknown as WorkspaceScope['items'][number];
+  const approved = { ...DECISION, boundHash: 'neu' } as unknown as MethodikDecision;
+  let state: 'none' | 'approved' = 'none';
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [LEAD, boundary, entry(71), entry(72, [ids(71)])] }]), listMethodikDecisions: () => ok([]),
+    readMethodikDecision: () => ok({ state, causes: [], ...(state === 'approved' ? { latest: approved } : {}), current: { hash: 'neu' } }),
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung bearbeiten/);
+  fireEvent.click(button('Freigabe dokumentieren…'));
+  expect(dialog().getByText('1 Eintrag in 1 von 7 Kategorien · 1 ersetzter Eintrag')).toBeVisible();
+  state = 'approved';
+  announceOtherTab();
+  expect(await panel().findByText(/1 Grundlageneintrag · 1 ersetzter Eintrag ·/)).toBeInTheDocument();
+});
+
+it('verlangt für Eingaben zu einer anderen Freigabe eine ausdrückliche Übernahme', async () => {
+  const later = { ...DECISION, decisionId: ids(95), sequence: 3, party: 'Leitung Süd' } as const satisfies MethodikDecision;
+  let latest: MethodikDecision = DECISION;
+  const appendMethodikDecision = vi.fn<WorkspacePort['appendMethodikDecision']>(() => fail('WORKSPACE_SAVE_CONFLICT'));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [LEAD] }]), listMethodikDecisions: () => ok([latest]),
+    readMethodikDecision: () => ok({ state: 'approved' as const, causes: [], latest, current: { hash: 'alt' } }), appendMethodikDecision,
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung erfassen/);
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  fill('Partei', 'Leitung Nord');
+  fill('Anlass', 'Neuer Zuschnitt');
+  confirm('Zurücknehmen');
+  await dialog().findByRole('button', { name: 'Stand neu laden' });
+  fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
+  latest = later;
+  announceOtherTab();
+  await waitFor(() => expect(row('Partei')).toHaveTextContent('Leitung Süd'));
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  expect(dialog().getByLabelText('Anlass')).toHaveValue('Neuer Zuschnitt');
+  expect(dialog().getByRole('alert')).toHaveTextContent('Diese Eingaben wurden zu einem anderen Stand begonnen.');
+  confirm('Zurücknehmen');
+  expect(appendMethodikDecision).toHaveBeenCalledOnce();
+  fireEvent.click(dialog().getByRole('button', { name: 'Eingaben übernehmen' }));
+  expect(dialog().getByLabelText('Anlass')).toHaveFocus();
+  confirm('Zurücknehmen');
+  await waitFor(() => expect(appendMethodikDecision).toHaveBeenCalledTimes(2));
+  expect(appendMethodikDecision.mock.lastCall?.[0]).toMatchObject({ decision: 'withdrawn', withdraws: later.decisionId });
 });

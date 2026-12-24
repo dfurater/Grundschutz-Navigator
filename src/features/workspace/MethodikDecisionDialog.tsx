@@ -28,6 +28,8 @@ export const MODES = {
 export const CONFLICT = 'Bei Konflikt ist keine neue Entscheidung möglich. Verlauf prüfen oder eine Sicherung wiederherstellen.';
 
 export type Mode = keyof typeof MODES;
+/** Grund gegen eine Freigabe des übergebenen Bereichsstands; der Dialog prüft ihn auch nach „Stand neu laden“. */
+export type Obstacle = (bound: WorkspaceScope) => string | undefined;
 
 export function Row({ term, children }: Readonly<{ term: string; children: ReactNode }>) {
   return <>
@@ -56,6 +58,9 @@ function draftErrors(draft: MethodikDecisionDraft, mode: Mode, roleKnown: boolea
   return errors;
 }
 
+/** Woran die Eingaben hängen: die zurückzunehmende Freigabe oder der freizugebende Stand. */
+const draftTarget = ({ result }: MethodikStand, mode: Mode) => (mode === 'withdrawn' ? result.latest?.decisionId : result.current?.hash) ?? '';
+
 /** Warum der gelesene Stand die gewählte Entscheidung nicht zulässt, etwa nach „Stand neu laden“. */
 function refusal({ result }: MethodikStand, mode: Mode): string | undefined {
   if (result.state === 'conflict' || !result.current) return CONFLICT;
@@ -65,14 +70,14 @@ function refusal({ result }: MethodikStand, mode: Mode): string | undefined {
 
 function Field({ label, optional = false, error, hint, warning, link, children }: Readonly<{
   label: string; optional?: boolean; error?: string; hint?: string; warning?: string; link?: ReactNode;
-  children: (props: Pick<HTMLAttributes<HTMLElement>, 'id' | 'className' | 'aria-invalid' | 'aria-describedby'>) => ReactNode;
+  children: (props: Pick<HTMLAttributes<HTMLElement>, 'id' | 'className' | 'aria-invalid' | 'aria-required' | 'aria-describedby'>) => ReactNode;
 }>) {
   const id = useId();
   const note = warning ?? hint;
   const described = [note && `${id}-note`, error && `${id}-error`].filter(Boolean).join(' ');
   return <div className="min-w-0 space-y-1">
     <label htmlFor={id} className="block text-sm font-semibold">{label}{optional && <span className="font-normal text-[var(--color-text-secondary)]"> (optional)</span>}</label>
-    {children({ id, className: `${INPUT} aria-invalid:border-[var(--color-danger-text)]`, 'aria-invalid': error ? true : undefined, 'aria-describedby': described || undefined })}
+    {children({ id, className: `${INPUT} aria-invalid:border-[var(--color-danger-text)]`, 'aria-invalid': error ? true : undefined, 'aria-required': !optional, 'aria-describedby': described || undefined })}
     {note && <p className={warning ? 'text-xs font-medium text-[var(--color-warning-text)]' : NOTE}><span id={`${id}-note`}>{note}</span></p>}
     {error && <p id={`${id}-error`} className="text-xs font-medium text-[var(--color-danger-text)]">{error}</p>}
     {link}
@@ -96,12 +101,16 @@ export interface DecisionTexts {
   readonly summary: (stand: MethodikStand) => string;
 }
 
-export function DecisionDialog({ mode, subject, texts, opened, today, refresh, onClose, onDone }: Readonly<{
+export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved, today, refresh, onClose, onDone }: Readonly<{
   mode: Mode;
   subject: LocalSubject;
   texts: DecisionTexts;
   /** Beim Öffnen gezeigter Stand; er wechselt nur durch „Stand neu laden“, nie unbemerkt. */
   opened: MethodikStand;
+  /** Fehlende Vorbedingung des Gegenstands. */
+  missing?: Obstacle;
+  /** Warum die Ansicht hinter dem Dialog den Gegenstand anders zeigt als der zu bindende Stand. */
+  unsaved?: Obstacle;
   today: string;
   refresh: () => Promise<MethodikStand | undefined>;
   onClose: () => void;
@@ -117,7 +126,7 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
   const draftKey = `${mode} ${JSON.stringify(subject)}`;
   const [draft, setDraft] = useState<MethodikDecisionDraft>(() => {
     const leads = roles.filter(role => role.lead);
-    return methodikDecisionDrafts.get(subject.scopeId)?.get(draftKey) ?? { roleItemId: leads.length === 1 ? leads[0].itemId : '', party: '', decidedAt: today, validUntil: '', reason: '' };
+    return methodikDecisionDrafts.get(subject.scopeId)?.get(draftKey) ?? { roleItemId: leads.length === 1 ? leads[0].itemId : '', party: '', decidedAt: today, validUntil: '', reason: '', target: draftTarget(opened, mode) };
   });
   const role = roles.find(entry => uuidKey(entry.itemId) === uuidKey(draft.roleItemId));
   const [errors, setErrors] = useState<Errors>({});
@@ -128,7 +137,7 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
   const first = mode === 'approved' ? 'party' : 'reason';
   const focusField = useCallback((name: string) => form.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus(), []);
   useLayoutEffect(() => { focusField(first); }, [focusField, first]);
-  useLayoutEffect(() => { if (failure?.conflict) reload.current?.focus(); }, [failure]);
+  useLayoutEffect(() => { if (failure) (failure.conflict ? reload.current : form.current?.querySelector<HTMLElement>(`[name="${first}"]`))?.focus(); }, [failure, first]);
   const [invalid, setInvalid] = useState(0);
   useLayoutEffect(() => { if (invalid) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [invalid]);
 
@@ -141,15 +150,28 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
   };
   const discard = () => {
     const scoped = methodikDecisionDrafts.get(subject.scopeId);
-    if (scoped?.get(draftKey) === draft) scoped.delete(draftKey);
+    if (scoped?.get(draftKey) !== draft) return;
+    scoped.delete(draftKey);
+    if (!scoped.size) methodikDecisionDrafts.delete(subject.scopeId);
   };
-  // Nach einem Speicherkonflikt bleibt die Eingabe auch beim Abbrechen erhalten.
+  // Nach einem Speicherkonflikt und bis zur erneuten Vorlage bleibt die Eingabe auch beim Abbrechen erhalten.
   const cancel = () => {
-    if (!failure?.conflict) discard();
+    if (!failure?.conflict && !differs) discard();
     onClose();
   };
   const warning = roleWarning(roles, role);
-  const refused = refusal(stand, mode);
+  const differs = mode === 'approved' ? unsaved?.(stand.scope) : undefined;
+  const absent = mode === 'approved' ? missing?.(stand.scope) : undefined;
+  const refused = refusal(stand, mode) ?? absent ?? (differs && `${text.title}: ${differs}`);
+  // Wieder geöffnete Eingaben können zu einer anderen Freigabe oder einem anderen Stand gehören; sie gelten erst nach ausdrücklicher Übernahme.
+  const moved = draft.target !== draftTarget(stand, mode);
+  const adopt = (shown: MethodikStand) => {
+    const next = { ...draft, target: draftTarget(shown, mode) };
+    const scoped = methodikDecisionDrafts.get(subject.scopeId);
+    if (scoped?.get(draftKey) === draft) scoped.set(draftKey, next);
+    setDraft(next);
+    focusField(first);
+  };
   const { latest, current } = stand.result;
 
   const confirm = async () => {
@@ -157,7 +179,7 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
       form.current?.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.validity.badInput === true);
     setErrors(found);
     if (Object.keys(found).length) { setInvalid(count => count + 1); return; }
-    if (!role || !current || refused) return;
+    if (!role || !current || refused || moved) return;
     setBusy(true);
     setFailure(undefined);
     const declaration = {
@@ -183,12 +205,12 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
     if (!next) return;
     setStand(next);
     setFailure(undefined);
-    // „Stand neu laden“ verschwindet; der Fokus bleibt im Dialog.
-    focusField(first);
+    // „Stand neu laden“ legt den neuen Stand ausdrücklich vor und verschwindet; der Fokus bleibt im Dialog.
+    adopt(next);
   };
 
   return <ConfirmDialog open form title={`${text.title} · ${texts.label}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
-    busy={busy} confirmDisabled={!writable || refused !== undefined || failure?.conflict === true} onCancel={cancel} onDismiss={onClose} onConfirm={() => { void confirm(); }}>
+    busy={busy} confirmDisabled={!writable || refused !== undefined || moved || failure?.conflict === true} onCancel={cancel} onDismiss={onClose} onConfirm={() => { void confirm(); }}>
     <div ref={form} className="space-y-4 p-1 text-[var(--color-text-primary)]">
       {failure && <div role="alert" className="space-y-1 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-[var(--color-danger-text)]">
         <p className="font-semibold">Nicht gespeichert</p>
@@ -198,6 +220,10 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
         {failure.conflict && <Button ref={reload} variant="secondary" size="sm" className={`mt-1 ${ROW_BUTTON}`} onClick={() => { void reloadStand(); }}>Stand neu laden</Button>}
       </div>}
       {refused && <p role="alert" className="font-medium text-[var(--color-danger-text)]">{refused}</p>}
+      {moved && !refused && !failure && <div role="alert" className={`${BOX} space-y-1`}>
+        <p className="font-semibold">Diese Eingaben wurden zu einem anderen Stand begonnen.</p>
+        <Button variant="secondary" size="sm" className={ROW_BUTTON} onClick={() => adopt(stand)}>Eingaben übernehmen</Button>
+      </div>}
       {mode === 'approved' ? <>
         <div className={BOX}>
           <p className="font-semibold">Gebundener Stand</p>
@@ -212,6 +238,7 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
           <Row term="Gebundener Stand"><span className="font-mono text-xs">{shortHash(latest.boundHash)}</span></Row>
         </dl>
       </div>}
+      <fieldset disabled={busy} className="min-w-0 space-y-4">
       <div className="grid items-start gap-3 sm:grid-cols-2">
         <Field label="Rolle" error={errors.roleItemId} hint="Aus den Rollen der Gemeinsamen Grundlagen" warning={warning}
           link={warning && <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={`inline-flex min-h-touch items-center text-xs desktop:min-h-0 ${LINK}`}>Rollen bearbeiten<span aria-hidden="true">&nbsp;→</span></Link>}>
@@ -233,6 +260,7 @@ export function DecisionDialog({ mode, subject, texts, opened, today, refresh, o
       <Field label={text.reason} error={errors.reason}>
         {props => <textarea {...props} name="reason" rows={3} placeholder={text.placeholder} value={draft.reason} onChange={set('reason')} />}
       </Field>
+      </fieldset>
       <div className={BOX}>
         <p className="font-semibold">Hinweis</p>
         <p>Die Anwendung dokumentiert die erklärte Entscheidung der Institutionsleitung. Weder Identität noch Befugnis werden geprüft; es entsteht keine Signatur.</p>

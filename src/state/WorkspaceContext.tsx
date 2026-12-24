@@ -100,6 +100,8 @@ export interface MethodikDecisionDraft {
   readonly decidedAt: string;
   readonly validUntil: string;
   readonly reason: string;
+  /** Zurückzunehmende Freigabe oder freizugebender Hash, zu dem die Eingaben begonnen wurden. */
+  readonly target: string;
 }
 
 export interface MethodikStand {
@@ -884,6 +886,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (!port) return storageFailed();
       // Eine erst während des Schreibens begonnene Eingabe war nicht Teil der Bestätigung und bleibt offen; ihr Vergleichsstand schützt den neuen Bestand.
       const confirmed = [...riskRecordDrafts].flatMap(([scopeId, drafts]) => [...drafts].map(([key, draft]) => ({ scopeId, key, draft })));
+      const confirmedDecisions = [...methodikDecisionDrafts].flatMap(([scopeId, drafts]) => [...drafts].map(([key, draft]) => ({ scopeId, key, draft })));
       const result = await (preview.kind === 'workspace' ? port.restoreBackup(preview) : port.restoreVerbundBackup(preview)).catch(storageFailed);
       if (!result.ok) {
         if (result.diagnostic.code === 'WORKSPACE_SCHEMA_NEWER') report(result.diagnostic);
@@ -897,6 +900,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         foundationDrafts.clear();
         evidencePickDrafts.clear();
         for (const { scopeId, key, draft } of confirmed) discardScopedDraft(riskRecordDrafts, scopeId, key, draft);
+        for (const { scopeId, key, draft } of confirmedDecisions) discardScopedDraft(methodikDecisionDrafts, scopeId, key, draft);
       }
       setLoaded((current) => preview.kind === 'workspace' || current?.verbundId === preview.verbundId ? null : current);
       reread();
@@ -917,7 +921,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (!listed.ok) return listed;
       if (!storedScopes.ok) return storedScopes;
       return { ok: true, value: collectRestoreInputs({
-        scope, renameDrafts, rowDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, scopes: storedScopes.value, importTargets, verbuende: stored.value, documents: listed.value,
+        scope, renameDrafts, rowDrafts, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, methodikDecisionDrafts, scopes: storedScopes.value, importTargets, verbuende: stored.value, documents: listed.value,
       }) };
     },
     discardRestoreInput: (input, rowDrafts) => {
@@ -931,6 +935,10 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       }
       if (input.kind === 'risk') {
         discardScopedDraft(riskRecordDrafts, input.scope.scopeId, input.key, input.draft);
+        return;
+      }
+      if (input.kind === 'decision') {
+        discardScopedDraft(methodikDecisionDrafts, input.scope.scopeId, input.key, input.draft);
         return;
       }
       if (input.kind === 'boundary') {

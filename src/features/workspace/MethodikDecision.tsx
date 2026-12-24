@@ -6,7 +6,7 @@ import { IconChevronDown, IconChevronRight } from '@/components/icons';
 import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikResult } from '@/domain/methodikDecision';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import {
-  CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, decisionRoles, type DecisionTexts, type Mode,
+  CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, decisionRoles, type DecisionTexts, type Mode, type Obstacle,
 } from '@/features/workspace/MethodikDecisionDialog';
 import { useReviewDay } from '@/features/workspace/ScopeEvidence';
 import { foundationOptionLabel } from '@/features/workspace/ScopeFoundationsSummary';
@@ -44,29 +44,37 @@ const day = (value: string) => value.split('-').reverse().join('.');
 
 /** Freigabestand eines Gegenstands; liest nach jedem Bestandslauf, auch aus einem anderen Tab, und zum Tageswechsel neu. */
 function useMethodikStand(subject: LocalSubject) {
-  const { scopes, verbuende, readMethodikStand } = useWorkspace();
+  const { scopes, verbuende, analysisRevision, readMethodikStand } = useWorkspace();
   const today = useReviewDay();
   const identity = JSON.stringify(subject);
   const target = useMemo(() => JSON.parse(identity) as LocalSubject, [identity]);
   // Der Prüftag gehört zur Lesung: Eine gestern gültige Freigabe erscheint nach Mitternacht erst nach neuer Bewertung.
   const key = `${today} ${identity}`;
-  const [read, setRead] = useState<{ key: string; stand: MethodikStand | null }>();
+  // Bestandslauf, zu dem eine Lesung gehört: Auch ein gelöschtes Belegziel ändert die Bewertung, schreibt aber `savedAt` nicht fort.
+  const pass = useMemo(() => ({ scopes, verbuende, analysisRevision }), [scopes, verbuende, analysisRevision]);
+  const currentPass = useRef(pass);
+  useLayoutEffect(() => { currentPass.current = pass; }, [pass]);
+  const [read, setRead] = useState<{ key: string; pass: object; stand: MethodikStand | null }>();
   const runs = useRef({ started: 0, applied: 0 });
   const refresh = useCallback(async () => {
     const run = ++runs.current.started;
-    const result = await readMethodikStand(target, today);
+    let started: object;
+    let result: Awaited<ReturnType<typeof readMethodikStand>>;
+    // Nach dem eigenen Speichern wechselt der Bestandslauf während der Lesung; erst die passende Lesung zählt, ohne Zwischenanzeige.
+    do {
+      started = currentPass.current;
+      result = await readMethodikStand(target, today);
+    } while (started !== currentPass.current);
     // Eine ältere Lesung überschreibt nie eine jüngere; nach dem Speichern zählt sie, sobald sie vorliegt.
     if (run > runs.current.applied) {
       runs.current.applied = run;
-      setRead({ key, stand: result.ok ? result.value : null });
+      setRead({ key, pass: started, stand: result.ok ? result.value : null });
     }
     return result.ok ? result.value : undefined;
   }, [readMethodikStand, target, today, key]);
-  useEffect(() => { void refresh(); }, [refresh, scopes, verbuende]);
+  useEffect(() => { void refresh(); }, [refresh, pass]);
   const stand = read?.key === key ? read.stand : undefined;
-  // Jede Änderung an Bereich, Mitgliedschaft oder Entscheidungen schreibt `savedAt` fort; bis zur neuen Lesung gilt die alte Bewertung nicht.
-  const saved = scopes?.find(entry => entry.scopeId === target.scopeId)?.savedAt;
-  return { stand, outdated: Boolean(stand && saved && saved > stand.scope.savedAt), refresh, today };
+  return { stand, outdated: Boolean(stand) && read?.pass !== pass, refresh, today };
 }
 
 /** Ursachen in Anzeigeform; `missing` nennt eine fehlende Vorbedingung des Gegenstands. */
@@ -92,10 +100,10 @@ function StateChips({ stand, chip }: Readonly<{ stand: MethodikStand; chip: keyo
 }
 
 /** Kompakte Zeile für Karten und Listen: Zustand, Ursache, Datum, Rolle und Partei der letzten Entscheidung. */
-export function MethodikDecisionLine({ subject, missing }: Readonly<{ subject: LocalSubject; missing?: string }>) {
+export function MethodikDecisionLine({ subject, missing }: Readonly<{ subject: LocalSubject; missing?: Obstacle }>) {
   const { stand, outdated } = useMethodikStand(subject);
   if (!stand || outdated) return <span className={TERM}>{stand === null ? 'Freigabestand nicht lesbar' : READING}</span>;
-  const { chip, causes } = decisionView(stand, missing);
+  const { chip, causes } = decisionView(stand, missing?.(stand.scope));
   const { state, latest } = stand.result;
   const short = state === 'stale' ? causes.map(cause => cause.startsWith('Geltung') ? 'Geltung abgelaufen' : 'weicht ab') : causes;
   const last = latest && state !== 'conflict'
@@ -166,6 +174,8 @@ export function deletedDecisions(decisions: readonly MethodikDecision[]): string
   return `${decisions.length} ${decisions.length === 1 ? 'Leitungsentscheidung' : 'Leitungsentscheidungen'} zu ${new Intl.ListFormat('de').format(subjects)}`;
 }
 
+const obstacle = (check: Obstacle | undefined, stand: MethodikStand | null | undefined) => stand ? check?.(stand.scope) : undefined;
+
 interface Action {
   readonly mode: Mode;
   readonly label: string;
@@ -188,9 +198,9 @@ export function MethodikDecisionPanel({ subject, title, texts, missing, unsaved,
   title: string;
   texts: DecisionTexts;
   /** Fehlende Vorbedingung des Gegenstands, etwa „Abgrenzung nicht erfasst.“; sperrt nur die Freigabe. */
-  missing?: string;
+  missing?: Obstacle;
   /** Warum die Ansicht den Gegenstand anders zeigt als gespeichert; eine Freigabe bindet nur den gespeicherten Stand. */
-  unsaved?: string;
+  unsaved?: Obstacle;
   /** Ein anderer Schreibvorgang derselben Ansicht läuft. */
   busy?: boolean;
 }>) {
@@ -204,18 +214,20 @@ export function MethodikDecisionPanel({ subject, title, texts, missing, unsaved,
   // Nach der Rückgabe des Fokus durch den Dialog: neue Hauptaktion, sonst die Überschrift, falls sie gesperrt ist.
   useLayoutEffect(() => { if (done) (actionRow.current?.querySelector<HTMLElement>('button:enabled') ?? heading.current)?.focus(); }, [done]);
 
-  const view = stand && decisionView(stand, missing);
+  const absent = obstacle(missing, stand);
+  const view = stand && decisionView(stand, absent);
   // Die Meldung gilt bis zur nächsten Änderung des Bereichs, auch wenn das Nachlesen scheitert.
   const message = done && (!stand || stand.scope.savedAt <= done.savedAt) ? MODES[done.mode].done : undefined;
   const rows = stand?.decisions.filter(row => sameSubject(row.subject, subject)) ?? [];
+  const differs = obstacle(unsaved, stand);
   const actions = stand ? decisionActions(stand.result.state) : [];
   let lock: ReactNode;
   if (!writable) lock = LOCKED;
   else if (stand?.result.state === 'conflict') lock = CONFLICT;
   else if (stand && !decisionRoles(stand.scope).length) lock = <>Die Rolle der entscheidenden Stelle wird aus den erfassten Rollen gewählt. <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={LINK}>Rollen erfassen<span aria-hidden="true">&nbsp;→</span></Link></>;
   const approval = actions.find(action => action.mode === 'approved');
-  const reason = lock ?? (approval && !missing && unsaved ? `${approval.label}: ${unsaved}` : undefined);
-  const disabled = (action: Action) => busy || lock !== undefined || (action.mode === 'approved' && (missing !== undefined || unsaved !== undefined));
+  const reason = lock ?? (approval && !absent && differs ? `${approval.label}: ${differs}` : undefined);
+  const disabled = (action: Action) => busy || lock !== undefined || (action.mode === 'approved' && (absent !== undefined || differs !== undefined));
 
   return <section aria-labelledby={`${id}-title`} className="space-y-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-4 text-sm">
     <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className="text-base font-semibold leading-snug focus:outline-none">{title}</h2>
@@ -237,7 +249,7 @@ export function MethodikDecisionPanel({ subject, title, texts, missing, unsaved,
       {rows.length > 0 && <History rows={rows} current={outdated ? undefined : stand.result.current} />}
     </>}
     <p className={NOTE}>Die Anwendung dokumentiert die erklärte Entscheidung der Institutionsleitung. Identität und Befugnis werden nicht geprüft.</p>
-    {dialog && <DecisionDialog mode={dialog.mode} subject={subject} texts={texts} opened={dialog.stand}
+    {dialog && <DecisionDialog mode={dialog.mode} subject={subject} texts={texts} opened={dialog.stand} missing={missing} unsaved={unsaved}
       today={today} refresh={refresh}
       onClose={() => setDialog(undefined)}
       onDone={async savedAt => {
