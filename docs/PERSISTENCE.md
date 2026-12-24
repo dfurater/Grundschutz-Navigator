@@ -449,7 +449,7 @@ Eine Transaktion über: `documents`, `drafts`, `bindings` in **beiden** Richtung
 
 ### Ein Informationsverbund
 
-`deleteVerbund(verbundId)` entfernt den Verbund und seine Dokumente, Entwürfe, Bindungen beider Richtungen, Prüfspurzeilen und Vergleichsbasen in einer Transaktion. Dokumente anderer Verbünde bleiben erhalten. Die Bestätigungsdialoge in Bestand und Verbundkopf benennen den vollständigen Zielnamen unmittelbar vor den Aktionen; der gewählte Verbund bleibt über seine ID gebunden.
+`deleteVerbund(verbundId)` entfernt den Verbund und seine Dokumente, Entwürfe, Bindungen beider Richtungen, Prüfspurzeilen und Vergleichsbasen in einer Transaktion. Dokumente anderer Verbünde bleiben erhalten. Die Bestätigungsdialoge in Bestand und Verbundkopf benennen den vollständigen Zielnamen unmittelbar vor den Aktionen; der gewählte Verbund bleibt über seine ID gebunden. Liest der Bestand nach einer Umbenennung in einem anderen Tab seinen Zustand neu, zeigt der offene Bestätigungsdialog den aktuellen Namen dieser ID.
 
 ### Vollständiger Arbeitsbereich
 

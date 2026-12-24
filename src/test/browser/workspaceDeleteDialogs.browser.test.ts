@@ -12,7 +12,7 @@ import { CatalogContext } from '@/state/CatalogContext';
 import { WorkspaceProvider } from '@/state/WorkspaceContext';
 import { createWorkspaceSession, WORKSPACE_SESSION_LOCK_PREFIX, WORKSPACE_GATE_LOCK, type WorkspaceSession } from '@/state/workspaceSession';
 import { createA11yCatalogState } from '@/test/browser/a11yCatalogState';
-import { readStore, resetWorkspace, seedWorkspace } from '@/test/workspaceAreaFixture';
+import { readStore, resetWorkspace, seedWorkspace, SENTINEL_VERBUND } from '@/test/workspaceAreaFixture';
 import '@/index.css';
 
 let root: Root | undefined;
@@ -51,12 +51,15 @@ test.each([320, 390])('Gesamtlöschung bei %i px: Abbrechen zuerst sichtbar und 
   await seedWorkspace();
   await renderAt(width);
   const entry = page.getByRole('button', { name: ENTRY });
-  await entry.click();
+  (entry.element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter}');
   const dialog = page.getByRole('alertdialog');
   const cancel = dialog.getByRole('button', { name: 'Abbrechen' });
   const confirm = dialog.getByRole('button', { name: CONFIRM });
   await expect.poll(() => (confirm.element() as HTMLButtonElement).disabled).toBe(false);
   expect(document.activeElement).toBe(cancel.element());
+  expect(cancel.element().matches(':focus-visible')).toBe(true);
+  expect(getComputedStyle(cancel.element()).boxShadow).toContain('0px 0px 0px 3px');
   const a = cancel.element().getBoundingClientRect();
   const b = confirm.element().getBoundingClientRect();
   expect(a.bottom).toBeLessThanOrEqual(b.top);
@@ -67,7 +70,7 @@ test.each([320, 390])('Gesamtlöschung bei %i px: Abbrechen zuerst sichtbar und 
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => document.querySelector('dialog')).toBeNull();
   expect(document.activeElement).toBe(entry.element());
-  expect((await readStore(store => store.listVerbuende())).length).toBe(2);
+  expect(await readStore(store => store.listVerbuende())).toHaveLength(2);
 });
 
 test('Gesamtlöschung: zweiter echter Lock-Client erfordert ausdrücklich erneute Prüfung', async () => {
@@ -107,6 +110,7 @@ test.each([320, 390])('Einzelverbund bei %i px: Zielangabe, Startfokus, Escape u
   const seeded = await seedWorkspace();
   const longName = 'Verbund ' + 'LangerName'.repeat(10);
   await readStore(store => store.renameVerbund(seeded.verbundId, longName));
+  const snapshot = await readStore(store => store.exportBackup());
   await renderAt(width);
   const link = page.getByRole('link', { name: longName });
   const row = link.element().closest('li')!;
@@ -125,16 +129,49 @@ test.each([320, 390])('Einzelverbund bei %i px: Zielangabe, Startfokus, Escape u
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => document.querySelector('dialog')).toBeNull();
   expect(document.activeElement).toBe(entry);
-  expect((await readStore(store => store.listVerbuende())).length).toBe(2);
+  expect(await readStore(store => store.listVerbuende())).toHaveLength(2);
+  expect(await readStore(store => store.exportBackup())).toBe(snapshot);
+  await userEvent.click(entry);
+  await expect.element(dialog).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => document.querySelector('dialog')).toBeNull();
+  expect(document.activeElement).toBe(entry);
+  expect(await readStore(store => store.exportBackup())).toBe(snapshot);
 });
 
 test('Einzelverbund aus Detailansicht: identische eindeutige Zielangabe', async () => {
   const seeded = await seedWorkspace();
+  const longName = 'Verbund Detail ' + 'LangerName'.repeat(10);
+  await readStore(store => store.renameVerbund(seeded.verbundId, longName));
   await renderAt(390, buildVerbundUrl(seeded.verbundId));
   await page.getByRole('button', { name: 'Löschen…', exact: true }).click();
   const dialog = page.getByRole('alertdialog');
   expect(dialog.element().textContent).toContain('Zu löschender Informationsverbund:');
+  const name = dialog.getByText('„' + longName + '“', { exact: true }).element() as HTMLElement;
+  expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1);
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => document.querySelector('dialog')).toBeNull();
-  expect((await readStore(store => store.listVerbuende())).length).toBe(2);
+  expect(await readStore(store => store.listVerbuende())).toHaveLength(2);
+});
+
+test('Einzelverbund: offener Löschdialog zeigt den umbenannten Zielverbund nach Speicheraktualisierung', async () => {
+  const seeded = await seedWorkspace();
+  await renderAt(390);
+  const row = page.getByRole('link', { name: SENTINEL_VERBUND }).element().closest('li')!;
+  const entry = [...row.querySelectorAll('button')].find(button => button.textContent === 'Löschen…')!;
+  await userEvent.click(entry);
+  const dialog = page.getByRole('alertdialog');
+  expect(dialog.element().textContent).toContain(SENTINEL_VERBUND);
+  const renamed = 'Neuer Name des Zielverbunds';
+  await readStore(store => store.renameVerbund(seeded.verbundId, renamed));
+  // Der Schreibvorgang nutzt den Sender dieses Tabs; eine separate BroadcastChannel-Nachricht bildet den anderen Tab ab.
+  const sender = new BroadcastChannel('gspp-workspace-change');
+  sender.postMessage(crypto.randomUUID());
+  sender.close();
+  await expect.poll(() => host!.querySelector('main')?.textContent).toContain(renamed);
+  await expect.poll(() => dialog.element().textContent).toContain(renamed);
+  expect(dialog.element().textContent).not.toContain(SENTINEL_VERBUND);
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => document.querySelector('dialog')).toBeNull();
+  expect(await readStore(store => store.listVerbuende())).toHaveLength(2);
 });

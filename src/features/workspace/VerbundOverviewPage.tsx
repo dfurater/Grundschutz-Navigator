@@ -491,7 +491,7 @@ export function VerbundOverviewPage() {
           if (target) void deleteVerbund(target.verbundId);
         }}
       >
-        <VerbundDeleteDetails name={pendingDelete?.name ?? ''} />
+        <VerbundDeleteDetails name={verbuende?.find((row) => row.verbundId === pendingDelete?.verbundId)?.name ?? pendingDelete?.name ?? ''} />
       </ConfirmDialog>
     </>
   );
