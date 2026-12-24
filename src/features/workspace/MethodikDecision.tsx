@@ -136,6 +136,11 @@ function binding(row: MethodikDecision, current: MethodikResult['current'] | und
   return row.boundHash === current?.hash ? 'stimmt überein' : 'weicht ab';
 }
 
+/** Ein Rahmen ist nur dann ein Tabstopp, wenn er scrollt; am Desktop passt die Tabelle meist ganz hinein. */
+function focusIfScrolling(frame: HTMLElement | null) {
+  if (frame && frame.scrollWidth > frame.clientWidth) frame.tabIndex = 0;
+}
+
 /** Unveränderliche Ereignisfolge des Gegenstands, neueste zuerst. */
 function History({ rows, current }: Readonly<{ rows: readonly MethodikDecision[]; current: MethodikResult['current'] | undefined }>) {
   const [open, setOpen] = useState(false);
@@ -147,7 +152,7 @@ function History({ rows, current }: Readonly<{ rows: readonly MethodikDecision[]
       <Icon className="h-3.5 w-3.5" />Verlauf <span className="text-xs tabular-nums">{rows.length} {rows.length === 1 ? 'Eintrag' : 'Einträge'}</span>
     </button>
     {/* Auf schmalen Breiten scrollt nur die Tabelle; der Rahmen ist dafür per Tastatur erreichbar. */}
-    {open && <section id={id} aria-label="Verlauf der Entscheidungen" tabIndex={0} className={`overflow-x-auto rounded-md border border-[var(--color-border-default)] ${FOCUS_RING}`}>
+    {open && <section id={id} aria-label="Verlauf der Entscheidungen" ref={focusIfScrolling} className={`overflow-x-auto rounded-md border border-[var(--color-border-default)] ${FOCUS_RING}`}>
       <table className="w-full min-w-3xl text-sm">
         <thead className="bg-[var(--color-surface-subtle)] text-xs uppercase tracking-wide text-[var(--color-text-secondary)]">
           <tr>{['Nr.', 'Entscheidung', 'Datum', 'Rolle', 'Partei', 'Bindung heute', 'Begründung oder Anlass'].map(head => <th key={head} scope="col" className={`${CELL} font-semibold`}>{head}</th>)}</tr>

@@ -136,7 +136,8 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   const reload = useRef<HTMLButtonElement>(null);
   const first = mode === 'approved' ? 'party' : 'reason';
   const focusField = useCallback((name: string) => form.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus(), []);
-  useLayoutEffect(() => { focusField(first); }, [focusField, first]);
+  const takeOver = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { if (takeOver.current) takeOver.current.focus(); else focusField(first); }, [focusField, first]);
   useLayoutEffect(() => { if (failure) (failure.conflict ? reload.current : form.current?.querySelector<HTMLElement>(`[name="${first}"]`))?.focus(); }, [failure, first]);
   const [invalid, setInvalid] = useState(0);
   useLayoutEffect(() => { if (invalid) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [invalid]);
@@ -166,9 +167,11 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   // Wieder geöffnete Eingaben können zu einer anderen Freigabe oder einem anderen Stand gehören; sie gelten erst nach ausdrücklicher Übernahme.
   const moved = draft.target !== draftTarget(stand, mode);
   const adopt = (shown: MethodikStand) => {
-    const next = { ...draft, target: draftTarget(shown, mode) };
     const scoped = methodikDecisionDrafts.get(subject.scopeId);
-    if (scoped?.get(draftKey) === draft) scoped.set(draftKey, next);
+    // Während „Stand neu laden“ bleiben die Felder bedienbar; die Map hält dann die jüngste Eingabe.
+    const newest = scoped?.get(draftKey);
+    const next = { ...(newest ?? draft), target: draftTarget(shown, mode) };
+    if (newest) scoped?.set(draftKey, next);
     setDraft(next);
     focusField(first);
   };
@@ -222,7 +225,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       {refused && <p role="alert" className="font-medium text-[var(--color-danger-text)]">{refused}</p>}
       {moved && !refused && !failure && <div role="alert" className={`${BOX} space-y-1`}>
         <p className="font-semibold">Diese Eingaben wurden zu einem anderen Stand begonnen.</p>
-        <Button variant="secondary" size="sm" className={ROW_BUTTON} onClick={() => adopt(stand)}>Eingaben übernehmen</Button>
+        <Button ref={takeOver} variant="secondary" size="sm" className={ROW_BUTTON} onClick={() => adopt(stand)}>Eingaben übernehmen</Button>
       </div>}
       {mode === 'approved' ? <>
         <div className={BOX}>

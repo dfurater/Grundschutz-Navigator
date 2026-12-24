@@ -573,6 +573,8 @@ it('verlangt für Eingaben zu einer anderen Freigabe eine ausdrückliche Überna
   fireEvent.click(button('Freigabe zurücknehmen…'));
   expect(dialog().getByLabelText('Anlass')).toHaveValue('Neuer Zuschnitt');
   expect(dialog().getByRole('alert')).toHaveTextContent('Diese Eingaben wurden zu einem anderen Stand begonnen.');
+  // Der Fokus holt den Hinweis auch auf schmalen Breiten in den sichtbaren Ausschnitt.
+  expect(dialog().getByRole('button', { name: 'Eingaben übernehmen' })).toHaveFocus();
   confirm('Zurücknehmen');
   expect(appendMethodikDecision).toHaveBeenCalledOnce();
   fireEvent.click(dialog().getByRole('button', { name: 'Eingaben übernehmen' }));
@@ -580,4 +582,44 @@ it('verlangt für Eingaben zu einer anderen Freigabe eine ausdrückliche Überna
   confirm('Zurücknehmen');
   await waitFor(() => expect(appendMethodikDecision).toHaveBeenCalledTimes(2));
   expect(appendMethodikDecision.mock.lastCall?.[0]).toMatchObject({ decision: 'withdrawn', withdraws: later.decisionId });
+});
+
+it('behält Eingaben, die während „Stand neu laden“ entstehen', async () => {
+  // Der Konflikt stößt selbst eine Lesung an; der Test hält deshalb jede fest und gibt alle frei.
+  const releases: (() => void)[] = [];
+  let held = false;
+  const state = () => ok({ state: 'approved' as const, causes: [], latest: DECISION, current: { hash: 'alt' } });
+  const appendMethodikDecision = vi.fn<WorkspacePort['appendMethodikDecision']>(() => fail('WORKSPACE_SAVE_CONFLICT'));
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...SCOPE, items: [LEAD] }]), listMethodikDecisions: () => ok([DECISION]), appendMethodikDecision,
+    readMethodikDecision: () => held ? new Promise(resolve => { releases.push(() => resolve(state())); }) : state(),
+  }), buildScopeUrl(SCOPE.scopeId));
+  await openRendered(/Abgrenzung erfassen/);
+  fireEvent.click(button('Freigabe zurücknehmen…'));
+  fill('Partei', 'Leitung Nord');
+  fill('Anlass', 'Neuer Zuschnitt');
+  confirm('Zurücknehmen');
+  const reload = await dialog().findByRole('button', { name: 'Stand neu laden' });
+  held = true;
+  fireEvent.click(reload);
+  await waitFor(() => expect(releases).not.toHaveLength(0));
+  fill('Partei', 'Leitung Süd');
+  await act(async () => { held = false; releases.forEach(release => release()); });
+  await waitFor(() => expect(dialog().queryByRole('button', { name: 'Stand neu laden' })).toBeNull());
+  expect(dialog().getByLabelText('Partei')).toHaveValue('Leitung Süd');
+  confirm('Zurücknehmen');
+  await waitFor(() => expect(appendMethodikDecision.mock.lastCall?.[0]).toMatchObject({ party: 'Leitung Süd', reason: 'Neuer Zuschnitt' }));
+});
+
+it('macht den Verlauf nur dann per Tastatur erreichbar, wenn er scrollt', async () => {
+  const width = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(0);
+  renderState({ state: 'approved' });
+  await openRendered(/Abgrenzung bearbeiten/);
+  fireEvent.click(button('Verlauf 1 Eintrag'));
+  expect(panel().getByRole('region', { name: 'Verlauf der Entscheidungen' })).not.toHaveAttribute('tabindex');
+  fireEvent.click(button('Verlauf 1 Eintrag'));
+  width.mockReturnValue(768);
+  fireEvent.click(button('Verlauf 1 Eintrag'));
+  expect(panel().getByRole('region', { name: 'Verlauf der Entscheidungen' })).toHaveAttribute('tabindex', '0');
+  width.mockRestore();
 });
