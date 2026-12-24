@@ -222,7 +222,7 @@ export function WorkspaceDeleteDialog({ rowDrafts, createDraft, writes, track, c
                 <div className={check === 'other-sessions' ? 'mb-3 rounded-md border border-[var(--color-border-strong)] p-3' : undefined}>
                   <output id={`${titleId}-tabs`} className="block">
                     {check === 'other-sessions' && <span className="block font-semibold text-[var(--color-warning-text)]">Andere Arbeitsbereich-Tabs schließen</span>}
-                    {check === 'other-sessions' && <span className="mt-1 block">Sichern Sie dort offene Arbeit und schließen Sie die Tabs. Danach werden hier Sicherung und Löschung freigegeben.</span>}
+                    {check === 'other-sessions' && <span className="mt-1 block">Sichern Sie dort offene Arbeit und schließen Sie die Tabs. Wählen Sie anschließend hier „Erneut prüfen“.</span>}
                   </output>
                   {check === 'other-sessions' && <Button variant="secondary" className={`mt-2 ${BUTTON}`} aria-describedby={`${titleId}-tabs`} onClick={runCheck}>Erneut prüfen</Button>}
                 </div>
@@ -279,7 +279,7 @@ export function WorkspaceDeleteDialog({ rowDrafts, createDraft, writes, track, c
           </div>
 
           {!started && (
-            <div className="mt-4 flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--color-border-default)] pt-4 md:flex-row md:flex-wrap md:justify-end">
+            <div className="mt-4 flex shrink-0 flex-col gap-2 border-t border-[var(--color-border-default)] pt-4 md:flex-row md:flex-wrap md:justify-end">
               {deletion === 'failed'
                 ? <Button variant="secondary" className={BUTTON} onClick={cancel} autoFocus>Schließen</Button>
                 : (

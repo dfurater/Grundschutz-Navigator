@@ -19,6 +19,7 @@ import { usePendingWrite } from '@/features/workspace/usePendingWrite';
 import { WorkspaceStatePage, useRoutedVerbund } from '@/features/workspace/WorkspaceStatePage';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { VerbundDeleteDetails } from '@/features/workspace/VerbundDeleteDetails';
 import type { VerbundId } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { NewProfileForm } from '@/features/workspace/profile/NewProfileForm';
@@ -241,9 +242,7 @@ function VerbundHeader({ view, now, onMembership, onPick }: Readonly<{
           });
         }}
       >
-        <p>
-          „{verbund.name}“ wird mit allen Dokumenten, Entwürfen und Verknüpfungen aus diesem Browser gelöscht. Das lässt sich nicht rückgängig machen. Bereits exportierte Dateien bleiben erhalten.
-        </p>
+        <VerbundDeleteDetails name={verbund.name} />
       </ConfirmDialog>
     </header>
   );
