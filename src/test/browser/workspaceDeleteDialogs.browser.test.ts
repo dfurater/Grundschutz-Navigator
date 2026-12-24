@@ -113,6 +113,8 @@ test.each([320, 390])('Einzelverbund bei %i px: Zielangabe, Startfokus, Escape u
   const snapshot = await readStore(store => store.exportBackup());
   await renderAt(width);
   const link = page.getByRole('link', { name: longName });
+  // Die Route erscheint, bevor IndexedDB geöffnet und die Liste befüllt ist.
+  await expect.element(link).toBeVisible();
   const row = link.element().closest('li')!;
   const entry = [...row.querySelectorAll('button')].find(button => button.textContent === 'Löschen…')!;
   await userEvent.click(entry);
@@ -157,7 +159,9 @@ test('Einzelverbund aus Detailansicht: identische eindeutige Zielangabe', async 
 test('Einzelverbund: offener Löschdialog zeigt den umbenannten Zielverbund nach Speicheraktualisierung', async () => {
   const seeded = await seedWorkspace();
   await renderAt(390);
-  const row = page.getByRole('link', { name: SENTINEL_VERBUND }).element().closest('li')!;
+  const link = page.getByRole('link', { name: SENTINEL_VERBUND });
+  await expect.element(link).toBeVisible();
+  const row = link.element().closest('li')!;
   const entry = [...row.querySelectorAll('button')].find(button => button.textContent === 'Löschen…')!;
   await userEvent.click(entry);
   const dialog = page.getByRole('alertdialog');
