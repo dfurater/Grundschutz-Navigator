@@ -1,0 +1,242 @@
+import { useCallback, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { buildScopeFoundationsUrl } from '@/app/routes';
+import { Button } from '@/components/Button';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { sameSubject, type LocalSubject } from '@/domain/methodikDecision';
+import { isIssuedAt } from '@/domain/scopeBoundary';
+import { foundationIndex } from '@/domain/scopeFoundations';
+import { isInstitutionManagement, uuidKey } from '@/domain/scopeItems';
+import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
+import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
+import { DESKTOP_QUERY } from '@/hooks/breakpointQueries';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useWorkspace } from '@/hooks/useWorkspace';
+import type { MethodikDecisionDraft, MethodikStand } from '@/state/WorkspaceContext';
+
+export const TERM = 'text-[var(--color-text-secondary)]';
+export const NOTE = 'text-xs text-[var(--color-text-secondary)]';
+const BOX = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] p-3';
+export const FACTS = 'grid gap-x-6 gap-y-0.5 sm:grid-cols-[12.5rem_minmax(0,1fr)] sm:gap-y-2';
+export const LINK = `rounded font-semibold catalog-prose-link ${FOCUS_RING}`;
+export const MODES = {
+  approved: { title: 'Freigabe dokumentieren', confirm: 'Freigabe dokumentieren', compact: 'Freigeben', date: 'Freigegeben am', reason: 'Begründung', placeholder: 'Was wurde vorgelegt und geprüft?', done: 'Freigabe dokumentiert' },
+  withdrawn: { title: 'Freigabe zurücknehmen', confirm: 'Rücknahme dokumentieren', compact: 'Zurücknehmen', date: 'Zurückgenommen am', reason: 'Anlass', placeholder: 'Warum wird die Freigabe zurückgenommen?', done: 'Rücknahme dokumentiert' },
+} as const;
+export const CONFLICT = 'Bei Konflikt ist keine neue Entscheidung möglich. Verlauf prüfen oder eine Sicherung wiederherstellen.';
+
+export type Mode = keyof typeof MODES;
+
+export function Row({ term, children }: Readonly<{ term: string; children: ReactNode }>) {
+  return <>
+    <dt className={TERM}>{term}</dt>
+    <dd className="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums wrap-anywhere text-[var(--color-text-primary)] sm:mb-0">{children}</dd>
+  </>;
+}
+
+/** Aktive Rollen mit Bezeichnung; nur sie nimmt der Speicher als entscheidende Rolle an. */
+export function decisionRoles(scope: WorkspaceScope) {
+  return foundationIndex(scope.items).active.flatMap(item =>
+    item.category === 'roles' && item.details.role ? [{ itemId: item.itemId, title: item.details.role, lead: isInstitutionManagement(item) }] : []);
+}
+
+type Errors = Partial<Record<keyof MethodikDecisionDraft, string>>;
+
+function draftErrors(draft: MethodikDecisionDraft, mode: Mode, roleKnown: boolean, unreadable: (name: keyof MethodikDecisionDraft) => boolean): Errors {
+  const errors: Errors = {};
+  if (!roleKnown) errors.roleItemId = 'Rolle fehlt.';
+  if (!draft.party.trim()) errors.party = 'Partei fehlt.';
+  if (unreadable('decidedAt') || (draft.decidedAt && !isIssuedAt(draft.decidedAt))) errors.decidedAt = 'Datum ist ungültig.';
+  else if (!draft.decidedAt) errors.decidedAt = 'Datum fehlt.';
+  // Ein unvollständig getipptes Datum meldet das Feld als leeren Wert; ohne diese Prüfung entstünde eine unbefristete Freigabe.
+  if (mode === 'approved' && (unreadable('validUntil') || (draft.validUntil && !isIssuedAt(draft.validUntil)))) errors.validUntil = 'Datum ist ungültig.';
+  if (!draft.reason.trim()) errors.reason = `${MODES[mode].reason} fehlt.`;
+  return errors;
+}
+
+/** Warum der gelesene Stand die gewählte Entscheidung nicht zulässt, etwa nach „Stand neu laden“. */
+function refusal({ result }: MethodikStand, mode: Mode): string | undefined {
+  if (result.state === 'conflict' || !result.current) return CONFLICT;
+  if (mode === 'approved') return result.state === 'approved' ? 'Für diesen Stand liegt inzwischen eine Freigabe vor.' : undefined;
+  return result.latest?.decision === 'approved' ? undefined : 'Die Freigabe ist inzwischen zurückgenommen.';
+}
+
+function Field({ label, optional = false, error, hint, warning, link, children }: Readonly<{
+  label: string; optional?: boolean; error?: string; hint?: string; warning?: string; link?: ReactNode;
+  children: (props: Pick<HTMLAttributes<HTMLElement>, 'id' | 'className' | 'aria-invalid' | 'aria-describedby'>) => ReactNode;
+}>) {
+  const id = useId();
+  const note = warning ?? hint;
+  const described = [note && `${id}-note`, error && `${id}-error`].filter(Boolean).join(' ');
+  return <div className="min-w-0 space-y-1">
+    <label htmlFor={id} className="block text-sm font-semibold">{label}{optional && <span className="font-normal text-[var(--color-text-secondary)]"> (optional)</span>}</label>
+    {children({ id, className: `${INPUT} aria-invalid:border-[var(--color-danger-text)]`, 'aria-invalid': error ? true : undefined, 'aria-describedby': described || undefined })}
+    {note && <p className={warning ? 'text-xs font-medium text-[var(--color-warning-text)]' : NOTE}><span id={`${id}-note`}>{note}</span></p>}
+    {error && <p id={`${id}-error`} className="text-xs font-medium text-[var(--color-danger-text)]">{error}</p>}
+    {link}
+  </div>;
+}
+
+function roleWarning(roles: ReturnType<typeof decisionRoles>, chosen: { readonly lead: boolean } | undefined): string | undefined {
+  if (!roles.some(role => role.lead)) return 'Keine erfasste Rolle ist als Institutionsleitung gekennzeichnet. Die Entscheidung wird mit Befund gespeichert.';
+  return chosen && !chosen.lead ? 'Diese Rolle ist nicht als Institutionsleitung gekennzeichnet. Die Entscheidung wird mit diesem Befund gespeichert.' : undefined;
+}
+
+export interface DecisionTexts {
+  /** Gegenstand im Dialogtitel. */
+  readonly label: string;
+  /** Gegenstand mit Artikel am Satzanfang. */
+  readonly subject: string;
+  /** Was die Freigabe bindet, vor dem gebundenen Hash. */
+  readonly bound: (stand: MethodikStand) => string;
+  readonly facts: (stand: MethodikStand) => readonly (readonly [string, string])[];
+  /** Umfang des gebundenen Stands, solange er dem gespeicherten entspricht. */
+  readonly summary: (stand: MethodikStand) => string;
+}
+
+export function DecisionDialog({ mode, subject, texts, opened, today, refresh, onClose, onDone }: Readonly<{
+  mode: Mode;
+  subject: LocalSubject;
+  texts: DecisionTexts;
+  /** Beim Öffnen gezeigter Stand; er wechselt nur durch „Stand neu laden“, nie unbemerkt. */
+  opened: MethodikStand;
+  today: string;
+  refresh: () => Promise<MethodikStand | undefined>;
+  onClose: () => void;
+  /** `savedAt` ist der von der Entscheidung fortgeschriebene Stempel des Bereichs. */
+  onDone: (savedAt: string) => Promise<void>;
+}>) {
+  const { writable, appendMethodikDecision, methodikDecisionDrafts } = useWorkspace();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const text = MODES[mode];
+  const [stand, setStand] = useState(opened);
+  const roles = decisionRoles(stand.scope);
+  // Begonnene Eingaben überdauern jeden Weg aus dem Dialog außer Abbrechen und Speichern, auch den zu den Rollen.
+  const draftKey = `${mode} ${JSON.stringify(subject)}`;
+  const [draft, setDraft] = useState<MethodikDecisionDraft>(() => {
+    const leads = roles.filter(role => role.lead);
+    return methodikDecisionDrafts.get(subject.scopeId)?.get(draftKey) ?? { roleItemId: leads.length === 1 ? leads[0].itemId : '', party: '', decidedAt: today, validUntil: '', reason: '' };
+  });
+  const role = roles.find(entry => uuidKey(entry.itemId) === uuidKey(draft.roleItemId));
+  const [errors, setErrors] = useState<Errors>({});
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ readonly conflict: boolean }>();
+  const form = useRef<HTMLDivElement>(null);
+  const reload = useRef<HTMLButtonElement>(null);
+  const first = mode === 'approved' ? 'party' : 'reason';
+  const focusField = useCallback((name: string) => form.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus(), []);
+  useLayoutEffect(() => { focusField(first); }, [focusField, first]);
+  useLayoutEffect(() => { if (failure?.conflict) reload.current?.focus(); }, [failure]);
+  const [invalid, setInvalid] = useState(0);
+  useLayoutEffect(() => { if (invalid) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [invalid]);
+
+  const set = (name: keyof MethodikDecisionDraft) => (event: { readonly target: { readonly value: string } }) => {
+    const { value } = event.target;
+    const next = { ...draft, [name]: value };
+    methodikDecisionDrafts.set(subject.scopeId, new Map(methodikDecisionDrafts.get(subject.scopeId)).set(draftKey, next));
+    setDraft(next);
+    setErrors(current => ({ ...current, [name]: undefined }));
+  };
+  const discard = () => {
+    const scoped = methodikDecisionDrafts.get(subject.scopeId);
+    if (scoped?.get(draftKey) === draft) scoped.delete(draftKey);
+  };
+  // Nach einem Speicherkonflikt bleibt die Eingabe auch beim Abbrechen erhalten.
+  const cancel = () => {
+    if (!failure?.conflict) discard();
+    onClose();
+  };
+  const warning = roleWarning(roles, role);
+  const refused = refusal(stand, mode);
+  const { latest, current } = stand.result;
+
+  const confirm = async () => {
+    const found = draftErrors(draft, mode, role !== undefined, name =>
+      form.current?.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.validity.badInput === true);
+    setErrors(found);
+    if (Object.keys(found).length) { setInvalid(count => count + 1); return; }
+    if (!role || !current || refused) return;
+    setBusy(true);
+    setFailure(undefined);
+    const declaration = {
+      subject, roleItemId: role.itemId, party: draft.party.trim(), reason: draft.reason.trim(),
+      // Ein nachgetragener Tag steht für den lokalen Mittag, damit die Anzeige in jeder Zeitzone denselben Tag nennt.
+      decidedAt: (draft.decidedAt === today ? new Date() : new Date(`${draft.decidedAt}T12:00:00`)).toISOString(),
+    };
+    const result = await appendMethodikDecision(latest && mode === 'withdrawn'
+      ? { ...declaration, decision: 'withdrawn', withdraws: latest.decisionId }
+      : { ...declaration, decision: 'approved', boundHash: current.hash, ...(draft.validUntil ? { validUntil: draft.validUntil } : {}) }, {
+      savedAt: stand.scope.savedAt, lastSequence: stand.decisions.filter(row => sameSubject(row.subject, subject)).length, hash: current.hash,
+    });
+    if (result.ok) { discard(); await onDone(result.value.recordedAt); return; }
+    setBusy(false);
+    setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT' });
+  };
+  const reloading = useRef(false);
+  const reloadStand = async () => {
+    if (reloading.current) return;
+    reloading.current = true;
+    const next = await refresh();
+    reloading.current = false;
+    if (!next) return;
+    setStand(next);
+    setFailure(undefined);
+    // „Stand neu laden“ verschwindet; der Fokus bleibt im Dialog.
+    focusField(first);
+  };
+
+  return <ConfirmDialog open form title={`${text.title} · ${texts.label}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
+    busy={busy} confirmDisabled={!writable || refused !== undefined || failure?.conflict === true} onCancel={cancel} onDismiss={onClose} onConfirm={() => { void confirm(); }}>
+    <div ref={form} className="space-y-4 p-1 text-[var(--color-text-primary)]">
+      {failure && <div role="alert" className="space-y-1 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-[var(--color-danger-text)]">
+        <p className="font-semibold">Nicht gespeichert</p>
+        <p>{failure.conflict
+          ? `${texts.subject} oder ihre Entscheidungen wurden inzwischen geändert, etwa in einem anderen Tab. Ihre Eingaben bleiben erhalten.`
+          : 'Lokal speichern fehlgeschlagen. Ihre Eingaben bleiben erhalten.'}</p>
+        {failure.conflict && <Button ref={reload} variant="secondary" size="sm" className={`mt-1 ${ROW_BUTTON}`} onClick={() => { void reloadStand(); }}>Stand neu laden</Button>}
+      </div>}
+      {refused && <p role="alert" className="font-medium text-[var(--color-danger-text)]">{refused}</p>}
+      {mode === 'approved' ? <>
+        <div className={BOX}>
+          <p className="font-semibold">Gebundener Stand</p>
+          <p>{texts.bound(stand)} <span className="inline-block max-w-full break-all font-mono text-xs">{shortHash(current?.hash)}</span>. Ändert sich der Stand, wird sie „überholt“.</p>
+        </div>
+        <dl className={FACTS}>{texts.facts(stand).map(([term, value]) => <Row key={term} term={term}>{value}</Row>)}</dl>
+      </> : latest?.decision === 'approved' && <div className={`${BOX} space-y-1`}>
+        <p className="font-semibold">Zurückgenommen wird</p>
+        <dl className={FACTS}>
+          <Row term="Freigabe"><span className="tabular-nums">Nr. {latest.sequence} · {formatDecisionDate(latest.decidedAt)}</span></Row>
+          <Row term="Partei">{latest.party}</Row>
+          <Row term="Gebundener Stand"><span className="font-mono text-xs">{shortHash(latest.boundHash)}</span></Row>
+        </dl>
+      </div>}
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <Field label="Rolle" error={errors.roleItemId} hint="Aus den Rollen der Gemeinsamen Grundlagen" warning={warning}
+          link={warning && <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={`inline-flex min-h-touch items-center text-xs desktop:min-h-0 ${LINK}`}>Rollen bearbeiten<span aria-hidden="true">&nbsp;→</span></Link>}>
+          {props => <select {...props} name="roleItemId" value={role?.itemId ?? ''} onChange={set('roleItemId')}>
+            <option value="">Rolle wählen</option>
+            {roles.map(entry => <option key={entry.itemId} value={entry.itemId}>{entry.title}{entry.lead ? ' · Institutionsleitung' : ''}</option>)}
+          </select>}
+        </Field>
+        <Field label="Partei" error={errors.party}>
+          {props => <input {...props} name="party" autoComplete="off" placeholder="Name der entscheidenden Stelle" value={draft.party} onChange={set('party')} />}
+        </Field>
+        <Field label={text.date} error={errors.decidedAt}>
+          {props => <input {...props} name="decidedAt" type="date" value={draft.decidedAt} onChange={set('decidedAt')} />}
+        </Field>
+        {mode === 'approved' && <Field label="Gilt bis" optional error={errors.validUntil}>
+          {props => <input {...props} name="validUntil" type="date" value={draft.validUntil} onChange={set('validUntil')} />}
+        </Field>}
+      </div>
+      <Field label={text.reason} error={errors.reason}>
+        {props => <textarea {...props} name="reason" rows={3} placeholder={text.placeholder} value={draft.reason} onChange={set('reason')} />}
+      </Field>
+      <div className={BOX}>
+        <p className="font-semibold">Hinweis</p>
+        <p>Die Anwendung dokumentiert die erklärte Entscheidung der Institutionsleitung. Weder Identität noch Befugnis werden geprüft; es entsteht keine Signatur.</p>
+      </div>
+    </div>
+  </ConfirmDialog>;
+}

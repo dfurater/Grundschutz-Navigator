@@ -21,7 +21,7 @@ describe('Anwendungsbereich löschen', () => {
     await waitFor(() => expect(trigger).toBeEnabled());
     trigger.focus();
     fireEvent.click(trigger);
-    return { trigger, dialog: within(screen.getByRole('alertdialog', { name: 'Anwendungsbereich löschen?' })) };
+    return { trigger, dialog: within(await screen.findByRole('alertdialog', { name: 'Anwendungsbereich löschen?' })) };
   };
 
   it.each([0, 1, 2])('nennt %i Mitglieder und schreibt bei Abbruch nichts', async (count) => {
