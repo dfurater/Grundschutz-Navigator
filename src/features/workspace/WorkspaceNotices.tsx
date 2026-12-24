@@ -99,12 +99,12 @@ export function WorkspaceNotices({ refreshOnConflict = false }: Readonly<{ refre
   if (notices.length === 0) return null;
   return (
     <ul aria-label="Speichermeldungen" className="space-y-2">
-      {notices.map((notice) => {
+      {notices.map(({ notice, attempt }) => {
         const { title, text, action } = NOTICE_TEXT[notice];
         const refreshing = notice === 'conflict' && refreshOnConflict;
         return (
           <li
-            key={notice}
+            key={`${notice}-${attempt}`}
             data-notice={notice}
             role={notice === 'quota-warning' ? 'status' : 'alert'}
             className="flex flex-col gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-base)] p-4 sm:flex-row sm:items-start sm:justify-between"

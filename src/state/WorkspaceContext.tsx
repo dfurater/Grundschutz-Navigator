@@ -20,7 +20,7 @@ import {
 } from '@/state/workspaceRestore';
 import { CatalogContext } from '@/state/CatalogContext';
 import {
-  noticeForDiagnostic, quotaNearlyExhausted, withNotice, withoutNotice, type WorkspaceNotice,
+  noticeForDiagnostic, quotaNearlyExhausted, withNotice, withoutNotice, type WorkspaceNoticeEntry,
 } from '@/state/workspaceNotices';
 import { createWorkspaceDocuments, type PendingImportTarget, type WorkspaceDocuments } from '@/state/workspaceDocuments';
 import { discardDecisionDrafts } from '@/state/processDecisionDrafts';
@@ -115,7 +115,7 @@ export interface WorkspaceContextValue {
   readonly writable: boolean;
   /** Ausgelieferte BSI-Katalogstände dieser Sitzung; nur das Manifest, keine Katalogbytes. */
   readonly catalogDelivery: CatalogDelivery;
-  readonly notices: readonly WorkspaceNotice[];
+  readonly notices: readonly WorkspaceNoticeEntry[];
   readonly verbund: VerbundViewState | null;
   readonly activate: () => void;
   readonly selectVerbund: (verbundId: string | null) => void;
@@ -298,7 +298,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const [packages, setPackages] = useState<ReadonlyMap<string, RequirementPackageState> | null>(null);
   const [evidenceStates, setEvidenceStates] = useState<ReadonlyMap<string, LocalEvidenceResolution> | null>(null);
   const [writable, setWritable] = useState(true);
-  const [notices, setNotices] = useState<readonly WorkspaceNotice[]>([]);
+  const [notices, setNotices] = useState<readonly WorkspaceNoticeEntry[]>([]);
   const [selectedVerbundId, setSelectedVerbundId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<VerbundViewState | null>(null);
   const [revision, setRevision] = useState(0);
@@ -681,7 +681,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (status === 'unavailable') {
         opening.current = null;
         activate();
-      } else if (port && !writable && !notices.includes('write-locked')) {
+      } else if (port && !writable && !notices.some((entry) => entry.notice === 'write-locked')) {
         void checkSchema(port);
       }
     },
@@ -800,7 +800,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         if (!result.ok) report(result.diagnostic);
         return result;
       }
-      if (freeze.active() || !notices.includes('migration-failed')) return storageFailed();
+      if (freeze.active() || !notices.some((entry) => entry.notice === 'migration-failed')) return storageFailed();
       const result = await import('@/adapters/workspaceStore')
         .then(({ WorkspaceStore }) => WorkspaceStore.exportRecoveryBackup())
         .catch(storageFailed);

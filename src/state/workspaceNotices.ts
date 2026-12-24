@@ -31,10 +31,19 @@ export function quotaNearlyExhausted(estimate: StorageEstimate | undefined): boo
   return typeof usage === 'number' && typeof quota === 'number' && quota > 0 && usage / quota >= QUOTA_WARNING_RATIO;
 }
 
-export function withNotice(notices: readonly WorkspaceNotice[], notice: WorkspaceNotice): readonly WorkspaceNotice[] {
-  return notices.includes(notice) ? notices : [...notices, notice];
+/** Eine Meldung mit Versuchszähler: Wiederholung ersetzt den Alert-Knoten und kündigt erneut an, ohne zu duplizieren. */
+export interface WorkspaceNoticeEntry {
+  readonly notice: WorkspaceNotice;
+  readonly attempt: number;
 }
 
-export function withoutNotice(notices: readonly WorkspaceNotice[], notice: WorkspaceNotice): readonly WorkspaceNotice[] {
-  return notices.includes(notice) ? notices.filter((entry) => entry !== notice) : notices;
+export function withNotice(notices: readonly WorkspaceNoticeEntry[], notice: WorkspaceNotice): readonly WorkspaceNoticeEntry[] {
+  const existing = notices.find((entry) => entry.notice === notice);
+  return existing
+    ? notices.map((entry) => entry === existing ? { notice, attempt: entry.attempt + 1 } : entry)
+    : [...notices, { notice, attempt: 1 }];
+}
+
+export function withoutNotice(notices: readonly WorkspaceNoticeEntry[], notice: WorkspaceNotice): readonly WorkspaceNoticeEntry[] {
+  return notices.some((entry) => entry.notice === notice) ? notices.filter((entry) => entry.notice !== notice) : notices;
 }

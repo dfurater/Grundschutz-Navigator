@@ -117,6 +117,17 @@ describe('Speichermeldungen', () => {
     expect(screen.getByRole('button', { name: 'Anlegen' })).toBeEnabled();
   });
 
+  it('kündigt einen wiederholten Speicherfehler erneut an, ohne die Meldung zu duplizieren', async () => {
+    renderWith(fakePort({ createVerbund: () => fail('WORKSPACE_QUOTA_EXCEEDED') }));
+    await screen.findByRole('link', { name: 'Lesbarer Verbund' });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Neu' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
+    const first = await notice('Speicher voll');
+    fireEvent.click(screen.getByRole('button', { name: 'Anlegen' }));
+    await waitFor(() => expect(screen.getByText('Speicher voll').closest('[role="alert"]')).not.toBe(first));
+    expect(screen.getAllByText('Speicher voll')).toHaveLength(1);
+  });
+
   it('Multi-Tab-Konflikt mit „Neu laden“, das den Stand neu liest', async () => {
     const listVerbuende = vi.fn(() => ok([VERBUND]));
     renderWith(fakePort({ listVerbuende, renameVerbund: () => fail('WORKSPACE_SAVE_CONFLICT') }));
