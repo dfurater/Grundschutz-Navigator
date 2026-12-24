@@ -2,6 +2,7 @@ import { hasRegistryKeyGrammar } from '@/domain/sourceRegistry';
 import { CLASS_2_IMPORT_LIMITS } from '@/domain/class2ImportLimits.mjs';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { OSCAL_ROOT_KEYS } from '@/domain/oscalVersionMatrix';
+import { validMethodikDecision } from '@/domain/methodikDecision';
 import { CONTENT_HASH_ALGORITHM, CONTENT_HASH_VERSION } from '@/domain/reviewTrail';
 import { bindsEnvelopeSource, withinSourceLimits } from '@/adapters/workspaceDraftSource';
 import { SCOPE_BOUNDARY_DETAILS } from '@/domain/scopeBoundary';
@@ -13,7 +14,7 @@ import {
   type DocumentSnapshot, type WorkspaceBackup, type WorkspaceBackupFile, type WorkspaceScope, type WorkspaceVerbund, type WorkspaceVerbundBackup,
 } from '@/domain/workspaceModel';
 
-type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+type StorageVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -390,9 +391,21 @@ function collectBundleScopes(context: BundleContext, scopes: unknown, verbuende:
   return !partitioned || context.scopes.size === (verbuende[0].scopeId === undefined ? 0 : 1);
 }
 
+function validDecisions(context: BundleContext, rows: unknown): boolean {
+  if (context.version < 13) return true;
+  if (!Array.isArray(rows)) return false;
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (!validMethodikDecision(row) || !context.scopes.has(row.scopeId) || ids.has(row.decisionId.toLowerCase())) return false;
+    ids.add(row.decisionId.toLowerCase());
+  }
+  return true;
+}
+
 function validBackupStructure(value: unknown, format: WorkspaceBackup['format'] | WorkspaceVerbundBackup['format'], version: Exclude<StorageVersion, 1>): boolean {
   const partitioned = format === 'gspp-workspace-verbund';
   const required = ['format', 'storageSchemaVersion', 'verbuende', 'documents', 'drafts', 'bindings', 'reviewTrail', 'reviewBaseline'];
+  if (version >= 13) required.push('methodikDecisions');
   if (!partitioned) required.push('workspaceMeta');
   if (!partitioned && version >= 4) required.push('methodikScopes');
   // Verbundbündel ab v4 ohne Zuordnung bleiben auch ohne das Feld gültig.
@@ -405,6 +418,7 @@ function validBackupStructure(value: unknown, format: WorkspaceBackup['format'] 
   const context = newContext(version);
   // Nur ein fehlendes optionales Feld gilt als leere Liste; ein vorhandener Wert muss ein Array sein.
   return collectBundleScopes(context, Object.hasOwn(value, 'methodikScopes') ? value.methodikScopes : [], backup.verbuende, partitioned)
+    && validDecisions(context, backup.methodikDecisions)
     && collectDocuments(context, backup.documents)
     && validDrafts(context, backup.drafts) && collectBindings(context, backup.bindings)
     && collectReviewTrail(context, backup.reviewTrail) && collectReviewBaseline(context, backup.reviewBaseline);
@@ -417,16 +431,19 @@ export function validVerbundBackupStructure(value: unknown): value is WorkspaceV
   return validBackupStructure(value, 'gspp-workspace-verbund', STORAGE_SCHEMA_VERSION);
 }
 
+function backupVersion(version: unknown): version is Exclude<StorageVersion, 1> {
+  return typeof version === 'number' && Number.isInteger(version) && version >= 2 && version <= STORAGE_SCHEMA_VERSION;
+}
+
 export function adoptWorkspaceBackup(value: unknown): WorkspaceBackupFile | null {
-  if (validWorkspaceBackupStructure(value)) return value;
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return (version === 2 || version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10 || version === 11) && validBackupStructure(value, 'gspp-workspace', version)
+  return backupVersion(version) && validBackupStructure(value, 'gspp-workspace', version)
     ? value as WorkspaceBackupFile : null;
 }
 
 export function adoptVerbundBackup(value: unknown): WorkspaceVerbundBackup | null {
   const version = record(value) ? value.storageSchemaVersion : undefined;
-  return validVerbundBackupStructure(value) || ((version === 3 || version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 || version === 10 || version === 11) && validBackupStructure(value, 'gspp-workspace-verbund', version))
+  return backupVersion(version) && version >= 3 && validBackupStructure(value, 'gspp-workspace-verbund', version)
     ? value as WorkspaceVerbundBackup : null;
 }
 

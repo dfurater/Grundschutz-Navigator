@@ -16,6 +16,7 @@ import type { CatalogKey } from '@/domain/sourceRegistry';
 /** Die Speicheroperationen, die der Bereich Informationsverbünde nutzt. */
 export type WorkspacePort = Pick<WorkspaceStore,
   | 'schemaStatus' | 'listVerbuende' | 'listDocuments' | 'getDocument' | 'getDraft' | 'listBindings'
+  | 'listMethodikDecisions' | 'readMethodikDecision' | 'appendMethodikDecision'
   | 'listScopes' | 'createScope' | 'renameScope' | 'saveScopeBoundary' | 'saveScopeItem' | 'deleteScope' | 'assignVerbuende' | 'changeVerbundScope'
   | 'createVerbund' | 'renameVerbund' | 'deleteVerbund' | 'deleteAll' | 'exportBackup' | 'estimate' | 'close'
   | 'exportVerbundBackup' | 'previewRestore' | 'restoreBackup' | 'restoreVerbundBackup'

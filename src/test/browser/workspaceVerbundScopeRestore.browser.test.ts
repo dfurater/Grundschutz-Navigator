@@ -86,6 +86,7 @@ it('rejects a differing assignment as a whole before any change (R2 c)', async (
   const looseFile = JSON.parse(value(await store.exportVerbundBackup(loose.verbundId)));
   const legacy = { ...looseFile, storageSchemaVersion: 3 };
   delete legacy.methodikScopes;
+  delete legacy.methodikDecisions;
 
   const moved = value(await store.changeVerbundScope(assigned.verbundId, { scopeId: scope.scopeId, savedAt: assigned.savedAt }, null, assigned.savedAt));
   const currentTarget = (await scopeRow(target.scopeId))!;

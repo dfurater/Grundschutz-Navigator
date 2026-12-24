@@ -298,3 +298,45 @@ it('lehnt ein Zieldokument ohne metadata.version mit fachlicher Diagnose ab, ohn
   })).toMatchObject(code('WORKSPACE_EVIDENCE_STAND_INCOMPLETE'));
   expect(value(await store.exportBackup())).toBe(before);
 });
+
+it.each(['Löschung', 'Root-UUID-Wechsel', 'Ressourcenverlust', 'mehrdeutige Ressource'])('erkennt Zielverlust durch %s unter unverändertem Bereichsstempel', async change => {
+  const { store, scope, va, p1, compliance } = await fixture();
+  const resource = { uuid: crypto.randomUUID(), title: 'Anlage' };
+  const bindResource = change === 'Ressourcenverlust' || change === 'mehrdeutige Ressource';
+  const document = bindResource
+    ? value(await store.saveDocument(p1.localId, p1.savedAt, null, await oscal('profile', 'Anlage', undefined, [resource])))
+    : p1;
+  const member = value(await store.listVerbuende()).find(row => row.verbundId === va.verbundId)!;
+  const role = { itemId: crypto.randomUUID(), category: 'roles', details: { role: 'Leitung' }, evidenceIds: [], conflictsWith: [], supersedes: [] } as const;
+  const withRole = value(await store.saveScopeItem(scope.scopeId, scope.savedAt, role));
+  const saved = value(await store.addScopeEvidence(scope.scopeId, local(withRole, document, member.savedAt), compliance.itemId, {
+    title: 'Profil', sourceVersion: '1', target: { kind: 'local-document', localId: p1.localId, ...(bindResource && { resourceUuid: resource.uuid }) },
+  }));
+  const subject = { scopeId: scope.scopeId, kind: 'scope' } as const;
+  const read = async () => value(await store.readMethodikDecision(subject, '2026-12-01'));
+  const hash = (await read()).current!.hash;
+  const input = {
+    subject, decision: 'approved', boundHash: hash, roleItemId: role.itemId, party: 'Person A',
+    decidedAt: '2026-11-30T12:00:00Z', reason: 'DECISION_REASON_LOCAL',
+  } as const;
+  const approval = value(await store.appendMethodikDecision(input, { hash, lastSequence: 0, savedAt: saved.savedAt }));
+  expect((await read()).state).toBe('approved');
+  expect(JSON.stringify(value(await store.getDocument(p1.localId)))).not.toContain(input.reason);
+  if (bindResource) {
+    const resources = change === 'Ressourcenverlust' ? [] : [resource, { ...resource, uuid: resource.uuid.toUpperCase() }];
+    value(await store.saveDocument(document.localId, document.savedAt, null, await oscal('profile', 'Geändert', undefined, resources.length ? resources : undefined)));
+  } else if (change === 'Löschung') {
+    value(await store.deleteDocument(p1.localId));
+  } else {
+    const source = makeSchemaValidOscalDocument('profile', '1.1.3');
+    Object.assign(source.profile as object, { uuid: crypto.randomUUID() });
+    const imported = await importClass2OscalDocument(bytes(JSON.stringify(source)), { trustClass: 'class-2-local-user' });
+    if (!imported.ok) throw new Error(imported.diagnostic.code);
+    const replaced = value(await store.replaceDocument(p1.localId, p1.savedAt, null, imported.document));
+    expect(replaced.localId).toBe(p1.localId);
+  }
+  expect((await read()).current?.hash).not.toBe(hash);
+  expect((await scopeOf(store, scope.scopeId)).savedAt).toBe(approval.recordedAt);
+  expect(await read()).toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
+  expect(await store.appendMethodikDecision(input, { hash, lastSequence: 1, savedAt: approval.recordedAt })).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));
+});
