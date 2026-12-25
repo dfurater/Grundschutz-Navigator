@@ -8,7 +8,6 @@ import type { CatalogDelivery } from '@/domain/workspaceCatalogPin';
 import { catalogDelivery, verifiedCatalogArtifacts } from '@/state/workspaceCatalogSession';
 import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
-import type { MethodikStand } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { evidenceStateKey, type EvidencePickDrafts, type LocalEvidenceResolution } from '@/domain/scopeEvidence';
 import type { RiskRecordDrafts } from '@/domain/riskReviews';
@@ -637,7 +636,8 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const quiet = useCallback(async <T,>(operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>): Promise<WorkspaceResult<T>> => {
     if (!port) return storageFailed();
     const result = await operation(port).catch(storageFailed);
-    if (!result.ok) report(result.diagnostic);
+    // Ein inzwischen gelöschter Bereich ist kein Speicherfehler; seine Ansicht endet mit dem nächsten Bestandslauf.
+    if (!result.ok && result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') report(result.diagnostic);
     return result;
   }, [port, report]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
@@ -645,14 +645,10 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
   const readProcessOrder = useCallback<WorkspacePort['readProcessOrder']>((scopeId) => quiet(store => store.readProcessOrder(scopeId)), [quiet]);
 
-  // Ein inzwischen gelöschter Bereich ist kein Speicherfehler; seine Ansicht endet mit dem nächsten Bestandslauf.
   const readMethodikStand = useCallback<WorkspaceContextValue['readMethodikStand']>(async (subject, day) => {
-    if (!port) return storageFailed();
-    const result: WorkspaceResult<MethodikStand> = await port.readMethodikStand(subject, day).catch(storageFailed);
-    if (result.ok) return { ok: true, value: { ...result.value, members: [...result.value.members].sort(byName) } };
-    if (result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') report(result.diagnostic);
-    return result;
-  }, [port, report]);
+    const result = await quiet(store => store.readMethodikStand(subject, day));
+    return result.ok ? { ok: true, value: { ...result.value, members: [...result.value.members].sort(byName) } } : result;
+  }, [quiet]);
 
   const documents = useMemo(
     () => createWorkspaceDocuments({ port, write, quiet, class1, delivery, targets: importTargets, analysisVersion }),

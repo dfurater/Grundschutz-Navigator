@@ -168,6 +168,16 @@ it('zeigt mobil eine Kartenliste statt der Tabelle', async () => {
   expect(main().queryByRole('table')).not.toBeInTheDocument();
 });
 
+it.each([
+  ['WORKSPACE_SCOPE_NOT_FOUND', 0],
+  ['WORKSPACE_STORAGE_FAILED', 1],
+])('meldet bei %s nur einen echten Speicherfehler als „Speicher nicht verfügbar“', async (code, notices) => {
+  vi.spyOn(WorkspaceStore.prototype, 'readProcessOrder').mockResolvedValue({ ok: false, diagnostic: { code } } as never);
+  open();
+  await main().findByText('Die Reihenfolge konnte nicht gelesen werden.', undefined, WAIT);
+  expect(screen.queryAllByText('Speicher nicht verfügbar')).toHaveLength(notices);
+});
+
 it('nennt einen Lesefehler und liest auf Anforderung erneut', async () => {
   await add(seeded.verbundId, root(1), [{ ...P1, priority: 1 }]);
   const spy = vi.spyOn(WorkspaceStore.prototype, 'readProcessOrder').mockResolvedValue({ ok: false, diagnostic: { code: 'WORKSPACE_STORAGE_FAILED' } } as never);

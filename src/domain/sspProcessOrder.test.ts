@@ -104,6 +104,11 @@ describe('Zustand ohne Entscheidung', () => {
     ]);
   });
 
+  it('nennt beim Identitätskonflikt die betroffenen SSPs desselben Verbunds', async () => {
+    const order = await derive([await member(1, 'Nord', [{ ...P1, priority: 1 }]), await member(2, 'Nord', [{ ...P1, priority: 1, integrity: 'normal' }])]);
+    expect(texts(order, 'conflict')).toEqual([`Identitätskonflikt bei P-01 Antragsbearbeitung: Schutzziele weichen ab (Nord (SSP ${root(1)}), Nord (SSP ${root(2)})).`]);
+  });
+
   it('berechnet bei doppelter SSP-Root-UUID keinen Stand', async () => {
     const first = await member(1, 'Nord', [{ ...P1, priority: 1 }]);
     const order = await derive([first, { ...first, verbundId: 'v2', verbundName: 'Portal', localId: 'd2' }]);

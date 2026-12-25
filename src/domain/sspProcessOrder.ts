@@ -159,8 +159,8 @@ function processConflicts(processes: readonly OrderProcess[]): string[] {
     .map(row => `${placed(process, row)} trägt mehrere Prioritäten: ${row.priority}.`));
   const shared = groupBy(processes, row => row.priority).filter(group => group.length > 1)
     .map(group => `Gleiche Priorität ${group[0].priority}: ${group.map(row => row.name).join(' und ')}.`);
-  const identities = processes.flatMap(({ name, identity }) => identity.conflict
-    ? [`Identitätskonflikt bei ${name}: ${IDENTITY_TEXT[identity.conflict]} (${[...new Set<string>(identity.descriptions.map(row => row.verbundName))].join(', ')}).`] : []);
+  const identities = processes.flatMap(({ name, identity, descriptions }) => identity.conflict
+    ? [`Identitätskonflikt bei ${name}: ${IDENTITY_TEXT[identity.conflict]} (${[...new Set<string>(descriptions.map(row => row.place))].join(', ')}).`] : []);
   return [...deviating, ...ambiguous, ...shared, ...identities];
 }
 
