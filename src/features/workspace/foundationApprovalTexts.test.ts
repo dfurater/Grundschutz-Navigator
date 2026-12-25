@@ -12,7 +12,7 @@ const id = (n: number) => `01234567-${String(n).padStart(4, '0')}-4000-8000-0123
 const evidence = (n: number, rest: object = {}) => ({
   evidenceId: id(n), title: `Beleg ${n}`, sourceVersion: 'v1', issuedAt: '2026-01-02', recordedAt: '2026-01-02T00:00:00Z', target: { kind: 'external', locator: `Akte ${n}` }, ...rest,
 });
-const local = (uuid: string, resourceUuid: string) => ({ target: { kind: 'local-document', localId: 'a', stand: { uuid }, resourceUuid } });
+const local = (uuid: string, resourceUuid: string, localId = id(64)) => ({ target: { kind: 'local-document', localId, stand: { uuid }, resourceUuid } });
 
 type Json = Record<string, unknown>;
 const entry = (n: number, category: 'policy' | 'leadership-input', purpose: string) => ({
@@ -21,7 +21,7 @@ const entry = (n: number, category: 'policy' | 'leadership-input', purpose: stri
   source: { label: 'Quelle', version: 'v1', issuedAt: '2026-02-03' }, responsibility: { role: 'ISB', party: 'Stab' },
   reviewDueAt: '2027-03-01', evidenceIds: [id(50)], conflictsWith: [id(40)], supersedes: [id(41)],
 });
-const others = [entry(40, 'leadership-input', 'scope'), entry(41, 'leadership-input', 'scope'), entry(42, 'leadership-input', 'scope')].map(row => ({ ...row, content: `Eintrag ${row.itemId}`, conflictsWith: [], supersedes: [] }));
+const others = [entry(40, 'leadership-input', 'scope'), entry(41, 'leadership-input', 'scope'), entry(42, 'leadership-input', 'scope')].map(row => ({ ...row, content: 'Gleicher Name', conflictsWith: [], supersedes: [] }));
 
 /** Alle Textfelder eines Eintrags als Pfade. */
 function paths(value: unknown, prefix: readonly string[] = []): string[][] {
@@ -41,10 +41,10 @@ const CASES = [
 
 it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({ subject, texts, items }) => {
   const [first, ...rest] = items as readonly (Json & ReturnType<typeof entry>)[];
-  const stand = (entries: readonly Json[], rows: readonly object[] = [evidence(50), evidence(51)], members: readonly string[] = ['Nord']) => {
+  const stand = (entries: readonly Json[], rows: readonly object[] = [evidence(50), evidence(51)], members: readonly string[] = [id(80)]) => {
     const scope = { scopeId, name: 'Landesamt', items: [...entries, ...others] as unknown as ScopeContextItem[], evidence: rows } as unknown as WorkspaceScope;
-    const value = { scope, members: members.map(name => ({ name, verbundId: name })), decisions: [], result: { current: { hash: '', unresolvedEvidence: 0 } } } as unknown as MethodikStand;
-    return { bound: JSON.stringify(methodikProjection(scope, subject as LocalSubject, members)), shown: JSON.stringify([texts.bound(value), texts.table?.(value), texts.facts(value)]) };
+    const value = { scope, members: members.map(verbundId => ({ name: 'Nord', verbundId })), decisions: [], result: { current: { hash: '', unresolvedEvidence: 0 } } } as unknown as MethodikStand;
+    return { bound: JSON.stringify(methodikProjection(scope, subject as LocalSubject, members)), shown: JSON.stringify([texts.bound(value), texts.table?.(value).map(([, ...cells]) => cells), texts.facts(value)]) };
   };
   const item = (change: Json) => stand([{ ...first, ...change }, ...rest]);
   const base = stand([first, ...rest]);
@@ -62,13 +62,15 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
     Fundort: stand(items, [evidence(50, { target: { kind: 'external', locator: 'Akte neu' } }), evidence(51)]),
     Verlustgrund: stand(items, [evidence(50, { unavailableReason: 'Verloren' }), evidence(51)]),
     'lokales Ziel': stand(items, [evidence(50, local(id(60), id(61))), evidence(51)]),
-    Informationsverbund: stand(items, undefined, ['Süd']),
+    'gleichnamiger Informationsverbund': stand(items, undefined, [id(81)]),
+    'gleicher Beleg unter anderer ID': stand([{ ...first, evidenceIds: [id(51)] }, ...rest], [evidence(50, { evidenceId: id(51) })]),
+    ...(rest.length ? { 'gleicher Eintrag unter anderer ID': stand([{ ...first, itemId: id(3) }, ...rest]) } : {}),
     ...(rest.length ? { 'Beleg am anderen Eintrag': stand([{ ...first, evidenceIds: [] }, { ...rest[0], evidenceIds: [id(50)] }]) } : {}),
   };
-  const locals = [local(id(60), id(61)), local(id(62), id(61)), local(id(60), id(63))].map(target => stand(items, [evidence(50, target), evidence(51)]).shown);
+  const locals = [local(id(60), id(61)), local(id(62), id(61)), local(id(60), id(63)), local(id(60), id(61), id(65))].map(target => stand(items, [evidence(50, target), evidence(51)]).shown);
   expect(Object.entries(variants).filter(([, { bound }]) => bound === base.bound).map(([name]) => name), 'ändert die Bindung nicht').toEqual([]);
   expect(Object.entries(variants).filter(([, { shown }]) => shown === base.shown).map(([name]) => name), 'im Dialog nicht sichtbar').toEqual([]);
-  expect(new Set(locals).size).toBe(3);
+  expect(new Set(locals).size).toBe(4);
   // Eine verwaiste Referenz ist mit ihrer ID gebunden, auch wenn kein Beleg mehr dazu gehört.
   expect(item({ evidenceIds: [id(70)] }).shown).not.toBe(item({ evidenceIds: [id(71)] }).shown);
 });

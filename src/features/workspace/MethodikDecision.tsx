@@ -104,12 +104,14 @@ function decisionView({ result, scope }: MethodikStand, missing: string | undefi
     ? `Geltung abgelaufen am ${day(latest.validUntil)}.` : 'Gebundener Stand weicht vom gespeicherten Stand ab.') } as const;
 }
 
+export const roleFindingText = (finding: string) => finding === 'Rolle nicht mehr in den Grundlagen' ? finding : 'Rolle nicht Institutionsleitung';
+
 function StateChips({ stand, chip }: Readonly<{ stand: MethodikStand; chip: keyof typeof STATES }>) {
   const { state, roleFinding } = stand.result;
   const [text, tone] = STATES[chip];
   return <>
     <Chip text={text} tone={tone} />
-    {roleFinding && state !== 'conflict' && <Chip text={roleFinding === 'Rolle nicht mehr in den Grundlagen' ? roleFinding : 'Rolle nicht Institutionsleitung'} tone="open" />}
+    {roleFinding && state !== 'conflict' && <Chip text={roleFindingText(roleFinding)} tone="open" />}
   </>;
 }
 

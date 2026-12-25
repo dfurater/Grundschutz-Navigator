@@ -114,7 +114,7 @@ it('bindet alle Ressourceneinträge an eine gemeinsame Freigabe und weist jede �
   expect(main().getByText('2 Einträge · eine gemeinsame Freigabe')).toBeVisible();
   expect(main().getAllByRole('region', { name: /^Leitungsfreigabe · / })).toHaveLength(2);
   expect(dialog().getAllByRole('row').map(row => row.textContent)).toEqual([
-    'EintragEntscheidungsbedarfRahmen und Gültigkeit', 'IT-Sicherheitsbudget120.000 € für SchulungHaushaltsjahr 2027', 'Personal ISB0,5 VZÄBesetzung bis März',
+    'EintragEntscheidungsbedarfRahmen und Gültigkeit', 'IT-Sicherheitsbudget120.000 € für SchulungHaushaltsjahr 2027\nID: ' + BUDGET.itemId, 'Personal ISB0,5 VZÄBesetzung bis März\nID: ' + STAFF.itemId,
   ]);
   fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
   await approve('Ressourcen');
@@ -317,6 +317,22 @@ it('führt ohne Rolle zum Hinzufügen einer Rolle und aus dem Dialog mit Rollenb
   expect(line('Leitlinie').getByText('13.12.2026 · Rolle ISB')).toBeVisible();
 });
 
+it('nennt in der Übersicht Ablauf und Rollenbefund einer überholten Leitlinienfreigabe', async () => {
+  const scope = await seed(ISB, POLICY);
+  const page = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
+  fireEvent.change(dialog().getByRole('combobox', { name: 'Rolle' }), { target: { value: ISB.itemId } });
+  fill('Partei', 'Stabsstelle');
+  fill('Freigegeben am', '2026-10-15');
+  fill('Gilt bis (optional)', '2026-10-31');
+  fill('Begründung', 'Vertretung');
+  confirm('Freigeben');
+  await closed();
+  page.unmount();
+  renderWorkspaceArea(buildScopeUrl(scope.scopeId));
+  expect(await main().findByText('Leitungsfreigabe überholt · Geltung abgelaufen · Rolle nicht Institutionsleitung')).toBeVisible();
+});
+
 it('nennt in der Übersicht das Freigabedatum der Leitlinie und die offenen Freigaben der Leitungsvorgaben', async () => {
   const scope = await seed(LEAD, POLICY, BUDGET, STAFF, OTHER, UNTITLED, item(42, 'leadership-input', { purpose: 'process-order' }));
   const first = renderWorkspaceArea(buildScopeUrl(scope.scopeId));
@@ -366,8 +382,8 @@ it('nennt im Dialog eine verwaiste Belegreferenz als nicht auflösbar', async ()
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await startAction('Leitlinie', /^Freigabe dokumentieren…/);
   expect(dialog().getByText('2 zugeordnet · 1 nicht auflösbar · 1 extern referenziert')).toBeVisible();
-  expect(dialog().getByText(/^Beschluss · v1 · Aktenplan 1\s+Verwaiste Referenz \(ID/)).toBeVisible();
-  expect(dialog().getByText(scope.evidence[1].evidenceId)).toHaveClass('font-mono');
+  expect(dialog().getByText(/^Beschluss \(ID \) · v1 · Aktenplan 1\s+Verwaiste Referenz \(ID/)).toBeVisible();
+  expect(dialog().getByText(scope.evidence[1].evidenceId)).toHaveClass('font-mono', 'hyphens-none');
 });
 
 it('wertet die Freigabe nach einer Änderung in einem anderen Tab ohne erneutes Öffnen als überholt', async () => {

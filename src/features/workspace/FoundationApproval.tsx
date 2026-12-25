@@ -10,7 +10,7 @@ import { resolveScopeProcess, type ScopeProcessSsp } from '@/domain/scopeProcess
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
-import { BAR, BAR_TITLE, History, MethodikDecisionBar, READING, UNREADABLE, useMethodikStands } from '@/features/workspace/MethodikDecision';
+import { BAR, BAR_TITLE, History, MethodikDecisionBar, READING, UNREADABLE, roleFindingText, useMethodikStands } from '@/features/workspace/MethodikDecision';
 import { boundEvidenceText, counted, day, decisionDay, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
 import { evidenceText } from '@/features/workspace/ScopeEvidence';
 import { foundationName } from '@/features/workspace/foundationOptionLabel';
@@ -25,11 +25,14 @@ export const isResource = (item: ScopeItem) => isLeadership(item) && item.detail
 const activeResources = ({ scope }: MethodikStand) => foundationIndex(scope.items).active.filter(isLeadership).filter(isResource);
 const activeItem = (scope: WorkspaceScope, itemId: string) => foundationIndex(scope.items).active.find(item => uuidKey(item.itemId) === uuidKey(itemId));
 
+/** Der Hash bindet jede Referenz über ihre ID; gleichnamige Belege, Einträge und Verbünde unterscheidet nur sie. */
+const withId = (name: string, id: string) => `${name} (ID ${id})`;
+
 /** Ein gebundener Beleg mit allem, was ihn von einem anderen unterscheidet; ein lokales Ziel bindet nur seine UUIDs. */
-function boundEvidenceLine(scope: WorkspaceScope, row: ScopeEvidence): string {
+function boundEvidenceLine(row: ScopeEvidence): string {
   const { target } = row;
-  const place = target.kind === 'external' ? [target.locator] : [`Dokument ${target.stand.uuid}`, target.resourceUuid && `Ressource ${target.resourceUuid}`];
-  return [evidenceText({ ...row, title: evidenceName(scope.evidence, row.evidenceId) }), ...place, row.unavailableReason].filter(Boolean).join(' · ');
+  const place = target.kind === 'external' ? [target.locator] : [`Lokales Dokument ${target.localId}`, `Dokument ${target.stand.uuid}`, target.resourceUuid && `Ressource ${target.resourceUuid}`];
+  return [evidenceText({ ...row, title: withId(row.title, row.evidenceId) }), ...place, row.unavailableReason].filter(Boolean).join(' · ');
 }
 
 /** Der Hash jeder Freigabe bindet auch die zugeordneten Verbünde (`methodikProjection()`). */
@@ -40,8 +43,8 @@ function boundContext(stand: MethodikStand, items: readonly ScopeItem[]): (reado
   const orphans = [...ids].filter(id => !rows.some(row => uuidKey(row.evidenceId) === id));
   return [
     ['Belege', boundEvidenceText(rows, items, stand.result.current?.unresolvedEvidence)],
-    ...captured([['Zugeordnete Belege', [...rows.map(row => boundEvidenceLine(stand.scope, row)), ...orphans.map(id => evidenceName(evidence, id))].join('\n')]]),
-    ['Informationsverbünde', stand.members.map(member => member.name).join(', ') || 'keine'],
+    ...captured([['Zugeordnete Belege', [...rows.map(boundEvidenceLine), ...orphans.map(id => evidenceName(evidence, id))].join('\n')]]),
+    ['Informationsverbünde', stand.members.map(member => withId(member.name, member.verbundId)).join('\n') || 'keine'],
   ];
 }
 
@@ -53,7 +56,7 @@ const captured = (rows: readonly (readonly [string, string | undefined])[]) => r
 function itemFacts(scope: WorkspaceScope, item?: ScopeContextItem) {
   const names = (ids: readonly string[] = []) => ids.map(id => {
     const peer = scope.items.find(row => uuidKey(row.itemId) === uuidKey(id));
-    return peer ? foundationName(peer) : id;
+    return peer ? withId(foundationName(peer), id) : id;
   }).join('\n');
   return captured([
     ['Zuständigkeit', responsibilityText(item)], ['Prüfen bis', reviewDay(item)],
@@ -98,6 +101,7 @@ export const RESOURCES: DecisionTexts = {
       [item.details.constraints, item.details.validity, ...[
         ...captured([['Quelle', scopeBoundarySourceText(item.source)]]), ...itemFacts(stand.scope, item),
         ...captured([['Belege', item.evidenceIds.map(id => evidenceName(stand.scope.evidence, id)).join('; ')]]),
+        ['ID', item.itemId],
       ].map(row => row.join(': '))].filter(Boolean).join('\n') || '–',
     ]),
   ],
@@ -230,9 +234,10 @@ const POLICY_STATES = { none: 'fehlt', stale: 'überholt', withdrawn: 'zurückge
 export function PolicyApprovalSummary({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {
   const { stands, outdated } = useMethodikStands([{ kind: 'policy', scopeId: scope.scopeId, itemId }]);
   if (!stands || outdated) return <p className={SUMMARY}>{stands === null ? UNREADABLE : READING}</p>;
-  const { state, latest, roleFinding } = stands[0].result;
+  const { state, latest, roleFinding, causes } = stands[0].result;
   const text = state === 'approved' && latest ? decisionDay(latest.decidedAt) : POLICY_STATES[state as keyof typeof POLICY_STATES];
-  return <p className={SUMMARY}>{`Leitungsfreigabe ${text}${state === 'approved' && roleFinding ? ' · Rolle nicht Institutionsleitung' : ''}`}</p>;
+  const findings = [state === 'stale' && causes.find(cause => cause === 'Geltung abgelaufen'), state !== 'conflict' && roleFinding && roleFindingText(roleFinding)];
+  return <p className={SUMMARY}>{[`Leitungsfreigabe ${text}`, ...findings].filter(Boolean).join(' · ')}</p>;
 }
 
 /** Zahl der Leitungsvorgaben und ihrer offenen Freigaben; Anlässe mit eigenem Freigabeort zählen nur als Eintrag. */
