@@ -97,8 +97,8 @@ export interface TaskViewMemory {
   readonly open: Map<string, ReadonlySet<number>>;
   /** Je `verbundId` der auslösende Aktionslink; die Rückkehr in denselben Verbund fokussiert ihn. */
   readonly returnTo: Map<string, { readonly taskId: string; readonly step: number; readonly all: boolean }>;
-  /** Pfad des gewählten Aufgabenziels; nur Station oder Dokument unter diesem Pfad fokussiert seine Überschrift. */
-  readonly arriving: Set<string>;
+  /** Seitenwechsel aus einem Aufgabenlink, deren Zielüberschrift den Fokus schon hatte (`location.key`). */
+  readonly arrived: Set<string>;
 }
 
 export interface VerbundViewState {
@@ -264,7 +264,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   pendingRestoreInputs: unavailable,
   discardRestoreInput: () => undefined,
   renameDrafts: new Map(),
-  taskView: { open: new Map(), returnTo: new Map(), arriving: new Set() },
+  taskView: { open: new Map(), returnTo: new Map(), arrived: new Set() },
   scopeDrafts: new Map(),
   boundaryDrafts: new Map(),
   foundationDrafts: new Map(),
@@ -345,7 +345,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   // Ein stabiles Objekt je Provider, nur im Arbeitsspeicher dieses Tabs.
   const [importTargets] = useState(() => new Map<LocalId, Map<string, PendingImportTarget>>());
   const [renameDrafts] = useState(() => new Map<string, string>());
-  const [taskView] = useState<TaskViewMemory>(() => ({ open: new Map(), returnTo: new Map(), arriving: new Set() }));
+  const [taskView] = useState<TaskViewMemory>(() => ({ open: new Map(), returnTo: new Map(), arrived: new Set() }));
   const [scopeDrafts] = useState(() => new Map<string, string>());
   const [boundaryDrafts] = useState(() => new Map<string, ScopeBoundaryDraft>());
   const [foundationDrafts] = useState<FoundationDrafts>(() => new Map());

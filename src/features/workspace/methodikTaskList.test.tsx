@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
-import { buildStationUrl, buildVerbundUrl } from '@/app/routes';
+import { buildStationUrl, buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
@@ -151,6 +151,19 @@ it('fokussiert nach einem gescheiterten Aufgabenziel keine andere Station', asyn
   await waitFor(() => expect(router.state.location.pathname).toContain(ssp.localId));
   await router.navigate(buildStationUrl(verbundId, 'assessment'));
   expect(await main().findByRole('heading', { level: 1, name: SENTINEL_VERBUND })).not.toHaveFocus();
+});
+
+it('erneuert den Fokusauftrag eines gescheiterten Ziels bei einem späteren direkten Aufruf nicht', async () => {
+  const { verbundId } = await seedWorkspace();
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
+  const link = within(await step('Realisierung')).getByRole('link', { name: /^SSP öffnen, Umsetzungsstand prüfen/, hidden: true });
+  const target = link.getAttribute('href')!;
+  fireEvent.click(link);
+  // Der Wechsel zur Startseite des Arbeitsbereichs verlässt das Ziel, bevor dessen Überschrift steht; dort gibt es keinen Fokusauftrag.
+  await router.navigate(buildWorkspaceIndexUrl());
+  await router.navigate(target);
+  await waitFor(() => expect(router.state.location.pathname).toBe(target));
+  expect(await main().findByRole('heading', { level: 1 })).not.toHaveFocus();
 });
 
 it('nennt auf der Station zur fokussierten Überschrift auch die Station', async () => {

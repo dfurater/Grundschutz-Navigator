@@ -6,6 +6,7 @@ import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { PackageChip } from '@/features/workspace/RequirementPackageState';
 import { EvidenceStateChip, ScopeStatusChip } from '@/features/workspace/ScopeEvidence';
 import { useMethodikSteps } from '@/features/workspace/useMethodikSteps';
+import { TASK_ARRIVAL_STATE } from '@/features/workspace/useTaskArrival';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import type { VerbundView } from '@/state/workspaceVerbundView';
 
@@ -41,7 +42,7 @@ function TaskAction({ id, name, target, verbundId, scopeId, onLeave, onMembershi
   id: string; name: string; target: TaskTarget; verbundId: string; scopeId: string | undefined;
   onLeave: () => void; onMembership: Trigger; onPick: Trigger;
 }>) {
-  const { writable, scopes, scopesFailed, verbuende, taskView } = useWorkspace();
+  const { writable, scopes, scopesFailed, verbuende } = useWorkspace();
   const label = `${target.label}, ${name}`;
   if (target.kind === 'assign' || target.kind === 'package') {
     const assign = target.kind === 'assign';
@@ -49,14 +50,12 @@ function TaskAction({ id, name, target, verbundId, scopeId, onLeave, onMembershi
     return <button type="button" aria-label={label} disabled={locked} className={ACTION}
       onClick={event => (assign ? onMembership : onPick)(event.currentTarget)}>{target.label}</button>;
   }
-  const url = targetUrl(target, verbundId, scopeId);
   const leave = (event: MouseEvent) => {
     // Ein neuer Tab oder ein neues Fenster verlässt diese Ansicht nicht.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     onLeave();
-    if (target.kind === 'station' || target.kind === 'document') taskView.arriving.add(url);
   };
-  return <Link id={id} to={url} state={target.kind === 'foundations' ? { fromVerbund: verbundId } : undefined}
+  return <Link id={id} to={targetUrl(target, verbundId, scopeId)} state={target.kind === 'foundations' ? { fromVerbund: verbundId } : TASK_ARRIVAL_STATE}
     aria-label={label} onClick={leave} className={ACTION}>
     <span>{target.label}<span aria-hidden="true">&nbsp;→</span></span>
   </Link>;
@@ -147,8 +146,6 @@ export function MethodikTaskList({ view, onMembership, onPick }: Readonly<{ view
     const returnTo = taskView.returnTo.get(verbundId);
     // Wer zwischendurch einen anderen Verbund öffnet, kehrt nicht mehr zurück; alle Ziele verfallen.
     taskView.returnTo.clear();
-    // Ein Ziel ohne Überschrift, etwa ein gelöschtes Dokument, vererbt seinen Fokuswunsch nicht.
-    taskView.arriving.clear();
     if (!returnTo) return;
     // Ist die Aufgabe erledigt, bleibt ihr Prozessschritt das nächste Ziel.
     (document.getElementById(`aufgabe-${returnTo.taskId}`) ?? document.getElementById(`schritt-${returnTo.step}`))?.focus();
