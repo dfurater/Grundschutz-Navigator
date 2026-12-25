@@ -18,6 +18,8 @@ export interface ProcessApprovalView {
   readonly last?: ProcessDecisionView;
   /** Freigabe, die eine Rücknahme nennen würde. */
   readonly withdrawable?: ProcessDecisionView;
+  /** Gebundener Hash der Freigabe, die die letzte Rücknahme nennt. */
+  readonly withdrawnHash?: string;
 }
 
 export interface SspProcessState extends Pick<SspProcessProtection['processes'][number], 'context' | 'cia'> {
@@ -41,6 +43,12 @@ function decisionView(source: unknown, action: JsonObject): ProcessDecisionView 
   };
 }
 
+function withdrawnHash(source: unknown, withdrawal: JsonObject): string | undefined {
+  const uuid = readString(processProps(withdrawal, 'process-cia-withdraws')[0]?.value)?.toLowerCase();
+  const approval = readArray(readSspValue(source, ['metadata', 'actions'])).filter(isJsonObject).find(action => readString(action.uuid)?.toLowerCase() === uuid);
+  return approval && readString(processProps(approval, 'process-cia-content-hash')[0]?.value);
+}
+
 export async function readProcessApproval(source: unknown, processUuid: string, counts?: ReadonlyMap<string, number>): Promise<ProcessApprovalView> {
   const { state } = await deriveProcessApproval(source, processUuid, counts);
   if (state === 'missing' || state === 'invalid') return { state };
@@ -49,6 +57,7 @@ export async function readProcessApproval(source: unknown, processUuid: string, 
     state,
     last: chain.action && decisionView(source, chain.action),
     withdrawable: chain.withdrawable && decisionView(source, chain.withdrawable),
+    withdrawnHash: chain.action?.type === 'withdrawn' ? withdrawnHash(source, chain.action) : undefined,
   };
 }
 

@@ -11,6 +11,8 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 import type { VerbundView } from '@/state/workspaceVerbundView';
 
 const VISIBLE_TASKS = 3;
+/** Obergrenze je Aufklappen: Ein importiertes SSP kann sehr viele Prozesse tragen, und jede Zeile kostet DOM-Aufbau. */
+const REVEAL_TASKS = 100;
 const FIRST_STEP: ReadonlySet<number> = new Set([0]);
 const META = 'text-xs tabular-nums leading-5 text-[var(--color-text-secondary)] wrap-anywhere';
 const ACTION = `inline-flex min-h-touch items-center rounded text-left text-sm font-semibold text-[var(--color-accent-default)] hover:underline disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:no-underline desktop:min-h-0 ${FOCUS_RING}`;
@@ -79,21 +81,23 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
 }>) {
   const { taskView } = useWorkspace();
   const { verbundId } = view.verbund;
-  const [all, setAll] = useState(() => {
+  const [limit, setLimit] = useState(() => {
     const returnTo = taskView.returnTo.get(verbundId);
-    return returnTo?.step === index && returnTo.all;
+    return returnTo?.step === index ? returnTo.limit : VISIBLE_TASKS;
   });
   const list = useRef<HTMLUListElement>(null);
-  const [revealed, setRevealed] = useState(false);
+  // Position des ersten neu gezeigten Eintrags; er erhält den Fokus.
+  const [revealed, setRevealed] = useState<number>();
   useLayoutEffect(() => {
-    if (revealed) list.current?.querySelector<HTMLElement>('[data-first-revealed]')?.focus();
+    if (revealed !== undefined) list.current?.querySelector<HTMLElement>('[data-first-revealed]')?.focus();
   }, [revealed]);
   const rows = [...step.tasks, ...step.settled];
-  const shown = all ? rows : rows.slice(0, VISIBLE_TASKS);
+  const shown = rows.slice(0, limit);
+  const more = rows.length - shown.length > REVEAL_TASKS ? `${REVEAL_TASKS} weitere Aufgaben anzeigen` : `Alle ${rows.length} Aufgaben anzeigen`;
   const { empty } = step;
   const lead = empty ? empty.text : step.tasks.slice(0, 2).map(task => task.title).join(' · ') || 'Keine offene Aufgabe erkannt';
   const action = (id: string, name: string, target: TaskTarget) => <TaskAction id={`aufgabe-${id}`} name={name} target={target} verbundId={verbundId} scopeId={scopeId}
-    onLeave={() => { taskView.returnTo.set(verbundId, { taskId: id, step: index, all }); }} onMembership={onMembership} onPick={onPick} />;
+    onLeave={() => { taskView.returnTo.set(verbundId, { taskId: id, step: index, limit }); }} onMembership={onMembership} onPick={onPick} />;
   return (
     <li>
       <details open={open} onToggle={event => onToggle(event.currentTarget.open)} className="group">
@@ -110,7 +114,7 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
             {action(`leer-${index}`, step.title, empty.target)}
           </li>}
           {shown.map((task, position) => (
-            <li key={task.id} className={`${ROW} ${FOCUS_RING}`} {...(revealed && position === VISIBLE_TASKS ? { 'data-first-revealed': true, tabIndex: -1 } : {})}>
+            <li key={task.id} className={`${ROW} ${FOCUS_RING}`} {...(position === revealed ? { 'data-first-revealed': true, tabIndex: -1 } : {})}>
               <span><TaskChip state={task.state} /></span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold tabular-nums text-[var(--color-text-primary)] wrap-anywhere">{task.title}</p>
@@ -123,8 +127,8 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
             </li>
           ))}
           {shown.length < rows.length && <li className="border-t border-[var(--color-border-subtle)] pt-2">
-            <button type="button" aria-label={`Alle ${rows.length} Aufgaben anzeigen, ${step.title}`} className={`${ACTION} tabular-nums`}
-              onClick={() => { setAll(true); setRevealed(true); }}>Alle {rows.length} Aufgaben anzeigen</button>
+            <button type="button" aria-label={`${more}, ${step.title}`} className={`${ACTION} tabular-nums`}
+              onClick={() => { setRevealed(shown.length); setLimit(shown.length + REVEAL_TASKS); }}>{more}</button>
           </li>}
         </ul>
       </details>

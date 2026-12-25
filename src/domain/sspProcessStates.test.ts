@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
+import { appendProcessDecision } from '@/domain/sspProcessApproval';
 import { readSspProcesses } from '@/domain/sspProcessStates';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 
@@ -25,6 +26,19 @@ describe('Prozessstände eines SSP', () => {
     const [state] = await readSspProcesses(source);
     expect(state.uuid).toMatch(/components/);
     expect(state).toMatchObject({ title: 'ohne Titel', owner: undefined, approval: { state: 'invalid' } });
+  });
+
+  it('nennt zu einer Rücknahme den Stand der zurückgenommenen Freigabe', async () => {
+    const { source, process } = fixture();
+    const [before] = await readSspProcesses(source);
+    const withdrawn = appendProcessDecision(source, {
+      processUuid: process.uuid as string, uuid: 'cccccccc-0000-4000-8000-000000000006', type: 'withdrawn', date: '2026-11-09T10:00:00Z', remarks: 'Neue Bewertung', partyUuids: ['aaaaaaaa-0000-4000-8000-000000000005'],
+    });
+    const [after] = await readSspProcesses(withdrawn);
+    expect(before.approval.last?.hash).toBeTruthy();
+    expect(before.approval.withdrawnHash).toBeUndefined();
+    expect(after.approval).toMatchObject({ state: 'withdrawn', withdrawnHash: before.approval.last?.hash });
+    expect(after.approval.last?.hash).toBeUndefined();
   });
 
   it('lässt eine nicht auflösbare Verantwortung offen, statt die Lesung abzubrechen', async () => {

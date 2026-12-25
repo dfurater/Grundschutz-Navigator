@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { MethodikResult } from '@/domain/methodikDecision';
+import type { MethodikDecision, MethodikResult } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { ScopeItem } from '@/domain/scopeItems';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
-import { decisionKey, decisionSubjects, deriveMethodikSteps, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
+import { decisionKey, decisionSubjects, deriveMethodikSteps, taskDecision, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
 import type { WorkspaceDocumentView, WorkspaceEdgeView } from '@/state/workspaceVerbundView';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -154,12 +154,13 @@ describe('deriveMethodikSteps', () => {
 
   it('zeigt gebundenen Stand, erklärte Rolle und Partei und erledigt nur eine aktuelle Freigabe', () => {
     const scope = scopeWith([boundary]);
-    const read = (result: MethodikResult | null) => step(input({ scope, decisions: new Map([[scopeKey, result]]) }), 1);
+    const read = (result: MethodikResult & { withdrawnHash?: string } | null) => step(input({ scope, decisions: new Map([[scopeKey, result]]) }), 1);
     const current = read(approvedBy('approved'));
     expect(current.tasks.map(task => task.title)).not.toContain('Leitungsentscheidung zur Abgrenzung');
     expect(current.settled[0]).toMatchObject({ state: 'complete', decision: ['Freigabe erklärt am 23.10.2026', 'Vorstand · Stadtwerke'], bound: 'methodik-subject/1:sha-256:aaaa…aaaa' });
     expect(read(approvedBy('stale', ['Freigabe überholt'])).tasks[0]).toMatchObject({ state: 'stale', missing: ['Freigabe überholt'] });
-    expect(read(approvedBy('withdrawn', ['Freigabe zurückgenommen'])).tasks[0]).toMatchObject({ state: 'withdrawn' });
+    const withdrawn = { ...approvedBy('withdrawn', ['Freigabe zurückgenommen']), withdrawnHash: `methodik-subject/1:sha-256:${'b'.repeat(64)}` };
+    expect(read(withdrawn).tasks[0]).toMatchObject({ state: 'withdrawn', bound: 'methodik-subject/1:sha-256:bbbb…bbbb' });
     expect(read(approvedBy('conflict', ['Sequenzlücke'])).tasks[0]).toMatchObject({ state: 'conflict', missing: ['Sequenzlücke'] });
     expect(read(null).tasks[0]).toMatchObject({ state: 'unresolved', missing: ['Entscheidungsstand nicht lesbar'] });
     // Nur die Abgrenzung hat eine Erfassungsansicht; die übrigen Zeilen benennen diese Grenze neben dem Leselink.
@@ -168,6 +169,14 @@ describe('deriveMethodikSteps', () => {
     for (const task of decisions) expect(task.gap).toBe(task.id === `decision:${scopeKey}` ? undefined : 'Entscheidung in der App nicht erfassbar');
     expect(current.settled[0].gap).toBeUndefined();
     expect(read(null).tasks[0].gap).toBeUndefined();
+  });
+
+  it('findet zur Rücknahme den Stand der Freigabe, die sie nennt', () => {
+    const { latest } = approvedBy('approved');
+    const withdrawal = { ...latest, sequence: 2, decisionId: id(91), decision: 'withdrawn', withdraws: latest!.decisionId.toUpperCase(), boundHash: undefined } as unknown as MethodikDecision;
+    const result = { ...approvedBy('withdrawn'), latest: withdrawal };
+    expect(taskDecision({ result, decisions: [latest!, withdrawal] }).withdrawnHash).toBe((latest as { boundHash: string }).boundHash);
+    expect(taskDecision({ result: approvedBy('approved'), decisions: [latest!] }).withdrawnHash).toBeUndefined();
   });
 
   it('liest nur Gegenstände, die der Bereich führt', () => {
@@ -193,6 +202,9 @@ describe('deriveMethodikSteps', () => {
     expect(edit).toMatchObject({ state: 'open', title: 'Schutzbedarf „Versorgung“ vervollständigen', missing: ['Vertraulichkeit, Integrität und Verfügbarkeit mit Begründung'] });
     expect(titles(input({ documents: [documentView(30, 'system-security-plan')], processes: new Map([[id(30), [process({ state: 'withdrawn', last }, 'unknown')]]]) }), 1))
       .toContain('withdrawn: Leitungsfreigabe Schutzbedarf „Versorgung“');
+    const withdrawnHash = `process-cia/3:sha-256:${'c'.repeat(64)}`;
+    expect(step(input({ documents: [documentView(30, 'system-security-plan')], processes: new Map([[id(30), [process({ state: 'withdrawn', last, withdrawnHash }, 'unknown')]]]) }), 1).tasks
+      .find(task => task.state === 'withdrawn')?.bound).toBe('process-cia/3:sha-256:cccc…cccc');
     expect(read(null).tasks.map(task => task.state)).toContain('unresolved');
   });
 

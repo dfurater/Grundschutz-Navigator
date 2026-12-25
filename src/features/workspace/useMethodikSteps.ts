@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { MethodikResult } from '@/domain/methodikDecision';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessState } from '@/domain/sspProcessStates';
-import { decisionKey, decisionSubjects, deriveMethodikSteps, type MethodikStep } from '@/features/workspace/methodikTasks';
+import { decisionKey, decisionSubjects, deriveMethodikSteps, taskDecision, type MethodikStep, type TaskDecision } from '@/features/workspace/methodikTasks';
 import { usePackageState } from '@/features/workspace/RequirementPackageState';
 import { useReviewDay } from '@/features/workspace/ScopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -11,7 +10,7 @@ import type { VerbundView } from '@/state/workspaceVerbundView';
 
 interface TaskReads {
   readonly ssps: readonly ScopeProcessSsp[] | null;
-  readonly decisions: ReadonlyMap<string, MethodikResult | null>;
+  readonly decisions: ReadonlyMap<string, TaskDecision | null>;
   readonly processes: ReadonlyMap<string, readonly SspProcessState[] | null>;
 }
 
@@ -40,7 +39,7 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
         stored ? listScopeProcesses(stored.scopeId).then(result => result.ok ? result.value : null) : null,
         Promise.all((stored ? decisionSubjects(stored) : []).map(async subject => {
           const result = await readMethodikStand(subject, reviewDay);
-          return [decisionKey(subject), result.ok ? result.value.result : null] as const;
+          return [decisionKey(subject), result.ok ? taskDecision(result.value) : null] as const;
         })),
         Promise.all(documents.filter(document => document.rootType === 'system-security-plan').map(async ({ localId, savedAt }) => {
           const result = await getDocument(localId);

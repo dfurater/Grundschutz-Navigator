@@ -96,7 +96,7 @@ export interface TaskViewMemory {
   /** Je `verbundId` die aufgeklappten Prozessschritte (0 bis 4). */
   readonly open: Map<string, ReadonlySet<number>>;
   /** Je `verbundId` der auslösende Aktionslink; die Rückkehr in denselben Verbund fokussiert ihn. */
-  readonly returnTo: Map<string, { readonly taskId: string; readonly step: number; readonly all: boolean }>;
+  readonly returnTo: Map<string, { readonly taskId: string; readonly step: number; readonly limit: number }>;
   /** Letzter Seitenwechsel aus einem Aufgabenlink, dessen Zielüberschrift den Fokus schon hatte (`location.key`). */
   readonly arrived: Set<string>;
 }

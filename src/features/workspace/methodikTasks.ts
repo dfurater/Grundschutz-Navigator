@@ -3,7 +3,7 @@
  * Paketstand und Dokumente. Sie speichert nichts, wertet keinen Erfüllungsgrad und schließt keine Aufgabe über Dokumentanzahl,
  * Findings oder Schemagültigkeit. Rolle und Partei einer Freigabe sind Erklärungen; ihre Vollmacht ist nicht geprüft.
  */
-import { relevantItems, type LocalSubject, type MethodikResult } from '@/domain/methodikDecision';
+import { relevantItems, type LocalSubject, type MethodikResult, type MethodikStand } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { boundaryItem, scopeBoundarySourceText, scopeBoundaryState } from '@/domain/scopeBoundary';
 import { evidenceLabel, itemEvidenceFindings, type EvidenceFinding, type EvidenceLabel, type LocalEvidenceResolution, type ScopeEvidence } from '@/domain/scopeEvidence';
@@ -63,7 +63,7 @@ export interface MethodikTaskInput {
   /** Systemzeit, gegen die die Fristen der Kennzahlen gelten. */
   readonly metricsComputedAt: string;
   /** Entscheidungsstand je `decisionKey()`; ein fehlender Stand ist nicht lesbar. */
-  readonly decisions: ReadonlyMap<string, MethodikResult | null>;
+  readonly decisions: ReadonlyMap<string, TaskDecision | null>;
   readonly packageState: RequirementPackageState | null;
   readonly documents: readonly WorkspaceDocumentView[];
   readonly edges: VerbundView['edges'];
@@ -118,6 +118,16 @@ const openDocument = (document: WorkspaceDocumentView): TaskTarget => ({ kind: '
 
 const DECISION_STATES = { none: 'missing', approved: 'complete', stale: 'stale', withdrawn: 'withdrawn', conflict: 'conflict' } as const;
 
+/** Entscheidungsstand mit dem Hash, den eine zurückgenommene Freigabe gebunden hatte. */
+export interface TaskDecision extends MethodikResult { readonly withdrawnHash?: string }
+export function taskDecision({ result, decisions }: Pick<MethodikStand, 'result' | 'decisions'>): TaskDecision {
+  const { latest } = result;
+  if (latest?.decision !== 'withdrawn') return result;
+  const approval = decisions.find(row => uuidKey(row.decisionId) === uuidKey(latest.withdraws));
+  return { ...result, withdrawnHash: approval?.decision === 'approved' ? approval.boundHash : undefined };
+}
+const boundText = (hash: string | undefined) => hash && shortHash(hash);
+
 function decisionFacts(result: MethodikResult): readonly string[] | undefined {
   const { latest } = result;
   if (!latest) return undefined;
@@ -166,7 +176,7 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
     id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: unique(items.map(responsibilityText)), missing,
     decision: result ? decisionFacts(result) : undefined,
     covers: coversText(scope, subject),
-    bound: result?.latest?.decision === 'approved' ? shortHash(result.latest.boundHash) : undefined,
+    bound: boundText(result?.withdrawnHash ?? (result?.latest?.decision === 'approved' ? result.latest.boundHash : undefined)),
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
     // Die Abgrenzung lässt sich an ihrem Arbeitsziel freigeben.
     gap: subject.kind === 'scope' || state === 'complete' || state === 'unresolved' ? undefined : NO_DECISION_ENTRY,
@@ -276,7 +286,7 @@ function processRows(document: WorkspaceDocumentView, process: SspProcessState):
       decision: last && [
         `${approval.state === 'withdrawn' ? 'Rücknahme' : 'Freigabe'} erklärt am ${formatDecisionDate(last.date)}`, `${MANAGEMENT} · ${last.parties.join(', ')}`,
       ],
-      bound: last?.hash && shortHash(last.hash),
+      bound: boundText(approval.withdrawnHash ?? last?.hash),
     },
   ];
 }

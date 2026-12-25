@@ -88,6 +88,25 @@ it('zeigt höchstens drei Aufgaben je Schritt und klappt die übrigen an Ort und
   expect(within(first).getAllByRole('listitem')[3]).toHaveFocus();
 });
 
+it('zeigt sehr viele Aufgaben in Abschnitten statt auf einmal', async () => {
+  const { verbundId } = await seedWorkspace();
+  const process = (index: number) => ({ uuid: `prozess-${index}`, title: `Prozess ${index}`, context: 'context-complete', cia: 'complete', approval: { state: 'missing' } }) as const;
+  vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(Array.from({ length: 250 }, (_, index) => process(index)));
+  renderWorkspaceArea(buildVerbundUrl(verbundId));
+  const first = await step('Erhebung und Planung');
+  const rows = () => within(first).getAllByText(/^Zuständig: /).length;
+  expect(rows()).toBe(3);
+  fireEvent.click(within(first).getByRole('button', { name: /^100 weitere Aufgaben anzeigen/ }));
+  expect(rows()).toBe(103);
+  expect(within(first).getAllByRole('listitem')[3]).toHaveFocus();
+  fireEvent.click(within(first).getByRole('button', { name: /^100 weitere Aufgaben anzeigen/ }));
+  expect(rows()).toBe(203);
+  expect(within(first).getAllByRole('listitem')[103]).toHaveFocus();
+  fireEvent.click(within(first).getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ }));
+  expect(rows()).toBeGreaterThanOrEqual(250);
+  expect(within(first).queryByRole('button', { name: /anzeigen/ })).toBeNull();
+});
+
 it('öffnet „Zuordnen…“ als Aktion und sperrt sie bei Schreibsperre, während Lesen möglich bleibt', async () => {
   renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer') }), buildVerbundUrl(VERBUND.verbundId));
   const details = await step('Erhebung und Planung');
