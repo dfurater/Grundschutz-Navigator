@@ -69,4 +69,6 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
   expect(Object.entries(variants).filter(([, { bound }]) => bound === base.bound).map(([name]) => name), 'ändert die Bindung nicht').toEqual([]);
   expect(Object.entries(variants).filter(([, { shown }]) => shown === base.shown).map(([name]) => name), 'im Dialog nicht sichtbar').toEqual([]);
   expect(new Set(locals).size).toBe(3);
+  // Eine verwaiste Referenz ist mit ihrer ID gebunden, auch wenn kein Beleg mehr dazu gehört.
+  expect(item({ evidenceIds: [id(70)] }).shown).not.toBe(item({ evidenceIds: [id(71)] }).shown);
 });

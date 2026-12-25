@@ -34,11 +34,13 @@ function boundEvidenceLine(scope: WorkspaceScope, row: ScopeEvidence): string {
 
 /** Der Hash jeder Freigabe bindet auch die zugeordneten Verbünde (`methodikProjection()`). */
 function boundContext(stand: MethodikStand, items: readonly ScopeItem[]): (readonly [string, string])[] {
+  const { evidence } = stand.scope;
   const ids = new Set(items.flatMap(item => item.evidenceIds.map(uuidKey)));
-  const rows = stand.scope.evidence.filter(row => ids.has(uuidKey(row.evidenceId)));
+  const rows = evidence.filter(row => ids.has(uuidKey(row.evidenceId)));
+  const orphans = [...ids].filter(id => !rows.some(row => uuidKey(row.evidenceId) === id));
   return [
     ['Belege', boundEvidenceText(rows, items, stand.result.current?.unresolvedEvidence)],
-    ...captured([['Zugeordnete Belege', rows.map(row => boundEvidenceLine(stand.scope, row)).join('\n')]]),
+    ...captured([['Zugeordnete Belege', [...rows.map(row => boundEvidenceLine(stand.scope, row)), ...orphans.map(id => evidenceName(evidence, id))].join('\n')]]),
     ['Informationsverbünde', stand.members.map(member => member.name).join(', ') || 'keine'],
   ];
 }

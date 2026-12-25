@@ -414,7 +414,7 @@ src/                              # Anwendungsquellcode
 │   │   └── display.ts                    # Offizielle Stufen, Beschriftungen, Tooltips
 │   └── workspace/                    # Arbeitsbereich
 │       ├── CatalogPinNotice.tsx          # Schreibschutz durch den gebundenen Katalogstand, Bindungsangebot
-│       ├── DocumentMarks.tsx             # Herkunftslabel und Statuswort lokaler Dokumente
+│       ├── DocumentMarks.tsx             # Herkunftslabel und Statuswort lokaler Dokumente, Fließtext mit UUIDs in Plex Mono
 │       ├── DocumentReferenceDetail.tsx   # Dokumentroute: Bearbeitung für Profile/SSP, Lesepfad für Assessment Results
 │       ├── EditorFrame.tsx               # Werkzeugleiste und rechtes Panel einer Bearbeitungsansicht
 │       ├── ReferenceEdges.tsx            # Referenzkanten eines Dokuments mit Feld, Pflicht und Zustand

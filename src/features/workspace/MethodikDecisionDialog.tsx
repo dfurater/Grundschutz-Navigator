@@ -8,7 +8,7 @@ import { isIssuedAt } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { isInstitutionManagement, uuidKey } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
-import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { FOCUS_RING, UuidText } from '@/features/workspace/DocumentMarks';
 import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { DESKTOP_QUERY } from '@/hooks/breakpointQueries';
@@ -123,7 +123,7 @@ function BoundTable({ rows: [head, ...rows] }: Readonly<{ rows: readonly (readon
       <tr>{head.map(cell => <th key={cell} scope="col" className="px-3 py-2 font-semibold wrap-break-word hyphens-auto">{cell}</th>)}</tr>
     </thead>
     <tbody className="divide-y divide-[var(--color-border-subtle)]">
-      {rows.map(([itemId, ...cells]) => <tr key={itemId}>{cells.map((cell, index) => <td key={head[index]} className="px-3 py-2 align-top whitespace-pre-wrap wrap-break-word hyphens-auto">{cell}</td>)}</tr>)}
+      {rows.map(([itemId, ...cells]) => <tr key={itemId}>{cells.map((cell, index) => <td key={head[index]} className="px-3 py-2 align-top whitespace-pre-wrap wrap-break-word hyphens-auto"><UuidText text={cell} /></td>)}</tr>)}
     </tbody>
   </table>;
 }
@@ -271,7 +271,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
           <p className="whitespace-pre-wrap">{texts.bound(stand)} <span className="inline-block max-w-full break-all font-mono text-xs">{shortHash(current?.hash)}</span>. Ändert sich der Stand, wird sie „überholt“.</p>
         </div>
         {texts.table && <BoundTable rows={texts.table(stand)} />}
-        <dl className={FACTS}>{texts.facts(stand).map(([term, value]) => <Row key={term} term={term}><span className="min-w-0 whitespace-pre-wrap">{value}</span></Row>)}</dl>
+        <dl className={FACTS}>{texts.facts(stand).map(([term, value]) => <Row key={term} term={term}><span className="min-w-0 whitespace-pre-wrap"><UuidText text={value} /></span></Row>)}</dl>
       </> : latest?.decision === 'approved' && <div className={`${BOX} space-y-1`}>
         <p className="font-semibold">Zurückgenommen wird</p>
         <dl className={FACTS}>

@@ -366,7 +366,8 @@ it('nennt im Dialog eine verwaiste Belegreferenz als nicht auflösbar', async ()
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await startAction('Leitlinie', /^Freigabe dokumentieren…/);
   expect(dialog().getByText('2 zugeordnet · 1 nicht auflösbar · 1 extern referenziert')).toBeVisible();
-  expect(dialog().getByText('Beschluss · v1 · Aktenplan 1')).toBeVisible();
+  expect(dialog().getByText(/^Beschluss · v1 · Aktenplan 1\s+Verwaiste Referenz \(ID/)).toBeVisible();
+  expect(dialog().getByText(scope.evidence[1].evidenceId)).toHaveClass('font-mono');
 });
 
 it('wertet die Freigabe nach einer Änderung in einem anderen Tab ohne erneutes Öffnen als überholt', async () => {
