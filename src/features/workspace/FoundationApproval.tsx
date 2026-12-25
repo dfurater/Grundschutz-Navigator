@@ -10,7 +10,7 @@ import { resolveScopeProcess, type ScopeProcessSsp } from '@/domain/scopeProcess
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { BAR, BAR_TITLE, History, MethodikDecisionBar, READING, UNREADABLE, useMethodikStands } from '@/features/workspace/MethodikDecision';
-import { boundEvidenceText, counted, decisionDay, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
+import { boundEvidenceText, counted, day, decisionDay, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
 import { RISK_FRAMEWORK_SLOT_LABELS, riskFrameworkSlotText } from '@/features/workspace/riskFrameworkText';
 
 type LeadershipItem = Extract<ScopeContextItem, { category: 'leadership-input' }>;
@@ -31,6 +31,11 @@ function boundContext(stand: MethodikStand, items: readonly ScopeItem[]): [strin
   ];
 }
 
+const responsibilityText = (item?: ScopeItem) => [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
+const reviewDay = (item?: ScopeContextItem) => item?.reviewDueAt && day(item.reviewDueAt);
+/** Nur erfasste Angaben; auch sie sind gebunden, und eine Änderung muss im neu geladenen Stand sichtbar sein. */
+const captured = (rows: readonly (readonly [string, string | undefined])[]) => rows.flatMap(([term, value]) => value ? [[term, value] as const] : []);
+
 function policyTexts(itemId: string): DecisionTexts {
   const policy = ({ scope }: MethodikStand) => {
     const item = activeItem(scope, itemId);
@@ -44,7 +49,12 @@ function policyTexts(itemId: string): DecisionTexts {
       const item = policy(stand);
       return [
         ['Leitlinie', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
+        ...captured([
+          ['Ziele', item?.details.objectives], ['Strategie', item?.details.strategy],
+          ['Sicherheitsorganisation', item?.details.securityOrganization], ['Verpflichtung der Leitung', item?.details.managementCommitment],
+        ]),
         ['Bekanntgabe', item?.details.communication || 'nicht erfasst'],
+        ...captured([['Zuständigkeit', responsibilityText(item)], ['Prüfen bis', reviewDay(item)]]),
         ...boundContext(stand, item ? [item] : []),
       ];
     },
@@ -60,7 +70,9 @@ const RESOURCES: DecisionTexts = {
     ['Eintrag', 'Entscheidungsbedarf', 'Rahmen und Gültigkeit'],
     ...activeResources(stand).map((item, index) => [
       item.itemId, item.content || item.source?.label || `Eintrag ${index + 1}`, item.details.request || '–',
-      [item.details.constraints, item.details.validity].filter(Boolean).join('\n') || '–',
+      [item.details.constraints, item.details.validity, ...captured([
+        ['Quelle', scopeBoundarySourceText(item.source)], ['Zuständigkeit', responsibilityText(item)], ['Prüfen bis', reviewDay(item)],
+      ]).map(row => row.join(': '))].filter(Boolean).join('\n') || '–',
     ]),
   ],
   facts: stand => boundContext(stand, activeResources(stand)),
@@ -85,9 +97,12 @@ function otherTexts(itemId: string, title: string): DecisionTexts {
       const source = scopeBoundarySourceText(item?.source);
       return [
         ['Anlass', 'Weitere Vorlage'],
+        ...captured([['Zusammenfassung', item?.content]]),
         // Der Rahmeneditor führt Bedarf und Quelle je Bereich; am Eintrag selbst sind sie dort keine Lücke.
         ...(request || !framework ? [['Entscheidungsbedarf', request || 'nicht erfasst'] as const] : []),
+        ...captured([['Rahmenbedingungen', item?.details.constraints], ['Gültigkeit', item?.details.validity]]),
         ...(source || !framework ? [['Quelle', source || 'ohne Quelle'] as const] : []),
+        ...captured([['Zuständigkeit', responsibilityText(item)], ['Prüfen bis', reviewDay(item)]]),
         ...(framework ? RISK_FRAMEWORK_SLOTS.map(name => {
           const slot = framework[name];
           return [RISK_FRAMEWORK_SLOT_LABELS[name], slot ? riskFrameworkSlotText(slot, stand.scope.evidence) : 'nicht erfasst'] as const;
@@ -159,6 +174,28 @@ function PastHistory({ subject }: Readonly<{ subject: LocalSubject }>) {
   if (!stands) return <p className={SUMMARY}>{stands === null ? UNREADABLE : READING}</p>;
   const rows = stands[0].decisions.filter(row => sameSubject(row.subject, subject));
   return rows.length > 0 && <div><p className={BAR_TITLE}>Leitungsfreigabe</p><History rows={rows} current={null} /></div>;
+}
+
+/** Entscheidungen, deren Gegenstand nach einem Wechsel des Anlasses kein Eintrag mehr trägt, ausschließlich lesend. */
+export function FormerDecisions({ scope }: Readonly<{ scope: WorkspaceScope }>) {
+  // Jede Lesung enthält alle Entscheidungen des Bereichs; der Gegenstand `scope` besteht immer.
+  const { stands } = useMethodikStands([{ kind: 'scope', scopeId: scope.scopeId }]);
+  if (!stands) return stands === null && <p className={SUMMARY}>{UNREADABLE}</p>;
+  const [{ scope: read, decisions }] = stands;
+  const { active } = foundationIndex(read.items);
+  // Ressourcen zeigt nur ihre Gruppe aktiver Einträge, eine weitere Vorlage auch „Frühere Versionen“.
+  const shown = [...active.filter(isResource), ...read.items.filter(item => !isResource(item))].flatMap(item => itemSubject(read, item) ?? []);
+  const former = decisions.map(row => row.subject).filter((subject, index, all) => (subject.kind === 'resources' || subject.kind === 'other')
+    && all.findIndex(other => sameSubject(other, subject)) === index && !shown.some(other => sameSubject(other, subject)));
+  return former.map(subject => {
+    const item = subject.kind === 'other' ? read.items.find(row => uuidKey(row.itemId) === uuidKey(subject.itemId)) : undefined;
+    const title = subject.kind === 'resources' ? 'Ressourcen' : item?.content || 'Weitere Vorlage';
+    const label = `Frühere Leitungsfreigabe · ${title}`;
+    return <section key={'itemId' in subject ? subject.itemId : subject.kind} aria-label={label}>
+      <p className={BAR_TITLE}>{label}</p>
+      <History rows={decisions.filter(row => sameSubject(row.subject, subject))} current={null} />
+    </section>;
+  });
 }
 
 const POLICY_STATES = { none: 'fehlt', stale: 'überholt', withdrawn: 'zurückgenommen', conflict: 'im Konflikt' } as const;

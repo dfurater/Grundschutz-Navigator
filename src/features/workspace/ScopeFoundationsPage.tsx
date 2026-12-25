@@ -13,7 +13,7 @@ import {
 import {
   EntryEvidence, PreviousVersions, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
-import { LeadershipApproval, ResourcesApproval, isResource } from '@/features/workspace/FoundationApproval';
+import { FormerDecisions, LeadershipApproval, ResourcesApproval, isResource } from '@/features/workspace/FoundationApproval';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
 import { RiskFrameworkEditor } from '@/features/workspace/RiskFrameworkEditor';
@@ -159,6 +159,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                       </li>}
                       {ordered.slice(resources.length).map((entry, index) => entryRow(entry, resources.length + index))}
                     </ul>}
+                    {category === 'leadership-input' && <FormerDecisions scope={scope} />}
                     <div className="flex flex-wrap gap-2">
                       {addable && <Button id={`edit-${category}`} variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag hinzufügen`}
                         onClick={event => setEdit({ category, trigger: event.currentTarget })}>Hinzufügen</Button>}

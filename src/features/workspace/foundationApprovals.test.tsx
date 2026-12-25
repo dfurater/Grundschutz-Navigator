@@ -229,6 +229,47 @@ it('zeigt beim Freigeben des Risikorahmens jeden Bereich des gebundenen Stands, 
   expect(await dialog().findByText(/^Mittel für Bürgerdaten · /)).toBeVisible();
 });
 
+it('legt im Dialog die erfassten Angaben eines Eintrags vor, auch eine geänderte Zusammenfassung', async () => {
+  const full = { ...OTHER, content: 'Übung im Rechenzentrum', responsibility: { role: 'Notfallbeauftragte', party: 'Referat 12' }, reviewDueAt: '2027-03-01',
+    details: { ...OTHER.details, constraints: 'Nur außerhalb der Sprechzeiten', validity: 'Bis Ende 2027' } } as ScopeContextItem;
+  const policy = { ...POLICY, details: { ...POLICY.details, objectives: 'Verfügbarkeit der Fachverfahren' } } as ScopeContextItem;
+  const budget = { ...BUDGET, source: { label: 'Haushaltsplan', version: 'v3' }, responsibility: { role: 'Haushalt', party: 'Referat 11' } } as ScopeContextItem;
+  const scope = await seed(LEAD, policy, budget, full);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
+  expect(dialog().getByText('Verfügbarkeit der Fachverfahren')).toBeVisible();
+  fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  expect(dialog().getByRole('cell', { name: /Haushaltsjahr 2027.*Quelle: Haushaltsplan · v3.*Zuständigkeit: Haushalt · Referat 11/s })).toBeVisible();
+  fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
+  await startAction('Notfallübung', /^Freigabe dokumentieren…/);
+  for (const text of ['Übung im Rechenzentrum', 'Nur außerhalb der Sprechzeiten', 'Bis Ende 2027', 'Notfallbeauftragte · Referat 12', '01.03.2027']) expect(dialog().getByText(text)).toBeVisible();
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Übung bewilligt');
+  await save({ ...full, content: 'Übung im Ausweichstandort' } as ScopeContextItem);
+  confirm('Freigeben');
+  fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
+  expect(await dialog().findByText('Übung im Ausweichstandort')).toBeVisible();
+});
+
+it('hält den Verlauf einer Freigabe nach dem Wechsel des Anlasses lesbar', async () => {
+  const scope = await seed(LEAD, BUDGET, OTHER);
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await approve('Ressourcen');
+  await approve('Notfallübung');
+  expect(main().queryByRole('region', { name: /^Frühere Leitungsfreigabe/ })).toBeNull();
+  view.unmount();
+  await save({ ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem);
+  await save({ ...OTHER, details: { purpose: 'policy' } } as ScopeContextItem);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const former = async (title: string) => within(await main().findByRole('region', { name: `Frühere Leitungsfreigabe · ${title}` }));
+  for (const title of ['Ressourcen', 'Weitere Vorlage']) {
+    fireEvent.click((await former(title)).getByRole('button', { name: /^Verlauf/ }));
+    expect((await former(title)).getByRole('cell', { name: 'In der Leitungsrunde beschlossen' })).toBeVisible();
+    expect((await former(title)).queryByRole('button', { name: /freigeben|dokumentieren|zurücknehmen/i })).toBeNull();
+  }
+});
+
 it('verwirft einen parallelen Schreibvorgang ohne Teiländerung und erhält die Eingaben', async () => {
   const scope = await seed(LEAD, BUDGET);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
