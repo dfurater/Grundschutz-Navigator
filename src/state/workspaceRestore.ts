@@ -8,7 +8,7 @@ import type { FoundationDraft, FoundationDrafts } from '@/domain/scopeFoundation
 import { evidencePickDraftTarget, type EvidencePickDraft, type EvidencePickDrafts } from '@/domain/scopeEvidence';
 import type { RiskRecordDraft, RiskRecordDrafts } from '@/domain/riskReviews';
 import { uuidKey, type ScopeItem } from '@/domain/scopeItems';
-import type { WorkspaceContextValue } from '@/state/WorkspaceContext';
+import type { MethodikDecisionDraft, WorkspaceContextValue } from '@/state/WorkspaceContext';
 import { discardDecisionDrafts, retainDecisionDrafts } from '@/state/processDecisionDrafts';
 
 /** Schlüssel der offenen Anlage eines Anwendungsbereichs unter den Namensentwürfen; keine `scopeId` hat diese Form. */
@@ -46,7 +46,9 @@ export type RestoreInput =
   | { readonly kind: 'evidence'; readonly scope: ScopeName; /** Entwurfsschlüssel (`evidencePickDraftKey()`); `replacing` kennzeichnet einen Entwurf von „Beleg neu zuordnen“. */
     readonly itemId: string; readonly replacing?: boolean; readonly category?: ScopeItem['category']; readonly position?: number; readonly draft: EvidencePickDraft }
   /** Offene Eingabe eines Prüfbelegs oder Änderungsanlasses; die Klärung kann sie nur verwerfen. */
-  | { readonly kind: 'risk'; readonly scope: ScopeName; readonly key: 'review' | 'change'; readonly draft: RiskRecordDraft };
+  | { readonly kind: 'risk'; readonly scope: ScopeName; readonly key: 'review' | 'change'; readonly draft: RiskRecordDraft }
+  /** Begonnene Leitungsentscheidung; `key` beginnt mit der Entscheidungsart. Die Klärung kann sie nur verwerfen. */
+  | { readonly kind: 'decision'; readonly scope: ScopeName; readonly key: string; readonly draft: MethodikDecisionDraft };
 
 /** Schlüssel eines Scope-Eintrags unter den Namensentwürfen. */
 export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): string {
@@ -59,7 +61,7 @@ export function scopeDraftKey(entry: Extract<RestoreInput, { kind: 'scope' }>): 
  * ändert nichts; Eingaben unbeteiligter Verbünde gehören beim Verbund-Restore nicht dazu. Der Gesamt-Restore
  * ersetzt alle Importziele, auch solche, deren Dokument weder der Speicher noch die Sicherung kennt.
  */
-export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(), scopeDrafts = new Map(), boundaryDrafts = new Map(), foundationDrafts = new Map(), evidencePickDrafts = new Map(), riskRecordDrafts = new Map(), scopes = [], importTargets, verbuende, documents }: Readonly<{
+export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(), scopeDrafts = new Map(), boundaryDrafts = new Map(), foundationDrafts = new Map(), evidencePickDrafts = new Map(), riskRecordDrafts = new Map(), methodikDecisionDrafts = new Map(), scopes = [], importTargets, verbuende, documents }: Readonly<{
   scope: RestoreScope;
   renameDrafts: ReadonlyMap<string, string>;
   /** Offene Namen zu Anwendungsbereichen; nur der Gesamt-Restore ersetzt Anwendungsbereiche. */
@@ -69,6 +71,7 @@ export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(
   foundationDrafts?: Readonly<FoundationDrafts>;
   evidencePickDrafts?: Readonly<EvidencePickDrafts>;
   riskRecordDrafts?: Readonly<RiskRecordDrafts>;
+  methodikDecisionDrafts?: Readonly<WorkspaceContextValue['methodikDecisionDrafts']>;
   scopes?: readonly WorkspaceScope[];
   /** Offene Umbenennungen in den Zeilen der Übersicht, getrennt von `renameDrafts` geführt. */
   rowDrafts?: ReadonlyMap<string, string>;
@@ -87,7 +90,7 @@ export function collectRestoreInputs({ scope, renameDrafts, rowDrafts = new Map(
   };
   renames(renameDrafts, false);
   renames(rowDrafts, true);
-  if (scope.kind === 'workspace') inputs.push(...scopeInputs(scopeDrafts, scopes), ...boundaryInputs(boundaryDrafts, scopes), ...foundationInputs(foundationDrafts, scopes), ...evidenceInputs(evidencePickDrafts, scopes), ...riskInputs(riskRecordDrafts, scopes));
+  if (scope.kind === 'workspace') inputs.push(...scopeInputs(scopeDrafts, scopes), ...boundaryInputs(boundaryDrafts, scopes), ...foundationInputs(foundationDrafts, scopes), ...evidenceInputs(evidencePickDrafts, scopes), ...riskInputs(riskRecordDrafts, scopes), ...decisionInputs(methodikDecisionDrafts, scopes));
   // Gespeicherte Dokumente gehen vor; aus der Sicherung kommen nur die, die der Speicher nicht mehr kennt.
   const candidates = new Map<LocalId, ScopeDocument>(scope.documents.map((document) => [document.localId, document]));
   for (const document of documents) candidates.set(document.localId, document);
@@ -155,6 +158,12 @@ function riskInputs(drafts: Readonly<RiskRecordDrafts>, scopes: readonly Workspa
     // Formularwerte entstehen erst mit einer Änderung; unveränderte Vorbelegungen wie Offset und Rahmen stehen nicht im Entwurf.
     .filter(([, draft]) => (draft.picked?.size ?? 0) > 0 || draft.values.length > 0)
     .map(([key, draft]): RestoreInput => ({ kind: 'risk', scope: { scopeId, name, savedAt }, key, draft })));
+}
+
+/** Begonnene Leitungsentscheidungen gespeicherter Bereiche; ein Entwurf entsteht erst mit einer Änderung im Dialog. */
+function decisionInputs(drafts: Readonly<WorkspaceContextValue['methodikDecisionDrafts']>, scopes: readonly WorkspaceScope[]): RestoreInput[] {
+  return scopes.flatMap(({ scopeId, name, savedAt }) => [...(drafts.get(scopeId) ?? [])]
+    .map(([key, draft]): RestoreInput => ({ kind: 'decision', scope: { scopeId, name, savedAt }, key, draft })));
 }
 
 /** Belegauswahlen gespeicherter Bereiche mit Auswahl oder Text. */

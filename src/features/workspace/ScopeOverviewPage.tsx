@@ -5,7 +5,8 @@ import { PAGE_TITLES } from '@/app/pageTitles';
 import { buildScopeUrl, buildVerbundUrl, buildWorkspaceIndexUrl, isLocalIdentity } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import type { ScopeMembershipExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
+import type { MethodikDecision } from '@/domain/methodikDecision';
+import type { ScopeId, ScopeMembershipExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { FOCUS_RING, OriginLabel } from '@/features/workspace/DocumentMarks';
 import { ScopeMembershipArea, type OpenMembershipView } from '@/features/workspace/ScopeMembershipViews';
@@ -16,6 +17,7 @@ import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { WorkspaceStatePage } from '@/features/workspace/WorkspaceStatePage';
 import { PackageLabel } from '@/features/workspace/RequirementPackageState';
 import { NEW_SCOPE_DRAFT } from '@/state/workspaceRestore';
+import { deletedDecisions } from '@/features/workspace/MethodikDecision';
 import { ScopeFoundationsCard } from '@/features/workspace/ScopeFoundationsSummary';
 import { ScopeBoundaryArea, ScopeBoundaryCard } from '@/features/workspace/ScopeBoundary';
 
@@ -86,11 +88,11 @@ export function ScopeCreateView({ writable, onCancel }: Readonly<{ writable: boo
 /** Kopf des Anwendungsbereichs (GSPP-669, Ansichten 3 und 8): Name, Umbenennen, Herkunft und Speicherstand. */
 function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; members: readonly WorkspaceVerbund[]; now: number }>) {
   // Eine offene Umbenennung überdauert Routen- und Bereichswechsel (`scopeDrafts` im Provider).
-  const { writable, renameScope, deleteScope, scopeDrafts, pendingScopeWrite } = useWorkspace();
+  const { writable, renameScope, deleteScope, listMethodikDecisions, scopeDrafts, pendingScopeWrite } = useWorkspace();
   const router = useContext(DataRouterContext)?.router;
   const { key } = useLocation();
   const navigate = useNavigate();
-  const [deletion, setDeletion] = useState<{ name: string; expected: ScopeMembershipExpectation } | null>(null);
+  const [deletion, setDeletion] = useState<{ scopeId: ScopeId; name: string; expected: ScopeMembershipExpectation; decisions: readonly MethodikDecision[] } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const memberCount = deletion?.expected.verbuende.length ?? 0;
   const [renaming, setRenaming] = useState(() => scopeDrafts.has(scope.scopeId));
@@ -123,10 +125,23 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
       setRenaming(false);
     }
   });
+  // `ScopeHeader` trägt `key={scopeId}`: Eine verspätete Lesung trifft nach einem Bereichswechsel keine Ansicht mehr.
+  // Der Vergleichsstand steht vor der Lesung fest: Eine danach dokumentierte Entscheidung lässt die Löschung als Konflikt scheitern.
+  const reading = useRef(false);
+  const [unreadable, setUnreadable] = useState(false);
+  const openDeletion = async () => {
+    if (reading.current) return;
+    reading.current = true;
+    const next = { scopeId: scope.scopeId, name: scope.name, expected: { scopeSavedAt: scope.savedAt, verbuende: members.map(({ verbundId, savedAt }) => ({ verbundId, savedAt })) } };
+    const decisions = await listMethodikDecisions(scope.scopeId);
+    reading.current = false;
+    setUnreadable(!decisions.ok);
+    if (decisions.ok) setDeletion({ ...next, decisions: decisions.value });
+  };
   const confirmDelete = async () => {
     if (!deletion || deleting || !writable) return;
     setDeleting(true);
-    const result = await deleteScope(scope.scopeId, deletion.expected, 'delete-scope');
+    const result = await deleteScope(deletion.scopeId, deletion.expected, 'delete-scope');
     setDeletion(null);
     setDeleting(false);
     const state = router?.state;
@@ -152,10 +167,7 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
             }}>
               Umbenennen
             </Button>
-            <Button variant="danger" className="min-h-touch desktop:min-h-0" disabled={!writable} onClick={() => setDeletion({
-              name: scope.name,
-              expected: { scopeSavedAt: scope.savedAt, verbuende: members.map(({ verbundId, savedAt }) => ({ verbundId, savedAt })) },
-            })}>
+            <Button variant="danger" className="min-h-touch desktop:min-h-0" disabled={!writable} onClick={() => void openDeletion()}>
               Löschen…
             </Button>
           </div>
@@ -189,6 +201,7 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
           Automatisch gespeichert · {relativeTime(scope.savedAt, now)}
         </span>
       </div>
+      {unreadable && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Leitungsentscheidungen nicht lesbar. Nichts gelöscht.</p>}
       <ConfirmDialog
         open={deletion !== null}
         title="Anwendungsbereich löschen?"
@@ -201,6 +214,10 @@ function ScopeHeader({ scope, members, now }: Readonly<{ scope: WorkspaceScope; 
         <dl className="mt-3 grid gap-x-3 gap-y-0.5 sm:grid-cols-[auto_1fr] sm:gap-y-2">
           <dt>Werden unzugeordnet</dt>
           <dd className="mb-2 tabular-nums text-[var(--color-text-primary)] sm:mb-0">{memberCount} {memberCount === 1 ? 'Informationsverbund' : 'Informationsverbünde'}</dd>
+          {deletion !== null && deletion.decisions.length > 0 && <>
+            <dt>Werden gelöscht</dt>
+            <dd className="mb-2 tabular-nums text-[var(--color-text-primary)] sm:mb-0">{deletedDecisions(deletion.decisions)}</dd>
+          </>}
           <dt>Bleibt erhalten</dt>
           <dd className="text-[var(--color-text-primary)]">Verbünde, Dokumente und Pakete</dd>
         </dl>

@@ -73,3 +73,19 @@ test('führt den Tastaturfokus nach einem Speicherkonflikt zur Fehlerstelle und 
   await expect.poll(() => (page.getByLabelText('Schnittstellen').element() as HTMLTextAreaElement).value).toBe('Neu');
   expect(document.activeElement?.tagName).toBe('H1');
 });
+
+test.each([320, 390])('gibt dem Weg zur Rollenerfassung bei gesperrter Freigabe und %i px eine zusammenhängende Bedienfläche von 44 px', async (width) => {
+  const scope = await readStore((store) => store.createScope('Netzbetrieb'));
+  await readStore((store) => store.saveScopeBoundary(scope.scopeId, scope.savedAt, { ...scopeBoundaryInput(undefined), interfaces: 'Portal' }));
+  await renderScope(scope.scopeId, width);
+  const edit = page.getByRole('button', { name: /Abgrenzung bearbeiten/ });
+  await expect.poll(() => edit.query()?.hasAttribute('disabled')).toBe(false);
+  await edit.click();
+  const link = page.getByRole('link', { name: /Rollen erfassen/ });
+  await expect.poll(() => link.query()).not.toBeNull();
+  const areas = [...link.element().getClientRects()];
+  expect(areas).toHaveLength(1);
+  expect(areas[0].height).toBeGreaterThanOrEqual(44);
+  expect(areas[0].width).toBeGreaterThanOrEqual(44);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+});
