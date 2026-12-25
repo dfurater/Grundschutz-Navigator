@@ -329,7 +329,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const autosaves = useRef(new Set<AutosaveFlush>());
   // Von `quiet` bereits gemeldete Diagnosen: `flushAutosaves` meldet dasselbe
   // Ergebnis nicht ein zweites Mal; jede neue Diagnose ist ein neues Objekt.
-  const quietReported = useRef(new WeakSet<object>());
+  const [quietReported] = useState(() => new WeakSet<object>());
   // Ein stabiles Objekt je Provider, nur im Arbeitsspeicher dieses Tabs.
   const [importTargets] = useState(() => new Map<LocalId, Map<string, PendingImportTarget>>());
   const [renameDrafts] = useState(() => new Map<string, string>());
@@ -613,9 +613,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const quiet = useCallback(async <T,>(operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>): Promise<WorkspaceResult<T>> => {
     if (!port) return storageFailed();
     const result = await operation(port).catch(storageFailed);
-    if (!result.ok) { quietReported.current.add(result.diagnostic); report(result.diagnostic); }
+    if (!result.ok) { quietReported.add(result.diagnostic); report(result.diagnostic); }
     return result;
-  }, [port, report]);
+  }, [port, report, quietReported]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
   const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
   const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
@@ -636,10 +636,10 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     // Offene Formulareingaben sperren nur das Verlassen; der Editor zeigt den Hinweis selbst.
     // Was `quiet` schon gemeldet hat (Autosave über den Dokumentenpfad), zählt nicht doppelt.
     for (const failure of failures) {
-      if (!failure.ok && failure.diagnostic.code !== UNSAVED_INPUT_CODE && !quietReported.current.has(failure.diagnostic)) report(failure.diagnostic);
+      if (!failure.ok && failure.diagnostic.code !== UNSAVED_INPUT_CODE && !quietReported.has(failure.diagnostic)) report(failure.diagnostic);
     }
     return failures.length === 0;
-  }, [report]);
+  }, [report, quietReported]);
 
   const verbundExpectation = useCallback((verbundId: VerbundId, expected?: VerbundWriteExpectation): WorkspaceResult<readonly [] | readonly [VerbundWriteExpectation]> => {
     if (expected) return { ok: true, value: [expected] };
