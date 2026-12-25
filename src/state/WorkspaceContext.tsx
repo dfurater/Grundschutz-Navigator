@@ -327,6 +327,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const openRef = useRef(open);
   const opening = useRef<Promise<WorkspacePort | null> | null>(null);
   const autosaves = useRef(new Set<AutosaveFlush>());
+  // Von `quiet` bereits gemeldete Diagnosen: `flushAutosaves` meldet dasselbe
+  // Ergebnis nicht ein zweites Mal; jede neue Diagnose ist ein neues Objekt.
+  const quietReported = useRef(new WeakSet<object>());
   // Ein stabiles Objekt je Provider, nur im Arbeitsspeicher dieses Tabs.
   const [importTargets] = useState(() => new Map<LocalId, Map<string, PendingImportTarget>>());
   const [renameDrafts] = useState(() => new Map<string, string>());
@@ -610,7 +613,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const quiet = useCallback(async <T,>(operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>): Promise<WorkspaceResult<T>> => {
     if (!port) return storageFailed();
     const result = await operation(port).catch(storageFailed);
-    if (!result.ok) report(result.diagnostic);
+    if (!result.ok) { quietReported.current.add(result.diagnostic); report(result.diagnostic); }
     return result;
   }, [port, report]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
@@ -631,7 +634,10 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     const results = await Promise.all([...autosaves.current].map((flush) => flush().catch(storageFailed)));
     const failures = results.filter((result) => !result.ok);
     // Offene Formulareingaben sperren nur das Verlassen; der Editor zeigt den Hinweis selbst.
-    for (const failure of failures) if (!failure.ok && failure.diagnostic.code !== UNSAVED_INPUT_CODE) report(failure.diagnostic);
+    // Was `quiet` schon gemeldet hat (Autosave über den Dokumentenpfad), zählt nicht doppelt.
+    for (const failure of failures) {
+      if (!failure.ok && failure.diagnostic.code !== UNSAVED_INPUT_CODE && !quietReported.current.has(failure.diagnostic)) report(failure.diagnostic);
+    }
     return failures.length === 0;
   }, [report]);
 

@@ -93,11 +93,12 @@ export function useBackupExport(): {
 }
 
 function NoticeText({ role, title, text, attempt }: Readonly<{ role: 'status' | 'alert'; title: string; text: string; attempt: number }>) {
-  // Alternierendes Wurzelelement: Jede Wiederholung ersetzt den Alert-Knoten
-  // (erneute Ansage), während Eintrag und Button stabil bleiben.
+  // Alternierendes Wurzelelement plus Versuch als Schlüssel: Jede Wiederholung
+  // ersetzt den Alert-Knoten (erneute Ansage), auch bei gebündeltem
+  // Zählersprung um zwei, während Eintrag und Button stabil bleiben.
   const Root = attempt % 2 === 0 ? 'section' : 'div';
   return (
-    <Root role={role} className="min-w-0">
+    <Root key={attempt} role={role} className="min-w-0">
       <p className="text-sm font-semibold text-[var(--color-text-primary)]">{title}</p>
       <p className="mt-1 text-sm leading-relaxed text-[var(--color-text-secondary)]">{text}</p>
     </Root>
