@@ -207,10 +207,19 @@ it('verknüpft einen inzwischen geänderten Bereich nicht mit einer Entscheidung
 
 it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigten Dokumentstand', async () => {
   const { verbundId, ssp } = await seedWorkspace();
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const verbund = (await readStore(store => store.listVerbuende())).find(row => row.verbundId === verbundId)!;
+  await readStore(store => store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: [{ verbundId, savedAt: verbund.savedAt }] }));
+  const request = { itemId: crypto.randomUUID(), category: 'leadership-input', evidenceIds: [], conflictsWith: [], supersedes: [],
+    details: { purpose: 'process-protection', request: 'Anfrage', process: { verbundId, sspLocalId: ssp.localId, processUuid: crypto.randomUUID() } } };
   const real = value(await WorkspaceStore.open());
   let reads = 0;
   const port = new Proxy(real, {
     get(target, key) {
+      if (key === 'listScopes') return async () => {
+        const result = await target.listScopes();
+        return result.ok ? { ok: true, value: result.value.map(row => ({ ...row, items: [request] })) } : result;
+      };
       if (key === 'getDocument') return async (localId: never) => {
         const result = await target.getDocument(localId);
         // Die Verbundansicht liest zuerst; erst die Aufgabenlesung trifft den neuen Stand.
@@ -223,7 +232,10 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
   try {
     renderWorkspaceWithPort(port, buildVerbundUrl(verbundId));
     const details = await step('Erhebung und Planung');
+    fireEvent.click(within(details).getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ }));
     expect(await within(details).findByText('Geschäftsprozesse prüfen')).toBeVisible();
+    // Der Bezug auf dieses SSP gilt ebenso als ungeprüft, obwohl die Bereichsliste noch den angezeigten Stand trug.
+    expect(within(details).getByText(/Prozessbezug ungeprüft/)).toBeVisible();
   } finally {
     real.close();
   }

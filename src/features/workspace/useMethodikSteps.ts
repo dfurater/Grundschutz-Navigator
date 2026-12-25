@@ -36,7 +36,6 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
     const reading = new AbortController();
     const { found: stored, documents, day: reviewDay } = request;
     const read = async (): Promise<TaskReads> => {
-      const { readSspProcessesInWorker } = await import('@/adapters/profileWorkbench');
       // Nacheinander: Jede Lesung kopiert ihr SSP in einen eigenen Worker.
       const readProcesses = async () => {
         const states = new Map<string, readonly SspProcessState[] | null>();
@@ -44,6 +43,7 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
           if (reading.signal.aborted) break;
           // Ein scheiterndes SSP darf die Stände der übrigen nicht verwerfen.
           try {
+            const { readSspProcessesInWorker } = await import('@/adapters/profileWorkbench');
             const result = await getDocument(localId);
             // Ein inzwischen neuer Stand gehört nicht zu Titel und Version der angezeigten Ansicht.
             states.set(localId, result.ok && result.value?.savedAt === savedAt ? await readSspProcessesInWorker(result.value.source, reading.signal) : null);
@@ -62,10 +62,12 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
       // Trägt der Bereich nach den Lesungen noch den angezeigten Stempel, gehören sie zu diesem Stand.
       const after = stored ? await listScopes() : undefined;
       const bound = Boolean(after?.ok && after.value.some(row => row.scopeId === stored?.scopeId && row.savedAt === stored.savedAt));
-      return { outdated: Boolean(stored) && !bound, ssps: displayedSsps(ssps, documents), decisions: new Map(decisions), processes };
+      // Ein hier nicht lesbares SSP belegt auch keinen Prozessbezug des Bereichs.
+      const readable = ![...processes.values()].includes(null);
+      return { outdated: Boolean(stored) && !bound, ssps: readable ? displayedSsps(ssps, documents) : null, decisions: new Map(decisions), processes };
     };
-    // Auch ein abgebrochenes Lesen, etwa ein nicht ladbarer Chunk, endet sichtbar als nicht auflösbar.
-    void read().catch((): TaskReads => ({ outdated: false, ssps: null, decisions: new Map(), processes: new Map() })).then(reads => { if (!reading.signal.aborted) setLoaded({ request, ...reads }); });
+    // Auch ein unerwartet abgebrochenes Lesen endet sichtbar als nicht auflösbar; der Stempel des Bereichs ist dann nicht bestätigt.
+    void read().catch((): TaskReads => ({ outdated: Boolean(stored), ssps: null, decisions: new Map(), processes: new Map() })).then(reads => { if (!reading.signal.aborted) setLoaded({ request, ...reads }); });
     return () => reading.abort();
   }, [ready, request, listScopes, listScopeProcesses, readMethodikStand, getDocument]);
   if (loaded?.request !== request) return null;
