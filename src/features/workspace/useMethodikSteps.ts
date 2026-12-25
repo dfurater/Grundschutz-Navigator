@@ -9,7 +9,7 @@ import { deriveSspProcessProtection } from '@/domain/sspProcessProtection';
 import { decisionKey, decisionSubjects, deriveMethodikSteps, type MethodikStep, type SspProcessState } from '@/features/workspace/methodikTasks';
 import { usePackageState } from '@/features/workspace/RequirementPackageState';
 import { useReviewDay } from '@/features/workspace/ScopeEvidence';
-import { readProcessApproval, type ProcessApprovalView } from '@/features/workspace/ssp/SspProcessApproval';
+import { readProcessApproval } from '@/features/workspace/ssp/SspProcessApproval';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import type { VerbundView } from '@/state/workspaceVerbundView';
 
@@ -28,7 +28,7 @@ async function readSspProcesses(source: unknown): Promise<readonly SspProcessSta
     const component = components.find(row => uuid !== undefined && readString(row.uuid)?.toLowerCase() === uuid.toLowerCase());
     return {
       uuid: uuid ?? path, title: readString(component?.title) ?? 'ohne Titel', owner: ownerText(source, component), context, cia,
-      approval: uuid ? await readProcessApproval(source, uuid).catch((): ProcessApprovalView => ({ state: 'invalid' })) : { state: 'invalid' } as const,
+      approval: uuid ? await readProcessApproval(source, uuid) : { state: 'invalid' } as const,
     };
   }));
 }

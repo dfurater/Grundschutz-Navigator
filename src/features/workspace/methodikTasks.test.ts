@@ -128,6 +128,7 @@ describe('deriveMethodikSteps', () => {
     // Lokale Leitungsentscheidungen sind lesbar, aber ohne Erfassungsansicht; die Zeile benennt diese Grenze neben dem Leselink.
     for (const task of read(approvedBy('stale')).tasks.filter(row => row.id.startsWith('decision:'))) expect(task.gap).toBe('Entscheidung in der App nicht erfassbar');
     expect(current.settled[0].gap).toBeUndefined();
+    expect(read(null).tasks[0].gap).toBeUndefined();
   });
 
   it('liest nur Gegenstände, die der Bereich führt', () => {

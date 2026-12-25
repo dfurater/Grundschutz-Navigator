@@ -156,7 +156,7 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
     decision: result ? decisionFacts(result) : undefined,
     bound: result?.latest?.decision === 'approved' ? shortHash(result.latest.boundHash) : undefined,
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
-    gap: state === 'complete' ? undefined : NO_DECISION_ENTRY,
+    gap: state === 'complete' || state === 'unresolved' ? undefined : NO_DECISION_ENTRY,
   };
 }
 
