@@ -238,10 +238,9 @@ it('behält einen gespeicherten Zeilenumbruch in einem einzeiligen Slotfeld beim
   const party = within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle');
   expect(party.tagName).toBe('TEXTAREA');
   expect(party).toHaveValue('Team\nNord');
-  expect(main().getByText('Rahmenautorisierung:')).toBeVisible();
-  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
-  // Die Freigabe gilt für den gespeicherten Rahmen, nicht für die offene Eingabe.
+  // Die Freigabe gilt für den gespeicherten Rahmen, auch wenn Eingabe oder ein anderer Tab davon abweichen.
   expect(main().getByText('Rahmenautorisierung des gespeicherten Stands:')).toBeVisible();
+  fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
   const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;

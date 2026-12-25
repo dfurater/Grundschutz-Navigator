@@ -26,6 +26,14 @@ const item = (category: string, details: object, content = '') => ({
   itemId: crypto.randomUUID(), category, details, ...(content && { content }), evidenceIds: [], conflictsWith: [], supersedes: [],
 }) as unknown as ScopeContextItem;
 
+const active = () => document.activeElement as HTMLElement;
+/** Erreicht das Bedienelement ausschließlich über die Tab-Reihenfolge. */
+async function tabTo(target: { element(): Element }) {
+  for (let step = 0; step < 20 && active() !== target.element(); step++) await userEvent.keyboard('{Tab}');
+  expect(active()).toBe(target.element());
+  expect(active().matches(':focus-visible')).toBe(true);
+}
+
 test.each([390, 1440])('dokumentiert die Ressourcenfreigabe bei %i px per Tastatur, ohne Inhalte aus dem Browser zu senden', async width => {
   let scope = await readStore(store => store.createScope('Netzbetrieb'));
   for (const entry of [
@@ -47,12 +55,15 @@ test.each([390, 1440])('dokumentiert die Ressourcenfreigabe bei %i px per Tastat
   await userEvent.keyboard('{Enter}');
   await assertNoAxeViolations(document.body, `Ressourcendialog ${width}`);
   await userEvent.keyboard(SECRET);
-  await page.getByLabelText('Begründung').fill(SECRET);
-  await page.getByRole('alertdialog').getByRole('button', { name: /^Freig/ }).click();
+  await tabTo(page.getByLabelText('Begründung'));
+  await userEvent.keyboard(SECRET);
+  await tabTo(page.getByRole('alertdialog').getByRole('button', { name: /^Freig/ }));
+  await userEvent.keyboard('{Enter}');
   const details = line.getByRole('button', { name: /^Details/ });
   await expect.poll(() => line.element().textContent).toContain('Freigegeben');
   await expect.poll(() => document.activeElement?.textContent).toBe('Zurücknehmen…');
-  await details.click();
+  await tabTo(details);
+  await userEvent.keyboard('{Enter}');
   await expect.element(line.getByRole('region', { name: 'Verlauf der Entscheidungen' })).toBeVisible();
   await assertNoAxeViolations(host, `Gemeinsame Grundlagen ${width}`);
 

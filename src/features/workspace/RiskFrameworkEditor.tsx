@@ -323,7 +323,7 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
           </div>
           {missingText.length > 0 && <p className="wrap-anywhere text-[var(--color-text-secondary)]">Offene Angaben: {missingText.join(', ')}</p>}
           {stored && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[var(--color-text-secondary)]">{dirty ? 'Rahmenautorisierung des gespeicherten Stands:' : 'Rahmenautorisierung:'}</span>
+            <span className="text-[var(--color-text-secondary)]">Rahmenautorisierung des gespeicherten Stands:</span>
             <MethodikDecisionLine subject={{ kind: 'other', scopeId: scope.scopeId, itemId: stored.itemId }} />
           </div>}
         </section>
