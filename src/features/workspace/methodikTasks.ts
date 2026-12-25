@@ -3,7 +3,7 @@
  * Paketstand und Dokumente. Sie speichert nichts, wertet keinen Erfüllungsgrad und schließt keine Aufgabe über Dokumentanzahl,
  * Findings oder Schemagültigkeit. Rolle und Partei einer Freigabe sind Erklärungen; ihre Vollmacht ist nicht geprüft.
  */
-import type { LocalSubject, MethodikResult } from '@/domain/methodikDecision';
+import { relevantItems, type LocalSubject, type MethodikResult } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { boundaryItem, scopeBoundarySourceText, scopeBoundaryState } from '@/domain/scopeBoundary';
 import { evidenceLabel, itemEvidenceFindings, type EvidenceFinding, type EvidenceLabel, type LocalEvidenceResolution, type ScopeEvidence } from '@/domain/scopeEvidence';
@@ -35,6 +35,8 @@ export interface MethodikTask {
   readonly missing: readonly string[];
   /** Letzte erklärte Entscheidung: Ereignis und Tag, Rolle und Partei, gebundener Stand. */
   readonly decision?: readonly string[];
+  /** Umfang einer Leitungsentscheidung. */
+  readonly covers?: string;
   /** Gekürzter Hash des freigegebenen Stands. */
   readonly bound?: string;
   readonly target?: TaskTarget;
@@ -142,8 +144,19 @@ function subjectText(scope: WorkspaceScope, subject: LocalSubject): { title: str
     return { title: subject.kind === 'policy' ? 'Leitungsfreigabe der Leitlinie' : `Leitungsentscheidung „${name}“`, items: item ? [item] : [] };
   }
   if (subject.kind === 'scope') return { title: 'Leitungsentscheidung zur Abgrenzung', items: active.filter(row => row.category === 'scope') };
-  // Die Entscheidung bindet alle aktiven Vorlagen; die Herkunft nennt deshalb jede.
-  return { title: 'Leitungsentscheidung zu Ressourcen', items: active.filter(row => row.category === 'leadership-input' && row.details.purpose === 'resources') };
+  return { title: 'Leitungsentscheidung zu Ressourcen', items: relevantItems(scope, subject) };
+}
+
+/** Was die gespeicherte Entscheidung bindet: Ändert sich davon etwas, gilt sie als überholt. */
+function coversText(scope: WorkspaceScope, subject: LocalSubject): string {
+  const items = relevantItems(scope, subject);
+  const requests = items.flatMap(item => item.category === 'leadership-input' ? [`„${item.details.request?.trim() || 'ohne Antragstext'}“`] : []);
+  const parts = {
+    scope: [`${count(items.length, 'Grundlage', 'Grundlagen')} (ohne Rollen)`, ...(scope.evidence.length ? [count(scope.evidence.length, 'Beleg', 'Belege')] : [])],
+    resources: [`${count(items.length, 'Vorlage', 'Vorlagen')}: ${requests.join(', ')}`],
+    policy: ['1 Grundlage'], other: ['1 Grundlage'],
+  }[subject.kind];
+  return [...parts, 'alle Verbünde des Bereichs'].join(' · ');
 }
 
 function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: LocalSubject): MethodikTask {
@@ -155,6 +168,7 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
   return {
     id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: unique(items.map(responsibilityText)), missing,
     decision: result ? decisionFacts(result) : undefined,
+    covers: coversText(scope, subject),
     bound: result?.latest?.decision === 'approved' ? shortHash(result.latest.boundHash) : undefined,
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
     gap: state === 'complete' || state === 'unresolved' ? undefined : NO_DECISION_ENTRY,

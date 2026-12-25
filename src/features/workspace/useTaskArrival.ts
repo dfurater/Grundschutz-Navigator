@@ -17,6 +17,8 @@ export function useTaskArrival() {
   const fromTask = pushed && (state as { fromTask?: unknown } | null)?.fromTask === true;
   return useCallback((heading: HTMLHeadingElement | null) => {
     if (!heading || !fromTask || taskView.arrived.has(key)) return;
+    // Nur der laufende Seitenwechsel zählt; ältere Einträge erreicht man bloß noch über den Verlauf.
+    taskView.arrived.clear();
     taskView.arrived.add(key);
     heading.focus();
   }, [taskView, key, fromTask]);

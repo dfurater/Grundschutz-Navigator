@@ -163,6 +163,8 @@ it('erneuert den Fokusauftrag eines gescheiterten Ziels bei einem späteren dire
   await router.navigate(buildWorkspaceIndexUrl());
   await router.navigate(target);
   await waitFor(() => expect(router.state.location.pathname).toBe(target));
+  // Der Ladezustand hat eine eigene, nicht fokussierbare Überschrift; geprüft wird die des Ziels.
+  await waitFor(() => expect(document.querySelector('[data-workspace-state]')).toBeNull());
   expect(await main().findByRole('heading', { level: 1 })).not.toHaveFocus();
 });
 
