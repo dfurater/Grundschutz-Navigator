@@ -44,7 +44,7 @@ interface TaskReads {
  * Jeder neue Bestand, Belegstand oder Prüftag verwirft die bisherige Lesung.
  */
 export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | null {
-  const { scopes, scopesFailed, verbuende, evidenceStates, documents: port, listScopes, listScopeProcesses, readMethodikDecision } = useWorkspace();
+  const { scopes, scopesFailed, verbuende, evidenceStates, documents: port, listScopes, listScopeProcesses, readMethodikStand } = useWorkspace();
   const day = useReviewDay();
   const member = verbuende?.find(row => row.verbundId === view.verbund.verbundId) ?? view.verbund;
   const packageState = usePackageState(member);
@@ -62,8 +62,8 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
       const [ssps, decisions, processes] = await Promise.all([
         stored ? listScopeProcesses(stored.scopeId).then(result => result.ok ? result.value : null) : null,
         Promise.all((stored ? decisionSubjects(stored) : []).map(async subject => {
-          const result = await readMethodikDecision(subject, reviewDay);
-          return [decisionKey(subject), result.ok ? result.value : null] as const;
+          const result = await readMethodikStand(subject, reviewDay);
+          return [decisionKey(subject), result.ok ? result.value.result : null] as const;
         })),
         Promise.all(documents.filter(document => document.rootType === 'system-security-plan').map(async ({ localId, savedAt }) => {
           const result = await getDocument(localId);
@@ -78,7 +78,7 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
     };
     void read().then(reads => { if (current) setLoaded({ request, ...reads }); });
     return () => { current = false; };
-  }, [ready, request, listScopes, listScopeProcesses, readMethodikDecision, getDocument]);
+  }, [ready, request, listScopes, listScopeProcesses, readMethodikStand, getDocument]);
   if (loaded?.request !== request) return null;
   return deriveMethodikSteps({
     verbundId: view.verbund.verbundId, scope, day, metricsComputedAt: view.metricsComputedAt, packageState, documents: view.documents, edges: view.edges,

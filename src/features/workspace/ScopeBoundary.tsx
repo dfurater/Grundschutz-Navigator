@@ -1,17 +1,21 @@
 import { foundationIndex } from '@/domain/scopeFoundations';
+import { SCOPE_ITEM_DETAILS } from '@/domain/scopeItems';
 import { ConflictLink } from '@/features/workspace/ScopeFoundationsSummary';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import {
   SCOPE_BOUNDARY_DETAILS, scopeBoundaryInput, scopeBoundarySourceText, scopeBoundaryState,
-  boundaryDraftBase, boundaryItem, startBoundaryDraft, type ScopeBoundaryDraft, type ScopeBoundaryInput,
+  boundaryDraftBase, boundaryItem, sameBoundaryInput, startBoundaryDraft, type ScopeBoundaryDraft, type ScopeBoundaryInput,
 } from '@/domain/scopeBoundary';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { MethodikDecisionLine, MethodikDecisionPanel } from '@/features/workspace/MethodikDecision';
+import type { DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
+import type { MethodikStand } from '@/domain/methodikDecision';
 import { EvidenceSection, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
 
 const PANEL = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)]';
@@ -24,6 +28,58 @@ function Row({ term, children }: Readonly<{ term: string; children: ReactNode }>
       <dd className="mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere text-[var(--color-text-primary)] sm:mb-0">{children}</dd>
     </>
   );
+}
+
+const notRecorded = (scope: WorkspaceScope) => boundaryItem(scope.items) ? undefined : 'Abgrenzung nicht erfasst.';
+
+function counted(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** Texte und Fakten der Leitungsfreigabe; sie beschreiben genau den gelesenen Stand, den die Freigabe bindet. */
+function boundaryDecisionTexts(): DecisionTexts {
+  // Der gebundene Hash lässt Rollen aus (`methodikProjection()`); gezählt wird nur, was er bindet.
+  const foundations = ({ scope }: MethodikStand) => foundationIndex(scope.items).active.filter(item => item.category !== 'scope' && item.category !== 'roles');
+  // Der Hash bindet auch ersetzte Einträge; sie stehen deshalb getrennt im Umfang.
+  const replaced = (stand: MethodikStand) => {
+    const count = stand.scope.items.filter(item => item.category !== 'scope' && item.category !== 'roles').length - foundations(stand).length;
+    return count ? [counted(count, 'ersetzter Eintrag', 'ersetzte Einträge')] : [];
+  };
+  const evidence = ({ scope, result }: MethodikStand) => {
+    if (scope.evidence.length === 0) return 'keine';
+    const external = scope.evidence.filter(row => row.target.kind === 'external');
+    const unavailable = external.filter(row => row.unavailableReason).length;
+    const unresolved = unavailable + (result.current?.unresolvedEvidence ?? 0);
+    const referenced = external.length - unavailable;
+    const notes = [unresolved && `${unresolved} nicht auflösbar`, referenced && `${referenced} extern referenziert`].filter(Boolean);
+    return [`${scope.evidence.length} zugeordnet`, ...(notes.length ? notes : ['alle auflösbar'])].join(' · ');
+  };
+  return {
+    label: 'Abgrenzung',
+    subject: 'Die Abgrenzung',
+    bound: ({ scope }) => `Die Freigabe gilt für „${scope.name}“ mit Name, Abgrenzung, allen gemeinsamen Grundlagen außer Rollen, Belegen und zugeordneten Verbünden in diesem gespeicherten Stand:`,
+    facts: stand => {
+      const item = boundaryItem(stand.scope.items);
+      const entries = foundations(stand);
+      return [
+        ['Abgrenzung', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
+        ['Gemeinsame Grundlagen', [`${counted(entries.length, 'Eintrag', 'Einträge')} in ${new Set(entries.map(entry => entry.category)).size} von ${Object.keys(SCOPE_ITEM_DETAILS).length - 1} Kategorien`, ...replaced(stand)].join(' · ')],
+        ['Belege', evidence(stand)],
+        ['Informationsverbünde', stand.members.map(member => member.name).join(', ') || 'keine'],
+        ['Zuständigkeit', [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ') || 'nicht erfasst'],
+      ];
+    },
+    summary: stand => {
+      const source = boundaryItem(stand.scope.items)?.source;
+      return [
+        ['Abgrenzung', source?.version].filter(Boolean).join(' '),
+        counted(foundations(stand).length, 'Grundlageneintrag', 'Grundlageneinträge'),
+        ...replaced(stand),
+        counted(stand.scope.evidence.length, 'Beleg', 'Belege'),
+        counted(stand.members.length, 'Verbund', 'Verbünde'),
+      ].join(' · ');
+    },
+  };
 }
 
 function boundaryAction(writable: boolean, present: boolean): string {
@@ -52,6 +108,7 @@ export function ScopeBoundaryCard({ scope, writable, onEdit }: Readonly<{ scope:
         {conflicts.length > 0 && <Row term="Widerspruch mit">{conflicts.map(peer => <ConflictLink key={peer.itemId} scope={scope} peer={peer} short />)}</Row>}
         {item && <Row term="Belege"><div className="w-full"><EvidenceSummary findings={findings} /></div></Row>}
         <Row term="Zuständigkeit">{responsibility ? <span>{responsibility}</span> : <ScopeStatusChip kind="missing" />}</Row>
+        <Row term="Leitungsfreigabe"><MethodikDecisionLine subject={{ kind: 'scope', scopeId: scope.scopeId }} missing={notRecorded} /></Row>
       </dl>
       {/* Bei Schreibsperre bleibt eine vorhandene Abgrenzung im schreibgeschützten Editor lesbar. */}
       <button type="button" id={item && `edit-${item.itemId}`} disabled={!writable && !item} onClick={(event) => onEdit(event.currentTarget)}
@@ -129,6 +186,13 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
   // Belege gehören zur gespeicherten Abgrenzung; ihre Writer schreiben den Bereich fort, `boundaryDraftBase` übernimmt den neuen Stempel.
   const stored = scope && boundaryItem(scope.items);
   const pick = useEvidencePick(Boolean(stored));
+  const decisionTexts = boundaryDecisionTexts();
+  // Freigegeben wird nur, was das Formular zeigt; geprüft wird genau der Stand, den die Freigabe binden würde.
+  const unsaved = (bound: WorkspaceScope) => {
+    if (!draft) return undefined;
+    if (boundaryDraftBase(draft, bound) === null) return 'die Abgrenzung ist inzwischen geändert; erst abbrechen und erneut öffnen.';
+    return sameBoundaryInput(draft.input, draft.baseInput) ? undefined : 'erst die Änderungen der Abgrenzung speichern oder verwerfen.';
+  };
   useLayoutEffect(() => { if (pick.targetLost) heading.current?.focus(); }, [pick.targetLost]);
 
   return (
@@ -138,6 +202,8 @@ export function ScopeBoundaryEditor({ scopeId, onClose, onSaved }: Readonly<{ sc
       <h1 ref={heading} tabIndex={-1} className="type-page-title focus:outline-none">{boundaryAction(writable, scope !== undefined && boundaryItem(scope.items) !== undefined)}</h1>
       <WorkspaceNotices />
       {pick.targetLost && <output>Die Abgrenzung ist nicht mehr vorhanden. Die Belegauswahl wurde beendet.</output>}
+      {scope && <MethodikDecisionPanel subject={{ kind: 'scope', scopeId: scope.scopeId }} title="Leitungsfreigabe der Abgrenzung" texts={decisionTexts}
+        missing={notRecorded} unsaved={unsaved} busy={busy || evidenceBusy} />}
       <form className="max-w-3xl space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={!writable || busy || !draft} className="space-y-4">
           <section aria-labelledby="abgrenzung-inhalt" className={`${PANEL} space-y-3 p-4`}>

@@ -133,7 +133,7 @@ test('Gesamtlöschung entfernt alle neun befüllten Stores einschließlich Leitu
     itemId, category: 'roles', details: { role: 'Leitung' }, evidenceIds: [], supersedes: [], conflictsWith: [],
   }));
   const subject = { kind: 'scope', scopeId: scope.scopeId } as const;
-  const hash = value(await store.readMethodikDecision(subject, '2026-12-01')).current!.hash;
+  const hash = value(await store.readMethodikStand(subject, '2026-12-01')).result.current!.hash;
   value(await store.appendMethodikDecision({
     subject, decision: 'approved', boundHash: hash, roleItemId: itemId,
     party: 'Person A', reason: 'Geprüft', decidedAt: '2026-12-01T10:00:00Z',

@@ -156,8 +156,10 @@ describe('deriveMethodikSteps', () => {
     expect(read(approvedBy('withdrawn', ['Freigabe zurückgenommen'])).tasks[0]).toMatchObject({ state: 'withdrawn' });
     expect(read(approvedBy('conflict', ['Sequenzlücke'])).tasks[0]).toMatchObject({ state: 'conflict', missing: ['Sequenzlücke'] });
     expect(read(null).tasks[0]).toMatchObject({ state: 'unresolved', missing: ['Entscheidungsstand nicht lesbar'] });
-    // Lokale Leitungsentscheidungen sind lesbar, aber ohne Erfassungsansicht; die Zeile benennt diese Grenze neben dem Leselink.
-    for (const task of read(approvedBy('stale')).tasks.filter(row => row.id.startsWith('decision:'))) expect(task.gap).toBe('Entscheidung in der App nicht erfassbar');
+    // Nur die Abgrenzung hat eine Erfassungsansicht; die übrigen Zeilen benennen diese Grenze neben dem Leselink.
+    const decisions = read(approvedBy('stale')).tasks.filter(row => row.id.startsWith('decision:'));
+    expect(decisions.length).toBeGreaterThan(1);
+    for (const task of decisions) expect(task.gap).toBe(task.id === `decision:${scopeKey}` ? undefined : 'Entscheidung in der App nicht erfassbar');
     expect(current.settled[0].gap).toBeUndefined();
     expect(read(null).tasks[0].gap).toBeUndefined();
   });

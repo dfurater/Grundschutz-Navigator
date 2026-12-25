@@ -175,7 +175,8 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
     covers: coversText(scope, subject),
     bound: result?.latest?.decision === 'approved' ? shortHash(result.latest.boundHash) : undefined,
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
-    gap: state === 'complete' || state === 'unresolved' ? undefined : NO_DECISION_ENTRY,
+    // Die Abgrenzung lässt sich an ihrem Arbeitsziel freigeben.
+    gap: subject.kind === 'scope' || state === 'complete' || state === 'unresolved' ? undefined : NO_DECISION_ENTRY,
   };
 }
 

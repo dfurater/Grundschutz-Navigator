@@ -98,7 +98,7 @@ it('zeigt einen nicht lesbaren Entscheidungsstand als solchen', async () => {
   const items = [{ itemId: crypto.randomUUID(), category: 'policy', details: {}, evidenceIds: [], conflictsWith: [], supersedes: [] }] as never;
   const verbund = { ...VERBUND, scopeId: scope.scopeId };
   renderWorkspaceWithPort(fakePort({
-    listScopes: () => ok([{ ...scope, items }]), listVerbuende: () => ok([verbund]), readMethodikDecision: () => fail('WORKSPACE_STORAGE_FAILED'),
+    listScopes: () => ok([{ ...scope, items }]), listVerbuende: () => ok([verbund]), readMethodikStand: () => fail('WORKSPACE_STORAGE_FAILED'),
   }), buildVerbundUrl(VERBUND.verbundId));
   const details = await step('Erhebung und Planung');
   expect(await within(details).findByText(/Entscheidungsstand nicht lesbar/)).toBeVisible();
@@ -112,7 +112,7 @@ it('verknüpft einen inzwischen geänderten Bereich nicht mit einer Entscheidung
   renderWorkspaceWithPort(fakePort({
     listScopes: () => ok([read ? { ...shown, savedAt: '2099-01-01T00:00:00.000Z' } : shown]),
     listVerbuende: () => ok([{ ...VERBUND, scopeId: scope.scopeId }]),
-    readMethodikDecision: () => { read = true; return ok({ state: 'approved', causes: [], current: { hash: 'neu' } }); },
+    methodikResult: () => { read = true; return ok({ state: 'approved', causes: [], current: { hash: 'neu' } }); },
   }), buildVerbundUrl(VERBUND.verbundId));
   const details = await step('Erhebung und Planung');
   expect(await within(details).findByText(/Entscheidungsstand nicht lesbar/)).toBeVisible();

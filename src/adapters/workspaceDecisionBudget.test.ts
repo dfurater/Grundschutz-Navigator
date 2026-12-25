@@ -27,7 +27,7 @@ async function setup(withMember: boolean) {
   }));
   const member = withMember ? value(await store.createVerbund('Verbund', saved)) : null;
   const append = async (reason: string) => {
-    const current = value(await store.readMethodikDecision(subject, '2026-12-01'));
+    const current = value(await store.readMethodikStand(subject, '2026-12-01')).result;
     const hash = current.current!.hash;
     const savedAt = value(await store.listScopes()).find(row => row.scopeId === scope.scopeId)!.savedAt;
     return store.appendMethodikDecision({
@@ -135,7 +135,7 @@ it('meldet eine nicht gespeicherte Rücknahme und erlaubt die Wiederholung bei a
   const event = value(await append('Freigabe'));
   const other = value(await store.createScope('x'.repeat(3000)));
   const subject = { kind: 'scope', scopeId } as const;
-  const read = async () => value(await store.readMethodikDecision(subject, '2026-12-01'));
+  const read = async () => value(await store.readMethodikStand(subject, '2026-12-01')).result;
   const expected = { savedAt: event.recordedAt, lastSequence: 1, hash: (await read()).current!.hash };
   const withdraw = () => store.appendMethodikDecision({
     decision: 'withdrawn', subject, roleItemId: event.role.itemId, withdraws: event.decisionId,
