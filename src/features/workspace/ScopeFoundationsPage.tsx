@@ -154,7 +154,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                           <h4 className="font-semibold">Ressourcen</h4>
                           <span className="text-xs tabular-nums text-[var(--color-text-secondary)]">{resources.length} {resources.length === 1 ? 'Eintrag' : 'Einträge'} · eine gemeinsame Freigabe</span>
                         </div>
-                        <ul className="divide-y divide-[var(--color-border-subtle)]">{resources.map(entryRow)}</ul>
+                        <ul className="divide-y divide-[var(--color-border-subtle)]">{resources.map((entry, index) => entryRow(entry, index))}</ul>
                         <ResourcesApproval scope={scope} />
                       </li>}
                       {ordered.slice(resources.length).map((entry, index) => entryRow(entry, resources.length + index))}
