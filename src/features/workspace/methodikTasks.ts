@@ -35,7 +35,7 @@ export interface MethodikTask {
   readonly missing: readonly string[];
   /** Letzte erklärte Entscheidung: Ereignis und Tag, Rolle und Partei, gebundener Stand. */
   readonly decision?: readonly string[];
-  /** Umfang einer Leitungsentscheidung. */
+  /** Aktueller Umfang einer Leitungsentscheidung. */
   readonly covers?: string;
   /** Gekürzter Hash des freigegebenen Stands. */
   readonly bound?: string;
@@ -147,16 +147,20 @@ function subjectText(scope: WorkspaceScope, subject: LocalSubject): { title: str
   return { title: 'Leitungsentscheidung zu Ressourcen', items: relevantItems(scope, subject) };
 }
 
-/** Was die gespeicherte Entscheidung bindet: Ändert sich davon etwas, gilt sie als überholt. */
+/**
+ * Heutiger Inhalt dessen, was der Entscheidungs-Hash bindet: Ändert sich davon etwas, gilt die Entscheidung als überholt.
+ * Den Inhalt eines früheren Stands belegt der gespeicherte Hash nicht.
+ */
 function coversText(scope: WorkspaceScope, subject: LocalSubject): string {
   const items = relevantItems(scope, subject);
-  const requests = items.flatMap(item => item.category === 'leadership-input' ? [`„${item.details.request?.trim() || 'ohne Antragstext'}“`] : []);
-  const parts = {
-    scope: [`${count(items.length, 'Grundlage', 'Grundlagen')} (ohne Rollen)`, ...(scope.evidence.length ? [count(scope.evidence.length, 'Beleg', 'Belege')] : [])],
-    resources: [`${count(items.length, 'Vorlage', 'Vorlagen')}: ${requests.join(', ')}`],
-    policy: ['1 Grundlage'], other: ['1 Grundlage'],
-  }[subject.kind];
-  return [...parts, 'alle Verbünde des Bereichs'].join(' · ');
+  const list = (one: string, many: string, names: readonly string[]) => names.length ? `${count(names.length, one, many)} (${[...new Set(names)].join(', ')})` : undefined;
+  const parts = subject.kind === 'resources'
+    ? [list('Vorlage', 'Vorlagen', items.map(item => `„${(item.category === 'leadership-input' && item.details.request?.trim()) || 'ohne Antragstext'}“`))]
+    : [
+      list('Grundlage', 'Grundlagen', items.map(item => item.category === 'scope' ? 'Abgrenzung' : FOUNDATION_LABELS[item.category])),
+      subject.kind === 'scope' ? list('Beleg', 'Belege', scope.evidence.map(row => `„${row.title}“`)) : undefined,
+    ];
+  return [...parts, 'alle Verbünde des Bereichs'].filter(Boolean).join(' · ');
 }
 
 function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: LocalSubject): MethodikTask {

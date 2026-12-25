@@ -108,16 +108,16 @@ describe('deriveMethodikSteps', () => {
     expect(task).toMatchObject({ source: 'Richtlinie · v1.3 · 15.09.2026; Haushaltsplan · v1.3 · 15.09.2026', responsibility: 'ISB · Stabsstelle; Finanzen · Kämmerei' });
   });
 
-  it('nennt den Umfang, den die gespeicherte Entscheidung bindet, auch bei gleicher Herkunft', () => {
+  it('nennt den aktuellen Umfang aus der Auswahl, die der Entscheidungs-Hash bindet, auch bei gleicher Herkunft', () => {
     const covers = (...items: ScopeItem[]) => Object.fromEntries(step(input({ scope: scopeWith(items, [
       { evidenceId: id(40), title: 'Beschluss', recordedAt: '2026-10-01T00:00:00.000Z', target: { kind: 'external', locator: 'DMS' } },
     ]) }), 1).tasks.map(task => [task.id, task.covers]));
     const second = { ...resources, itemId: id(16), details: { purpose: 'resources', request: 'Budget 2027' } } as const satisfies ScopeItem;
     const role = { ...lists, itemId: id(17), category: 'roles', details: {} } as const satisfies ScopeItem;
     const found = covers(boundary, policy, resources, second, role);
-    expect(found[`decision:${scopeKey}`]).toBe('4 Grundlagen (ohne Rollen) · 1 Beleg · alle Verbünde des Bereichs');
-    expect(found['decision:resources']).toBe('2 Vorlagen: „Zwei Stellen“, „Budget 2027“ · alle Verbünde des Bereichs');
-    expect(found[`decision:${policyKey}`]).toBe('1 Grundlage · alle Verbünde des Bereichs');
+    expect(found[`decision:${scopeKey}`]).toBe('4 Grundlagen (Abgrenzung, Leitlinie, Leitungsvorgaben) · 1 Beleg („Beschluss“) · alle Verbünde des Bereichs');
+    expect(found['decision:resources']).toBe('2 Vorlagen („Zwei Stellen“, „Budget 2027“) · alle Verbünde des Bereichs');
+    expect(found[`decision:${policyKey}`]).toBe('1 Grundlage (Leitlinie) · alle Verbünde des Bereichs');
     expect(found['foundation:policy']).toBeUndefined();
   });
 

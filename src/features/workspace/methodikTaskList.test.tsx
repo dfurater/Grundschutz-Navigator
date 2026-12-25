@@ -78,6 +78,7 @@ it('zeigt höchstens drei Aufgaben je Schritt und klappt die übrigen an Ort und
   expect(first.open).toBe(true);
   expect(within(first).getAllByRole('listitem')).toHaveLength(4);
   expect(within(first).getByText('Leitungsentscheidung zur Abgrenzung')).toBeVisible();
+  expect(within(first).getAllByText(/^Aktueller Umfang: 1 Grundlage \(Abgrenzung\)/)).toHaveLength(1);
   const more = within(first).getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ });
   fireEvent.click(more);
   expect(within(first).getByText('Interessierte Parteien erfassen')).toBeVisible();

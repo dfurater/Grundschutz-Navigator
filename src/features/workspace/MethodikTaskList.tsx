@@ -67,7 +67,7 @@ function TaskFacts({ task }: Readonly<{ task: MethodikTask }>) {
     <p className={META}>Zuständig: {task.responsibility ?? 'nicht erfasst'}</p>
     {task.missing.length > 0 && <p className={META}>Fehlt: {task.missing.join(', ')}</p>}
     {task.decision && <p className={META}>{task.decision.join(' · ')}</p>}
-    {task.covers && <p className={META}>Umfang: {task.covers}</p>}
+    {task.covers && <p className={META}>Aktueller Umfang: {task.covers}</p>}
     {task.bound && <p className={META}>Gebundener Stand: <span className="font-mono">{task.bound}</span></p>}
   </>;
 }
