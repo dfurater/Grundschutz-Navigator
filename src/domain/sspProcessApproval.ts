@@ -1,6 +1,6 @@
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
 import { PROCESS_CIA_ACTIONS_SYSTEM, PROJECT_PROPS_NAMESPACE as ns, readProjectProps } from '@/domain/projectProps';
-import { readSspValue } from '@/domain/sspAuthoring';
+import { readSspValue, sspBody } from '@/domain/sspAuthoring';
 import { deriveSspProcessProtection } from '@/domain/sspProcessProtection';
 import { processBindingError, processContentHash, processDecisionReferences, processObjects, processProps, processUuidKey, PROCESS_HASH_PATTERN } from '@/domain/sspProcessProjection';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
@@ -94,9 +94,9 @@ function protection(source: unknown, processUuid: string, ignoreDuplicateId = fa
   let input = source;
   if (ignoreDuplicateId) {
     // Nur die Komponentenliste weicht ab; die Ableitung liest den Rest unverändert aus der Quelle.
-    const root = isJsonObject(source) ? source['system-security-plan'] : undefined;
+    const root = sspBody(source);
     const implementation = readSspValue(source, ['system-implementation']);
-    if (isJsonObject(root) && isJsonObject(implementation)) {
+    if (root && isJsonObject(implementation)) {
       const components = processObjects(implementation.components).filter(component => component.type !== 'business-process' || processUuidKey(component.uuid) === processUuidKey(processUuid));
       input = { 'system-security-plan': { ...root, 'system-implementation': { ...implementation, components } } };
     }

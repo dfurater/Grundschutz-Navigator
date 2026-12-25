@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { readSspProcessesInWorker } from '@/adapters/profileWorkbench';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildStationUrl, buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
@@ -12,6 +13,7 @@ vi.mock('@/adapters/oscalImportGate', async () => {
   const { processClass2OscalBytes } = await import('@/domain/oscalClass2Import');
   return { importClass2OscalDocument: processClass2OscalBytes };
 });
+vi.mock('@/adapters/profileWorkbench', { spy: true });
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 
 const main = () => within(mainLandmark());
@@ -141,6 +143,13 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
   } finally {
     real.close();
   }
+});
+
+it('zeigt die Aufgaben als nicht auflösbar, wenn das Lesen abbricht', async () => {
+  const { verbundId } = await seedWorkspace();
+  vi.mocked(readSspProcessesInWorker).mockRejectedValueOnce(new Error('Chunk nicht ladbar'));
+  renderWorkspaceArea(buildVerbundUrl(verbundId));
+  expect(await within(await step('Erhebung und Planung')).findByText('Geschäftsprozesse prüfen')).toBeVisible();
 });
 
 it('fokussiert nach einem gescheiterten Aufgabenziel keine andere Station', async () => {

@@ -53,7 +53,8 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
       const bound = Boolean(after?.ok && after.value.some(row => row.scopeId === stored?.scopeId && row.savedAt === stored.savedAt));
       return { ssps: bound ? ssps : null, decisions: new Map(bound ? decisions : []), processes: new Map(processes) };
     };
-    void read().then(reads => { if (!reading.signal.aborted) setLoaded({ request, ...reads }); });
+    // Auch ein abgebrochenes Lesen, etwa ein nicht ladbarer Chunk, endet sichtbar als nicht auflösbar.
+    void read().catch((): TaskReads => ({ ssps: null, decisions: new Map(), processes: new Map() })).then(reads => { if (!reading.signal.aborted) setLoaded({ request, ...reads }); });
     return () => reading.abort();
   }, [ready, request, listScopes, listScopeProcesses, readMethodikStand, getDocument]);
   if (loaded?.request !== request) return null;
