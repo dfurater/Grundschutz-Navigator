@@ -154,11 +154,9 @@ function OrderContent({ order }: Readonly<{ order: ProcessOrder }>) {
 }
 
 function OrderOverview({ scope }: Readonly<{ scope: WorkspaceScope }>) {
-  const { verbuende } = useWorkspace();
-  const { order, reload } = useProcessOrder(scope);
+  const { order, members, reload } = useProcessOrder(scope);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
-  const members = verbuende?.filter(row => row.scopeId === scope.scopeId).length ?? 0;
   const ready = typeof order === 'object';
   return <>
     <PageTitle title={PAGE_TITLES.scopeOrder} />

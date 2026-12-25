@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readProjectProps, PROJECT_PROPS_NAMESPACE as ns } from '@/domain/projectProps';
-import { bindSspCategories, prepareSspTargets, setTargetProtection, validateSspTargets, targetCoverage, type TargetCategoryContext } from '@/domain/sspTargetObjects';
+import { bindSspCategories, prepareSspTargets, setTargetProtection, sspEditFailure, sspTargets, validateSspTargets, targetCoverage, type TargetCategoryContext } from '@/domain/sspTargetObjects';
 import { makeFullSsp, withSspBody } from '@/test/fixtures/systemSecurityPlans';
 import { readSspValue } from '@/domain/sspAuthoring';
 import type { VocabularyNamespaceData } from '@/domain/models';
@@ -110,5 +110,21 @@ describe('SSP-Zielobjektvertrag', () => {
       const source = withSspBody(makeFullSsp(), body => { body['system-characteristics'].props = [{ ns, name, value: category, group: 'gspp' }]; });
       expect(validateSspTargets(source)).toBeDefined();
     }
+  });
+  it.each([['incomplete', undefined], ['complete', undefined], ['incomplete', 'normal']] as const)('hält eine fehlerhafte Priorität bei Abdeckung „%s“ korrigierbar, einen zweiten Befund (%s) nicht', (coverage, second) => {
+    const level = { ns, name: 'protection-need-level', value: 'normal', remarks: 'Begründung' };
+    const source = withSspBody(makeFullSsp(), body => {
+      body['system-implementation'].components[0].type = 'business-process';
+      body.metadata.props = [{ ns, name: 'protection-need-coverage', value: coverage }];
+    });
+    for (const { item } of sspTargets(source)) item.props = [level];
+    const props = readSspValue(source, [...componentPath, 'props']) as object[];
+    props.push({ ns, name: 'process-priority', value: '01' });
+    expect(targetCoverage(source).value).toBe('incomplete');
+    expect(validateSspTargets(source)).toBeDefined();
+    expect(sspEditFailure(source)).toBeUndefined();
+    if (!second) return;
+    props.push({ ...level, value: second });
+    expect(sspEditFailure(source)).toBeDefined();
   });
 });

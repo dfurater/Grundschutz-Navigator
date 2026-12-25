@@ -1,6 +1,6 @@
 import type { RawOscalProp, VocabularyNamespaceData } from '@/domain/models';
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
-import { actionProjectPropCarrier, componentProjectPropCarrier, createCatalogReferenceProjectProps, createProjectProp, readProjectProps, validateBusinessProcessProjectProps, PROJECT_PROPS_NAMESPACE as ns, type ProjectPropCarrier } from '@/domain/projectProps';
+import { actionProjectPropCarrier, componentProjectPropCarrier, createCatalogReferenceProjectProps, createProjectProp, isCanonicalPositiveInteger, readProjectProps, validateBusinessProcessProjectProps, PROJECT_PROPS_NAMESPACE as ns, type ProjectPropCarrier } from '@/domain/projectProps';
 import { readSspValue, sspBody, SspPatchError, type SspPath } from '@/domain/sspAuthoring';
 import { readCatalogPins } from '@/domain/workspaceCatalogPin';
 import { closeTargetCategories, type CategoryClosure } from '@/domain/targetObjectCategories';
@@ -24,9 +24,15 @@ export function targetProps(item: unknown, name: string): readonly RawOscalProp[
   return readArray<RawOscalProp>(isJsonObject(item) ? item.props : undefined).filter(prop => isJsonObject(prop) && prop.ns === ns && prop.name === name);
 }
 
-/** Alle Werte von `process-priority` an einer Component; mehr als einer verletzt die Kardinalität, auch bei gleichem Wert. */
+/**
+ * Alle Werte von `process-priority` an einer Component; mehr als einer verletzt die Kardinalität, auch bei gleichem Wert.
+ * Ein kanonischer Wert an einer ungültigen Property, etwa mit `group`, ist gekennzeichnet und damit nirgends eine gültige Priorität.
+ */
 export function processPriorities(item: unknown): string[] {
-  return targetProps(item, 'process-priority').map(prop => readString(prop.value) ?? '');
+  return targetProps(item, 'process-priority').map(prop => {
+    const value = readString(prop.value) ?? '';
+    return isCanonicalPositiveInteger(value) && !readProjectProps([prop], 'business-process').writeAllowed ? `${value} (ungültig)` : value;
+  });
 }
 
 export function targetCoverage(source: unknown): { assessed: number; total: number; value: 'complete' | 'incomplete' } {
@@ -168,6 +174,9 @@ export function sspEditFailure(source: unknown, context?: TargetCategoryContext)
   if (!failure) return undefined;
   const copy = structuredClone(source);
   for (const { item, carrier } of sspTargets(copy)) if (carrier === 'business-process') replaceProps(item, ['process-priority'], []);
+  // Ohne die fehlerhafte Priorität zählt der Prozess als bewertet; ein zur Quelle passender Abdeckungsvermerk ist deshalb kein eigener Befund.
+  const coverage = targetProps(sspBody(copy)?.metadata, 'protection-need-coverage')[0];
+  if (coverage?.value === targetCoverage(source).value) coverage.value = targetCoverage(copy).value;
   return validateSspTargets(copy, context);
 }
 

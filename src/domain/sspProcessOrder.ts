@@ -145,7 +145,8 @@ function openCauses(processes: readonly OrderProcess[]): string[] {
   if (!processes.length) return ['Kein Geschäftsprozess erfasst.'];
   return [
     ...(processes.some(row => row.priority === 1) ? [] : ['Kein Startprozess: Kein Prozess trägt die Priorität 1.']),
-    ...processes.flatMap(process => process.descriptions.filter(row => !priorityValue(row) && !row.ambiguousPriority).map(row => `${place(process, row)} hat keine Priorität.`)),
+    ...processes.flatMap(process => process.descriptions.filter(row => !priorityValue(row) && !row.ambiguousPriority)
+      .map(row => row.priority ? `${place(process, row)} trägt eine ungültige Priorität: ${row.priority}.` : `${place(process, row)} hat keine Priorität.`)),
     ...processes.flatMap(process => process.descriptions.filter(row => row.approval !== 'current')
       .map(row => `${place(process, row)} hat keine aktuelle Freigabe (${APPROVAL_TEXT[row.approval]}).`)),
   ];
@@ -166,7 +167,7 @@ function changedDescriptions(process: OrderProcess, before: StoredProcess | unde
   });
 }
 
-/** Vergleicht die gespeicherte mit der aktuellen Projektion nur für die Anzeige; über die Geltung entscheidet der Hash. */
+/** Vergleicht die gespeicherte mit der aktuellen Projektion nur für die Anzeige; über die Geltung entscheidet `evaluateMethodikDecision()`. */
 function compareStand(stored: OrderProjection, processes: readonly OrderProcess[], ssps: readonly OrderSsp[]) {
   const roots = new Map(ssps.map(ssp => [ssp.rootUuid, ssp]));
   const changes: string[] = [];

@@ -43,3 +43,15 @@ it('classifies nested quota causes and terminates on cyclic error chains', async
     }
   } finally { store.close(); }
 });
+it('meldet die Reihenfolge eines nicht gespeicherten Anwendungsbereichs als nicht gefunden und ändert nichts', async () => {
+  const opened = await WorkspaceStore.open();
+  if (!opened.ok) throw new Error('Speicher nicht geöffnet');
+  const store = opened.value;
+  try {
+    await store.createScope('Bestand');
+    const stock = async () => [await store.listScopes(), await store.listVerbuende()];
+    const before = await stock();
+    expect(await store.readProcessOrder(crypto.randomUUID() as never)).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_SCOPE_NOT_FOUND' } });
+    expect(await stock()).toEqual(before);
+  } finally { store.close(); }
+});

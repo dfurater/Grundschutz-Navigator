@@ -718,13 +718,14 @@ export class WorkspaceStore {
     return this.read(['verbuende', 'documents'], async () => this.scopeSspRows(scopeId));
   }
 
-  /** Grundlage der Gesamtreihenfolge (Scope-Vertrag §5a) aus einer Lesetransaktion: der Anwendungsbereich, seine gespeicherten SSPs, auch mit `documentState: 'draft'`, und seine Entscheidungen; ohne die Tabelle `drafts`. */
-  readProcessOrder(scopeId: ScopeId): Promise<WorkspaceResult<{ readonly scope: WorkspaceScope; readonly ssps: OrderSsp[]; readonly decisions: MethodikDecision[] }>> {
+  /** Grundlage der Gesamtreihenfolge (Scope-Vertrag §5a) aus einer Lesetransaktion: der Anwendungsbereich, die Anzahl seiner Verbünde, seine gespeicherten SSPs, auch mit `documentState: 'draft'`, und seine Entscheidungen; ohne die Tabelle `drafts`. */
+  readProcessOrder(scopeId: ScopeId): Promise<WorkspaceResult<{ readonly scope: WorkspaceScope; readonly members: number; readonly ssps: OrderSsp[]; readonly decisions: MethodikDecision[] }>> {
     return this.read(['methodikScopes', 'verbuende', 'documents', 'methodikDecisions'], async () => {
       const scope = await this.scopes.get(scopeId);
       if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
       const ssps: OrderSsp[] = [];
-      for (const { verbundId, name } of await this.verbuende.filter(row => row.scopeId === scopeId).toArray()) {
+      const verbuende = await this.verbuende.filter(row => row.scopeId === scopeId).toArray();
+      for (const { verbundId, name } of verbuende) {
         // Einzeln gelesen: Höchstens eine Dokumentquelle ist zugleich im Speicher; `waitFor` hält die Transaktion über das Hashen offen.
         for (const localId of await this.documents.where('verbundId').equals(verbundId).primaryKeys()) {
           const document = await this.documents.get(localId);
@@ -733,7 +734,7 @@ export class WorkspaceStore {
           ssps.push(await Dexie.waitFor(readOrderSsp({ verbundId, verbundName: name, localId, source, savedAt, restored: backupSavedAt !== undefined })));
         }
       }
-      return { scope, ssps, decisions: await this.decisions.where('scopeId').equals(scopeId).sortBy('sequence') };
+      return { scope, members: verbuende.length, ssps, decisions: await this.decisions.where('scopeId').equals(scopeId).sortBy('sequence') };
     });
   }
 

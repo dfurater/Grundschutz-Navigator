@@ -58,6 +58,18 @@ describe('Zustand ohne Entscheidung', () => {
     expect(order.processes.map(row => [row.name, row.priority])).toEqual([['P-01 Antragsbearbeitung', 2], ['P-02 Rechnungsstellung', 4], ['P-03 Archivierung', null]]);
   });
 
+  it.each([[{ group: 'fremd' }, '1 (ungültig)'], [{ value: '01' }, '01']])('zählt eine nach den Projektregeln ungültige Priorität %o nicht und nennt sie', async (change, shown) => {
+    const valid = await member(1, 'Nord', [{ ...P1, priority: 1 }]);
+    const approval = decide(await derive([valid]));
+    const ssp = { ...valid, source: structuredClone(valid.source) };
+    const [component] = readSspValue(ssp.source, ['system-implementation', 'components']) as JsonObject[];
+    Object.assign((component.props as JsonObject[]).find(prop => prop.name === 'process-priority')!, change);
+    const order = await derive([ssp]);
+    expect(order).toMatchObject({ state: 'open', processes: [{ priority: null }] });
+    expect(texts(order)).toContain(`P-01 Antragsbearbeitung in Nord trägt eine ungültige Priorität: ${shown}.`);
+    expect((await derive([ssp], [approval])).state).toBe('stale');
+  });
+
   it('benennt und sortiert einen Prozess mit abweichenden Titeln unabhängig von der Reihenfolge der SSPs', async () => {
     const ssps = [await member(1, 'Nord', [{ ...P1, title: 'Abrechnung' }]), await member(2, 'Portal', [{ ...P1, title: 'Zahlung' }]), await member(3, 'Süd', [{ ...P2, id: 'P-01', title: 'Prüfung' }])];
     const listed = async (rows: readonly OrderSource[]) => (await derive(rows)).processes.map(row => row.name);

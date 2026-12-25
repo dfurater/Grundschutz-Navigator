@@ -39,6 +39,15 @@ describe('Geschäftsprozess im SSP bearbeiten', () => {
     expect(exported.ok && JSON.parse(exported.json)).toEqual(after);
   });
 
+  it('zeigt eine Priorität mit unzulässiger Gruppe als ungültig und schreibt die Korrektur ohne Gruppe', () => {
+    const priority = { ns, name: 'process-priority', value: '1', remarks: 'Erhalten' };
+    const source = sourceWith([{ ...priority, group: 'fremd' }, foreign]);
+    const before = readProcessDraft(source, path);
+    expect(before.priority).toBe('1 (ungültig)');
+    const after = writeProcessDraft(source, path, { ...before, priority: '1' });
+    expect(readSspValue(after, [...path, 'props'])).toEqual([priority, foreign]);
+  });
+
   it.each([['', []], ['1', ['1']]])('zeigt mehrere Prioritäten gemeinsam und ersetzt sie alle durch „%s“', (priority, expected) => {
     const source = sourceWith([{ ns, name: 'process-priority', value: '1' }, foreign, { ns, name: 'process-priority', value: '2' }]);
     const before = readProcessDraft(source, path);

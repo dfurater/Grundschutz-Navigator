@@ -234,8 +234,10 @@ export function writeProcessDraft(source: unknown, path: SspPath, draft: Process
   if (before.id !== draft.id) setProp(item, 'process-id', draft.id.normalize('NFC').trim());
   // `process-cia/3` enthält die Priorität nicht; die Einzelfreigabe bleibt bei einer reinen Prioritätsänderung aktuell.
   if (before.priority !== draft.priority) {
-    const rest = targetProps(item, 'process-priority').slice(1);
+    const [first, ...rest] = targetProps(item, 'process-priority');
     if (rest.length) item.props = readArray<RawOscalProp>(item.props).filter(prop => !rest.includes(prop));
+    // `group` ist an dieser Property unzulässig; sonst bliebe der Befund nach der Korrektur bestehen.
+    delete first?.group;
     setProp(item, 'process-priority', draft.priority.trim());
   }
   if (JSON.stringify(before.owners) !== JSON.stringify(draft.owners)) writeOwners(item, metadata, draft.owners);

@@ -78,6 +78,22 @@ it('führt vom Anwendungsbereich zur Reihenfolge, nennt die leere Menge und füh
   expect(within(screen.getByRole('navigation', { name: 'Pfad' })).getByRole('link', { name: 'Landesamt Nord' })).toHaveAttribute('href', buildScopeUrl(scope.scopeId));
 });
 
+it('zählt die Verbünde aus demselben Lesestand wie die Reihenfolge', async () => {
+  await add(seeded.verbundId, root(1), [{ ...P1, priority: 1 }]);
+  const read = WorkspaceStore.prototype.readProcessOrder;
+  // Ein anderer Tab ordnet nach der Verbundliste und vor der Reihenfolge einen dritten Verbund zu.
+  let added: Promise<unknown> | undefined;
+  vi.spyOn(WorkspaceStore.prototype, 'readProcessOrder').mockImplementation(async function (this: WorkspaceStore, id) {
+    await (added ??= readStore(async store => {
+      const [current] = await readStore(inner => inner.listScopes());
+      return store.createVerbund('Archiv', { scopeId: current.scopeId, savedAt: current.savedAt });
+    }));
+    return read.call(this, id);
+  });
+  open();
+  expect(await main().findByText('1 Prozess · 3 Verbünde', undefined, WAIT)).toBeInTheDocument();
+});
+
 it('zählt Entwürfe nicht und liest nach einem Schreiben neu', async () => {
   const document = await add(seeded.verbundId, root(1), [{ ...P1, priority: 2 }]);
   const changed = await orderSsp(root(1), [{ ...P1, priority: 1 }]);
