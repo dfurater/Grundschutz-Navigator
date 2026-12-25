@@ -9,7 +9,7 @@ import { deriveSspProcessProtection } from '@/domain/sspProcessProtection';
 import { decisionKey, decisionSubjects, deriveMethodikSteps, type MethodikStep, type SspProcessState } from '@/features/workspace/methodikTasks';
 import { usePackageState } from '@/features/workspace/RequirementPackageState';
 import { useReviewDay } from '@/features/workspace/ScopeEvidence';
-import { readProcessApproval } from '@/features/workspace/ssp/SspProcessApproval';
+import { readProcessApproval, type ProcessApprovalView } from '@/features/workspace/ssp/SspProcessApproval';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import type { VerbundView } from '@/state/workspaceVerbundView';
 
@@ -28,7 +28,7 @@ async function readSspProcesses(source: unknown): Promise<readonly SspProcessSta
     const component = components.find(row => uuid !== undefined && readString(row.uuid)?.toLowerCase() === uuid.toLowerCase());
     return {
       uuid: uuid ?? path, title: readString(component?.title) ?? 'ohne Titel', owner: ownerText(source, component), context, cia,
-      approval: uuid ? await readProcessApproval(source, uuid) : { state: 'invalid' } as const,
+      approval: uuid ? await readProcessApproval(source, uuid).catch((): ProcessApprovalView => ({ state: 'invalid' })) : { state: 'invalid' } as const,
     };
   }));
 }
@@ -81,7 +81,7 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
   }, [ready, request, listScopes, listScopeProcesses, readMethodikDecision, getDocument]);
   if (loaded?.request !== request) return null;
   return deriveMethodikSteps({
-    verbundId: view.verbund.verbundId, scope, day, packageState, documents: view.documents,
+    verbundId: view.verbund.verbundId, scope, day, metricsComputedAt: view.metricsComputedAt, packageState, documents: view.documents,
     ssps: loaded.ssps, decisions: loaded.decisions, processes: loaded.processes,
     evidence: evidence => found && evidenceStates?.get(evidenceStateKey(found.scopeId, evidence)),
   });

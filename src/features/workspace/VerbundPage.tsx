@@ -306,7 +306,8 @@ function StationContent({ view, station }: Readonly<{ view: VerbundView; station
     <div className="space-y-4 p-4">
       <header className="space-y-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">Informationsverbund</p>
-        <h1 ref={heading} tabIndex={-1} className="type-page-title break-words focus:outline-none">{verbund.name}</h1>
+        <h1 ref={heading} tabIndex={-1} aria-describedby="station-name" className="type-page-title break-words focus:outline-none">{verbund.name}</h1>
+        <p id="station-name" className="sr-only">Station {STATION_DEFINITIONS[station].title}</p>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <OriginLabel />
           <span aria-live="polite" className="text-xs font-medium tabular-nums text-[var(--color-text-secondary)]">

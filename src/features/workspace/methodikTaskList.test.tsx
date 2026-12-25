@@ -6,7 +6,7 @@ import { buildStationUrl, buildVerbundUrl } from '@/app/routes';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
-import { SENTINEL, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
+import { SENTINEL, SENTINEL_VERBUND, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
 
 vi.mock('@/adapters/oscalImportGate', async () => {
   const { processClass2OscalBytes } = await import('@/domain/oscalClass2Import');
@@ -133,8 +133,17 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
       return typeof member === 'function' ? member.bind(target) as unknown : member;
     },
   });
-  renderWorkspaceWithPort(port, buildVerbundUrl(verbundId));
-  const details = await step('Erhebung und Planung');
-  expect(await within(details).findByText('Geschäftsprozesse prüfen')).toBeVisible();
-  real.close();
+  try {
+    renderWorkspaceWithPort(port, buildVerbundUrl(verbundId));
+    const details = await step('Erhebung und Planung');
+    expect(await within(details).findByText('Geschäftsprozesse prüfen')).toBeVisible();
+  } finally {
+    real.close();
+  }
+});
+
+it('nennt auf der Station zur fokussierten Überschrift auch die Station', async () => {
+  const { verbundId } = await seedWorkspace();
+  renderWorkspaceArea(buildStationUrl(verbundId, 'assessment'));
+  expect(await main().findByRole('heading', { level: 1, name: SENTINEL_VERBUND })).toHaveAccessibleDescription('Station Assessment');
 });

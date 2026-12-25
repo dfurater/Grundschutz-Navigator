@@ -13,6 +13,7 @@ import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessProtection } from '@/domain/sspProcessProtection';
 import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { ROOT_TYPE_LABELS, type WorkspaceStation } from '@/domain/workspaceStations';
+import { COMPUTED_AT } from '@/features/workspace/StationCards';
 import { FOUNDATION_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { formatDecisionDate, shortHash, type ProcessApprovalView } from '@/features/workspace/ssp/SspProcessApproval';
 import type { WorkspaceDocumentView } from '@/state/workspaceVerbundView';
@@ -64,6 +65,8 @@ export interface MethodikTaskInput {
   readonly ssps: readonly ScopeProcessSsp[] | null;
   readonly evidence: (evidence: ScopeEvidence) => LocalEvidenceResolution | undefined;
   readonly day: string;
+  /** Systemzeit, gegen die die Fristen der Kennzahlen gelten. */
+  readonly metricsComputedAt: string;
   /** Entscheidungsstand je `decisionKey()`; ein fehlender Stand ist nicht lesbar. */
   readonly decisions: ReadonlyMap<string, MethodikResult | null>;
   readonly packageState: RequirementPackageState | null;
@@ -73,6 +76,7 @@ export interface MethodikTaskInput {
 }
 
 const NOT_IN_APP = 'In der App nicht verfügbar';
+const NO_DECISION_ENTRY = 'Entscheidung in der App nicht erfassbar';
 const MANAGEMENT = 'Institutionsleitung';
 
 export function decisionKey(subject: LocalSubject): string {
@@ -152,6 +156,7 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
     decision: result ? decisionFacts(result) : undefined,
     bound: result?.latest?.decision === 'approved' ? shortHash(result.latest.boundHash) : undefined,
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
+    gap: state === 'complete' ? undefined : NO_DECISION_ENTRY,
   };
 }
 
@@ -227,7 +232,7 @@ function scopeTasks(input: MethodikTaskInput): readonly MethodikTask[] {
     ...subjects.map(subject => decisionTask(input, scope, subject)),
     ...(subjects.some(subject => subject.kind === 'resources') ? [] : [{
       id: 'decision:resources', state: 'missing', title: 'Leitungsentscheidung zu Ressourcen', subject: scope.name,
-      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen' },
+      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen' }, gap: NO_DECISION_ENTRY,
     } as const]),
     boundaryTask(input, scope),
     ...deriveScopeFoundations(scope.items, input.ssps).map(foundation => foundationTask(input, scope, foundation)),
@@ -240,31 +245,33 @@ const APPROVAL_CAUSES = {
   missing: 'Leitungsfreigabe', current: '', stale: 'Freigabe zum aktuellen Prozessstand', withdrawn: 'Neue Freigabe nach Rücknahme', invalid: 'Gültige Entscheidungskette',
 } as const;
 
-function processTask(document: WorkspaceDocumentView, process: SspProcessState): MethodikTask {
+/** Bearbeitungsstand und Freigabe eines Prozesses als getrennte Zeilen; Überholung und Rücknahme bleiben bei offenen Angaben sichtbar. */
+function processRows(document: WorkspaceDocumentView, process: SspProcessState): readonly MethodikTask[] {
   const base = { subject: `Geschäftsprozess ${process.title}`, source: documentSource(document), responsibility: process.owner, target: openDocument(document) };
   const { approval, context, cia } = process;
-  if (approval.state !== 'invalid' && (context !== 'context-complete' || cia !== 'complete')) {
-    const conflict = cia === 'conflict' || context === 'invalid';
-    return {
-      ...base, id: `process:${document.localId}:${process.uuid}`, state: conflict ? 'conflict' : 'open', title: `Schutzbedarf „${process.title}“ vervollständigen`,
-      missing: [...(context === 'context-complete' ? [] : ['Prozesskontext']), ...(cia === 'complete' ? [] : ['Vertraulichkeit, Integrität und Verfügbarkeit mit Begründung']), 'Leitungsfreigabe'],
-    };
-  }
+  const conflict = cia === 'conflict' || context === 'invalid';
+  const incomplete = context !== 'context-complete' || cia !== 'complete';
   const { last } = approval;
-  return {
-    ...base, id: `decision:process:${document.localId}:${process.uuid}`, state: APPROVAL_STATES[approval.state], title: `Leitungsfreigabe Schutzbedarf „${process.title}“`,
-    missing: approval.state === 'current' ? [] : [APPROVAL_CAUSES[approval.state]],
-    decision: last && [
-      `${approval.state === 'withdrawn' ? 'Rücknahme' : 'Freigabe'} erklärt am ${formatDecisionDate(last.date)}`, `${MANAGEMENT} · ${last.parties.join(', ')}`,
-    ],
-    bound: last?.hash && shortHash(last.hash),
-  };
+  return [
+    ...(incomplete ? [{
+      ...base, id: `process:${document.localId}:${process.uuid}`, state: conflict ? 'conflict' : 'open', title: `Schutzbedarf „${process.title}“ vervollständigen`,
+      missing: [...(context === 'context-complete' ? [] : ['Prozesskontext']), ...(cia === 'complete' ? [] : ['Vertraulichkeit, Integrität und Verfügbarkeit mit Begründung'])],
+    } as const] : []),
+    {
+      ...base, id: `decision:process:${document.localId}:${process.uuid}`, state: APPROVAL_STATES[approval.state], title: `Leitungsfreigabe Schutzbedarf „${process.title}“`,
+      missing: approval.state === 'current' ? [] : [APPROVAL_CAUSES[approval.state]],
+      decision: last && [
+        `${approval.state === 'withdrawn' ? 'Rücknahme' : 'Freigabe'} erklärt am ${formatDecisionDate(last.date)}`, `${MANAGEMENT} · ${last.parties.join(', ')}`,
+      ],
+      bound: last?.hash && shortHash(last.hash),
+    },
+  ];
 }
 
 function processTasks({ documents, processes }: MethodikTaskInput): readonly MethodikTask[] {
   return documents.filter(document => document.rootType === 'system-security-plan').flatMap((document): readonly MethodikTask[] => {
     const rows = processes.get(document.localId);
-    if (rows?.length) return rows.map(process => processTask(document, process));
+    if (rows?.length) return rows.flatMap(process => processRows(document, process));
     const base = { id: `processes:${document.localId}`, subject: 'Geschäftsprozesse', source: documentSource(document), target: openDocument(document) };
     return [rows
       ? { ...base, state: 'missing', title: 'Geschäftsprozesse mit Schutzbedarf erfassen', missing: ['Geschäftsprozess', 'Schutzbedarf', 'Leitungsfreigabe'] }
@@ -333,7 +340,7 @@ function monitoringTasks(documents: readonly WorkspaceDocumentView[]): readonly 
   ];
 }
 
-function improvementTasks({ documents, scope }: MethodikTaskInput): readonly MethodikTask[] {
+function improvementTasks({ documents, scope, metricsComputedAt }: MethodikTaskInput): readonly MethodikTask[] {
   const assigned = scope !== null && scope !== 'unreadable';
   return [
     ...documents.flatMap(({ metric, ...document }): readonly MethodikTask[] => {
@@ -341,7 +348,8 @@ function improvementTasks({ documents, scope }: MethodikTaskInput): readonly Met
         return [metricTask(document, 'cause', 'open', `Ursache zu ${count(metric.notSatisfied, 'nicht erfülltem Finding', 'nicht erfüllten Findings')} untersuchen`, 'Ursache und Wirksamkeitskriterium', 'Findings')];
       }
       if (metric?.kind === 'poam' && metric.overdue > 0) {
-        return [metricTask(document, 'overdue', 'open', `${count(metric.overdue, 'Maßnahme', 'Maßnahmen')} mit überschrittener Frist nachsteuern`, 'Umsetzungserklärung oder neue Frist', 'Maßnahmen')];
+        const task = metricTask(document, 'overdue', 'open', `${count(metric.overdue, 'Maßnahme', 'Maßnahmen')} mit überschrittener Frist nachsteuern`, 'Umsetzungserklärung oder neue Frist', 'Maßnahmen');
+        return [{ ...task, source: `${task.source} · Fristlage berechnet am ${COMPUTED_AT.format(new Date(metricsComputedAt))}` }];
       }
       return [];
     }),

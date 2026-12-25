@@ -31,7 +31,7 @@ function documentView(n: number, rootType: WorkspaceDocumentView['rootType'], me
 }
 function input(overrides: Partial<MethodikTaskInput> = {}): MethodikTaskInput {
   return {
-    verbundId: id(2) as VerbundId, scope: null, ssps: [], evidence: () => undefined, day: '2026-11-01', decisions: new Map(),
+    verbundId: id(2) as VerbundId, scope: null, ssps: [], evidence: () => undefined, day: '2026-11-01', metricsComputedAt: '2026-11-01T09:30:00.000Z', decisions: new Map(),
     packageState: { kind: 'missing' }, documents: [], processes: new Map(), ...overrides,
   };
 }
@@ -125,6 +125,9 @@ describe('deriveMethodikSteps', () => {
     expect(read(approvedBy('withdrawn', ['Freigabe zurückgenommen'])).tasks[0]).toMatchObject({ state: 'withdrawn' });
     expect(read(approvedBy('conflict', ['Sequenzlücke'])).tasks[0]).toMatchObject({ state: 'conflict', missing: ['Sequenzlücke'] });
     expect(read(null).tasks[0]).toMatchObject({ state: 'unresolved', missing: ['Entscheidungsstand nicht lesbar'] });
+    // Lokale Leitungsentscheidungen sind lesbar, aber ohne Erfassungsansicht; die Zeile benennt diese Grenze neben dem Leselink.
+    for (const task of read(approvedBy('stale')).tasks.filter(row => row.id.startsWith('decision:'))) expect(task.gap).toBe('Entscheidung in der App nicht erfassbar');
+    expect(current.settled[0].gap).toBeUndefined();
   });
 
   it('liest nur Gegenstände, die der Bereich führt', () => {
@@ -144,6 +147,12 @@ describe('deriveMethodikSteps', () => {
     const last = { date: '2026-10-23T10:00:00Z', partyUuids: [], parties: ['Vorstand'], remarks: 'ok', hash: `process-cia/3:sha-256:${'b'.repeat(64)}` };
     expect(read([process({ state: 'stale', last })]).tasks[0]).toMatchObject({ state: 'stale' });
     expect(read([process({ state: 'current', last })]).settled[0]).toMatchObject({ decision: ['Freigabe erklärt am 23.10.2026', 'Institutionsleitung · Vorstand'], bound: 'process-cia/3:sha-256:bbbb…bbbb' });
+    // Unvollständige Angaben verdrängen weder eine überholte Freigabe noch eine Rücknahme.
+    const [stale, edit] = read([process({ state: 'stale', last }, 'partial')]).tasks.filter(task => task.id.includes(id(60)));
+    expect(stale).toMatchObject({ state: 'stale', title: 'Leitungsfreigabe Schutzbedarf „Versorgung“', bound: 'process-cia/3:sha-256:bbbb…bbbb' });
+    expect(edit).toMatchObject({ state: 'open', title: 'Schutzbedarf „Versorgung“ vervollständigen', missing: ['Vertraulichkeit, Integrität und Verfügbarkeit mit Begründung'] });
+    expect(titles(input({ documents: [documentView(30, 'system-security-plan')], processes: new Map([[id(30), [process({ state: 'withdrawn', last }, 'unknown')]]]) }), 1))
+      .toContain('withdrawn: Leitungsfreigabe Schutzbedarf „Versorgung“');
     expect(read(null).tasks.map(task => task.state)).toContain('unresolved');
   });
 
@@ -169,6 +178,7 @@ describe('deriveMethodikSteps', () => {
       'open: Ursache zu 2 nicht erfüllten Findings untersuchen', 'open: 1 Maßnahme mit überschrittener Frist nachsteuern',
       'open: Erkenntnisse in die erneute Planung übernehmen', 'open: Wirksamkeit der Maßnahmen evaluieren',
     ]);
+    expect(step(value, 5).tasks[1].source).toMatch(/ · Fristlage berechnet am 01\.11\.2026/);
     const gap = input({ documents: [documentView(30, 'system-security-plan', { kind: 'ssp', documented: 2, baseline: 5 })] });
     expect(titles(gap, 3)[0]).toBe('missing: 3 Anforderungen ohne Umsetzungsaussage');
     expect(titles(input({ documents: [documentView(30, 'system-security-plan')] }), 3)[0]).toBe('unresolved: Umsetzungsstand prüfen');
