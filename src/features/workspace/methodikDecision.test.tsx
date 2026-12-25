@@ -760,7 +760,7 @@ it('zeigt den erklärten Tag in jeder Zeitzone des Geräts unverändert', async 
   expect(dialog().getByText('Nr. 1 · 01.06.2026')).toBeVisible();
 });
 
-it('übernimmt beim Neuladen keine Lesung, die der Wechsel des Prüftags überholt hat', async () => {
+it.each(['vor', 'nach'])('übernimmt beim Neuladen keine Lesung des Vortags, die %s der neuen endet', async order => {
   vi.useFakeTimers({ now: new Date('2026-11-30T23:59:50'), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   try {
     const state = (latest: MethodikDecision) => ({ state: 'approved' as const, causes: [], latest, current: { hash: 'alt' } });
@@ -783,8 +783,11 @@ it('übernimmt beim Neuladen keine Lesung, die der Wechsel des Prüftags überho
     await vi.waitFor(() => expect(reads).toHaveLength(1));
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(reads.length).toBeGreaterThan(1);
-    await act(async () => { reads.slice(1).forEach(resolve => resolve({ ...DECISION, party: 'Leitung Süd' })); });
-    await act(async () => { reads[0]({ ...DECISION, party: 'Leitung von gestern' }); });
+    const yesterday = () => act(async () => { reads[0]({ ...DECISION, party: 'Leitung von gestern' }); });
+    const current = () => act(async () => { reads.slice(1).forEach(resolve => resolve({ ...DECISION, party: 'Leitung Süd' })); });
+    if (order === 'nach') await current();
+    await yesterday();
+    await current();
     await vi.waitFor(() => expect(dialog().queryByRole('button', { name: 'Stand neu laden' })).toBeNull());
     expect(dialog().getByText('Partei', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Leitung Süd');
   } finally { vi.useRealTimers(); }

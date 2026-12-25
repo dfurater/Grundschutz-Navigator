@@ -45,34 +45,32 @@ function useMethodikStand(subject: LocalSubject) {
   const today = useReviewDay();
   const identity = JSON.stringify(subject);
   const target = useMemo(() => JSON.parse(identity) as LocalSubject, [identity]);
-  // Der Prüftag gehört zur Lesung: Eine gestern gültige Freigabe erscheint nach Mitternacht erst nach neuer Bewertung.
-  const key = `${today} ${identity}`;
-  // Bestandslauf, zu dem eine Lesung gehört: Auch ein gelöschtes Belegziel ändert die Bewertung, schreibt aber `savedAt` nicht fort.
-  const pass = useMemo(() => ({ scopes, verbuende, analysisRevision }), [scopes, verbuende, analysisRevision]);
+  // Wozu eine Lesung gehört: Gegenstand, Prüftag (eine gestern gültige Freigabe erscheint nach Mitternacht erst nach neuer Bewertung)
+  // und Bestandslauf (auch ein gelöschtes Belegziel ändert die Bewertung, schreibt aber `savedAt` nicht fort).
+  const pass = useMemo(() => ({ target, today, scopes, verbuende, analysisRevision }), [target, today, scopes, verbuende, analysisRevision]);
   const currentPass = useRef(pass);
   useLayoutEffect(() => { currentPass.current = pass; }, [pass]);
-  const [read, setRead] = useState<{ key: string; pass: object; stand: MethodikStand | null }>();
+  const [read, setRead] = useState<{ pass: typeof pass; stand: MethodikStand | null }>();
   const runs = useRef<{ started: number; applied: number; stand?: MethodikStand }>({ started: 0, applied: 0 });
   const refresh = useCallback(async () => {
-    const run = ++runs.current.started;
-    let started: object;
+    let run: number;
+    let started: typeof pass;
     let result: Awaited<ReturnType<typeof readMethodikStand>>;
-    // Nach dem eigenen Speichern wechselt der Bestandslauf während der Lesung; erst die passende Lesung zählt, ohne Zwischenanzeige.
+    // Wechselt während der Lesung, wozu sie gehört, zählt erst die passende Lesung, ohne Zwischenanzeige; Ansicht und Dialog erhalten nie eine frühere.
     do {
+      run = ++runs.current.started;
       started = currentPass.current;
-      result = await readMethodikStand(target, today);
+      result = await readMethodikStand(started.target, started.today);
     } while (started !== currentPass.current);
-    // Eine ältere Lesung überschreibt nie eine jüngere; nach dem Speichern zählt sie, sobald sie vorliegt.
+    // Eine ältere Lesung überschreibt nie eine jüngere; der Dialog erhält dann ebenfalls die jüngere.
     if (run > runs.current.applied) {
-      runs.current.applied = run;
-      runs.current.stand = result.ok ? result.value : undefined;
-      setRead({ key, pass: started, stand: result.ok ? result.value : null });
+      runs.current = { ...runs.current, applied: run, stand: result.ok ? result.value : undefined };
+      setRead({ pass: started, stand: result.ok ? result.value : null });
     }
-    // Auch der Dialog erhält nach einer überholten Lesung den jüngeren Stand.
     return runs.current.stand;
-  }, [readMethodikStand, target, today, key]);
+  }, [readMethodikStand]);
   useEffect(() => { void refresh(); }, [refresh, pass]);
-  const stand = read?.key === key ? read.stand : undefined;
+  const stand = read?.pass.target === target && read.pass.today === today ? read.stand : undefined;
   return { stand, outdated: Boolean(stand) && read?.pass !== pass, refresh, today };
 }
 
