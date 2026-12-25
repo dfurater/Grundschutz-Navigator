@@ -4,6 +4,7 @@ import { CheckboxLabel } from '@/components/CheckboxLabel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { PROCESS_GOALS, PROCESS_GOAL_KEYS, type ProcessCategoryDraft, type ProcessDraft, type ProcessGoal } from '@/domain/sspProcessEditing';
 import { SSP_COMPONENT_STATES } from '@/domain/sspAuthoring';
+import { isCanonicalPositiveInteger } from '@/domain/projectProps';
 import type { ProcessProtection } from '@/domain/sspProcessProtection';
 import { INPUT } from '@/features/workspace/profile/ProfileMarks';
 
@@ -38,15 +39,17 @@ type TextFieldProps = {
   readonly error?: string;
 };
 
-export function ProcessText({ label, value, onChange, error, multiline, mono }: TextFieldProps & { readonly multiline?: boolean; readonly mono?: boolean }) {
+export function ProcessText({ label, value, onChange, error, hint, multiline, mono }: TextFieldProps & { readonly hint?: string; readonly multiline?: boolean; readonly mono?: boolean }) {
   const id = useId();
-  const accessibility = { 'aria-invalid': Boolean(error), 'aria-describedby': error ? `${id}-error` : undefined };
+  const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ');
+  const accessibility = { 'aria-invalid': Boolean(error), 'aria-describedby': described || undefined };
   return <div className="min-w-0 space-y-1">
     <label htmlFor={id} className={FIELD_LABEL}>{label}</label>
     {multiline
       ? <textarea id={id} className={`${INPUT} min-h-20`} value={value} onChange={event => onChange(event.target.value)} {...accessibility} />
       : <input id={id} className={`${INPUT} ${mono ? 'font-mono' : ''}`} autoComplete="off" value={value} onChange={event => onChange(event.target.value)} {...accessibility} />}
     {error && <p className={ERROR} id={`${id}-error`}>{error}</p>}
+    {hint && <p className="text-sm text-[var(--color-text-secondary)]" id={`${id}-hint`}>{hint}</p>}
   </div>;
 }
 
@@ -84,7 +87,13 @@ function goalError(draft: ProcessDraft, goal: ProcessGoal): string | undefined {
   return undefined;
 }
 
+/** Leer heißt ohne Priorität; sonst zählt nur die kanonische Schreibweise. */
+export function validPriority(value: string): boolean {
+  return value.trim() === '' || isCanonicalPositiveInteger(value.trim());
+}
+
 export function hasIncompleteProcessInput(draft: ProcessDraft, before: ProcessDraft): boolean {
+  if (!validPriority(draft.priority)) return true;
   if (draft.noApplications && !draft.noApplicationsReason.trim()) return true;
   return PROCESS_GOAL_KEYS.some(goal => {
     const { level, reason } = draft.objectives[goal];

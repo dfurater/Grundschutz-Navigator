@@ -51,6 +51,7 @@ export function inputKey(entry: RestoreInput): string {
   if (entry.kind === 'foundation') return `foundation-${entry.scope.scopeId}-${entry.key}`;
   if (entry.kind === 'evidence') return `evidence-${entry.scope.scopeId}-${entry.itemId}`;
   if (entry.kind === 'risk') return `risk-${entry.scope.scopeId}-${entry.key}`;
+  if (entry.kind === 'decision') return `decision-${entry.scope.scopeId}-${entry.key}`;
   if (entry.kind !== 'rename') return `import-${entry.localId}`;
   return entry.row ? `rename-row-${entry.verbundId}` : `rename-${entry.verbundId}`;
 }
@@ -223,6 +224,7 @@ function evidenceInputName(entry: Extract<RestoreInput, { kind: 'evidence' }>): 
 function draftInputName(entry: RestoreInput): string | undefined {
   if (entry.kind === 'foundation') return `Grundlagenentwurf ${entry.position} · ${FOUNDATION_LABELS[entry.draft.input.category]} · ${entry.scope.name}`;
   if (entry.kind === 'evidence') return evidenceInputName(entry);
+  if (entry.kind === 'decision') return `${entry.key.startsWith('approved') ? 'Freigabe' : 'Rücknahme'} · ${entry.scope.name}`;
   if (entry.kind !== 'risk') return undefined;
   const kind = entry.key === 'review' ? 'Prüfbeleg' : 'Änderungsanlass';
   return `${kind} · ${entry.scope.name}`;
@@ -240,7 +242,7 @@ function inputLabel(entry: RestoreInput, verbundName: string, name: string | und
   if (entry.kind === 'import') return <><span className="font-semibold">Importzuordnung</span> · {ROOT_TYPE_LABELS[entry.rootType]} in „{verbundName}“ · {plural(entry.count, 'Verweis', 'Verweise')}</>;
   if (entry.kind === 'orphan') return <><span className="font-semibold">Importzuordnung</span> · Dokument nicht mehr vorhanden · {plural(entry.count, 'Verweis', 'Verweise')}</>;
   if (entry.kind === 'evidence') return draftLabel(name, [entry.draft.title, entry.draft.locator].map(text => text.trim()).find(text => text !== ''));
-  if (entry.kind === 'risk') return <><span className="font-semibold wrap-anywhere">{name}</span> · nicht gespeichert</>;
+  if (entry.kind === 'risk' || entry.kind === 'decision') return <><span className="font-semibold wrap-anywhere">{name}</span> · nicht gespeichert</>;
   if (entry.kind === 'boundary') return <><span className="font-semibold">Abgrenzung</span> · „{entry.scope.name}“ · nicht gespeichert</>;
   if (entry.kind === 'foundation') {
     const { input } = entry.draft;

@@ -7,7 +7,7 @@ import { isIssuedAt } from '@/domain/scopeBoundary';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import { hasRiskFramework, isInstitutionManagement, isNormalizedText, isUuid, uuidKey, type ScopeItem } from '@/domain/scopeItems';
 import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
-import type { ScopeId, WorkspaceScope } from '@/domain/workspaceModel';
+import type { ScopeId, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 
 export type LocalSubject =
   | { readonly kind: 'scope' | 'resources'; readonly scopeId: ScopeId }
@@ -205,7 +205,12 @@ export function decisionConflicts(subject: MethodikSubject, ordered: readonly Me
   return [...causes];
 }
 
-export type DecisionStand = { hash: string; projection?: OrderProjection };
+export type DecisionStand = {
+  hash: string;
+  projection?: OrderProjection;
+  /** Lokale Belegziele, die der Hash als fehlend oder mehrdeutig bindet. */
+  unresolvedEvidence?: number;
+};
 export interface MethodikResult {
   /** Stand der erklärten Entscheidung nach GSPP-753, unabhängig von den Rollenbefunden. */
   state: 'none' | 'approved' | 'stale' | 'withdrawn' | 'conflict';
@@ -214,6 +219,14 @@ export interface MethodikResult {
   /** Heutige Auflösung. Die Zeile speichert nur Rollen-ID und damaligen Titel, keine historische Kennzeichnung. */
   roleFinding?: string;
   current: DecisionStand | null;
+}
+/** Bewertung eines Gegenstands mit dem Bereich, aus dem sie stammt; alles aus einer Lesetransaktion. */
+export interface MethodikStand {
+  readonly scope: WorkspaceScope;
+  readonly members: readonly WorkspaceVerbund[];
+  /** Alle Entscheidungen des Bereichs, auch zu anderen Gegenständen. */
+  readonly decisions: readonly MethodikDecision[];
+  readonly result: MethodikResult;
 }
 
 function roleFinding(scope: WorkspaceScope, row?: MethodikDecision) {

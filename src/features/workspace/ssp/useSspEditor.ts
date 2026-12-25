@@ -10,7 +10,7 @@ import type { BindingTarget, LocalId, WorkspaceBinding, WorkspaceEnvelope } from
 import { downloadBlob } from '@/adapters/browserDownload';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { sspCategoryContext } from '@/domain/sspCategoryContext';
-import { prepareSspTargets, validateSspTargets, type TargetCategoryContext, type TargetFailure } from '@/domain/sspTargetObjects';
+import { prepareSspTargets, sspEditFailure, validateSspTargets, type TargetCategoryContext, type TargetFailure } from '@/domain/sspTargetObjects';
 import { deriveSspProcessProtection, processProtectionFailure } from '@/domain/sspProcessProtection';
 import type { ProcessDecisionInput } from '@/domain/sspProcessApproval';
 import { targetDeletionUses } from '@/domain/sspTargetDeletion';
@@ -53,6 +53,8 @@ export interface SspEditor {
   readonly remove: () => Promise<boolean>;
   readonly categories?: TargetCategoryContext;
   readonly targetFailure?: TargetFailure;
+  /** Der Projektregelbefund sperrt auch die Bearbeitung; ein reiner Prioritätsbefund sperrt nur Speichern und Export. */
+  readonly targetLocked: boolean;
   readonly hasPendingTargetForms: boolean;
   readonly setTargetFormPending: (id: string, pending: boolean) => void;
   readonly checkTargetRemoval: (path: SspPath) => Promise<readonly string[]>;
@@ -126,7 +128,7 @@ export function useSspEditor(localId: LocalId, beginAdoption?: () => AdoptionRou
   ] : stored, [baselineBindable, stored, baseline, href, localId]);
 
   const apply = useCallback((patch: (source: unknown) => unknown) => {
-    if (latest.current.envelope && validateSspTargets(latest.current.envelope.source, categories)) {
+    if (latest.current.envelope && sspEditFailure(latest.current.envelope.source, categories)) {
       setMessage('target-invalid');
       return false;
     }
@@ -158,11 +160,13 @@ export function useSspEditor(localId: LocalId, beginAdoption?: () => AdoptionRou
     // Die Vermerke gehören zu genau dem Arbeitsstand, den dieses Speichern schreibt.
     const round = beginAdoption?.();
     const result = await commit(latest.current.working, async (storedSource, snapshot) => {
-      const importedFailure = validateSspTargets(storedSource, categories);
+      const unchanged = sameSspContent(storedSource, snapshot);
+      // Ein unveränderter Stand durchläuft `prepareSspTargets` nicht und braucht deshalb die vollständige Prüfung.
+      const importedFailure = (unchanged ? validateSspTargets : sspEditFailure)(storedSource, categories);
       if (importedFailure) { setMessage('target-invalid'); return { ok: false, code: importedFailure.code }; }
       const processFailure = processProtectionFailure(deriveSspProcessProtection(snapshot));
       if (processFailure && !rebind) { setMessage('target-invalid'); return { ok: false, code: processFailure.code }; }
-      const targets = sameSspContent(storedSource, snapshot) ? { ok: true as const, source: snapshot } : prepareSspTargets(snapshot, categories, { allowInvalidProcessDraft: rebind });
+      const targets = unchanged ? { ok: true as const, source: snapshot } : prepareSspTargets(snapshot, categories, { allowInvalidProcessDraft: rebind });
       if (!targets.ok) { setMessage('target-invalid'); return targets; }
       snapshot = targets.source;
       const adopted: AdoptionCheck = round ? await round.check(snapshot, storedSource) : { sources: [] };
@@ -295,6 +299,7 @@ export function useSspEditor(localId: LocalId, beginAdoption?: () => AdoptionRou
     return result.documentState === 'draft' ? { uuid, code: 'SSP_PARTY_SAVED_AS_DRAFT' } : { uuid };
   }, [apply, commitSsp, latest]);
   const targetFailure = core.envelope ? validateSspTargets(core.envelope.source, categories) : undefined;
+  const targetLocked = targetFailure !== undefined && sspEditFailure(core.envelope?.source, categories) !== undefined;
   // Eine gehaltene Entscheidung ist der gespeicherte Stand; der Erhaltungs-Export enthält sie.
   const exportPreserved = useCallback(() => {
     const document = unadoptedDecision ?? latest.current.envelope;
@@ -302,7 +307,7 @@ export function useSspEditor(localId: LocalId, beginAdoption?: () => AdoptionRou
   }, [latest, unadoptedDecision]);
 
   return {
-    localId, categories, targetFailure, checkTargetRemoval, exportPreserved, hasPendingTargetForms: hasPendingForms, setTargetFormPending,
+    localId, categories, targetFailure, targetLocked, checkTargetRemoval, exportPreserved, hasPendingTargetForms: hasPendingForms, setTargetFormPending,
     status: core.status, envelope: core.envelope, working, dirty, saveState: core.saveState, busy: core.busy, message: core.message,
     baseline, baselineBindable, apply, applyRequirement, chooseBaseline, save, bindCatalogStand, exportDocument, remove, adopt, decideProcess, addDecisionParty, unadoptedDecision,
   };

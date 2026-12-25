@@ -10,9 +10,11 @@ const SEPARATOR = 'hidden text-[var(--header-text-subtle)] xl:inline';
 /** Lokaler Verbundpfad. Die Verbundwahl bleibt innerhalb derselben Zuordnung. */
 export function VerbundPath({ verbundId }: Readonly<{ verbundId: string | null }>) {
   const { verbuende, scopes } = useWorkspace();
-  const routeScopeId = useMatch(SCOPE_ROUTE_PATTERN)?.params.scopeId;
+  // Unterseiten wie Grundlagen und Reihenfolge führen über den Namen zum Anwendungsbereich zurück.
+  const routeScope = useMatch({ path: SCOPE_ROUTE_PATTERN, end: false });
+  const onScopePage = useMatch(SCOPE_ROUTE_PATTERN) !== null;
   const member = verbuende?.find(row => row.verbundId === verbundId);
-  const scopeId = routeScopeId ?? member?.scopeId;
+  const scopeId = routeScope?.params.scopeId ?? member?.scopeId;
   const scope = scopes?.find(entry => entry.scopeId === scopeId);
   const items = useMemo<readonly ScopeSwitcherItem[]>(
     () => member ? (verbuende ?? []).filter(row => row.scopeId === member.scopeId)
@@ -30,7 +32,7 @@ export function VerbundPath({ verbundId }: Readonly<{ verbundId: string | null }
       {scope && (
         <>
           <span aria-hidden="true" className={SEPARATOR}>/</span>
-          {member ? (
+          {!onScopePage ? (
             <Link to={buildScopeUrl(scope.scopeId)} className={`hidden min-w-0 xl:flex ${PATH_LINK}`}>
               <span className="line-clamp-2 min-w-0 max-w-64 break-words">{scope.name}</span>
             </Link>

@@ -16,14 +16,14 @@ import type { CatalogKey } from '@/domain/sourceRegistry';
 /** Die Speicheroperationen, die der Bereich Informationsverbünde nutzt. */
 export type WorkspacePort = Pick<WorkspaceStore,
   | 'schemaStatus' | 'listVerbuende' | 'listDocuments' | 'getDocument' | 'getDraft' | 'listBindings'
-  | 'listMethodikDecisions' | 'readMethodikDecision' | 'appendMethodikDecision'
+  | 'listMethodikDecisions' | 'readMethodikStand' | 'appendMethodikDecision'
   | 'listScopes' | 'createScope' | 'renameScope' | 'saveScopeBoundary' | 'saveScopeItem' | 'deleteScope' | 'assignVerbuende' | 'changeVerbundScope'
   | 'createVerbund' | 'renameVerbund' | 'deleteVerbund' | 'deleteAll' | 'exportBackup' | 'estimate' | 'close'
   | 'exportVerbundBackup' | 'previewRestore' | 'restoreBackup' | 'restoreVerbundBackup'
   | 'addDocument' | 'saveDocument' | 'saveProcessDecision' | 'autosaveDraft' | 'setBinding' | 'removeBinding' | 'deleteDocument'
   | 'listReviewTrail' | 'appendCheckpoint' | 'appendDecision'
   | 'listRequirementPackages' | 'setRequirementPackage' | 'clearRequirementPackage'
-  | 'listScopeEvidence' | 'listEvidenceCandidates' | 'listScopeProcesses' | 'addScopeEvidence' | 'assignScopeEvidence' | 'removeScopeEvidence' | 'refreshScopeEvidence'
+  | 'listScopeEvidence' | 'listEvidenceCandidates' | 'listScopeProcesses' | 'readProcessOrder' | 'addScopeEvidence' | 'assignScopeEvidence' | 'removeScopeEvidence' | 'refreshScopeEvidence'
   | 'addRiskRecord' | 'removeRiskRecord' | 'listScopeRiskLog'>;
 
 export interface WorkspaceDocumentView {
