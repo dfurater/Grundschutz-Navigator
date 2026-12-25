@@ -42,9 +42,12 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
         const states = new Map<string, readonly SspProcessState[] | null>();
         for (const { localId, savedAt } of documents.filter(document => document.rootType === 'system-security-plan')) {
           if (reading.signal.aborted) break;
-          const result = await getDocument(localId);
-          // Ein inzwischen neuer Stand gehört nicht zu Titel und Version der angezeigten Ansicht.
-          states.set(localId, result.ok && result.value?.savedAt === savedAt ? await readSspProcessesInWorker(result.value.source, reading.signal) : null);
+          // Ein scheiterndes SSP darf die Stände der übrigen nicht verwerfen.
+          try {
+            const result = await getDocument(localId);
+            // Ein inzwischen neuer Stand gehört nicht zu Titel und Version der angezeigten Ansicht.
+            states.set(localId, result.ok && result.value?.savedAt === savedAt ? await readSspProcessesInWorker(result.value.source, reading.signal) : null);
+          } catch { states.set(localId, null); }
         }
         return states;
       };

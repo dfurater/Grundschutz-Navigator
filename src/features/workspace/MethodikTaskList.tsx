@@ -84,8 +84,10 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
   const rows = [...step.tasks, ...step.settled];
   const [limit, setLimit] = useState(() => {
     const returnTo = taskView.returnTo.get(verbundId);
-    // Neue Aufgaben davor dürfen die Ausgangsaufgabe nicht verdecken.
-    return returnTo?.step === index ? Math.max(returnTo.limit, rows.findIndex(task => task.id === returnTo.taskId) + 1) : VISIBLE_TASKS;
+    if (returnTo?.step !== index) return VISIBLE_TASKS;
+    // Neue Aufgaben davor dürfen die Ausgangsaufgabe nicht verdecken; weiter als ein Aufklappen wächst die Liste dafür nicht.
+    const needed = rows.findIndex(task => task.id === returnTo.taskId) + 1;
+    return needed > returnTo.limit + REVEAL_TASKS ? returnTo.limit : Math.max(returnTo.limit, needed);
   });
   const list = useRef<HTMLUListElement>(null);
   // Position des ersten neu gezeigten Eintrags; er erhält den Fokus.

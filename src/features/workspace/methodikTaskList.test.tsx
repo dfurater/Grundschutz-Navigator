@@ -118,13 +118,37 @@ it('findet die Ausgangsaufgabe auch, wenn vor ihr neue Aufgaben entstanden sind'
   vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(['X', 'Y', 'A', 'B', 'C'].map(process));
   await router.navigate(-1);
   await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
+
+  // Liegt sie weiter hinten als ein Aufklappschritt, bleibt die Liste kurz und der Prozessschritt erhält den Fokus.
+  fireEvent.click(screen.getByRole('link', { name }));
+  await waitFor(() => expect(router.state.location.pathname).not.toBe(buildVerbundUrl(verbundId)));
+  vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce([...Array.from({ length: 200 }, (_, index) => `N${index}`), 'C'].map(process));
+  await router.navigate(-1);
+  const first = await step('Erhebung und Planung');
+  await waitFor(() => expect(first.querySelector('summary')).toHaveFocus());
+  expect(within(first).getAllByText(/^Zuständig: /).length).toBeLessThan(10);
 });
 
-it('liest mehrere SSP nacheinander', async () => {
+async function seedTwoSsps() {
   const { verbundId, ssp } = await seedWorkspace();
   const second = structuredClone(ssp.source) as { 'system-security-plan': { uuid: string } };
   second['system-security-plan'].uuid = crypto.randomUUID();
   await readStore(store => store.addDocument(verbundId, { source: second, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }, 'draft'));
+  return verbundId;
+}
+
+it('behält die übrigen Prozessstände, wenn das Lesen eines SSP scheitert', async () => {
+  const verbundId = await seedTwoSsps();
+  vi.mocked(readSspProcessesInWorker).mockRejectedValueOnce(new Error('Lesen gescheitert'))
+    .mockResolvedValueOnce([{ uuid: 'A', title: 'A', context: 'context-complete', cia: 'complete', approval: { state: 'missing' } }]);
+  renderWorkspaceArea(buildVerbundUrl(verbundId));
+  const first = await step('Erhebung und Planung');
+  expect(await within(first).findByText('Geschäftsprozesse prüfen')).toBeVisible();
+  expect(within(first).getByText('Leitungsfreigabe Schutzbedarf „A“')).toBeVisible();
+});
+
+it('liest mehrere SSP nacheinander', async () => {
+  const verbundId = await seedTwoSsps();
   let running = 0;
   let peak = 0;
   let calls = 0;
