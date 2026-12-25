@@ -127,4 +127,12 @@ describe('SSP-Zielobjektvertrag', () => {
     props.push({ ...level, value: second });
     expect(sspEditFailure(source)).toBeDefined();
   });
+  it('sperrt die Bearbeitung bei einer Abdeckung, die auch ohne die fehlerhafte Priorität nicht stimmt', () => {
+    const source = withSspBody(makeFullSsp(), body => {
+      body['system-implementation'].components[0].type = 'business-process';
+      body['system-implementation'].components[0].props = [{ ns, name: 'process-priority', value: '01' }];
+      body.metadata.props = [{ ns, name: 'protection-need-coverage', value: 'complete' }];
+    });
+    expect(sspEditFailure(source)).toMatchObject({ code: 'SSP_COVERAGE_MISMATCH' });
+  });
 });

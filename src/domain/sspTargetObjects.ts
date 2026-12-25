@@ -174,7 +174,7 @@ export function sspEditFailure(source: unknown, context?: TargetCategoryContext)
   if (!failure) return undefined;
   const copy = structuredClone(source);
   for (const { item, carrier } of sspTargets(copy)) if (carrier === 'business-process') replaceProps(item, ['process-priority'], []);
-  // Ohne die fehlerhafte Priorität zählt der Prozess als bewertet; ein zur Quelle passender Abdeckungsvermerk ist deshalb kein eigener Befund.
+  // Ohne die fehlerhafte Priorität zählt der Prozess als bewertet. Ein Abdeckungsvermerk, der zur Quelle oder zum Stand ohne sie passt, ist kein eigener Befund.
   const coverage = targetProps(sspBody(copy)?.metadata, 'protection-need-coverage')[0];
   if (coverage?.value === targetCoverage(source).value) coverage.value = targetCoverage(copy).value;
   return validateSspTargets(copy, context);
