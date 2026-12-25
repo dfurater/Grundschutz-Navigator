@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { analyzeProfileInWorker, deriveVerbundViewInWorker, exportProfileInWorker, PROFILE_WORKBENCH_TIMEOUT_MS } from '@/adapters/profileWorkbench';
+import { analyzeProfileInWorker, deriveVerbundViewInWorker, readSspProcessesInWorker, exportProfileInWorker, PROFILE_WORKBENCH_TIMEOUT_MS } from '@/adapters/profileWorkbench';
 import { FakeWorker, installWorker } from '@/test/fakeWorker';
 import type { ProfileAnalysisSnapshot } from '@/state/workspaceProfileAnalysis';
 
@@ -38,6 +38,20 @@ describe('Worker-Client der Profile-Station', () => {
     await vi.advanceTimersByTimeAsync(PROFILE_WORKBENCH_TIMEOUT_MS);
     expect(await pending).toBeNull();
     expect(silent.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('beendet die Prozesslesung, sobald ihre Ansicht endet, und meldet sie als Ausfall', async () => {
+    const silent = new FakeWorker();
+    installWorker(silent);
+    const view = new AbortController();
+    const pending = readSspProcessesInWorker({}, view.signal);
+    expect(silent.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'ssp-processes', source: {} });
+    view.abort();
+    expect(await pending).toBeNull();
+    expect(silent.terminate).toHaveBeenCalledOnce();
+    installWorker(silent);
+    expect(await readSspProcessesInWorker({}, view.signal)).toBeNull();
+    expect(silent.postMessage).toHaveBeenCalledOnce();
   });
 
   it('leitet ohne Worker-API im Prozess ab', async () => {

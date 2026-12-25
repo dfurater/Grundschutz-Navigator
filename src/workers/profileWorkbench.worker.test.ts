@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createProfileAnalysisHandler, handleProfileWorkbenchRequest } from '@/workers/profileWorkbenchRequests';
+import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { makeSchemaValidOscalDocument } from '@/test/fixtures/oscalSchemaFixtures';
 
 const handle = vi.hoisted(() => vi.fn());
@@ -80,6 +81,8 @@ describe('Anfragen des Workers', () => {
     expect(view).toMatchObject({ type: 'view', view: { verbund, documents: [], diagnostics: [] } });
     const exported = await handleProfileWorkbenchRequest({ type: 'export', document: { documentState: 'draft', rootType: 'profile', source: makeSchemaValidOscalDocument('profile', '1.1.3') } });
     expect(exported).toEqual({ type: 'exported', result: { ok: false, code: 'OSCAL_EXPORT_NOT_READY', path: '/' } });
+    const processes = await handleProfileWorkbenchRequest({ type: 'ssp-processes', source: makeProcessCiaSsp('1.2.2') });
+    expect(processes).toMatchObject({ type: 'ssp-processes', processes: [{ context: 'context-complete', cia: 'complete', approval: { state: 'current', last: { remarks: expect.any(String) } } }] });
     expect(await handleProfileWorkbenchRequest({ type: 'lesen' })).toEqual({ type: 'failure' });
     expect(await handleProfileWorkbenchRequest(null)).toEqual({ type: 'failure' });
   });

@@ -3,8 +3,9 @@ import type { MethodikResult } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { ScopeItem } from '@/domain/scopeItems';
+import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
-import { decisionKey, decisionSubjects, deriveMethodikSteps, type MethodikTaskInput, type SspProcessState } from '@/features/workspace/methodikTasks';
+import { decisionKey, decisionSubjects, deriveMethodikSteps, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
 import type { WorkspaceDocumentView, WorkspaceEdgeView } from '@/state/workspaceVerbundView';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

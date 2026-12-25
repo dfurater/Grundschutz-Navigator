@@ -1,31 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
-import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
+import { isJsonObject, readArray, readString } from '@/domain/jsonGuards';
 import { addSspItem, readSspValue } from '@/domain/sspAuthoring';
-import { deriveProcessApproval, processActionChain, type ProcessApprovalState } from '@/domain/sspProcessApproval';
-import { processProps } from '@/domain/sspProcessProjection';
+import { readProcessApproval, type ProcessApprovalView } from '@/domain/sspProcessStates';
 import { SECTION_LABEL } from '@/features/workspace/profile/ProfileMarks';
 import { StatusChip } from '@/features/workspace/ssp/SspProcessFields';
 import type { SspEditor } from '@/features/workspace/ssp/useSspEditor';
 
 export const DECISION_ROLE = 'institution-management';
 const DATE = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
-
-export interface ProcessDecisionView {
-  readonly date: string;
-  readonly partyUuids: readonly string[];
-  readonly parties: readonly string[];
-  readonly remarks: string;
-  readonly hash?: string;
-}
-
-export interface ProcessApprovalView {
-  readonly state: ProcessApprovalState;
-  /** Zuletzt gebundene Aktion: Freigabe oder Rücknahme. */
-  readonly last?: ProcessDecisionView;
-  /** Freigabe, die eine Rücknahme nennen würde. */
-  readonly withdrawable?: ProcessDecisionView;
-}
 
 export function formatDecisionDate(value: string): string {
   const date = new Date(value);
@@ -35,31 +18,6 @@ export function formatDecisionDate(value: string): string {
 export function shortHash(hash: string | undefined): string {
   const match = /^(.*:)([0-9a-f]{64})$/.exec(hash ?? '');
   return match ? `${match[1]}${match[2].slice(0, 4)}…${match[2].slice(-4)}` : hash ?? 'nicht berechenbar';
-}
-
-function decisionView(source: unknown, action: JsonObject): ProcessDecisionView {
-  const parties = readArray(readSspValue(source, ['metadata', 'parties'])).filter(isJsonObject);
-  const partyUuids = readArray(action['responsible-parties']).filter(isJsonObject)
-    .flatMap(assignment => readArray(assignment['party-uuids']))
-    .filter((uuid): uuid is string => typeof uuid === 'string');
-  return {
-    date: readString(action.date) ?? '',
-    partyUuids,
-    parties: partyUuids.map(uuid => readString(parties.find(party => readString(party.uuid)?.toLowerCase() === uuid.toLowerCase())?.name) ?? uuid),
-    remarks: readString(action.remarks) ?? '',
-    hash: readString(processProps(action, 'process-cia-content-hash')[0]?.value),
-  };
-}
-
-export async function readProcessApproval(source: unknown, processUuid: string): Promise<ProcessApprovalView> {
-  const { state } = await deriveProcessApproval(source, processUuid);
-  if (state === 'missing' || state === 'invalid') return { state };
-  const chain = processActionChain(source, processUuid);
-  return {
-    state,
-    last: chain.action && decisionView(source, chain.action),
-    withdrawable: chain.withdrawable && decisionView(source, chain.withdrawable),
-  };
 }
 
 /** Freigabestand je Prozess-UUID, immer aus dem gespeicherten Stand gelesen. */

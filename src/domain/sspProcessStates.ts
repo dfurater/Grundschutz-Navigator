@@ -1,0 +1,80 @@
+import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
+import { readSspValue } from '@/domain/sspAuthoring';
+import { deriveProcessApproval, processActionChain, type ProcessApprovalState } from '@/domain/sspProcessApproval';
+import { processOwnerReferences, processProps } from '@/domain/sspProcessProjection';
+import { deriveSspProcessProtection, type SspProcessProtection } from '@/domain/sspProcessProtection';
+
+export interface ProcessDecisionView {
+  readonly date: string;
+  readonly partyUuids: readonly string[];
+  readonly parties: readonly string[];
+  readonly remarks: string;
+  readonly hash?: string;
+}
+
+export interface ProcessApprovalView {
+  readonly state: ProcessApprovalState;
+  /** Zuletzt gebundene Aktion: Freigabe oder Rücknahme. */
+  readonly last?: ProcessDecisionView;
+  /** Freigabe, die eine Rücknahme nennen würde. */
+  readonly withdrawable?: ProcessDecisionView;
+}
+
+export interface SspProcessState extends Pick<SspProcessProtection['processes'][number], 'context' | 'cia'> {
+  readonly uuid: string;
+  readonly title: string;
+  readonly owner?: string;
+  readonly approval: ProcessApprovalView;
+}
+
+function decisionView(source: unknown, action: JsonObject): ProcessDecisionView {
+  const parties = readArray(readSspValue(source, ['metadata', 'parties'])).filter(isJsonObject);
+  const partyUuids = readArray(action['responsible-parties']).filter(isJsonObject)
+    .flatMap(assignment => readArray(assignment['party-uuids']))
+    .filter((uuid): uuid is string => typeof uuid === 'string');
+  return {
+    date: readString(action.date) ?? '',
+    partyUuids,
+    parties: partyUuids.map(uuid => readString(parties.find(party => readString(party.uuid)?.toLowerCase() === uuid.toLowerCase())?.name) ?? uuid),
+    remarks: readString(action.remarks) ?? '',
+    hash: readString(processProps(action, 'process-cia-content-hash')[0]?.value),
+  };
+}
+
+export async function readProcessApproval(source: unknown, processUuid: string): Promise<ProcessApprovalView> {
+  const { state } = await deriveProcessApproval(source, processUuid);
+  if (state === 'missing' || state === 'invalid') return { state };
+  const chain = processActionChain(source, processUuid);
+  return {
+    state,
+    last: chain.action && decisionView(source, chain.action),
+    withdrawable: chain.withdrawable && decisionView(source, chain.withdrawable),
+  };
+}
+
+function ownerText(source: unknown, component: unknown): string | undefined {
+  if (!isJsonObject(component)) return undefined;
+  try {
+    const { roles, parties } = processOwnerReferences(source, component);
+    return [...roles.map(role => readString(role.title)), ...parties.map(party => readString(party.name))].filter(Boolean).join(' · ') || undefined;
+  } catch { return undefined; }
+}
+
+/** Schutzbedarf und Freigabestand je Geschäftsprozess aus dem gespeicherten SSP. */
+export async function readSspProcesses(source: unknown): Promise<readonly SspProcessState[]> {
+  const components = new Map<string, JsonObject>();
+  for (const row of readArray(readSspValue(source, ['system-implementation', 'components'])).filter(isJsonObject)) {
+    const key = readString(row.uuid)?.toLowerCase();
+    if (key !== undefined && !components.has(key)) components.set(key, row);
+  }
+  const states: SspProcessState[] = [];
+  // Nacheinander: Jede Freigabe baut eine eigene Hash-Projektion auf; gleichzeitig lägen alle im Speicher.
+  for (const { uuid, path, context, cia } of deriveSspProcessProtection(source).processes) {
+    const component = uuid === undefined ? undefined : components.get(uuid.toLowerCase());
+    states.push({
+      uuid: uuid ?? path, title: readString(component?.title) ?? 'ohne Titel', owner: ownerText(source, component), context, cia,
+      approval: uuid ? await readProcessApproval(source, uuid) : { state: 'invalid' },
+    });
+  }
+  return states;
+}

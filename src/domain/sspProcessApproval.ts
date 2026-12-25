@@ -93,9 +93,13 @@ export function processActionFailure(source: unknown): { code: string; path: str
 function protection(source: unknown, processUuid: string, ignoreDuplicateId = false) {
   let input = source;
   if (ignoreDuplicateId) {
-    input = structuredClone(source);
-    const implementation = readSspValue(input, ['system-implementation']);
-    if (isJsonObject(implementation)) implementation.components = processObjects(implementation.components).filter(component => component.type !== 'business-process' || processUuidKey(component.uuid) === processUuidKey(processUuid));
+    // Nur die Komponentenliste weicht ab; die Ableitung liest den Rest unverändert aus der Quelle.
+    const root = isJsonObject(source) ? source['system-security-plan'] : undefined;
+    const implementation = readSspValue(source, ['system-implementation']);
+    if (isJsonObject(root) && isJsonObject(implementation)) {
+      const components = processObjects(implementation.components).filter(component => component.type !== 'business-process' || processUuidKey(component.uuid) === processUuidKey(processUuid));
+      input = { 'system-security-plan': { ...root, 'system-implementation': { ...implementation, components } } };
+    }
   }
   return deriveSspProcessProtection(input).processes.find(process => process.uuid?.toLowerCase() === processUuidKey(processUuid));
 }

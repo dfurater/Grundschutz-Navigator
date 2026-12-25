@@ -10,12 +10,12 @@ import { evidenceLabel, itemEvidenceFindings, type EvidenceFinding, type Evidenc
 import { deriveScopeFoundations, foundationIndex, type FoundationState } from '@/domain/scopeFoundations';
 import { uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
-import type { SspProcessProtection } from '@/domain/sspProcessProtection';
+import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { ROOT_TYPE_LABELS, type WorkspaceStation } from '@/domain/workspaceStations';
 import { COMPUTED_AT } from '@/features/workspace/StationCards';
 import { FOUNDATION_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
-import { formatDecisionDate, shortHash, type ProcessApprovalView } from '@/features/workspace/ssp/SspProcessApproval';
+import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbundView';
 
 export type TaskState = EvidenceLabel | 'missing' | 'conflict' | 'withdrawn';
@@ -51,13 +51,6 @@ export interface MethodikStep {
   readonly settled: readonly MethodikTask[];
   /** Kein Dokument, aus dem Aufgaben ableitbar sind. */
   readonly empty?: { readonly text: string; readonly target: TaskTarget };
-}
-
-export interface SspProcessState extends Pick<SspProcessProtection['processes'][number], 'context' | 'cia'> {
-  readonly uuid: string;
-  readonly title: string;
-  readonly owner?: string;
-  readonly approval: ProcessApprovalView;
 }
 
 export interface MethodikTaskInput {
