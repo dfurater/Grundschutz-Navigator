@@ -315,3 +315,35 @@ it('wertet die Freigabe nach einer Änderung in einem anderen Tab ohne erneutes 
   expect(await line('Notfallübung').findByText('Überholt')).toBeVisible();
   expect(line('Notfallübung').queryByText('Freigegeben')).toBeNull();
 });
+
+it('zählt eine Freigabe ohne Institutionsleitung als offen und nennt den Rollenbefund', async () => {
+  const scope = await seed(ISB, BUDGET);
+  const page = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  // Ohne gekennzeichnete Institutionsleitung ist keine Rolle vorbelegt.
+  fireEvent.change(dialog().getByRole('combobox', { name: 'Rolle' }), { target: { value: ISB.itemId } });
+  fill('Partei', 'Stabsstelle');
+  fill('Freigegeben am', '2026-10-15');
+  fill('Begründung', 'Vertretung');
+  confirm('Freigeben');
+  await closed();
+  page.unmount();
+  renderWorkspaceArea(buildScopeUrl(scope.scopeId));
+  const card = within(await main().findByRole('region', { name: 'Gemeinsame Grundlagen' }));
+  expect(await card.findByText('1 Eintrag · 1 Freigabe offen · 1 mit Rollenbefund')).toBeVisible();
+});
+
+it('blendet den bisherigen Stand in den Details aus, bis die neue Lesung vorliegt', async () => {
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await (await findLine('Ressourcen')).findByText('Freigabe fehlt');
+  fireEvent.click(line('Ressourcen').getByRole('button', { name: /^Details/ }));
+  expect(line('Ressourcen').getByText('Gespeicherter Stand')).toBeVisible();
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockReturnValue(new Promise<never>(() => undefined));
+  await save(STAFF);
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer Tab');
+  channel.close();
+  expect(await line('Ressourcen').findByText('Freigabestand wird gelesen…')).toBeVisible();
+  expect(line('Ressourcen').queryByText('Gespeicherter Stand')).toBeNull();
+});

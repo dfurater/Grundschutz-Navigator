@@ -169,8 +169,9 @@ export function LeadershipApprovalSummary({ scope, items }: Readonly<{ scope: Wo
   const parts = [counted(items.length, 'Eintrag', 'Einträge')];
   if (stands && !outdated) {
     const approved = stands.filter(({ result }) => result.state === 'approved');
+    // Ohne gekennzeichnete Institutionsleitung ist die Entscheidung dokumentiert, die Leitungsfreigabe aber offen.
     const findings = approved.filter(({ result }) => result.roleFinding).length;
-    if (distinct.length) parts.push(counted(distinct.length - approved.length, 'Freigabe offen', 'Freigaben offen'));
+    if (distinct.length) parts.push(counted(distinct.length - approved.length + findings, 'Freigabe offen', 'Freigaben offen'));
     // Ein nicht auflösbarer Gegenstand (Entscheidungsgegenstand fehlt) heißt in seiner Zeile „Freigabe nicht möglich“, nicht Konflikt.
     const conflicts = stands.filter(({ result }) => result.state === 'conflict' && result.current).length;
     if (conflicts) parts.push(`${conflicts} im Konflikt`);

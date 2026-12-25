@@ -348,8 +348,8 @@ export function MethodikDecisionBar({ title, ...props }: DecisionProps) {
         aria-expanded={open} aria-controls={open ? `${id}-details` : undefined} onClick={() => setOpen(!open)}>Details</Button>}
     </div>
     {expandable && open && <div id={`${id}-details`} className="space-y-3 rounded-b-md border border-t-0 border-[var(--color-border-default)] p-3">
-      {view?.chip !== 'blocked' && view?.chip !== 'conflict' && <dl className={FACTS}>
-        {stand.result.latest && !outdated ? <DecisionRows result={stand.result} summary={props.texts.summary(stand)} /> : <Row term="Gespeicherter Stand">
+      {!outdated && view?.chip !== 'blocked' && view?.chip !== 'conflict' && <dl className={FACTS}>
+        {stand.result.latest ? <DecisionRows result={stand.result} summary={props.texts.summary(stand)} /> : <Row term="Gespeicherter Stand">
           <span className="font-mono text-xs">{shortHash(stand.result.current?.hash)}</span><span className={NOTE}>{props.texts.summary(stand)}</span>
         </Row>}
       </dl>}
