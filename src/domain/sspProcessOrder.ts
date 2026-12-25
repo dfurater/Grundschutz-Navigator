@@ -17,6 +17,7 @@ export interface OrderSource extends ScopeSsp {
 /** Auszug eines SSP für die Reihenfolge; ohne `source`, damit nie alle Dokumentgraphen zugleich im Speicher liegen. */
 export interface OrderSsp extends Omit<OrderSource, 'source'> {
   readonly rootUuid?: string;
+  readonly place: string;
   /** Mindestens ein Geschäftsprozess trägt keine gültige Component-UUID und ist keinem Prozess zuordenbar. */
   readonly unidentified: boolean;
   readonly descriptions: readonly OrderDescription[];
@@ -30,6 +31,8 @@ export interface OrderCause { readonly kind: typeof PRECEDENCE[number]; readonly
 export interface OrderNotice { readonly kind: 'file-changed' | 'document-missing'; readonly text: string }
 
 export interface OrderDescription extends ProcessDescription {
+  /** Verbundname für Ursachen; siehe `placeSsps()`. */
+  readonly place: string;
   readonly sspUuid?: string;
   readonly approval: ProcessApproval['state'];
   readonly approvalUuid: string | null;
@@ -62,12 +65,18 @@ const IDENTITY_TEXT = { 'duplicate-uuid': 'UUID in einem SSP mehrfach vergeben',
 function nameOf(description: Pick<ProcessDescription, 'processId' | 'title'>): string {
   return [description.processId, description.title].filter(Boolean).join(' ') || 'Geschäftsprozess ohne Namen';
 }
-function names(descriptions: readonly ProcessDescription[]): string {
-  return [...new Set(descriptions.map(row => row.verbundName))].join(', ');
-}
 /** Nur ein kanonischer Wert ist eine Priorität; alles andere gilt als offen. */
 function priorityValue(description: ProcessDescription): string {
   return isCanonicalPositiveInteger(description.priority) ? description.priority : '';
+}
+/** Effektive Priorität eines Prozesses: Alle Beschreibungen tragen denselben kanonischen Wert. */
+function effectivePriority(descriptions: readonly ProcessDescription[]): number | null {
+  const [first = '', ...rest] = descriptions.map(priorityValue);
+  return first && rest.every(value => value === first) ? Number(first) : null;
+}
+/** Kleinster Name statt des ersten: Benennung und Sortierung hängen nicht von der Reihenfolge der SSPs ab. */
+function processName(descriptions: readonly ProcessDescription[]): string {
+  return descriptions.map(nameOf).sort(compareStringsByCodeUnit)[0];
 }
 function groupBy<T>(rows: readonly T[], key: (row: T) => string | number | null | undefined): T[][] {
   const groups = new Map<string | number, T[]>();
@@ -89,25 +98,39 @@ export async function readOrderSsp(ssp: OrderSource): Promise<OrderSsp> {
   const descriptions = await Promise.all(describeProcesses(ssp).map(async (description): Promise<OrderDescription> => {
     const approval = await deriveProcessApproval(source, description.uuid, counts);
     const current = approval.state === 'current';
-    return { ...description, sspUuid: rootUuid, approval: approval.state,
+    return { ...description, place: ssp.verbundName, sspUuid: rootUuid, approval: approval.state,
       approvalUuid: current ? uuidKey(approval.actionUuid!) : null, contentHash: current ? approval.hash! : null };
   }));
   const unidentified = readArray(readSspValue(source, ['system-implementation', 'components']))
     .some(item => isJsonObject(item) && item.type === BUSINESS_PROCESS_COMPONENT_TYPE && !isUuid(item.uuid));
-  return { ...row, rootUuid, unidentified, descriptions };
+  return { ...row, rootUuid, place: ssp.verbundName, unidentified, descriptions };
+}
+
+/**
+ * Tragen mehrere SSPs denselben Verbundnamen, unterscheidet sie der Zusatz ihrer Root-UUID; ist diese doppelt oder ungültig, der ihrer lokalen ID.
+ * Der Zusatz dient nur der Anzeige und steht nicht in der Projektion.
+ */
+function placeSsps(ssps: readonly OrderSsp[]): OrderSsp[] {
+  const shared = (pick: (ssp: OrderSsp) => string | undefined, ssp: OrderSsp) => ssps.filter(other => pick(other) === pick(ssp)).length > 1;
+  return ssps.map(ssp => {
+    if (!shared(row => row.verbundName, ssp)) return ssp;
+    const id = ssp.rootUuid && !shared(row => row.rootUuid, ssp) ? `SSP ${ssp.rootUuid}` : `lokale SSP-ID ${ssp.localId}`;
+    const place = `${ssp.verbundName} (${id})`;
+    return { ...ssp, place, descriptions: ssp.descriptions.map(row => ({ ...row, place })) };
+  });
 }
 
 function readProcesses(ssps: readonly OrderSsp[]): OrderProcess[] {
   const all = ssps.flatMap(ssp => ssp.descriptions);
   const identities = identifyProcesses(all);
-  const processes = groupBy(all, row => row.uuid).map((descriptions): OrderProcess => {
-    const { uuid } = descriptions[0];
-    const values = descriptions.map(priorityValue);
-    const priorities = [...new Set(values.filter(Boolean))].sort((a, b) => Number(a) - Number(b));
-    // Kleinster Name statt des ersten: Benennung und Sortierung hängen nicht von der Reihenfolge der SSPs ab.
-    const [name] = descriptions.map(nameOf).sort(compareStringsByCodeUnit);
-    return { uuid, name, identity: identities.get(uuid)!, descriptions, priorities,
-      priority: priorities.length === 1 && values.every(Boolean) ? Number(priorities[0]) : null };
+  const groups = groupBy(all, row => row.uuid);
+  const names = groups.map(processName);
+  const processes = groups.map((descriptions, index): OrderProcess => {
+    const [{ uuid }] = descriptions;
+    const name = names[index];
+    const priorities = [...new Set(descriptions.map(priorityValue).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
+    return { uuid, name: names.indexOf(name) !== names.lastIndexOf(name) ? `${name} (${uuid})` : name,
+      identity: identities.get(uuid)!, descriptions, priorities, priority: effectivePriority(descriptions) };
   });
   return processes.sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity) || compareStringsByCodeUnit(a.name, b.name) || compareStringsByCodeUnit(a.uuid, b.uuid));
 }
@@ -125,19 +148,19 @@ function orderProjection(scope: WorkspaceScope, processes: readonly OrderProcess
   };
 }
 
-const place = (process: OrderProcess, row: OrderDescription) => `${process.name} in ${row.verbundName}`;
+const placed = (process: OrderProcess, row: OrderDescription) => `${process.name} in ${row.place}`;
 
 function processConflicts(processes: readonly OrderProcess[]): string[] {
   const deviating = processes.filter(row => row.priorities.length > 1).map(row => {
-    const values = row.descriptions.map(entry => `${priorityValue(entry) || 'keine'} in ${entry.verbundName}`).join(', ');
+    const values = row.descriptions.map(entry => `${priorityValue(entry) || 'keine'} in ${entry.place}`).join(', ');
     return `${row.name} trägt abweichende Prioritäten: ${values}.`;
   });
   const ambiguous = processes.flatMap(process => process.descriptions.filter(row => row.ambiguousPriority)
-    .map(row => `${place(process, row)} trägt mehrere Prioritäten: ${row.priority}.`));
+    .map(row => `${placed(process, row)} trägt mehrere Prioritäten: ${row.priority}.`));
   const shared = groupBy(processes, row => row.priority).filter(group => group.length > 1)
     .map(group => `Gleiche Priorität ${group[0].priority}: ${group.map(row => row.name).join(' und ')}.`);
   const identities = processes.flatMap(({ name, identity }) => identity.conflict
-    ? [`Identitätskonflikt bei ${name}: ${IDENTITY_TEXT[identity.conflict]} (${names(identity.descriptions)}).`] : []);
+    ? [`Identitätskonflikt bei ${name}: ${IDENTITY_TEXT[identity.conflict]} (${[...new Set<string>(identity.descriptions.map(row => row.verbundName))].join(', ')}).`] : []);
   return [...deviating, ...ambiguous, ...shared, ...identities];
 }
 
@@ -146,9 +169,9 @@ function openCauses(processes: readonly OrderProcess[]): string[] {
   return [
     ...(processes.some(row => row.priority === 1) ? [] : ['Kein Startprozess: Kein Prozess trägt die Priorität 1.']),
     ...processes.flatMap(process => process.descriptions.filter(row => !priorityValue(row) && !row.ambiguousPriority)
-      .map(row => row.priority ? `${place(process, row)} trägt eine ungültige Priorität: ${row.priority}.` : `${place(process, row)} hat keine Priorität.`)),
+      .map(row => row.priority ? `${placed(process, row)} trägt eine ungültige Priorität: ${row.priority}.` : `${placed(process, row)} hat keine Priorität.`)),
     ...processes.flatMap(process => process.descriptions.filter(row => row.approval !== 'current')
-      .map(row => `${place(process, row)} hat keine aktuelle Freigabe (${APPROVAL_TEXT[row.approval]}).`)),
+      .map(row => `${placed(process, row)} hat keine aktuelle Freigabe (${APPROVAL_TEXT[row.approval]}).`)),
   ];
 }
 
@@ -157,13 +180,13 @@ type StoredProcess = OrderProjection['processes'][number];
 function changedDescriptions(process: OrderProcess, before: StoredProcess | undefined): string[] {
   return process.descriptions.flatMap(row => {
     const previous = before?.descriptions.find(entry => entry.sspUuid === row.sspUuid);
-    if (!previous) return [`${place(process, row)} ist hinzugekommen.`];
+    if (!previous) return [`${placed(process, row)} ist hinzugekommen.`];
     const changes: string[] = [];
     if (priorityValue(row) !== String(before!.priority)) changes.push(`Priorität ${before!.priority} → ${priorityValue(row) || 'keine'}`);
     if (row.approvalUuid !== previous.approvalUuid || row.contentHash !== previous.contentHash) {
       changes.push(row.approvalUuid ? 'Einzelfreigabe geändert' : 'Einzelfreigabe nicht mehr aktuell');
     }
-    return changes.length ? [`${place(process, row)}: ${changes.join(', ')}.`] : [];
+    return changes.length ? [`${placed(process, row)}: ${changes.join(', ')}.`] : [];
   });
 }
 
@@ -180,7 +203,7 @@ function compareStand(stored: OrderProjection, processes: readonly OrderProcess[
     for (const { sspUuid } of before.descriptions) {
       const ssp = roots.get(sspUuid);
       if (!ssp) notices.push({ kind: 'document-missing', text: `Zu ${name} liegt das SSP ${sspUuid} im Anwendungsbereich nicht mehr vor.` });
-      else if (!process?.descriptions.some(row => row.sspUuid === sspUuid)) changes.push(`${name} in ${ssp.verbundName} wird nicht mehr beschrieben.`);
+      else if (!process?.descriptions.some(row => row.sspUuid === sspUuid)) changes.push(`${name} in ${ssp.place} wird nicht mehr beschrieben.`);
     }
   }
   const known = new Set(stored.processes.map(row => row.processUuid));
@@ -195,7 +218,7 @@ function changedFiles(stored: OrderProjection, recordedAt: string, ssps: readonl
   const written = ssps.filter(ssp => bound.has(ssp.rootUuid ?? '') && Date.parse(ssp.savedAt) > Date.parse(recordedAt));
   return [...new Set(written.map(ssp => ssp.restored
     ? `Reihenfolge prüfen: Verbund ${ssp.verbundName} wurde wiederhergestellt.`
-    : `Das SSP in ${ssp.verbundName} wurde nach der Entscheidung neu gespeichert.`))].map(text => ({ kind: 'file-changed', text }));
+    : `Das SSP in ${ssp.place} wurde nach der Entscheidung neu gespeichert.`))].map(text => ({ kind: 'file-changed', text }));
 }
 
 function decisionCauses({ causes, current }: MethodikResult): OrderCause[] {
@@ -230,9 +253,9 @@ function decisionFindings(decision: MethodikResult, processes: readonly OrderPro
 function sspConflicts(ssps: readonly OrderSsp[]): string[] {
   return [
     ...groupBy(ssps, ssp => ssp.rootUuid).filter(group => group.length > 1)
-      .map(group => `Doppelte SSP-Root-UUID in ${group.map(ssp => ssp.verbundName).join(' und ')}: Die Reihenfolge ist nicht berechenbar.`),
-    ...ssps.filter(ssp => !ssp.rootUuid).map(ssp => `Das SSP in ${ssp.verbundName} trägt keine gültige Root-UUID: Die Reihenfolge ist nicht berechenbar.`),
-    ...ssps.filter(ssp => ssp.unidentified).map(ssp => `Das SSP in ${ssp.verbundName} enthält einen Geschäftsprozess ohne gültige UUID: Die Reihenfolge ist nicht berechenbar.`),
+      .map(group => `Doppelte SSP-Root-UUID in ${group.map(ssp => ssp.place).join(' und ')}: Die Reihenfolge ist nicht berechenbar.`),
+    ...ssps.filter(ssp => !ssp.rootUuid).map(ssp => `Das SSP in ${ssp.place} trägt keine gültige Root-UUID: Die Reihenfolge ist nicht berechenbar.`),
+    ...ssps.filter(ssp => ssp.unidentified).map(ssp => `Das SSP in ${ssp.place} enthält einen Geschäftsprozess ohne gültige UUID: Die Reihenfolge ist nicht berechenbar.`),
   ];
 }
 
@@ -240,7 +263,8 @@ function sspConflicts(ssps: readonly OrderSsp[]): string[] {
  * Scopeweite Reihenfolge der Geschäftsprozesse (Scope-Vertrag §5a) über die Auszüge aller gespeicherten SSPs des Anwendungsbereichs.
  * Sie entsteht ausschließlich aus den erfassten Prioritäten, nie aus CIA-Werten oder Arraypositionen.
  */
-export async function deriveProcessOrder(scope: WorkspaceScope, ssps: readonly OrderSsp[], decisions: readonly MethodikDecision[], day: string): Promise<ProcessOrder> {
+export async function deriveProcessOrder(scope: WorkspaceScope, extracts: readonly OrderSsp[], decisions: readonly MethodikDecision[], day: string): Promise<ProcessOrder> {
+  const ssps = placeSsps(extracts);
   const processes = readProcesses(ssps);
   const roots = sspConflicts(ssps);
   const projection = roots.length ? undefined : orderProjection(scope, processes);
@@ -256,18 +280,20 @@ export async function deriveProcessOrder(scope: WorkspaceScope, ssps: readonly O
     ...findings.causes,
     ...openCauses(processes).map((text): OrderCause => ({ kind: 'open', text })),
   ];
-  // Mehrere SSPs desselben Verbunds können dieselbe Aussage ergeben; sie zählt einmal.
+  // Gleiche Texte stammen aus mehreren Components derselben UUID in einem SSP; sie sind eine Beschreibung.
   const causes = PRECEDENCE.flatMap(kind => [...new Set(all.filter(cause => cause.kind === kind).map(cause => cause.text))].map((text): OrderCause => ({ kind, text })));
   const settled = decision.latest ? 'approved' : 'documented';
   return { state: causes[0]?.kind ?? settled, causes, notices: findings.notices, processes, current, decision };
 }
 
-/** Vergleich der Eingabe eines Prozesses mit dem Anwendungsbereich: gleiche Priorität anderer Prozesse, Abweichung in anderen SSPs. */
+/** Vergleich der Eingabe eines Prozesses mit dem Anwendungsbereich: gleiche effektive Priorität anderer Prozesse, Abweichung in anderen SSPs. */
 export function priorityFindings(identities: ReadonlyMap<string, ProcessIdentity>, uuid: string, localId: string, priority: string) {
   const own = uuidKey(uuid);
-  const shared = priority ? [...identities].filter(([other, { descriptions }]) => other !== own && descriptions.some(row => row.priority === priority))
-    .map(([, { descriptions }]) => nameOf(descriptions[0])) : [];
   const deviating = (identities.get(own)?.descriptions ?? []).filter(row => row.localId !== localId && row.priority !== priority)
     .map(({ verbundName, priority: value }) => ({ verbundName, priority: value }));
+  // Mit einer abweichenden Beschreibung hat der eigene Prozess keine effektive Priorität und damit keinen Gleichstand.
+  const shared = priority && !deviating.length
+    ? [...identities].filter(([other, { descriptions }]) => other !== own && effectivePriority(descriptions) === Number(priority)).map(([, { descriptions }]) => processName(descriptions))
+    : [];
   return { shared, deviating };
 }

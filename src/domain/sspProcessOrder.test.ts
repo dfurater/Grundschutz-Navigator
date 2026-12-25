@@ -77,7 +77,7 @@ describe('Zustand ohne Entscheidung', () => {
   });
 
   it.each([
-    [2, 2, 'conflict', ['Gleiche Priorität 2: P-07 Rechnungsprüfung und P-07 Rechnungsprüfung.', 'Kein Startprozess: Kein Prozess trägt die Priorität 1.']],
+    [2, 2, 'conflict', [`Gleiche Priorität 2: P-07 Rechnungsprüfung (${uuid(2)}) und P-07 Rechnungsprüfung (${uuid(3)}).`, 'Kein Startprozess: Kein Prozess trägt die Priorität 1.']],
     [2, 3, 'open', ['Kein Startprozess: Kein Prozess trägt die Priorität 1.']],
     [1, 3, 'documented', []],
   ])('F9: zwei Prozesse gleicher Benennung mit %i und %i', async (first, second, state, causes) => {
@@ -210,6 +210,30 @@ describe('Zustand mit Entscheidung', () => {
     expect(order.notices).toEqual([{ kind: 'document-missing', text: `Zu Prozess ${P2.uuid} liegt das SSP ${root(2)} im Anwendungsbereich nicht mehr vor.` }]);
   });
 
+  it('nennt je Beschreibung eine Ursache und unterscheidet mehrere SSPs desselben Verbunds', async () => {
+    const twins = [await member(1, 'Nord', [{ ...P1, priority: 1 }]), { ...await member(2, 'Nord', [{ ...P1, priority: 1 }]), verbundId: 'v1' }];
+    const approval = decide(await derive(twins));
+    const changed = await derive(twins.map(ssp => reprioritize(ssp, { [P1.uuid]: '2' })), [approval]);
+    expect(changed.state).toBe('stale');
+    expect(texts(changed, 'stale')).toEqual([1, 2].map(n => `P-01 Antragsbearbeitung in Nord (SSP ${root(n)}): Priorität 1 → 2.`));
+    expect(changed.notices.map(row => row.text)).toEqual([1, 2].map(n => `Das SSP in Nord (SSP ${root(n)}) wurde nach der Entscheidung neu gespeichert.`));
+    const open = await derive([await member(1, 'Nord', [P1]), await member(2, 'Nord', [P1])]);
+    expect(texts(open).slice(1)).toEqual([1, 2].map(n => `P-01 Antragsbearbeitung in Nord (SSP ${root(n)}) hat keine Priorität.`));
+  });
+
+  it('unterscheidet SSPs mit doppelter Root-UUID im selben Verbund über die lokale ID, ohne sie in den Hash aufzunehmen', async () => {
+    const nord = await member(1, 'Nord', [P1]);
+    const order = await derive([nord, { ...nord, localId: 'd2' }]);
+    expect(order).toMatchObject({ state: 'conflict', current: null });
+    expect(texts(order, 'conflict')).toEqual(['Doppelte SSP-Root-UUID in Nord (lokale SSP-ID d1) und Nord (lokale SSP-ID d2): Die Reihenfolge ist nicht berechenbar.']);
+    expect(texts(order, 'open').slice(1)).toEqual(['d1', 'd2'].map(id => `P-01 Antragsbearbeitung in Nord (lokale SSP-ID ${id}) hat keine Priorität.`));
+  });
+
+  it('unterscheidet gleichnamige Prozesse über ihre UUID', async () => {
+    const order = await derive([await member(1, 'Nord', [{ ...P1, approved: false }, { ...P1, uuid: P2.uuid, approved: false }])]);
+    expect(texts(order, 'open').slice(1, 3)).toEqual([P1, P2].map(row => `P-01 Antragsbearbeitung (${row.uuid}) in Nord hat keine Priorität.`));
+  });
+
   it('nennt eine abgelaufene Geltung', async () => {
     const ssps = await pair();
     const order = await derive(ssps, [decide(await derive(ssps), { validUntil: '2026-11-30' })]);
@@ -243,7 +267,18 @@ describe('Zustand mit Entscheidung', () => {
 it('vergleicht die Eingabe im Prozessformular mit anderen Prozessen und den übrigen Beschreibungen', async () => {
   const ssps = [await member(1, 'Nord', [{ ...P1, priority: 1 }]), await member(2, 'Portal', [{ ...P1, priority: 2 }, { ...P2, priority: 3 }])];
   const identities = deriveProcessIdentities(ssps);
-  expect(priorityFindings(identities, P1.uuid, 'd1', '3')).toEqual({ shared: ['P-02 Rechnungsstellung'], deviating: [{ verbundName: 'Portal', priority: '2' }] });
+  expect(priorityFindings(identities, P1.uuid, 'd1', '3')).toEqual({ shared: [], deviating: [{ verbundName: 'Portal', priority: '2' }] });
   expect(priorityFindings(identities, P1.uuid, 'd1', '2')).toEqual({ shared: [], deviating: [] });
   expect(priorityFindings(identities, P1.uuid, 'd1', '')).toEqual({ shared: [], deviating: [{ verbundName: 'Portal', priority: '2' }] });
+});
+
+it.each([
+  ['nur eine von zwei Beschreibungen des anderen Prozesses', undefined, []],
+  ['beide Beschreibungen des anderen Prozesses', 1, ['P-02 Rechnungsstellung']],
+] as const)('meldet im Prozessformular Gleichstand wie die Übersicht: Priorität an %s', async (_, west, shared) => {
+  const others = [await member(2, 'Süd', [{ ...P2, priority: 1 }]), await member(3, 'West', [{ ...P2, priority: west }])];
+  const identities = deriveProcessIdentities([await member(1, 'Nord', [P1]), ...others]);
+  expect(priorityFindings(identities, P1.uuid, 'd1', '1')).toEqual({ shared, deviating: [] });
+  const order = await derive([await member(1, 'Nord', [{ ...P1, priority: 1 }]), ...others]);
+  expect(order.state).toBe(shared.length ? 'conflict' : 'open');
 });
