@@ -24,7 +24,7 @@ const activeItem = (scope: WorkspaceScope, itemId: string) => foundationIndex(sc
 function boundContext(stand: MethodikStand, items: readonly ScopeItem[]): [string, string][] {
   const ids = new Set(items.flatMap(item => item.evidenceIds.map(uuidKey)));
   return [
-    ['Belege', boundEvidenceText(stand.scope.evidence.filter(row => ids.has(uuidKey(row.evidenceId))), stand.result.current?.unresolvedEvidence)],
+    ['Belege', boundEvidenceText(stand.scope.evidence.filter(row => ids.has(uuidKey(row.evidenceId))), items, stand.result.current?.unresolvedEvidence)],
     ['Informationsverbünde', stand.members.map(member => member.name).join(', ') || 'keine'],
   ];
 }

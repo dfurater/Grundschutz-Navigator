@@ -51,7 +51,7 @@ function boundaryDecisionTexts(): DecisionTexts {
       return [
         ['Abgrenzung', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
         ['Gemeinsame Grundlagen', [`${counted(entries.length, 'Eintrag', 'Einträge')} in ${new Set(entries.map(entry => entry.category)).size} von ${Object.keys(SCOPE_ITEM_DETAILS).length - 1} Kategorien`, ...replaced(stand)].join(' · ')],
-        ['Belege', boundEvidenceText(stand.scope.evidence, stand.result.current?.unresolvedEvidence)],
+        ['Belege', boundEvidenceText(stand.scope.evidence, stand.scope.items.filter(row => row.category !== 'roles'), stand.result.current?.unresolvedEvidence)],
         ['Informationsverbünde', stand.members.map(member => member.name).join(', ') || 'keine'],
         ['Zuständigkeit', [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ') || 'nicht erfasst'],
       ];

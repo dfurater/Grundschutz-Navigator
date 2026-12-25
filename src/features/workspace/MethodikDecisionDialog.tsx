@@ -99,15 +99,21 @@ export function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** Belege im Umfang einer Freigabe; `unresolvedTargets` zählt lokale Ziele aus derselben Lesung wie der gebundene Hash. */
-export function boundEvidenceText(rows: WorkspaceScope['evidence'], unresolvedTargets = 0): string {
-  if (rows.length === 0) return 'keine';
+/**
+ * Belege im Umfang einer Freigabe; `unresolvedTargets` zählt lokale Ziele aus derselben Lesung wie der gebundene Hash.
+ * Referenzen der Einträge ohne Belegzeile bindet der Hash mit; sie zählen als nicht auflösbar.
+ */
+export function boundEvidenceText(rows: WorkspaceScope['evidence'], items: WorkspaceScope['items'], unresolvedTargets = 0): string {
+  const known = new Set(rows.map(row => uuidKey(row.evidenceId)));
+  const orphaned = new Set(items.flatMap(item => item.evidenceIds.map(uuidKey)).filter(id => !known.has(id))).size;
+  const total = rows.length + orphaned;
+  if (total === 0) return 'keine';
   const external = rows.filter(row => row.target.kind === 'external');
   const unavailable = external.filter(row => row.unavailableReason).length;
-  const unresolved = unavailable + unresolvedTargets;
+  const unresolved = unavailable + unresolvedTargets + orphaned;
   const referenced = external.length - unavailable;
   const notes = [unresolved && `${unresolved} nicht auflösbar`, referenced && `${referenced} extern referenziert`].filter(Boolean);
-  return [`${rows.length} zugeordnet`, ...(notes.length ? notes : ['alle auflösbar'])].join(' · ');
+  return [`${total} zugeordnet`, ...(notes.length ? notes : ['alle auflösbar'])].join(' · ');
 }
 
 /** Von der Freigabe gemeinsam gebundene Einträge; lange Texte brechen in den drei Spalten um. */

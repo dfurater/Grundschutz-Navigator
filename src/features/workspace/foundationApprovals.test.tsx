@@ -292,3 +292,26 @@ it('nennt einen nicht lesbaren Verlauf einer früheren Version', async () => {
   previous.open = true;
   expect(await within(previous).findByText('Freigabestand nicht lesbar')).toBeVisible();
 });
+
+it('nennt im Dialog eine verwaiste Belegreferenz als nicht auflösbar', async () => {
+  let scope = await seed(LEAD, POLICY);
+  const input = (title: string) => ({ title, sourceVersion: 'v1', target: { kind: 'external' as const, locator: 'Aktenplan 1' } });
+  scope = await readStore(store => store.addScopeEvidence(scope.scopeId, { savedAt: scope.savedAt }, POLICY.itemId, input('Beschluss')));
+  scope = await readStore(store => store.addScopeEvidence(scope.scopeId, { savedAt: scope.savedAt }, POLICY.itemId, input('Protokoll')));
+  await readStore(store => store.removeScopeEvidence(scope.scopeId, scope.savedAt, scope.evidence[1].evidenceId, 'remove-evidence'));
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
+  expect(dialog().getByText('2 zugeordnet · 1 nicht auflösbar · 1 extern referenziert')).toBeVisible();
+});
+
+it('wertet die Freigabe nach einer Änderung in einem anderen Tab ohne erneutes Öffnen als überholt', async () => {
+  const scope = await seed(LEAD, OTHER);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await approve('Notfallübung');
+  await save({ ...OTHER, details: { ...OTHER.details, request: 'Termin verschieben' } } as ScopeContextItem);
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer Tab');
+  channel.close();
+  expect(await line('Notfallübung').findByText('Überholt')).toBeVisible();
+  expect(line('Notfallübung').queryByText('Freigegeben')).toBeNull();
+});
