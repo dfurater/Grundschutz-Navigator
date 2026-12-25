@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
-import { buildScopeFoundationsUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
+import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
 import { sameSubject, type LocalSubject, type MethodikStand } from '@/domain/methodikDecision';
 import { boundaryItem, scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
@@ -132,7 +132,7 @@ export function LeadershipApproval({ scope, item, ssps }: Readonly<{ scope: Work
     const policy = foundationIndex(scope.items).active.find(row => row.category === 'policy');
     return <ApprovalPlace to={buildScopeFoundationsUrl(scope.scopeId)} focusItem={policy?.itemId ?? 'policy'}>Freigabe an der Leitlinie</ApprovalPlace>;
   }
-  if (purpose === 'process-order') return <ApprovalPlace>Freigabe in der Reihenfolge der Prozesse</ApprovalPlace>;
+  if (purpose === 'process-order') return <ApprovalPlace to={buildScopeOrderUrl(scope.scopeId)}>Freigabe in der Reihenfolge der Prozesse</ApprovalPlace>;
   if (purpose !== 'process-protection') return null;
   const resolved = process && ssps ? resolveScopeProcess(process, ssps) : undefined;
   return <ApprovalPlace to={resolved?.kind === 'resolved' ? buildWorkspaceDocumentUrl(resolved.ssp.verbundId, resolved.ssp.localId) : undefined}>Freigabe am Geschäftsprozess der SSP</ApprovalPlace>;

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
-import { buildScopeFoundationsUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
+import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
 import { nextFoundationVersion } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
@@ -202,7 +202,7 @@ it('verweist bei Anlässen mit eigenem Ort dorthin und bietet dort keine Freigab
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   expect(await main().findByRole('link', { name: /Freigabe in der Abgrenzung/ })).toHaveAttribute('href', buildScopeUrl(scope.scopeId));
   expect(await main().findByRole('link', { name: /Freigabe am Geschäftsprozess der SSP/ })).toHaveAttribute('href', buildWorkspaceDocumentUrl(verbund.verbundId, ssp.localId));
-  expect(main().getByText(/Freigabe in der Reihenfolge der Prozesse/)).toBeVisible();
+  expect(main().getByRole('link', { name: /Freigabe in der Reihenfolge der Prozesse/ })).toHaveAttribute('href', buildScopeOrderUrl(scope.scopeId));
   expect(main().getAllByRole('region', { name: /^Leitungsfreigabe · / })).toHaveLength(1);
   fireEvent.click(main().getByRole('link', { name: /Freigabe an der Leitlinie/ }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Leitlinie bearbeiten' })).toHaveFocus());
