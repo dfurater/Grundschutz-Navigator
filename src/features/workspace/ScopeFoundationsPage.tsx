@@ -13,6 +13,7 @@ import {
 import {
   EntryEvidence, PreviousVersions, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
+import { LeadershipApproval, ResourcesApproval, isResource } from '@/features/workspace/FoundationApproval';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
 import { RiskFrameworkEditor } from '@/features/workspace/RiskFrameworkEditor';
@@ -126,6 +127,19 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
               const listed = isEditable(category);
               // Bei einer Singleton-Kategorie bietet die Ansicht neben dem aktiven Eintrag keinen zweiten an.
               const addable = writable && listed && !(isSingletonCategory(category) && entries.length > 0);
+              // Ressourcen stehen als Gruppe mit einer gemeinsamen Freigabe voran; die Zählung der Einträge folgt der Anzeige.
+              const resources = entries.filter(({ item }) => isResource(item));
+              const ordered = [...resources, ...entries.filter(({ item }) => !isResource(item))];
+              const entryRow = ({ item, missing }: (typeof entries)[number], index: number) => isEditableItem(item) && (
+                <li key={item.itemId} {...readOnlyTarget(writable, item.itemId)} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                  <FoundationEntry scope={scope} item={item} missing={missing} ssps={ssps} />
+                  {writable && <Button id={`edit-${item.itemId}`} variant="secondary" className={ROW_BUTTON}
+                    aria-label={hasRiskFramework(item) ? 'Risikorahmen bearbeiten' : `${label}: Eintrag ${index + 1} bearbeiten`}
+                    onClick={event => setEdit({ category: item.category, item, trigger: event.currentTarget, riskFramework: hasRiskFramework(item) })}>Bearbeiten</Button>}
+                  <LeadershipApproval scope={scope} item={item} ssps={ssps} />
+                  <PreviousVersions scope={scope} item={item} ssps={ssps} />
+                </li>
+              );
               return <li key={category} className="grid gap-2 py-3 sm:grid-cols-[11rem_1fr] sm:gap-x-5">
                 <h3 className="font-semibold">{label}</h3>
                 <div className="min-w-0 space-y-2">
@@ -135,18 +149,18 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                   {!isEditable(category) && entries.map(({ item }) => <EntryEvidence key={item.itemId} scope={scope} item={item} />)}
                   {listed && <>
                     {entries.length > 0 && <ul className="divide-y divide-[var(--color-border-subtle)]">
-                      {entries.map(({ item, missing }, index) => isEditableItem(item) && (
-                        <li key={item.itemId} {...readOnlyTarget(writable, item.itemId)} className="flex flex-wrap items-start justify-between gap-2 py-2">
-                          <FoundationEntry scope={scope} item={item} missing={missing} ssps={ssps} />
-                          {writable && <Button id={`edit-${item.itemId}`} variant="secondary" className={ROW_BUTTON}
-                            aria-label={hasRiskFramework(item) ? 'Risikorahmen bearbeiten' : `${label}: Eintrag ${index + 1} bearbeiten`}
-                            onClick={event => setEdit({ category, item: item, trigger: event.currentTarget, riskFramework: hasRiskFramework(item) })}>Bearbeiten</Button>}
-                          <PreviousVersions scope={scope} item={item} ssps={ssps} />
-                        </li>
-                      ))}
+                      {resources.length > 0 && <li className="space-y-1 py-2">
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          <h4 className="font-semibold">Ressourcen</h4>
+                          <span className="text-xs text-[var(--color-text-secondary)]">{resources.length} {resources.length === 1 ? 'Eintrag' : 'Einträge'} · eine gemeinsame Freigabe</span>
+                        </div>
+                        <ul className="divide-y divide-[var(--color-border-subtle)]">{resources.map(entryRow)}</ul>
+                        <ResourcesApproval scope={scope} />
+                      </li>}
+                      {ordered.slice(resources.length).map((entry, index) => entryRow(entry, resources.length + index))}
                     </ul>}
                     <div className="flex flex-wrap gap-2">
-                      {addable && <Button variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag hinzufügen`}
+                      {addable && <Button id={`edit-${category}`} variant="secondary" className={ROW_BUTTON} aria-label={`${label}: Eintrag hinzufügen`}
                         onClick={event => setEdit({ category, trigger: event.currentTarget })}>Hinzufügen</Button>}
                       {writable && category === 'leadership-input' && !entries.some(({ item }) => hasRiskFramework(item))
                         && <Button variant="secondary" className={ROW_BUTTON}

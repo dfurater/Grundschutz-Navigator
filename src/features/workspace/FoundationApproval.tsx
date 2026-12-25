@@ -1,0 +1,176 @@
+import type { ReactNode } from 'react';
+import { Link, useLocation } from 'react-router';
+import { buildScopeFoundationsUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
+import { sameSubject, type LocalSubject, type MethodikStand } from '@/domain/methodikDecision';
+import { boundaryItem, scopeBoundarySourceText } from '@/domain/scopeBoundary';
+import { foundationIndex } from '@/domain/scopeFoundations';
+import { uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
+import { resolveScopeProcess, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { BAR, BAR_TITLE, History, MethodikDecisionBar, useMethodikStands } from '@/features/workspace/MethodikDecision';
+import { boundEvidenceText, counted, decisionDay, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
+
+type LeadershipItem = Extract<ScopeContextItem, { category: 'leadership-input' }>;
+
+const SUMMARY = 'text-xs tabular-nums text-[var(--color-text-secondary)]';
+
+const isLeadership = (item: ScopeItem): item is LeadershipItem => item.category === 'leadership-input';
+export const isResource = (item: ScopeItem) => isLeadership(item) && item.details.purpose === 'resources';
+const activeResources = ({ scope }: MethodikStand) => foundationIndex(scope.items).active.filter(isLeadership).filter(isResource);
+const activeItem = (scope: WorkspaceScope, itemId: string) => foundationIndex(scope.items).active.find(item => uuidKey(item.itemId) === uuidKey(itemId));
+
+/** Der Hash jeder Freigabe bindet auch die zugeordneten Verbünde (`methodikProjection()`). */
+function boundContext(stand: MethodikStand, items: readonly ScopeItem[]): [string, string][] {
+  const ids = new Set(items.flatMap(item => item.evidenceIds.map(uuidKey)));
+  return [
+    ['Belege', boundEvidenceText(stand.scope.evidence.filter(row => ids.has(uuidKey(row.evidenceId))), stand.result.current?.unresolvedEvidence)],
+    ['Informationsverbünde', stand.members.map(member => member.name).join(', ') || 'keine'],
+  ];
+}
+
+function policyTexts(itemId: string): DecisionTexts {
+  const policy = ({ scope }: MethodikStand) => {
+    const item = activeItem(scope, itemId);
+    return item?.category === 'policy' ? item : undefined;
+  };
+  return {
+    label: 'Leitlinie',
+    subject: 'Die Leitlinie',
+    bound: stand => `Die Freigabe gilt für die Leitlinienzeile „${policy(stand)?.content || policy(stand)?.source?.label || 'Leitlinie'}“ in diesem gespeicherten Stand:`,
+    facts: stand => {
+      const item = policy(stand);
+      return [
+        ['Leitlinie', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
+        ['Bekanntgabe', item?.details.communication || 'nicht erfasst'],
+        ...boundContext(stand, item ? [item] : []),
+      ];
+    },
+    summary: stand => ['Leitlinie', policy(stand)?.source?.version].filter(Boolean).join(' '),
+  };
+}
+
+const RESOURCES: DecisionTexts = {
+  label: 'Ressourcen',
+  subject: 'Die Ressourcen',
+  bound: ({ scope }) => `Die Freigabe gilt für alle Einträge mit Anlass „Ressourcen“ von „${scope.name}“ in diesem gespeicherten Stand:`,
+  table: stand => [
+    ['Eintrag', 'Entscheidungsbedarf', 'Rahmen und Gültigkeit'],
+    ...activeResources(stand).map((item, index) => [
+      item.itemId, item.content || item.source?.label || `Eintrag ${index + 1}`, item.details.request || '–',
+      [item.details.constraints, item.details.validity].filter(Boolean).join('\n') || '–',
+    ]),
+  ],
+  facts: stand => boundContext(stand, activeResources(stand)),
+  summary: stand => counted(activeResources(stand).length, 'Eintrag', 'Einträge'),
+};
+
+function otherItem(scope: WorkspaceScope, itemId: string) {
+  const item = activeItem(scope, itemId);
+  return item && isLeadership(item) && item.details.purpose === 'other' ? item : undefined;
+}
+
+function otherTexts(itemId: string, title: string): DecisionTexts {
+  const name = ({ scope }: MethodikStand) => otherItem(scope, itemId)?.details.subjectTitle ?? title;
+  return {
+    label: title,
+    subject: 'Die Vorlage',
+    bound: stand => `Die Freigabe gilt für die Vorlage „${name(stand)}“ in diesem gespeicherten Stand:`,
+    facts: stand => {
+      const item = otherItem(stand.scope, itemId);
+      return [
+        ['Anlass', 'Weitere Vorlage'],
+        ['Entscheidungsbedarf', item?.details.request || 'nicht erfasst'],
+        ['Quelle', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
+        ...boundContext(stand, item ? [item] : []),
+      ];
+    },
+    summary: stand => [name(stand), otherItem(stand.scope, itemId)?.source?.version].filter(Boolean).join(' '),
+  };
+}
+
+/** Gegenstand der eigenen Freigabe eines Eintrags; Ressourcen teilen sich eine, andere Anlässe haben hier keine. */
+function itemSubject(scope: WorkspaceScope, item: ScopeItem): LocalSubject | undefined {
+  if (item.category === 'policy') return { kind: 'policy', scopeId: scope.scopeId, itemId: item.itemId };
+  if (!isLeadership(item)) return undefined;
+  if (item.details.purpose === 'other') return { kind: 'other', scopeId: scope.scopeId, itemId: item.itemId };
+  return isResource(item) ? { kind: 'resources', scopeId: scope.scopeId } : undefined;
+}
+
+export function PolicyApproval({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {
+  return <MethodikDecisionBar subject={{ kind: 'policy', scopeId: scope.scopeId, itemId }} title="Leitlinie" texts={policyTexts(itemId)} />;
+}
+
+export function ResourcesApproval({ scope }: Readonly<{ scope: WorkspaceScope }>) {
+  return <MethodikDecisionBar subject={{ kind: 'resources', scopeId: scope.scopeId }} title="Ressourcen" texts={RESOURCES} />;
+}
+
+/** Verweis eines Anlasses, dessen Freigabe an einem eigenen Ort steht; hier gibt es dafür keine Aktion. */
+function ApprovalPlace({ to, focusItem, children }: Readonly<{ to?: string; focusItem?: string; children: ReactNode }>) {
+  const location = useLocation();
+  return <div className={`${BAR} w-full rounded-md`}>
+    <span className={BAR_TITLE}>Leitungsfreigabe</span>
+    {to ? <Link to={to} state={{ fromVerbund: location.state?.fromVerbund, focusItem }}
+      className={`inline-flex min-h-touch items-center rounded font-semibold catalog-prose-link desktop:min-h-0 ${FOCUS_RING}`}>{children}<span aria-hidden="true">&nbsp;→</span></Link>
+      : <span>{children}</span>}
+  </div>;
+}
+
+/** Freigabezeile oder Verweis unter einer Leitungsvorgabe; Ressourcen tragen ihre Zeile an der Gruppe. */
+export function LeadershipApproval({ scope, item, ssps }: Readonly<{ scope: WorkspaceScope; item: ScopeContextItem; ssps: readonly ScopeProcessSsp[] | null }>) {
+  if (!isLeadership(item)) return null;
+  const { purpose, process } = item.details;
+  if (purpose === 'other') {
+    const { itemId } = item;
+    const title = item.details.subjectTitle?.trim() || 'Weitere Vorlage';
+    return <MethodikDecisionBar subject={{ kind: 'other', scopeId: scope.scopeId, itemId }} title={title} texts={otherTexts(itemId, title)}
+      missing={bound => { const row = otherItem(bound, itemId); return row && !row.details.subjectTitle?.trim() ? 'Entscheidungsgegenstand fehlt.' : undefined; }} />;
+  }
+  if (purpose === 'scope') return <ApprovalPlace to={buildScopeUrl(scope.scopeId)} focusItem={boundaryItem(scope.items)?.itemId}>Freigabe in der Abgrenzung</ApprovalPlace>;
+  if (purpose === 'policy') {
+    const policy = foundationIndex(scope.items).active.find(row => row.category === 'policy');
+    return <ApprovalPlace to={buildScopeFoundationsUrl(scope.scopeId)} focusItem={policy?.itemId ?? 'policy'}>Freigabe an der Leitlinie</ApprovalPlace>;
+  }
+  if (purpose === 'process-order') return <ApprovalPlace>Freigabe in der Reihenfolge der Prozesse</ApprovalPlace>;
+  if (purpose !== 'process-protection') return null;
+  const resolved = process && ssps ? resolveScopeProcess(process, ssps) : undefined;
+  return <ApprovalPlace to={resolved?.kind === 'resolved' ? buildWorkspaceDocumentUrl(resolved.ssp.verbundId, resolved.ssp.localId) : undefined}>Freigabe am Geschäftsprozess der SSP</ApprovalPlace>;
+}
+
+/** Entscheidungen zu einer ersetzten Version, ausschließlich lesend. */
+export function PastDecisions({ scope, item }: Readonly<{ scope: WorkspaceScope; item: ScopeItem }>) {
+  const subject = itemSubject(scope, item);
+  return subject && 'itemId' in subject ? <PastHistory subject={subject} /> : null;
+}
+
+function PastHistory({ subject }: Readonly<{ subject: LocalSubject }>) {
+  const { stands } = useMethodikStands([subject]);
+  const rows = stands?.[0]?.decisions.filter(row => sameSubject(row.subject, subject)) ?? [];
+  return rows.length > 0 && <div><p className={BAR_TITLE}>Leitungsfreigabe</p><History rows={rows} current={null} /></div>;
+}
+
+const POLICY_STATES = { none: 'fehlt', stale: 'überholt', withdrawn: 'zurückgenommen', conflict: 'im Konflikt' } as const;
+
+/** Leitungsfreigabe der Leitlinie in der Karte „Gemeinsame Grundlagen“. */
+export function PolicyApprovalSummary({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {
+  const { stands, outdated } = useMethodikStands([{ kind: 'policy', scopeId: scope.scopeId, itemId }]);
+  if (!stands || outdated) return <p className={SUMMARY}>{stands === null ? 'Freigabestand nicht lesbar' : 'Freigabestand wird gelesen…'}</p>;
+  const { state, latest, roleFinding } = stands[0].result;
+  const text = state === 'approved' && latest ? decisionDay(latest.decidedAt) : POLICY_STATES[state as keyof typeof POLICY_STATES];
+  return <p className={SUMMARY}>{`Leitungsfreigabe ${text}${state === 'approved' && roleFinding ? ' · Rolle nicht Institutionsleitung' : ''}`}</p>;
+}
+
+/** Zahl der Leitungsvorgaben und ihrer offenen Freigaben; Anlässe mit eigenem Freigabeort zählen nur als Eintrag. */
+export function LeadershipApprovalSummary({ scope, items }: Readonly<{ scope: WorkspaceScope; items: readonly ScopeContextItem[] }>) {
+  const subjects = items.flatMap(item => itemSubject(scope, item) ?? []);
+  const distinct = subjects.filter((subject, index) => subjects.findIndex(other => sameSubject(other, subject)) === index);
+  const { stands, outdated } = useMethodikStands(distinct);
+  const parts = [counted(items.length, 'Eintrag', 'Einträge')];
+  if (stands && !outdated) {
+    const approved = stands.filter(({ result }) => result.state === 'approved');
+    const findings = approved.filter(({ result }) => result.roleFinding).length;
+    if (distinct.length) parts.push(counted(distinct.length - approved.length, 'Freigabe offen', 'Freigaben offen'));
+    if (findings) parts.push(`${findings} mit Rollenbefund`);
+  } else parts.push(stands === null ? 'Freigabestand nicht lesbar' : 'Freigabestand wird gelesen…');
+  return <p className={SUMMARY}>{parts.join(' · ')}</p>;
+}

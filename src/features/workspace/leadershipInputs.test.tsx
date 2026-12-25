@@ -52,7 +52,7 @@ function fillCommon(purpose: string) {
   change('Zuständige Stelle', 'Sicherheitsorganisation');
 }
 
-it('erfasst eine Ressourcenvorlage, zeigt nach Reload „Erfasst“ und keine nachgewiesene Leitungsentscheidung', async () => {
+it('erfasst eine Ressourcenvorlage, zeigt nach Reload „Erfasst“ und keine Freigabe', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const first = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openAdd();
@@ -67,9 +67,10 @@ it('erfasst eine Ressourcenvorlage, zeigt nach Reload „Erfasst“ und keine na
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await main().findByText(`Personal für das ISMS ${SENTINEL}`, {}, WAIT);
   expect(within(row()).getAllByText('Erfasst').length).toBeGreaterThan(0);
-  expect(within(row()).getByText('Ressourcen')).toBeVisible();
+  expect(within(row()).getByText('Ressourcen', { selector: 'dd' })).toBeVisible();
   expect(within(row()).getByText('ISB · Sicherheitsorganisation')).toBeVisible();
-  expect(within(row()).getByText('Leitungsentscheidung: nicht nachgewiesen')).toBeVisible();
+  expect(await within(row()).findByText('Keine Rolle in den Gemeinsamen Grundlagen erfasst.')).toBeVisible();
+  expect(within(row()).queryByText('Freigegeben')).toBeNull();
 });
 
 it('zeigt den Entscheidungsgegenstand nur beim weiteren ISMS-Gegenstand und hält eine Vorlage ohne ihn offen', async () => {

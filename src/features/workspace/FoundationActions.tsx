@@ -4,7 +4,8 @@ import { Button } from '@/components/Button';
 import { changeConflict, foundationIndex } from '@/domain/scopeFoundations';
 import type { ScopeContextItem, ScopeItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
-import { FOUNDATION_LABELS, FOUNDATION_PANEL, foundationName, foundationOptionLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { FOUNDATION_LABELS, FOUNDATION_PANEL, foundationName } from '@/features/workspace/ScopeFoundationsSummary';
+import { foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
 

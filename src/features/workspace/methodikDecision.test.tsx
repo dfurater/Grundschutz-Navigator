@@ -236,7 +236,8 @@ it('hält begonnene Eingaben über den Weg zu den Rollen und verwirft sie beim A
   fireEvent.click(button('Freigabe dokumentieren…'));
   fill('Partei', 'Leitung Nord');
   fireEvent.click(dialog().getByRole('link', { name: /^Rollen bearbeiten/ }));
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  await waitFor(() => expect(router.state.location.pathname).toBe(buildScopeFoundationsUrl(scope.scopeId)));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   await act(async () => { await router.navigate(-1); });
   await waitFor(() => expect(card().getByRole('button', { name: /Abgrenzung bearbeiten/ })).toBeEnabled());
   fireEvent.click(card().getByRole('button', { name: /Abgrenzung bearbeiten/ }));

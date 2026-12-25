@@ -11,7 +11,7 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { MethodikDecisionLine, MethodikDecisionPanel } from '@/features/workspace/MethodikDecision';
-import type { DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
+import { boundEvidenceText, counted, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
@@ -32,10 +32,6 @@ function Row({ term, children }: Readonly<{ term: string; children: ReactNode }>
 
 const notRecorded = (scope: WorkspaceScope) => boundaryItem(scope.items) ? undefined : 'Abgrenzung nicht erfasst.';
 
-function counted(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 /** Texte und Fakten der Leitungsfreigabe; sie beschreiben genau den gelesenen Stand, den die Freigabe bindet. */
 function boundaryDecisionTexts(): DecisionTexts {
   // Der gebundene Hash lässt Rollen aus (`methodikProjection()`); gezählt wird nur, was er bindet.
@@ -44,15 +40,6 @@ function boundaryDecisionTexts(): DecisionTexts {
   const replaced = (stand: MethodikStand) => {
     const count = stand.scope.items.filter(item => item.category !== 'scope' && item.category !== 'roles').length - foundations(stand).length;
     return count ? [counted(count, 'ersetzter Eintrag', 'ersetzte Einträge')] : [];
-  };
-  const evidence = ({ scope, result }: MethodikStand) => {
-    if (scope.evidence.length === 0) return 'keine';
-    const external = scope.evidence.filter(row => row.target.kind === 'external');
-    const unavailable = external.filter(row => row.unavailableReason).length;
-    const unresolved = unavailable + (result.current?.unresolvedEvidence ?? 0);
-    const referenced = external.length - unavailable;
-    const notes = [unresolved && `${unresolved} nicht auflösbar`, referenced && `${referenced} extern referenziert`].filter(Boolean);
-    return [`${scope.evidence.length} zugeordnet`, ...(notes.length ? notes : ['alle auflösbar'])].join(' · ');
   };
   return {
     label: 'Abgrenzung',
@@ -64,7 +51,7 @@ function boundaryDecisionTexts(): DecisionTexts {
       return [
         ['Abgrenzung', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
         ['Gemeinsame Grundlagen', [`${counted(entries.length, 'Eintrag', 'Einträge')} in ${new Set(entries.map(entry => entry.category)).size} von ${Object.keys(SCOPE_ITEM_DETAILS).length - 1} Kategorien`, ...replaced(stand)].join(' · ')],
-        ['Belege', evidence(stand)],
+        ['Belege', boundEvidenceText(stand.scope.evidence, stand.result.current?.unresolvedEvidence)],
         ['Informationsverbünde', stand.members.map(member => member.name).join(', ') || 'keine'],
         ['Zuständigkeit', [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ') || 'nicht erfasst'],
       ];

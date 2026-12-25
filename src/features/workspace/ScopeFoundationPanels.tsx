@@ -5,6 +5,7 @@ import type { FoundationState } from '@/domain/scopeFoundations';
 import type { EvidenceFinding } from '@/domain/scopeEvidence';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { PolicyApproval } from '@/features/workspace/FoundationApproval';
 import { PackageChip } from '@/features/workspace/RequirementPackageState';
 import { EvidenceStateChip, ScopeStatusChip, Stand, evidenceText, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 import { FOUNDATION_LABELS, FoundationReasons, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
@@ -48,7 +49,7 @@ function EditButton({ category, item, onEdit }: Readonly<{ category: PanelCatego
   const { writable } = useWorkspace();
   if (!writable) return null;
   const label = FOUNDATION_LABELS[category];
-  return <Button id={item && `edit-${item.itemId}`} variant="secondary" className={ROW_BUTTON} aria-label={`${label} ${item ? 'bearbeiten' : 'erfassen'}`}
+  return <Button id={`edit-${item?.itemId ?? category}`} variant="secondary" className={ROW_BUTTON} aria-label={`${label} ${item ? 'bearbeiten' : 'erfassen'}`}
     onClick={event => onEdit(event.currentTarget, item)}>{item ? 'Bearbeiten' : 'Erfassen'}</Button>;
 }
 
@@ -71,6 +72,7 @@ export function PolicyPanel({ scope, state, onEdit }: PanelProps) {
         {entry && <MissingRow missing={entry.missing} />}
       </dl>
       <EditButton category="policy" item={item} onEdit={onEdit} />
+      {item && <PolicyApproval scope={scope} itemId={item.itemId} />}
     </div>
   </section>;
 }

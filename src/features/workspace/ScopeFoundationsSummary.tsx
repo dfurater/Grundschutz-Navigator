@@ -8,6 +8,8 @@ import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessRefere
 import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { LeadershipApprovalSummary, PastDecisions, PolicyApprovalSummary } from '@/features/workspace/FoundationApproval';
+import { foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useReviewDay, EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
@@ -77,23 +79,6 @@ function riskFrameworkFieldLabel(path: string): string | undefined {
 
 export function foundationFieldLabel(path: string): string {
   return COMMON_LABELS[path] ?? riskFrameworkFieldLabel(path) ?? DETAIL_LABELS[path.replace(/^details\./, '')] ?? path;
-}
-
-const OPTIONS: Readonly<Record<string, string>> = {
-  internal: 'Intern', external: 'Extern', legal: 'Gesetzlich', regulatory: 'Regulatorisch', contractual: 'Vertraglich',
-};
-
-/** Anlässe einer Leitungsvorgabe nach BSI-Standard 300-1 § 2.10; `other` ist ein weiterer benannter ISMS-Gegenstand. */
-const PURPOSES: Readonly<Record<string, string>> = {
-  scope: 'Anwendungsbereich', 'process-protection': 'Schutzbedarf eines Geschäftsprozesses', 'process-order': 'Reihenfolge der Prozesse',
-  resources: 'Ressourcen', policy: 'Leitlinie', other: 'Weiterer ISMS-Gegenstand',
-};
-
-export function foundationOptionLabel(key: string, value: string): string {
-  if (key === 'purpose') return Object.hasOwn(PURPOSES, value) ? PURPOSES[value] : value;
-  if (key !== 'side' && key !== 'kind') return value;
-  if (key === 'kind' && value === 'internal') return 'Internes Regelwerk';
-  return Object.hasOwn(OPTIONS, value) ? OPTIONS[value] : value;
 }
 
 /** Anzeige eines Prozessbezugs: Prozess, SSP und Verbund, sonst die Ursache; der gespeicherte Bezug bleibt in jedem Fall erhalten. */
@@ -170,7 +155,6 @@ export function FoundationEntry({ scope, item, missing, ssps, historical }: Read
       </div>)}
     </dl>}
     {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
-    {leadership && <p className="text-[var(--color-text-secondary)]">{hasRiskFramework(item) ? 'Rahmenautorisierung' : 'Leitungsentscheidung'}: nicht nachgewiesen</p>}
     <EvidenceSummary findings={findings} />
   </div>;
 }
@@ -266,7 +250,11 @@ export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope
       {states.map(state => (
         <div key={state.category} className="contents">
           <dt className="text-[var(--color-text-secondary)]">{FOUNDATION_LABELS[state.category]}</dt>
-          <dd className="mb-2 min-w-0 sm:mb-0"><FoundationSummary scope={scope} state={state} showSources /></dd>
+          <dd className="mb-2 min-w-0 sm:mb-0">
+            <FoundationSummary scope={scope} state={state} showSources />
+            {state.category === 'policy' && state.entries.map(({ item }) => <PolicyApprovalSummary key={item.itemId} scope={scope} itemId={item.itemId} />)}
+            {state.category === 'leadership-input' && state.entries.length > 0 && <LeadershipApprovalSummary scope={scope} items={state.entries.map(({ item }) => item)} />}
+          </dd>
         </div>
       ))}
     </dl>
@@ -309,6 +297,7 @@ export function PreviousVersions({ scope, item, ssps }: Readonly<{ scope: Worksp
     {Array.from(history, ([old, successor]) => <div key={old.itemId} className="space-y-1 border-l pl-3">
       <p>Ersetzt durch {foundationName(successor)} {successor.source?.version}</p>
       <FoundationEntry scope={scope} item={old} missing={[]} ssps={ssps} historical />
+      <PastDecisions scope={scope} item={old} />
     </div>)}
   </details>;
 }
