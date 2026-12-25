@@ -120,7 +120,7 @@ describe('deriveMethodikSteps', () => {
     const read = (result: MethodikResult | null) => step(input({ scope, decisions: new Map([[scopeKey, result]]) }), 1);
     const current = read(approvedBy('approved'));
     expect(current.tasks.map(task => task.title)).not.toContain('Leitungsentscheidung zur Abgrenzung');
-    expect(current.settled[0]).toMatchObject({ state: 'complete', decision: ['Freigabe erklärt am 23.10.2026', 'Vorstand · Stadtwerke', 'Gebundener Stand methodik-subject/1:sha-256:aaaa…aaaa'] });
+    expect(current.settled[0]).toMatchObject({ state: 'complete', decision: ['Freigabe erklärt am 23.10.2026', 'Vorstand · Stadtwerke'], bound: 'methodik-subject/1:sha-256:aaaa…aaaa' });
     expect(read(approvedBy('stale', ['Freigabe überholt'])).tasks[0]).toMatchObject({ state: 'stale', missing: ['Freigabe überholt'] });
     expect(read(approvedBy('withdrawn', ['Freigabe zurückgenommen'])).tasks[0]).toMatchObject({ state: 'withdrawn' });
     expect(read(approvedBy('conflict', ['Sequenzlücke'])).tasks[0]).toMatchObject({ state: 'conflict', missing: ['Sequenzlücke'] });
@@ -143,7 +143,7 @@ describe('deriveMethodikSteps', () => {
     expect(read([process({ state: 'missing' })]).tasks[0]).toMatchObject({ state: 'missing', title: 'Leitungsfreigabe Schutzbedarf „Versorgung“', responsibility: 'Prozessverantwortung · Betrieb' });
     const last = { date: '2026-10-23T10:00:00Z', partyUuids: [], parties: ['Vorstand'], remarks: 'ok', hash: `process-cia/3:sha-256:${'b'.repeat(64)}` };
     expect(read([process({ state: 'stale', last })]).tasks[0]).toMatchObject({ state: 'stale' });
-    expect(read([process({ state: 'current', last })]).settled[0].decision).toEqual(['Freigabe erklärt am 23.10.2026', 'Institutionsleitung · Vorstand', 'Gebundener Stand process-cia/3:sha-256:bbbb…bbbb']);
+    expect(read([process({ state: 'current', last })]).settled[0]).toMatchObject({ decision: ['Freigabe erklärt am 23.10.2026', 'Institutionsleitung · Vorstand'], bound: 'process-cia/3:sha-256:bbbb…bbbb' });
     expect(read(null).tasks.map(task => task.state)).toContain('unresolved');
   });
 

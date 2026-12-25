@@ -11,7 +11,7 @@ import type { VerbundView } from '@/state/workspaceVerbundView';
 
 const VISIBLE_TASKS = 3;
 const FIRST_STEP: ReadonlySet<number> = new Set([0]);
-const META = 'text-xs leading-5 text-[var(--color-text-secondary)] wrap-anywhere';
+const META = 'text-xs tabular-nums leading-5 text-[var(--color-text-secondary)] wrap-anywhere';
 const ACTION = `inline-flex min-h-touch items-center rounded text-left text-sm font-semibold text-[var(--color-accent-default)] hover:underline disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:no-underline desktop:min-h-0 ${FOCUS_RING}`;
 const ROW = 'grid gap-x-4 gap-y-1 border-t border-[var(--color-border-subtle)] py-2.5 md:grid-cols-[9.5rem_minmax(0,1fr)_auto] md:items-start';
 
@@ -67,6 +67,7 @@ function TaskFacts({ task }: Readonly<{ task: MethodikTask }>) {
     <p className={META}>Zuständig: {task.responsibility ?? 'nicht erfasst'}</p>
     {task.missing.length > 0 && <p className={META}>Fehlt: {task.missing.join(', ')}</p>}
     {task.decision && <p className={META}>{task.decision.join(' · ')}</p>}
+    {task.bound && <p className={META}>Gebundener Stand: <span className="font-mono">{task.bound}</span></p>}
   </>;
 }
 
@@ -110,7 +111,7 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
             <li key={task.id} className={`${ROW} ${FOCUS_RING}`} {...(revealed && position === VISIBLE_TASKS ? { 'data-first-revealed': true, tabIndex: -1 } : {})}>
               <span><TaskChip state={task.state} /></span>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-[var(--color-text-primary)] wrap-anywhere">{task.title}</p>
+                <p className="text-sm font-semibold tabular-nums text-[var(--color-text-primary)] wrap-anywhere">{task.title}</p>
                 <TaskFacts task={task} />
               </div>
               <div className="flex flex-col items-start md:max-w-60 md:items-end">
@@ -143,6 +144,7 @@ export function MethodikTaskList({ view, onMembership, onPick }: Readonly<{ view
     if (!ready || arrived.current) return;
     arrived.current = true;
     const returnTo = taskView.returnTo.get(verbundId);
+    // Wer zwischendurch einen anderen Verbund öffnet, kehrt nicht mehr zurück; alle Ziele verfallen.
     taskView.returnTo.clear();
     // Ein Ziel ohne Überschrift, etwa ein gelöschtes Dokument, vererbt seinen Fokuswunsch nicht.
     taskView.arriving.clear();

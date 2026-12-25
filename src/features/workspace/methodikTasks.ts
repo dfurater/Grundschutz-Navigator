@@ -34,6 +34,8 @@ export interface MethodikTask {
   readonly missing: readonly string[];
   /** Letzte erklärte Entscheidung: Ereignis und Tag, Rolle und Partei, gebundener Stand. */
   readonly decision?: readonly string[];
+  /** Gekürzter Hash des freigegebenen Stands. */
+  readonly bound?: string;
   readonly target?: TaskTarget;
   /** Fachliche Arbeit, für die die App keine Bearbeitung anbietet. */
   readonly gap?: string;
@@ -123,7 +125,6 @@ function decisionFacts(result: MethodikResult): readonly string[] | undefined {
   return [
     `${event} am ${formatDecisionDate(latest.decidedAt)}`,
     `${latest.role.title} · ${latest.party}`,
-    ...(latest.decision === 'approved' ? [`Gebundener Stand ${shortHash(latest.boundHash)}`] : []),
     ...(result.roleFinding ? [result.roleFinding] : []),
   ];
 }
@@ -149,6 +150,7 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
   return {
     id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: responsibilityText(item), missing,
     decision: result ? decisionFacts(result) : undefined,
+    bound: result?.latest?.decision === 'approved' ? shortHash(result.latest.boundHash) : undefined,
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
   };
 }
@@ -254,8 +256,8 @@ function processTask(document: WorkspaceDocumentView, process: SspProcessState):
     missing: approval.state === 'current' ? [] : [APPROVAL_CAUSES[approval.state]],
     decision: last && [
       `${approval.state === 'withdrawn' ? 'Rücknahme' : 'Freigabe'} erklärt am ${formatDecisionDate(last.date)}`, `${MANAGEMENT} · ${last.parties.join(', ')}`,
-      ...(last.hash ? [`Gebundener Stand ${shortHash(last.hash)}`] : []),
     ],
+    bound: last?.hash && shortHash(last.hash),
   };
 }
 
