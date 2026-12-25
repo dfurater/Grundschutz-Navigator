@@ -51,7 +51,7 @@ function decisionView(source: unknown, action: JsonObject): ProcessDecisionView 
   };
 }
 
-async function readProcessApproval(source: unknown, processUuid: string): Promise<ProcessApprovalView> {
+export async function readProcessApproval(source: unknown, processUuid: string): Promise<ProcessApprovalView> {
   const { state } = await deriveProcessApproval(source, processUuid);
   if (state === 'missing' || state === 'invalid') return { state };
   const chain = processActionChain(source, processUuid);

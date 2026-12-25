@@ -14,6 +14,8 @@ import { NameForm, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { ScopeFoundationsLink } from '@/features/workspace/ScopeFoundationsSummary';
 import { ScopeMembershipArea } from '@/features/workspace/ScopeMembershipViews';
 import { PackageHeadLine } from '@/features/workspace/RequirementPackageState';
+import { MethodikTaskList } from '@/features/workspace/MethodikTaskList';
+import { useTaskArrival } from '@/features/workspace/useTaskArrival';
 import { PackagePickPage } from '@/features/workspace/PackagePickPage';
 import { usePendingWrite } from '@/features/workspace/usePendingWrite';
 import { WorkspaceStatePage, useRoutedVerbund } from '@/features/workspace/WorkspaceStatePage';
@@ -248,7 +250,7 @@ function VerbundHeader({ view, now, onMembership, onPick }: Readonly<{
   );
 }
 
-/** Verbund-Übersicht nach Bild 2: Kopf, Stationskarten, darunter alle Dokumente und Diagnosen. */
+/** Verbund-Übersicht nach Bild 2: Kopf, Aufgaben, Stationskarten, darunter alle Dokumente und Diagnosen. */
 function VerbundOverview({ view }: Readonly<{ view: VerbundView }>) {
   const catalogHref = useOutletContext<{ catalogHref?: string } | undefined>()?.catalogHref ?? '/';
   // Bezugszeit der relativen Zeitangaben; eine neue Route setzt sie neu.
@@ -275,11 +277,11 @@ function VerbundOverview({ view }: Readonly<{ view: VerbundView }>) {
             onMembership={(trigger) => open({ kind: 'move', verbundId: verbund.verbundId }, trigger)}
             onPick={(trigger) => setPick({ open: true, trigger })} />
           <WorkspaceNotices />
+          <MethodikTaskList view={view}
+            onMembership={(trigger) => open({ kind: 'move', verbundId: verbund.verbundId }, trigger)}
+            onPick={(trigger) => setPick({ open: true, trigger })} />
           <section aria-labelledby="verbund-stationen" className="space-y-3">
-            <h2 id="verbund-stationen" className="sr-only">Stationen</h2>
-            <p className="max-w-prose text-sm text-[var(--color-text-secondary)]">
-              Die fünf Stationen sind unabhängig voneinander betretbar. Eine leere oder unvollständige Station blockiert die übrigen nicht — Lücken werden angezeigt, nicht verhindert.
-            </p>
+            <h2 id="verbund-stationen" className="text-base font-semibold leading-snug">Stationen</h2>
             <StationCards view={view} catalogHref={catalogHref} now={now} />
           </section>
           <Disclosure title="Alle Dokumente" count={documents.length}>
@@ -297,13 +299,14 @@ function VerbundOverview({ view }: Readonly<{ view: VerbundView }>) {
 /** Stationsroute: Stationsaktionen, gefilterte Dokumentliste und Diagnosen. */
 function StationContent({ view, station }: Readonly<{ view: VerbundView; station: WorkspaceStation }>) {
   const { verbund, documents, diagnostics } = view;
+  const heading = useTaskArrival();
   const shown = documents.filter((document) => STATION_DEFINITIONS[station].rootTypes.includes(document.rootType));
 
   return (
     <div className="space-y-4 p-4">
       <header className="space-y-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">Informationsverbund</p>
-        <h1 className="type-page-title break-words">{verbund.name}</h1>
+        <h1 ref={heading} tabIndex={-1} className="type-page-title break-words focus:outline-none">{verbund.name}</h1>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <OriginLabel />
           <span aria-live="polite" className="text-xs font-medium tabular-nums text-[var(--color-text-secondary)]">

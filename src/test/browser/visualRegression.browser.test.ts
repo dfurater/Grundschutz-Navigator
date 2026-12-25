@@ -137,6 +137,7 @@ describe.skipIf(!inject('visualRegression')).each(VIEWPORTS)('Ansicht $name', ({
     await expect.poll(() => shell.querySelector('main')?.textContent).toContain('1 von 1 dokumentiert');
     await expect.poll(() => shell.querySelector('main')?.textContent).toContain('3 Findings · 1 nicht erfüllt · 1 ohne auswertbaren Status');
     await expect.poll(() => shell.querySelector('nav[aria-label="Stationen"] a')?.textContent).toBe('Übersicht');
+    await expect.poll(() => shell.querySelectorAll('section[aria-labelledby="verbund-aufgaben"] details').length).toBe(5);
     // Chromium malt ein Element-Bildschirmfoto nur im Viewport; mobil scrollt das Dokument,
     // daher wächst der Viewport auf die Dokumenthöhe, damit alle fünf Karten im Bild liegen.
     await page.viewport(width, Math.max(height, document.documentElement.scrollHeight));

@@ -7,6 +7,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbundView';
 import { FOCUS_RING, OriginLabel, ValidityBadge } from '@/features/workspace/DocumentMarks';
+import { useTaskArrival } from '@/features/workspace/useTaskArrival';
 import { WorkspaceNotices } from '@/features/workspace/WorkspaceNotices';
 import { CatalogPinNotice } from '@/features/workspace/CatalogPinNotice';
 import { ReferenceEdges } from '@/features/workspace/ReferenceEdges';
@@ -28,6 +29,7 @@ function ModelDiagnostics({ content }: Readonly<{ content: AssessmentResultsCont
 }
 
 function ResultsView({ content, view, document }: Readonly<{ content: AssessmentResultsContent; view: VerbundView; document: WorkspaceDocumentView }>) {
+  const heading = useTaskArrival();
   const twoPanels = useMediaQuery(OWN_SCROLL_AREA_QUERY);
   const [resultIndex, setResultIndex] = useState(0);
   const [section, setSection] = useState<AssessmentSection>('findings');
@@ -51,7 +53,7 @@ function ResultsView({ content, view, document }: Readonly<{ content: Assessment
     <div ref={list} className={`${mobileDetail ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-1 flex-col md:overflow-y-auto`}>
       <header className="shrink-0 space-y-3 p-4">
         <Link to={buildStationUrl(view.verbund.verbundId, 'assessment')} className={`inline-flex min-h-touch items-center rounded text-sm text-[var(--color-text-secondary)] ${FOCUS_RING}`}>‹ {view.verbund.name}</Link>
-        <h1 className="type-page-title break-words">{content.model.metadata.title ?? 'Prüfergebnisse'}</h1>
+        <h1 ref={heading} tabIndex={-1} className="type-page-title break-words focus:outline-none">{content.model.metadata.title ?? 'Prüfergebnisse'}</h1>
         <div className="flex flex-wrap items-center gap-1.5"><span className="font-mono text-xs text-[var(--color-text-secondary)]">{document.oscalVersion}</span><OriginLabel /><ValidityBadge state={document.documentState} /></div>
         <WorkspaceNotices /><CatalogPinNotice pin={document.catalogPin} />
         <div className="space-y-2 rounded-md border border-[var(--color-border-default)] p-3 text-sm">

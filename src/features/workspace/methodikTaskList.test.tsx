@@ -1,0 +1,103 @@
+import 'fake-indexeddb/auto';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { buildStationUrl, buildVerbundUrl } from '@/app/routes';
+import { scopeBoundaryInput } from '@/domain/scopeBoundary';
+import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
+import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
+import { SENTINEL, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
+
+vi.mock('@/adapters/oscalImportGate', async () => {
+  const { processClass2OscalBytes } = await import('@/domain/oscalClass2Import');
+  return { importClass2OscalDocument: processClass2OscalBytes };
+});
+vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
+
+const main = () => within(mainLandmark());
+const region = () => main().findByRole('region', { name: 'Aufgaben' });
+const step = async (name: string) => {
+  const heading = await within(await region()).findByRole('heading', { level: 3, name: new RegExp(name) });
+  return heading.closest('details') as HTMLDetailsElement;
+};
+const toggle = (details: HTMLDetailsElement) => fireEvent.click(details.querySelector('summary')!);
+
+afterEach(async () => { await resetWorkspace(); });
+
+it('stellt die fünf Schritte vor die Stationen und lässt jede Station erreichbar', async () => {
+  const { verbundId } = await seedWorkspace();
+  renderWorkspaceArea(buildVerbundUrl(verbundId));
+  await step('Überwachung');
+  const tasks = await region();
+  expect(within(tasks).getAllByRole('heading', { level: 3 }).map(node => node.textContent)).toEqual([
+    '1 · Erhebung und Planung', '2 · Anforderungsanalyse', '3 · Realisierung', '4 · Überwachung', '5 · Kontinuierliche Verbesserung',
+  ]);
+  const stations = main().getByRole('region', { name: 'Stationen' });
+  expect(tasks.compareDocumentPosition(stations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(stations).getByRole('link', { name: /Umsetzungsplanung öffnen/ })).toHaveAttribute('href', buildStationUrl(verbundId, 'poam'));
+  expect(main().queryByText(/unabhängig voneinander betretbar/)).toBeNull();
+});
+
+it('zeigt ohne Dokument „Keine Daten“ statt null offener Aufgaben und führt zum Import', async () => {
+  const verbund = await readStore(store => store.createVerbund('Leer'));
+  renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  const details = await step('Überwachung');
+  expect(details.querySelector('summary')).toHaveTextContent('Keine Daten');
+  expect(details.querySelector('summary')).not.toHaveTextContent('offen');
+  toggle(details);
+  expect(within(details).getByRole('link', { name: /Prüfergebnisse importieren/ })).toHaveAttribute('href', buildStationUrl(verbund.verbundId, 'assessment'));
+  expect(within(details).getAllByText('In der App nicht verfügbar')).toHaveLength(2);
+});
+
+it('führt zur Station, setzt dort den Fokus auf die Überschrift und kehrt auf den auslösenden Link zurück', async () => {
+  const { verbundId, ssp } = await seedWorkspace();
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
+  const details = await step('Kontinuierliche Verbesserung');
+  toggle(await step('Realisierung'));
+  toggle(details);
+  const link = within(await step('Realisierung')).getByRole('link', { name: /^SSP öffnen, Umsetzungsstand prüfen/ });
+  fireEvent.click(link);
+  await waitFor(() => expect(router.state.location.pathname).toContain(ssp.localId));
+  await waitFor(() => expect(main().getByRole('heading', { level: 1 })).toHaveFocus());
+  expect(JSON.stringify(router.state.location) + document.title).not.toContain(SENTINEL);
+  await router.navigate(buildVerbundUrl(verbundId));
+  await waitFor(() => expect(screen.getByRole('link', { name: /^SSP öffnen, Umsetzungsstand prüfen/ })).toHaveFocus());
+  expect((await step('Kontinuierliche Verbesserung')).open).toBe(true);
+});
+
+it('zeigt höchstens drei Aufgaben je Schritt und klappt die übrigen an Ort und Stelle auf', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const verbund = await readStore(store => store.createVerbund('Leitstelle'));
+  await readStore(store => store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: [{ verbundId: verbund.verbundId, savedAt: verbund.savedAt }] }));
+  await readStore(async store => {
+    const current = value(await store.listScopes())[0];
+    return store.saveScopeBoundary(scope.scopeId, current.savedAt, { ...scopeBoundaryInput(undefined), organization: 'Betrieb' });
+  });
+  renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  const first = await step('Erhebung und Planung');
+  expect(first.open).toBe(true);
+  expect(within(first).getAllByRole('listitem')).toHaveLength(4);
+  expect(within(first).getByText('Leitungsentscheidung zur Abgrenzung')).toBeVisible();
+  const more = within(first).getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ });
+  fireEvent.click(more);
+  expect(within(first).getByText('Interessierte Parteien erfassen')).toBeVisible();
+  // Der erste neu gezeigte Eintrag erhält den Fokus, weil der Knopf entfällt.
+  expect(within(first).getAllByRole('listitem')[3]).toHaveFocus();
+});
+
+it('öffnet „Zuordnen…“ als Aktion und sperrt sie bei Schreibsperre, während Lesen möglich bleibt', async () => {
+  renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer') }), buildVerbundUrl(VERBUND.verbundId));
+  const details = await step('Erhebung und Planung');
+  await waitFor(() => expect(within(details).getByRole('button', { name: /^Zuordnen…, Anwendungsbereich zuordnen/ })).toBeDisabled());
+  expect(within(await region()).getAllByRole('heading', { level: 3 })).toHaveLength(5);
+});
+
+it('zeigt einen nicht lesbaren Entscheidungsstand als solchen', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const items = [{ itemId: crypto.randomUUID(), category: 'policy', details: {}, evidenceIds: [], conflictsWith: [], supersedes: [] }] as never;
+  const verbund = { ...VERBUND, scopeId: scope.scopeId };
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...scope, items }]), listVerbuende: () => ok([verbund]), readMethodikDecision: () => fail('WORKSPACE_STORAGE_FAILED'),
+  }), buildVerbundUrl(VERBUND.verbundId));
+  const details = await step('Erhebung und Planung');
+  expect(await within(details).findByText(/Entscheidungsstand nicht lesbar/)).toBeVisible();
+});
