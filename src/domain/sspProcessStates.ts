@@ -71,18 +71,17 @@ function ownerText(source: unknown, component: unknown): string | undefined {
 
 /** Schutzbedarf und Freigabestand je Geschäftsprozess aus dem gespeicherten SSP. */
 export async function readSspProcesses(source: unknown): Promise<readonly SspProcessState[]> {
-  const components = new Map<string, JsonObject>();
-  for (const row of readArray(readSspValue(source, ['system-implementation', 'components'])).filter(isJsonObject)) {
-    const key = readString(row.uuid)?.toLowerCase();
-    if (key !== undefined && !components.has(key)) components.set(key, row);
-  }
+  const components = readArray(readSspValue(source, ['system-implementation', 'components']));
   const counts = uuidCounts(source);
   const states: SspProcessState[] = [];
   // Nacheinander: Jede Freigabe baut eine eigene Hash-Projektion auf; gleichzeitig lägen alle im Speicher.
   for (const { uuid, path, context, cia } of deriveSspProcessProtection(source).processes) {
-    const component = uuid === undefined ? undefined : components.get(uuid.toLowerCase());
+    // Der Pfad trifft auch bei fehlender oder doppelter UUID genau diesen Prozess.
+    const row = components[Number(path.slice(path.lastIndexOf('/') + 1))];
+    const component = isJsonObject(row) ? row : undefined;
+    const unique = uuid !== undefined && counts.get(uuid.toLowerCase()) === 1;
     states.push({
-      uuid: uuid ?? path, title: readString(component?.title) ?? 'ohne Titel', owner: ownerText(source, component), context, cia,
+      uuid: unique ? uuid : path, title: readString(component?.title) ?? 'ohne Titel', owner: ownerText(source, component), context, cia,
       approval: uuid ? await readProcessApproval(source, uuid, counts) : { state: 'invalid' },
     });
   }

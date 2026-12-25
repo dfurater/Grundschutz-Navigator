@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessState } from '@/domain/sspProcessStates';
-import { decisionKey, decisionSubjects, deriveMethodikSteps, taskDecision, type MethodikStep, type TaskDecision } from '@/features/workspace/methodikTasks';
+import { decisionKey, decisionSubjects, deriveMethodikSteps, displayedSsps, taskDecision, type MethodikStep, type TaskDecision } from '@/features/workspace/methodikTasks';
 import { usePackageState } from '@/features/workspace/RequirementPackageState';
 import { useReviewDay } from '@/features/workspace/ScopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import type { VerbundView } from '@/state/workspaceVerbundView';
 
 interface TaskReads {
+  /** Der Bereich trägt nicht mehr den Stempel, zu dem gelesen wurde. */
+  readonly outdated: boolean;
   readonly ssps: readonly ScopeProcessSsp[] | null;
   readonly decisions: ReadonlyMap<string, TaskDecision | null>;
   readonly processes: ReadonlyMap<string, readonly SspProcessState[] | null>;
@@ -35,30 +37,37 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
     const { found: stored, documents, day: reviewDay } = request;
     const read = async (): Promise<TaskReads> => {
       const { readSspProcessesInWorker } = await import('@/adapters/profileWorkbench');
+      // Nacheinander: Jede Lesung kopiert ihr SSP in einen eigenen Worker.
+      const readProcesses = async () => {
+        const states = new Map<string, readonly SspProcessState[] | null>();
+        for (const { localId, savedAt } of documents.filter(document => document.rootType === 'system-security-plan')) {
+          if (reading.signal.aborted) break;
+          const result = await getDocument(localId);
+          // Ein inzwischen neuer Stand gehört nicht zu Titel und Version der angezeigten Ansicht.
+          states.set(localId, result.ok && result.value?.savedAt === savedAt ? await readSspProcessesInWorker(result.value.source, reading.signal) : null);
+        }
+        return states;
+      };
       const [ssps, decisions, processes] = await Promise.all([
         stored ? listScopeProcesses(stored.scopeId).then(result => result.ok ? result.value : null) : null,
         Promise.all((stored ? decisionSubjects(stored) : []).map(async subject => {
           const result = await readMethodikStand(subject, reviewDay);
           return [decisionKey(subject), result.ok ? taskDecision(result.value) : null] as const;
         })),
-        Promise.all(documents.filter(document => document.rootType === 'system-security-plan').map(async ({ localId, savedAt }) => {
-          const result = await getDocument(localId);
-          // Ein inzwischen neuer Stand gehört nicht zu Titel und Version der angezeigten Ansicht.
-          return [localId, result.ok && result.value?.savedAt === savedAt ? await readSspProcessesInWorker(result.value.source, reading.signal) : null] as const;
-        })),
+        readProcesses(),
       ]);
       // Trägt der Bereich nach den Lesungen noch den angezeigten Stempel, gehören sie zu diesem Stand.
       const after = stored ? await listScopes() : undefined;
       const bound = Boolean(after?.ok && after.value.some(row => row.scopeId === stored?.scopeId && row.savedAt === stored.savedAt));
-      return { ssps: bound ? ssps : null, decisions: new Map(bound ? decisions : []), processes: new Map(processes) };
+      return { outdated: Boolean(stored) && !bound, ssps: displayedSsps(ssps, documents), decisions: new Map(decisions), processes };
     };
     // Auch ein abgebrochenes Lesen, etwa ein nicht ladbarer Chunk, endet sichtbar als nicht auflösbar.
-    void read().catch((): TaskReads => ({ ssps: null, decisions: new Map(), processes: new Map() })).then(reads => { if (!reading.signal.aborted) setLoaded({ request, ...reads }); });
+    void read().catch((): TaskReads => ({ outdated: false, ssps: null, decisions: new Map(), processes: new Map() })).then(reads => { if (!reading.signal.aborted) setLoaded({ request, ...reads }); });
     return () => reading.abort();
   }, [ready, request, listScopes, listScopeProcesses, readMethodikStand, getDocument]);
   if (loaded?.request !== request) return null;
   return deriveMethodikSteps({
-    verbundId: view.verbund.verbundId, scope, day, metricsComputedAt: view.metricsComputedAt, packageState, documents: view.documents, edges: view.edges,
+    verbundId: view.verbund.verbundId, scope: loaded.outdated ? 'unreadable' : scope, day, metricsComputedAt: view.metricsComputedAt, packageState, documents: view.documents, edges: view.edges,
     ssps: loaded.ssps, decisions: loaded.decisions, processes: loaded.processes,
     evidence: evidence => found && evidenceStates?.get(evidenceStateKey(found.scopeId, evidence)),
   });

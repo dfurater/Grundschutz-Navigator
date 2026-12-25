@@ -107,6 +107,45 @@ it('zeigt sehr viele Aufgaben in Abschnitten statt auf einmal', async () => {
   expect(within(first).queryByRole('button', { name: /anzeigen/ })).toBeNull();
 });
 
+it('findet die Ausgangsaufgabe auch, wenn vor ihr neue Aufgaben entstanden sind', async () => {
+  const { verbundId } = await seedWorkspace();
+  const process = (name: string) => ({ uuid: name, title: name, context: 'context-complete', cia: 'complete', approval: { state: 'missing' } }) as const;
+  vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(['A', 'B', 'C'].map(process));
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
+  const name = /^SSP öffnen, Leitungsfreigabe Schutzbedarf „C“/;
+  fireEvent.click(within(await step('Erhebung und Planung')).getByRole('link', { name }));
+  await waitFor(() => expect(router.state.location.pathname).not.toBe(buildVerbundUrl(verbundId)));
+  vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(['X', 'Y', 'A', 'B', 'C'].map(process));
+  await router.navigate(-1);
+  await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
+});
+
+it('liest mehrere SSP nacheinander', async () => {
+  const { verbundId, ssp } = await seedWorkspace();
+  const second = structuredClone(ssp.source) as { 'system-security-plan': { uuid: string } };
+  second['system-security-plan'].uuid = crypto.randomUUID();
+  await readStore(store => store.addDocument(verbundId, { source: second, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }, 'draft'));
+  let running = 0;
+  let peak = 0;
+  let calls = 0;
+  const read = vi.mocked(readSspProcessesInWorker);
+  read.mockImplementation(async () => {
+    calls += 1;
+    peak = Math.max(peak, ++running);
+    await new Promise(resolve => { setTimeout(resolve, 20); });
+    running -= 1;
+    return [];
+  });
+  try {
+    renderWorkspaceArea(buildVerbundUrl(verbundId));
+    await step('Erhebung und Planung');
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(peak).toBe(1);
+  } finally {
+    read.mockReset();
+  }
+});
+
 it('öffnet „Zuordnen…“ als Aktion und sperrt sie bei Schreibsperre, während Lesen möglich bleibt', async () => {
   renderWorkspaceWithPort(fakePort({ schemaStatus: () => ok('newer') }), buildVerbundUrl(VERBUND.verbundId));
   const details = await step('Erhebung und Planung');
@@ -136,7 +175,9 @@ it('verknüpft einen inzwischen geänderten Bereich nicht mit einer Entscheidung
     methodikResult: () => { read = true; return ok({ state: 'approved', causes: [], current: { hash: 'neu' } }); },
   }), buildVerbundUrl(VERBUND.verbundId));
   const details = await step('Erhebung und Planung');
-  expect(await within(details).findByText(/Entscheidungsstand nicht lesbar/)).toBeVisible();
+  // Auch die Abgrenzung gehört zum überholten Stand; keine Zeile des Bereichs wird daraus bewertet.
+  expect(await within(details).findByText(/Anwendungsbereich nicht lesbar/)).toBeVisible();
+  expect(within(details).queryByText('Leitungsfreigabe der Leitlinie')).toBeNull();
   expect(within(details).queryByText('Erfasst')).toBeNull();
 });
 

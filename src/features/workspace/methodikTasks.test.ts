@@ -3,9 +3,10 @@ import type { MethodikDecision, MethodikResult } from '@/domain/methodikDecision
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { ScopeItem } from '@/domain/scopeItems';
+import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
-import { decisionKey, decisionSubjects, deriveMethodikSteps, taskDecision, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
+import { decisionKey, decisionSubjects, deriveMethodikSteps, displayedSsps, taskDecision, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
 import type { WorkspaceDocumentView, WorkspaceEdgeView } from '@/state/workspaceVerbundView';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -235,6 +236,20 @@ describe('deriveMethodikSteps', () => {
     expect(titles(gap, 3)[0]).toBe('missing: 3 Anforderungen ohne Umsetzungsaussage');
     expect(titles(input({ documents: [documentView(30, 'system-security-plan')] }), 3)[0]).toBe('unresolved: Umsetzungsstand prüfen');
     expect(titles(input({ documents: [documentView(34, 'assessment-plan')] }), 4)[0]).toBe('missing: Prüfergebnisse zum Prüfplan aufnehmen');
+  });
+
+  it('meldet Ergebnisse und Maßnahmen ohne lesbare Kennzahl auch in der Verbesserung', () => {
+    const documents = [documentView(31, 'assessment-results'), documentView(32, 'plan-of-action-and-milestones')];
+    expect(titles(input({ documents }), 5).slice(0, 2)).toEqual(['unresolved: Nicht erfüllte Findings prüfen', 'unresolved: Fristlage der Maßnahmen prüfen']);
+  });
+
+  it('wertet Prozessbezüge nur gegen die angezeigten SSP-Stände aus', () => {
+    const shown = documentView(30, 'system-security-plan');
+    const row = { localId: shown.localId, savedAt: shown.savedAt } as ScopeProcessSsp;
+    const foreign = { localId: id(39), savedAt: '2099-01-01T00:00:00.000Z' } as ScopeProcessSsp;
+    expect(displayedSsps([row, foreign], [shown])).toEqual([row, foreign]);
+    expect(displayedSsps([{ ...row, savedAt: '2099-01-01T00:00:00.000Z' }], [shown])).toBeNull();
+    expect(displayedSsps(null, [shown])).toBeNull();
   });
 
   it('meldet einen nicht lesbaren Anwendungsbereich statt eines fehlenden', () => {

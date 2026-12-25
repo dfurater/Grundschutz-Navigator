@@ -81,9 +81,11 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
 }>) {
   const { taskView } = useWorkspace();
   const { verbundId } = view.verbund;
+  const rows = [...step.tasks, ...step.settled];
   const [limit, setLimit] = useState(() => {
     const returnTo = taskView.returnTo.get(verbundId);
-    return returnTo?.step === index ? returnTo.limit : VISIBLE_TASKS;
+    // Neue Aufgaben davor dürfen die Ausgangsaufgabe nicht verdecken.
+    return returnTo?.step === index ? Math.max(returnTo.limit, rows.findIndex(task => task.id === returnTo.taskId) + 1) : VISIBLE_TASKS;
   });
   const list = useRef<HTMLUListElement>(null);
   // Position des ersten neu gezeigten Eintrags; er erhält den Fokus.
@@ -91,7 +93,6 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
   useLayoutEffect(() => {
     if (revealed !== undefined) list.current?.querySelector<HTMLElement>('[data-first-revealed]')?.focus();
   }, [revealed]);
-  const rows = [...step.tasks, ...step.settled];
   const shown = rows.slice(0, limit);
   const more = rows.length - shown.length > REVEAL_TASKS ? `${REVEAL_TASKS} weitere Aufgaben anzeigen` : `Alle ${rows.length} Aufgaben anzeigen`;
   const { empty } = step;

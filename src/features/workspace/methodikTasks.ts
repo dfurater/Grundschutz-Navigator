@@ -377,6 +377,8 @@ function improvementTasks({ documents, scope, metricsComputedAt }: MethodikTaskI
         const task = metricTask(document, 'overdue', 'open', `${count(metric.overdue, 'Maßnahme', 'Maßnahmen')} mit überschrittener Frist nachsteuern`, 'Umsetzungserklärung oder neue Frist', 'Maßnahmen');
         return [{ ...task, source: `${task.source} · Fristlage berechnet am ${COMPUTED_AT.format(new Date(metricsComputedAt))}` }];
       }
+      if (document.rootType === 'assessment-results' && metric?.kind !== 'assessment-results') return [metricTask(document, 'cause', 'unresolved', 'Nicht erfüllte Findings prüfen', 'Lesbare Findings', 'Findings')];
+      if (document.rootType === 'plan-of-action-and-milestones' && metric?.kind !== 'poam') return [metricTask(document, 'overdue', 'unresolved', 'Fristlage der Maßnahmen prüfen', 'Lesbare Maßnahmen', 'Maßnahmen')];
       return [];
     }),
     {
@@ -385,6 +387,12 @@ function improvementTasks({ documents, scope, metricsComputedAt }: MethodikTaskI
     },
     { id: 'gap:evaluation', state: 'open', title: 'Wirksamkeit der Maßnahmen evaluieren', subject: 'Maßnahmen', missing: ['Evaluation'], gap: NOT_IN_APP },
   ];
+}
+
+/** Prozessbestand der SSPs; `null`, sobald ein angezeigtes SSP darin einen anderen Stand trägt als in der Ansicht. */
+export function displayedSsps(ssps: readonly ScopeProcessSsp[] | null, documents: readonly WorkspaceDocumentView[]): readonly ScopeProcessSsp[] | null {
+  const shown = new Map(documents.map(document => [document.localId, document.savedAt]));
+  return ssps?.every(ssp => (shown.get(ssp.localId) ?? ssp.savedAt) === ssp.savedAt) ? ssps : null;
 }
 
 /** Leitungsentscheidungen, fehlende Umsetzungsaussagen, Überholtes und Widersprüche, Übriges, fehlende App-Fähigkeiten. */

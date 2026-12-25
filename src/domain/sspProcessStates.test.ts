@@ -20,12 +20,20 @@ describe('Prozessstände eines SSP', () => {
     })]);
   });
 
-  it('führt einen Prozess ohne UUID unter seinem Pfad und nie als freigegeben', async () => {
+  it('führt einen Prozess ohne UUID unter seinem Pfad mit lesbaren Angaben und nie als freigegeben', async () => {
     const { source, process } = fixture();
     delete process.uuid;
     const [state] = await readSspProcesses(source);
     expect(state.uuid).toMatch(/components/);
-    expect(state).toMatchObject({ title: 'ohne Titel', owner: undefined, approval: { state: 'invalid' } });
+    expect(state).toMatchObject({ title: process.title, owner: expect.stringContaining('Fachliche Prozessverantwortung'), approval: { state: 'invalid' } });
+  });
+
+  it('hält Prozesse mit gleicher UUID auseinander', async () => {
+    const { source, process } = fixture();
+    (readSspValue(source, ['system-implementation', 'components']) as JsonObject[]).push({ ...structuredClone(process), title: 'Zweiter Prozess' });
+    const states = await readSspProcesses(source);
+    expect(states.map(state => [state.title, state.approval.state])).toEqual([[process.title, 'invalid'], ['Zweiter Prozess', 'invalid']]);
+    expect(new Set(states.map(state => state.uuid)).size).toBe(2);
   });
 
   it('nennt zu einer Rücknahme den Stand der zurückgenommenen Freigabe', async () => {
