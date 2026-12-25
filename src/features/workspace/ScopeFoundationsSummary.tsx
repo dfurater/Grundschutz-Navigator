@@ -8,6 +8,7 @@ import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessRefere
 import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { RISK_FRAMEWORK_SLOT_LABELS, riskFrameworkSlotText } from '@/features/workspace/riskFrameworkText';
 import { LeadershipApprovalSummary, PastDecisions, PolicyApprovalSummary } from '@/features/workspace/FoundationApproval';
 import { foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
@@ -54,16 +55,6 @@ const COMMON_LABELS: Record<string, string> = {
 };
 
 /** Slotüberschriften nach BSI-Standard 300-1 Anhang 3 Nr. 1–8 und 10. */
-export const RISK_FRAMEWORK_SLOT_LABELS: Readonly<Record<RiskFrameworkSlotName, string>> = {
-  identificationAssessmentProcedure: 'Verfahren zur Risikoidentifikation und -bewertung',
-  treatmentProcedure: 'Verfahren zur Risikobehandlung',
-  roles: 'Rollen und Risikoeigentum',
-  criteria: 'Risikokriterien',
-  appetite: 'Risikoappetit',
-  acceptanceCriteria: 'Akzeptanzkriterien',
-  identificationBasis: 'Methodische Grundlage der Identifikation',
-};
-
 export const SLOT_FIELD_LABELS: Readonly<Record<string, string>> = {
   content: 'Inhalt', 'source.label': 'Quelle', 'source.stand': 'Version oder Datum', 'responsibility.role': 'Rolle',
   'responsibility.party': 'Zuständige Stelle', anchoring: 'Verankerung', evidenceIds: 'Verfahrensbeleg', referencePeriod: 'Bezugszeitraum',
@@ -94,37 +85,10 @@ export function processReferenceText(process: ScopeItemProcess, ssps: readonly S
   return option ? scopeProcessReferenceText(option) : scopeProcessReferenceText({ key, process, ssp: resolution.ssp, entry: resolution.process });
 }
 
-/** Endet der Titel auf `(ID …)` ohne schließende Klammer in der ID? Prüft mit zwei Suchen statt eines Musters, also in linearer Zeit. */
-function endsWithIdSuffix(title: string): boolean {
-  const start = title.lastIndexOf('(ID ');
-  return start >= 0 && title.indexOf(')', start) === title.length - 1;
-}
-
-function shownTitle(title: string): string {
-  return title.replaceAll(/\s+/g, ' ').trim();
-}
-
-/**
- * Belegname für Vergleich und Auswahl. Belege mit gleichem sichtbarem Titel unterscheidet ihre vollständige `evidenceId`, ebenso jede
- * verwaiste Referenz und jeden Beleg, dessen Titel selbst auf `(ID …)` endet; so endet jeder erzeugte Name auf die eigene ID, kein Titel
- * gleicht einem erzeugten Namen, und jede ID trägt in Auswahl und Konfliktvergleich einen eigenen Namen.
- */
-export function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
-  const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
-  if (!row) return `Verwaiste Referenz (ID ${evidenceId})`;
-  const title = shownTitle(row.title);
-  const twins = evidence.filter(entry => shownTitle(entry.title) === title).length > 1;
-  return twins || endsWithIdSuffix(title) ? `${title} (ID ${row.evidenceId})` : title;
-}
-
 function historicalSlots(framework: RiskFramework, evidence: WorkspaceScope['evidence']) {
   return RISK_FRAMEWORK_SLOTS.flatMap(key => {
     const slot = framework[key];
-    if (!slot) return [];
-    const titles = slot.evidenceIds.map(id => evidenceName(evidence, id));
-    const value = [slot.content, slot.anchoring, slot.referencePeriod, scopeBoundarySourceText(slot.source),
-      slot.responsibility?.role, slot.responsibility?.party, `Belege: ${titles.join('; ') || 'keine'}`];
-    return [[RISK_FRAMEWORK_SLOT_LABELS[key], value.filter(Boolean).join(' · ')]];
+    return slot ? [[RISK_FRAMEWORK_SLOT_LABELS[key], riskFrameworkSlotText(slot, evidence)]] : [];
   });
 }
 

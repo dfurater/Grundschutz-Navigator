@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
+import { emptyRiskFramework, RISK_FRAMEWORK_SUBJECT } from '@/domain/riskFramework';
 import { nextFoundationVersion } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
@@ -206,6 +207,26 @@ it('verweist bei Anlässen mit eigenem Ort dorthin und bietet dort keine Freigab
   expect(main().getAllByRole('region', { name: /^Leitungsfreigabe · / })).toHaveLength(1);
   fireEvent.click(main().getByRole('link', { name: /Freigabe an der Leitlinie/ }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Leitlinie bearbeiten' })).toHaveFocus());
+});
+
+it('zeigt beim Freigeben des Risikorahmens jeden Bereich des gebundenen Stands, auch nach „Stand neu laden“', async () => {
+  const scope = await seed(LEAD);
+  const appetite = { content: 'Gering für Bürgerdaten', source: { label: 'Risikoleitfaden', version: 'v2' }, responsibility: { role: 'ISB', party: 'Stabsstelle' }, evidenceIds: [] };
+  const frame = (content: string) => item(50, 'leadership-input', { purpose: 'other', subjectTitle: RISK_FRAMEWORK_SUBJECT, riskFramework: { ...emptyRiskFramework(), appetite: { ...appetite, content } } });
+  const store = async (content: string) => { const { savedAt } = await scopeNow(); await readStore(db => db.saveRiskFramework(scope.scopeId, savedAt, frame(content))); };
+  await store(appetite.content);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction(RISK_FRAMEWORK_SUBJECT, /^Freigabe dokumentieren…/);
+  expect(dialog().getByText('Gering für Bürgerdaten · Risikoleitfaden · v2 · ISB · Stabsstelle · Belege: keine')).toBeVisible();
+  // Nicht begonnene Bereiche bleiben als Lücke sichtbar; Felder, die der Rahmen nicht führt, behaupten keine.
+  expect(dialog().getAllByText('nicht erfasst')).toHaveLength(6);
+  expect(dialog().queryByText('ohne Quelle')).toBeNull();
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Rahmen autorisiert');
+  await store('Mittel für Bürgerdaten');
+  confirm('Freigeben');
+  fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
+  expect(await dialog().findByText(/^Mittel für Bürgerdaten · /)).toBeVisible();
 });
 
 it('verwirft einen parallelen Schreibvorgang ohne Teiländerung und erhält die Eingaben', async () => {

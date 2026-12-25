@@ -13,7 +13,8 @@ import { FoundationActions, VERSION_SESSION_MESSAGE, VersionNotice, FoundationFo
 import { MethodikDecisionLine } from '@/features/workspace/MethodikDecision';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, EvidenceStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
-import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, evidenceName, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { RISK_FRAMEWORK_SLOT_LABELS, evidenceName } from '@/features/workspace/riskFrameworkText';
+import { FOUNDATION_PANEL, SLOT_FIELD_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { CurrentFramework } from '@/features/workspace/CurrentFramework';
 import { RiskReviewSections } from '@/features/workspace/RiskReviewSections';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';

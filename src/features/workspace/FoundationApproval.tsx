@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
 import { sameSubject, type LocalSubject, type MethodikStand } from '@/domain/methodikDecision';
+import { RISK_FRAMEWORK_SLOTS } from '@/domain/riskFramework';
 import { boundaryItem, scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
@@ -10,6 +11,7 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { BAR, BAR_TITLE, History, MethodikDecisionBar, READING, UNREADABLE, useMethodikStands } from '@/features/workspace/MethodikDecision';
 import { boundEvidenceText, counted, decisionDay, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
+import { RISK_FRAMEWORK_SLOT_LABELS, riskFrameworkSlotText } from '@/features/workspace/riskFrameworkText';
 
 type LeadershipItem = Extract<ScopeContextItem, { category: 'leadership-input' }>;
 
@@ -78,10 +80,18 @@ function otherTexts(itemId: string, title: string): DecisionTexts {
     bound: stand => `Die Freigabe gilt für die Vorlage „${name(stand)}“ in diesem gespeicherten Stand:`,
     facts: stand => {
       const item = otherItem(stand.scope, itemId);
+      const framework = item?.details.riskFramework;
+      const request = item?.details.request;
+      const source = scopeBoundarySourceText(item?.source);
       return [
         ['Anlass', 'Weitere Vorlage'],
-        ['Entscheidungsbedarf', item?.details.request || 'nicht erfasst'],
-        ['Quelle', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
+        // Der Rahmeneditor führt Bedarf und Quelle je Bereich; am Eintrag selbst sind sie dort keine Lücke.
+        ...(request || !framework ? [['Entscheidungsbedarf', request || 'nicht erfasst'] as const] : []),
+        ...(source || !framework ? [['Quelle', source || 'ohne Quelle'] as const] : []),
+        ...(framework ? RISK_FRAMEWORK_SLOTS.map(name => {
+          const slot = framework[name];
+          return [RISK_FRAMEWORK_SLOT_LABELS[name], slot ? riskFrameworkSlotText(slot, stand.scope.evidence) : 'nicht erfasst'] as const;
+        }) : []),
         ...boundContext(stand, item ? [item] : []),
       ];
     },
