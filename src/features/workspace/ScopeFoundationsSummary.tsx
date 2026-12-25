@@ -5,27 +5,16 @@ import { RISK_FRAMEWORK_SLOTS, type RiskFramework, type RiskFrameworkSlotName } 
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { foundationIndex, deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
 import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessReferenceText, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
-import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
+import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { RISK_FRAMEWORK_SLOT_LABELS, riskFrameworkSlotText } from '@/features/workspace/riskFrameworkText';
 import { LeadershipApprovalSummary, PastDecisions, PolicyApprovalSummary } from '@/features/workspace/FoundationApproval';
-import { foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
+import { FOUNDATION_LABELS, foundationName, foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useReviewDay, EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
-
-export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
-  context: 'Kontext',
-  compliance: 'Compliance',
-  stakeholder: 'Interessierte Parteien',
-  policy: 'Leitlinie',
-  roles: 'Rollen',
-  communication: 'Kommunikation',
-  'document-control': 'Dokumentenlenkung',
-  'leadership-input': 'Leitungsvorgaben',
-};
 
 const DETAIL_LABELS: Record<string, string> = {
   side: 'Seite', influence: 'Auswirkung auf das ISMS',
@@ -224,14 +213,6 @@ export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope
     </dl>
     <ScopeFoundationsLink scopeId={scope.scopeId} />
   </section>;
-}
-
-export function foundationName(item: ScopeItem) {
-  const category = item.category === 'scope' ? 'Abgrenzung' : FOUNDATION_LABELS[item.category];
-  const detail = Object.entries(item.details).find(([key, value]) =>
-    !['side', 'kind', 'purpose', 'designation'].includes(key) && typeof value === 'string' && value)?.[1];
-  const title = item.content || (typeof detail === 'string' && detail) || item.source?.label || item.itemId;
-  return `${category} · ${title}`;
 }
 
 export function ConflictLink({ scope, peer, short }: Readonly<{ scope: WorkspaceScope; peer: ScopeItem; short?: boolean }>) {

@@ -6,8 +6,9 @@ import { deriveScopeFoundations, foundationIndex, type FoundationDraft } from '@
 import { SCOPE_ITEM_DETAILS, uuidKey, type ScopeContextItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import { processKey, scopeProcessOptions, scopeProcessOptionText, type ScopeProcessExpectation, type ScopeProcessOption, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
+import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
 import {
-  FOUNDATION_LABELS, FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, processReferenceText,
+  FOUNDATION_PANEL, FoundationEntry, foundationFieldLabel, processReferenceText,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { FoundationActions, VERSION_SESSION_MESSAGE, FoundationField, VersionNotice, FoundationFooter, foundationEditorTitle, foundationFormProps } from '@/features/workspace/FoundationActions';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';

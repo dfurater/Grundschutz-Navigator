@@ -1,3 +1,24 @@
+import type { ScopeItem, ScopeItemCategory } from '@/domain/scopeItems';
+
+export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
+  context: 'Kontext',
+  compliance: 'Compliance',
+  stakeholder: 'Interessierte Parteien',
+  policy: 'Leitlinie',
+  roles: 'Rollen',
+  communication: 'Kommunikation',
+  'document-control': 'Dokumentenlenkung',
+  'leadership-input': 'Leitungsvorgaben',
+};
+
+export function foundationName(item: ScopeItem) {
+  const category = item.category === 'scope' ? 'Abgrenzung' : FOUNDATION_LABELS[item.category];
+  const detail = Object.entries(item.details).find(([key, value]) =>
+    !['side', 'kind', 'purpose', 'designation'].includes(key) && typeof value === 'string' && value)?.[1];
+  const title = item.content || (typeof detail === 'string' && detail) || item.source?.label || item.itemId;
+  return `${category} · ${title}`;
+}
+
 const OPTIONS: Readonly<Record<string, string>> = {
   internal: 'Intern', external: 'Extern', legal: 'Gesetzlich', regulatory: 'Regulatorisch', contractual: 'Vertraglich',
 };

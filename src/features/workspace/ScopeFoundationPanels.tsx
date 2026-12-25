@@ -8,7 +8,8 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { PolicyApproval } from '@/features/workspace/FoundationApproval';
 import { PackageChip } from '@/features/workspace/RequirementPackageState';
 import { EvidenceStateChip, ScopeStatusChip, Stand, evidenceText, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
-import { FOUNDATION_LABELS, FoundationReasons, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
+import { FoundationReasons, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
 

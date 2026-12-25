@@ -250,6 +250,8 @@ it('legt im Dialog die erfassten Angaben eines Eintrags vor, auch eine geändert
   confirm('Freigeben');
   fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
   expect(await dialog().findByText('Übung im Ausweichstandort')).toBeVisible();
+  // Auch ein geänderter Zeilenumbruch ist gebunden; er darf nicht wie ein Leerzeichen aussehen.
+  expect(dialog().getByText('Übung im Ausweichstandort')).toHaveClass('whitespace-pre-wrap');
 });
 
 it('hält den Verlauf einer Freigabe nach dem Wechsel des Anlasses lesbar', async () => {
@@ -364,6 +366,7 @@ it('nennt im Dialog eine verwaiste Belegreferenz als nicht auflösbar', async ()
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await startAction('Leitlinie', /^Freigabe dokumentieren…/);
   expect(dialog().getByText('2 zugeordnet · 1 nicht auflösbar · 1 extern referenziert')).toBeVisible();
+  expect(dialog().getByText('Beschluss · v1 · Aktenplan 1')).toBeVisible();
 });
 
 it('wertet die Freigabe nach einer Änderung in einem anderen Tab ohne erneutes Öffnen als überholt', async () => {

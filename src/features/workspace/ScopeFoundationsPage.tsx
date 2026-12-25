@@ -10,8 +10,9 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import {
   EDITABLE_FOUNDATIONS, ScopeFoundationEditor, type EditableCategory, type EditableFoundation,
 } from '@/features/workspace/ScopeFoundationEditor';
+import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
 import {
-  EntryEvidence, PreviousVersions, FOUNDATION_LABELS, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
+  EntryEvidence, PreviousVersions, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { FormerDecisions, LeadershipApproval, ResourcesApproval, isResource } from '@/features/workspace/FoundationApproval';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';

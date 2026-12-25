@@ -1,4 +1,4 @@
-import { FOUNDATION_LABELS } from '@/features/workspace/ScopeFoundationsSummary';
+import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
 import { useId, useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
 import { ROOT_TYPE_LABELS } from '@/domain/workspaceStations';
