@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addPattern, importModesFor, readProfileImports, removePattern, setImportMode, setPattern, setSelectedControl, setSelectedControls, setWithChildControls, ProfilePatchError,
 } from '@/domain/profileAuthoring';
@@ -105,6 +105,57 @@ describe('Import-Formular entlang der Schemastruktur', () => {
     expect(readProfileImports(patched)[2].include.withIds).not.toContain(first);
     expect((patched.profile as Record<string, unknown>)['back-matter']).toEqual((source.profile as Record<string, unknown>)['back-matter']);
     expect(readProfileImports(source)[2].include.withIds).toContain(first);
+  });
+});
+
+describe('Mengenauswahl', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function withSelectors() {
+    const source = setImportMode(newProfile('1.2.2'), 0, 'controls', '1.2.2') as { profile: { imports: Record<string, unknown>[] } };
+    const selectors = [{ 'with-ids': ['A', 'B'] }, { 'with-ids': ['B', 'C'], 'with-child-controls': 'yes' }, { 'with-ids': [] }];
+    source.profile.imports[0]['include-controls'] = selectors;
+    source.profile.imports[0]['exclude-controls'] = structuredClone(selectors);
+    return source;
+  }
+
+  it.each([
+    ['include', true], ['include', false], ['exclude', true], ['exclude', false],
+  ] as const)('gibt bei leerer Liste die Quelle ohne Klon zurück (%s, %s)', (scope, selected) => {
+    const source = withSelectors();
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    expect(setSelectedControls(source, 0, scope, [], selected)).toBe(source);
+    expect(clone).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('ändert 500 IDs mit genau einem Klon (%s)', (selected) => {
+    const ids = Array.from({ length: 500 }, (_, i) => `ID-${i}`);
+    const source = selected ? withSelectors() : setSelectedControls(withSelectors(), 0, 'include', ids, true);
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    const changed = setSelectedControls(source, 0, 'include', ids, selected);
+    expect(clone).toHaveBeenCalledTimes(1);
+    expect(readProfileImports(changed)[0].include.withIds).toEqual(selected ? ['A', 'B', ...ids, 'C'] : ['A', 'B', 'C']);
+  });
+
+  it.each([
+    ['include', true], ['include', false], ['exclude', true], ['exclude', false],
+  ] as const)('entspricht den wiederholten Einzeloperationen (%s, %s)', (scope, selected) => {
+    const ids = ['D', 'B', 'E', 'D'];
+    const single = ids.reduce<unknown>((source, id) => setSelectedControl(source, 0, scope, id, selected), withSelectors());
+    const batch = setSelectedControls(withSelectors(), 0, scope, ids, selected) as ReturnType<typeof withSelectors>;
+    expect(batch).toEqual(single);
+    expect(batch.profile.imports[0][`${scope}-controls`]).toEqual(selected
+      ? [{ 'with-ids': ['A', 'B', 'D', 'E'] }, { 'with-ids': ['B', 'C'], 'with-child-controls': 'yes' }, { 'with-ids': [] }]
+      : [{ 'with-ids': ['A'] }, { 'with-ids': ['C'], 'with-child-controls': 'yes' }, {}]);
+  });
+
+  it('entfernt den Ausschluss mit der letzten abgewählten ID', () => {
+    const source = setSelectedControls(newProfile('1.2.2'), 0, 'exclude', ['A', 'B'], true);
+    expect(setSelectedControls(source, 0, 'exclude', ['A', 'B'], false)).toEqual(newProfile('1.2.2'));
+  });
+
+  it('lehnt eine leere ID in der Liste ab', () => {
+    expect(() => setSelectedControls(newProfile('1.2.2'), 0, 'include', ['A.1', ''], true)).toThrow('PROFILE_CONTROL_ID_INVALID');
   });
 });
 
