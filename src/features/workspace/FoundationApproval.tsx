@@ -8,7 +8,7 @@ import { uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeIt
 import { resolveScopeProcess, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
-import { BAR, BAR_TITLE, History, MethodikDecisionBar, useMethodikStands } from '@/features/workspace/MethodikDecision';
+import { BAR, BAR_TITLE, History, MethodikDecisionBar, READING, UNREADABLE, useMethodikStands } from '@/features/workspace/MethodikDecision';
 import { boundEvidenceText, counted, decisionDay, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
 
 type LeadershipItem = Extract<ScopeContextItem, { category: 'leadership-input' }>;
@@ -145,7 +145,8 @@ export function PastDecisions({ scope, item }: Readonly<{ scope: WorkspaceScope;
 
 function PastHistory({ subject }: Readonly<{ subject: LocalSubject }>) {
   const { stands } = useMethodikStands([subject]);
-  const rows = stands?.[0]?.decisions.filter(row => sameSubject(row.subject, subject)) ?? [];
+  if (!stands) return <p className={SUMMARY}>{stands === null ? UNREADABLE : READING}</p>;
+  const rows = stands[0].decisions.filter(row => sameSubject(row.subject, subject));
   return rows.length > 0 && <div><p className={BAR_TITLE}>Leitungsfreigabe</p><History rows={rows} current={null} /></div>;
 }
 
@@ -154,7 +155,7 @@ const POLICY_STATES = { none: 'fehlt', stale: 'überholt', withdrawn: 'zurückge
 /** Leitungsfreigabe der Leitlinie in der Karte „Gemeinsame Grundlagen“. */
 export function PolicyApprovalSummary({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {
   const { stands, outdated } = useMethodikStands([{ kind: 'policy', scopeId: scope.scopeId, itemId }]);
-  if (!stands || outdated) return <p className={SUMMARY}>{stands === null ? 'Freigabestand nicht lesbar' : 'Freigabestand wird gelesen…'}</p>;
+  if (!stands || outdated) return <p className={SUMMARY}>{stands === null ? UNREADABLE : READING}</p>;
   const { state, latest, roleFinding } = stands[0].result;
   const text = state === 'approved' && latest ? decisionDay(latest.decidedAt) : POLICY_STATES[state as keyof typeof POLICY_STATES];
   return <p className={SUMMARY}>{`Leitungsfreigabe ${text}${state === 'approved' && roleFinding ? ' · Rolle nicht Institutionsleitung' : ''}`}</p>;
@@ -170,7 +171,10 @@ export function LeadershipApprovalSummary({ scope, items }: Readonly<{ scope: Wo
     const approved = stands.filter(({ result }) => result.state === 'approved');
     const findings = approved.filter(({ result }) => result.roleFinding).length;
     if (distinct.length) parts.push(counted(distinct.length - approved.length, 'Freigabe offen', 'Freigaben offen'));
+    // Ein nicht auflösbarer Gegenstand (Entscheidungsgegenstand fehlt) heißt in seiner Zeile „Freigabe nicht möglich“, nicht Konflikt.
+    const conflicts = stands.filter(({ result }) => result.state === 'conflict' && result.current).length;
+    if (conflicts) parts.push(`${conflicts} im Konflikt`);
     if (findings) parts.push(`${findings} mit Rollenbefund`);
-  } else parts.push(stands === null ? 'Freigabestand nicht lesbar' : 'Freigabestand wird gelesen…');
+  } else parts.push(stands === null ? UNREADABLE : READING);
   return <p className={SUMMARY}>{parts.join(' · ')}</p>;
 }

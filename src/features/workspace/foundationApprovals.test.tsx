@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildScopeFoundationsUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
 import { nextFoundationVersion } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
@@ -12,7 +13,7 @@ import { readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 vi.mock('@/adapters/oscalImportGate', async () => (await import('@/test/workspaceNodeWorkers')).inProcessImportGate());
 
-afterEach(async () => { vi.useRealTimers(); await resetWorkspace(); });
+afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); await resetWorkspace(); });
 
 const ids = (n: number) => `01234567-${String(n).padStart(4, '0')}-4000-8000-0123456789ab`;
 const item = (n: number, category: string, details: object, rest: object = {}) => ({
@@ -158,6 +159,18 @@ it('weist die Umbenennung einer weiteren Vorlage und eine abgelaufene Befristung
   expect(await (await findLine('Krisenübung')).findByText('Gebundener Stand weicht ab · Geltung abgelaufen am 31.10.2026 · freigegeben 15.10.2026')).toBeVisible();
 });
 
+it('weist eine Leitlinie mit geändertem Quellenstand als überholt aus und erhält die Vorgängerentscheidung', async () => {
+  const scope = await seed(LEAD, POLICY);
+  const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await approve('Leitlinie');
+  view.unmount();
+  await save({ ...POLICY, source: { label: 'Leitlinie Nord', version: 'v1.4' } } as ScopeContextItem);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  expect(await (await findLine('Leitlinie')).findByText('Überholt')).toBeVisible();
+  fireEvent.click(line('Leitlinie').getByRole('button', { name: /^Details/ }));
+  expect(line('Leitlinie').getByRole('cell', { name: 'In der Leitungsrunde beschlossen' })).toBeVisible();
+});
+
 it('beginnt eine neue Leitlinienversion ohne Freigabe und zeigt die frühere nur lesend unter „Frühere Versionen“', async () => {
   const scope = await seed(LEAD, POLICY);
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
@@ -256,4 +269,26 @@ it('nennt in der Übersicht das Freigabedatum der Leitlinie und die offenen Frei
   await main().findByRole('region', { name: 'Gemeinsame Grundlagen' });
   expect(await card().findByText('Leitungsfreigabe 15.10.2026')).toBeVisible();
   expect(await card().findByText('5 Einträge · 2 Freigaben offen')).toBeVisible();
+});
+
+it('nennt in der Übersicht Konflikte der Leitungsvorgaben neben den offenen Freigaben', async () => {
+  const scope = await seed(LEAD, OTHER, BUDGET);
+  const read = WorkspaceStore.prototype.readMethodikStand;
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) {
+    const result = await read.apply(this, args);
+    return result.ok && args[0].kind === 'other' ? { ...result, value: { ...result.value, result: { ...result.value.result, state: 'conflict' as const, causes: ['Sequenzlücke'] } } } : result;
+  });
+  renderWorkspaceArea(buildScopeUrl(scope.scopeId));
+  const card = within(await main().findByRole('region', { name: 'Gemeinsame Grundlagen' }));
+  expect(await card.findByText('2 Einträge · 2 Freigaben offen · 1 im Konflikt')).toBeVisible();
+});
+
+it('nennt einen nicht lesbaren Verlauf einer früheren Version', async () => {
+  const scope = await seed(LEAD, POLICY);
+  await save({ ...nextFoundationVersion(POLICY, ids(11)), source: { label: 'Leitlinie Nord', version: 'v1.4' } });
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockResolvedValue({ ok: false, diagnostic: { code: 'WORKSPACE_STORAGE_FAILED' } } as never);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  const previous = (await main().findByText('Frühere Versionen 1')).closest('details') as HTMLDetailsElement;
+  previous.open = true;
+  expect(await within(previous).findByText('Freigabestand nicht lesbar')).toBeVisible();
 });

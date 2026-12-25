@@ -31,8 +31,8 @@ const STATES = {
   conflict: ['Konflikt', 'error'],
   blocked: ['Freigabe nicht möglich', 'muted'],
 } as const;
-const READING = 'Freigabestand wird gelesen…';
-const UNREADABLE = 'Freigabestand nicht lesbar';
+export const READING = 'Freigabestand wird gelesen…';
+export const UNREADABLE = 'Freigabestand nicht lesbar';
 const NO_ROLE = 'Keine Rolle in den Gemeinsamen Grundlagen erfasst.';
 const LOCKED = 'Schreibsperre: Änderungen sind gesperrt; Lesen und Sichern bleiben möglich.';
 

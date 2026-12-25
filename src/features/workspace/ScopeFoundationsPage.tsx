@@ -152,7 +152,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
                       {resources.length > 0 && <li className="space-y-1 py-2">
                         <div className="flex flex-wrap items-baseline gap-x-2">
                           <h4 className="font-semibold">Ressourcen</h4>
-                          <span className="text-xs text-[var(--color-text-secondary)]">{resources.length} {resources.length === 1 ? 'Eintrag' : 'Einträge'} · eine gemeinsame Freigabe</span>
+                          <span className="text-xs tabular-nums text-[var(--color-text-secondary)]">{resources.length} {resources.length === 1 ? 'Eintrag' : 'Einträge'} · eine gemeinsame Freigabe</span>
                         </div>
                         <ul className="divide-y divide-[var(--color-border-subtle)]">{resources.map(entryRow)}</ul>
                         <ResourcesApproval scope={scope} />

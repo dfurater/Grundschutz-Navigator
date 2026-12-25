@@ -43,7 +43,7 @@ it('legt den Rahmen an, nennt offene Slots mit Feld, lehnt einen gemischten Bezu
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openCreate();
-  expect(main().queryByText('Rahmenautorisierung:')).toBeNull();
+  expect(main().queryByText(/^Rahmenautorisierung/)).toBeNull();
   expect(main().getAllByText('Fehlt').filter(chip => chip.closest('[hidden]') === null)).toHaveLength(RISK_FRAMEWORK_SLOTS.length + 1);
 
   fillSlot('Risikokriterien', { 'Bezugszeitraum der Eintrittshäufigkeit': 'P1Y6M' });
@@ -238,7 +238,10 @@ it('behält einen gespeicherten Zeilenumbruch in einem einzeiligen Slotfeld beim
   const party = within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle');
   expect(party.tagName).toBe('TEXTAREA');
   expect(party).toHaveValue('Team\nNord');
+  expect(main().getByText('Rahmenautorisierung:')).toBeVisible();
   fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
+  // Die Freigabe gilt für den gespeicherten Rahmen, nicht für die offene Eingabe.
+  expect(main().getByText('Rahmenautorisierung des gespeicherten Stands:')).toBeVisible();
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);
   const stored = (await readStore(store => store.listScopes()))[0].items.find(hasRiskFramework)!;
