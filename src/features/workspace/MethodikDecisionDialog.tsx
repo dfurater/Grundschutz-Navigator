@@ -21,7 +21,7 @@ export const TERM = 'text-[var(--color-text-secondary)]';
 export const NOTE = 'text-xs text-[var(--color-text-secondary)]';
 const BOX = 'rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] p-3';
 export const FACTS = 'grid gap-x-6 gap-y-0.5 sm:grid-cols-[12.5rem_minmax(0,1fr)] sm:gap-y-2';
-export const LINK = `rounded font-semibold catalog-prose-link ${FOCUS_RING}`;
+export const LINK = `inline-flex min-h-touch items-center rounded text-xs desktop:min-h-0 font-semibold catalog-prose-link ${FOCUS_RING}`;
 export const MODES = {
   approved: { title: 'Freigabe dokumentieren', confirm: 'Freigabe dokumentieren', compact: 'Freigeben', date: 'Freigegeben am', reason: 'Begründung', placeholder: 'Was wurde vorgelegt und geprüft?', done: 'Freigabe dokumentiert' },
   withdrawn: { title: 'Freigabe zurücknehmen', confirm: 'Rücknahme dokumentieren', compact: 'Zurücknehmen', date: 'Zurückgenommen am', reason: 'Anlass', placeholder: 'Warum wird die Freigabe zurückgenommen?', done: 'Rücknahme dokumentiert' },
@@ -246,7 +246,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       <fieldset disabled={busy || reloading} className="min-w-0 space-y-4">
       <div className="grid items-start gap-3 sm:grid-cols-2">
         <Field label="Rolle" error={errors.roleItemId} hint="Aus den Rollen der Gemeinsamen Grundlagen" warning={warning}
-          link={warning && <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={`inline-flex min-h-touch items-center text-xs desktop:min-h-0 ${LINK}`}>Rollen bearbeiten<span aria-hidden="true">&nbsp;→</span></Link>}>
+          link={warning && <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={LINK}>Rollen bearbeiten<span aria-hidden="true">&nbsp;→</span></Link>}>
           {props => <select {...props} name="roleItemId" value={role?.itemId ?? ''} onChange={set('roleItemId')}>
             <option value="">Rolle wählen</option>
             {roles.map(entry => <option key={entry.itemId} value={entry.itemId}>{entry.title}{entry.lead ? ' · Institutionsleitung' : ''}</option>)}

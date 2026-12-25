@@ -236,7 +236,7 @@ export function MethodikDecisionPanel({ subject, title, texts, missing, unsaved,
   let lock: ReactNode;
   if (!writable) lock = LOCKED;
   else if (stand?.result.state === 'conflict') lock = CONFLICT;
-  else if (stand && !decisionRoles(stand.scope).length) lock = <>Die Rolle der entscheidenden Stelle wird aus den erfassten Rollen gewählt. <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={LINK}>Rollen erfassen<span aria-hidden="true">&nbsp;→</span></Link></>;
+  else if (stand && !decisionRoles(stand.scope).length) lock = <><span className="block desktop:inline">Die Rolle der entscheidenden Stelle wird aus den erfassten Rollen gewählt.</span> <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={LINK}>Rollen erfassen<span aria-hidden="true">&nbsp;→</span></Link></>;
   const approval = actions.find(action => action.mode === 'approved');
   const reason = lock ?? (approval && !absent && differs ? `${approval.label}: ${differs}` : undefined);
   const disabled = (action: Action) => busy || lock !== undefined || (action.mode === 'approved' && (absent !== undefined || differs !== undefined));
