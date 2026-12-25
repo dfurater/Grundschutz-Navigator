@@ -306,8 +306,7 @@ function StationContent({ view, station }: Readonly<{ view: VerbundView; station
     <div className="space-y-4 p-4">
       <header className="space-y-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">Informationsverbund</p>
-        <h1 ref={heading} tabIndex={-1} aria-describedby="station-name" className="type-page-title break-words focus:outline-none">{verbund.name}</h1>
-        <p id="station-name" className="sr-only">Station {STATION_DEFINITIONS[station].title}</p>
+        <h1 className="type-page-title break-words">{verbund.name}</h1>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <OriginLabel />
           <span aria-live="polite" className="text-xs font-medium tabular-nums text-[var(--color-text-secondary)]">
@@ -317,7 +316,7 @@ function StationContent({ view, station }: Readonly<{ view: VerbundView; station
       </header>
       <WorkspaceNotices />
       <section aria-labelledby="verbund-dokumente" className={PANEL}>
-        <h2 id="verbund-dokumente" className={PANEL_LABEL}>{`Station ${STATION_DEFINITIONS[station].title}`}</h2>
+        <h2 ref={heading} id="verbund-dokumente" tabIndex={-1} className={`${PANEL_LABEL} focus:outline-none`}>{`Station ${STATION_DEFINITIONS[station].title}`}</h2>
         <p className="px-4 text-xs text-[var(--color-text-secondary)]">{STATION_DEFINITIONS[station].explanation}</p>
         {station === 'profile' && <ProfileStationActions key={verbund.verbundId} view={view} />}
         {station === 'ssp' && <SspStationActions key={verbund.verbundId} view={view} />}

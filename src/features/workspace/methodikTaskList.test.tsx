@@ -6,7 +6,7 @@ import { buildStationUrl, buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
-import { SENTINEL, SENTINEL_VERBUND, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
+import { SENTINEL, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
 
 vi.mock('@/adapters/oscalImportGate', async () => {
   const { processClass2OscalBytes } = await import('@/domain/oscalClass2Import');
@@ -151,7 +151,7 @@ it('fokussiert nach einem gescheiterten Aufgabenziel keine andere Station', asyn
   fireEvent.click(link);
   await waitFor(() => expect(router.state.location.pathname).toContain(ssp.localId));
   await router.navigate(buildStationUrl(verbundId, 'assessment'));
-  expect(await main().findByRole('heading', { level: 1, name: SENTINEL_VERBUND })).not.toHaveFocus();
+  expect(await main().findByRole('heading', { level: 2, name: 'Station Assessment' })).not.toHaveFocus();
 });
 
 it('erneuert den Fokusauftrag eines gescheiterten Ziels bei einem späteren direkten Aufruf nicht', async () => {
@@ -169,8 +169,9 @@ it('erneuert den Fokusauftrag eines gescheiterten Ziels bei einem späteren dire
   expect(await main().findByRole('heading', { level: 1 })).not.toHaveFocus();
 });
 
-it('nennt auf der Station zur fokussierten Überschrift auch die Station', async () => {
+it('setzt den Fokus nach einem Stationslink auf die Überschrift der Station', async () => {
   const { verbundId } = await seedWorkspace();
-  renderWorkspaceArea(buildStationUrl(verbundId, 'assessment'));
-  expect(await main().findByRole('heading', { level: 1, name: SENTINEL_VERBUND })).toHaveAccessibleDescription('Station Assessment');
+  renderWorkspaceArea(buildVerbundUrl(verbundId));
+  fireEvent.click(within(await step('Überwachung')).getByRole('link', { name: /^Prüfung öffnen, Prüfergebnisse zum Prüfplan aufnehmen/, hidden: true }));
+  await waitFor(() => expect(main().getByRole('heading', { level: 2, name: 'Station Assessment' })).toHaveFocus());
 });

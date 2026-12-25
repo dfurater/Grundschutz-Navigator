@@ -116,7 +116,7 @@ test('führt per Tastatur von der Aufgabe zum Arbeitsziel und zurück, ohne Inha
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Prüfung öffnen, Prüfergebnisse zum Prüfplan aufnehmen');
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => router!.state.location.pathname).toBe(buildStationUrl(first.verbundId, 'assessment'));
-  await expect.poll(() => document.activeElement?.tagName).toBe('H1');
+  await expect.poll(() => document.activeElement?.textContent).toBe('Station Assessment');
   await router!.navigate(-1);
   await expect.poll(() => document.activeElement?.getAttribute('aria-label')).toBe('Prüfung öffnen, Prüfergebnisse zum Prüfplan aufnehmen');
 
