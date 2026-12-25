@@ -764,11 +764,23 @@ it.each(['vor', 'nach'])('übernimmt beim Neuladen keine Lesung des Vortags, die
   vi.useFakeTimers({ now: new Date('2026-11-30T23:59:50'), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   try {
     const state = (latest: MethodikDecision) => ({ state: 'approved' as const, causes: [], latest, current: { hash: 'alt' } });
-    const reads: ((latest: MethodikDecision) => void)[] = [];
+    // Nach dem Konflikt lädt auch der Bestand neu; wie viele Lesungen dabei anstehen, hängt vom Takt ab. Zurückgehalten wird deshalb je Prüftag.
+    const gate = (party: string) => {
+      let open = () => {};
+      const opened = new Promise<void>(resolve => { open = resolve; });
+      return { party, opened, open, asked: false };
+    };
+    const days = { yesterday: gate('Leitung von gestern'), today: gate('Leitung Süd') };
     let held = false;
     renderWorkspaceWithPort(fakePort({
       listScopes: () => ok([{ ...SCOPE, items: [LEAD] }]), listMethodikDecisions: () => ok([DECISION]), appendMethodikDecision: () => fail('WORKSPACE_SAVE_CONFLICT'),
-      methodikResult: () => held ? new Promise(resolve => { reads.push(latest => resolve({ ok: true, value: state(latest) })); }) : ok(state(DECISION)),
+      methodikResult: async day => {
+        if (!held) return ok(state(DECISION));
+        const read = day === '2026-11-30' ? days.yesterday : days.today;
+        read.asked = true;
+        await read.opened;
+        return ok(state({ ...DECISION, party: read.party }));
+      },
     }), buildScopeUrl(SCOPE.scopeId));
     await vi.waitFor(() => expect(main().getByRole('button', { name: /Abgrenzung erfassen/ })).toBeEnabled());
     fireEvent.click(main().getByRole('button', { name: /Abgrenzung erfassen/ }));
@@ -780,14 +792,12 @@ it.each(['vor', 'nach'])('übernimmt beim Neuladen keine Lesung des Vortags, die
     await vi.waitFor(() => expect(dialog().getByRole('button', { name: 'Stand neu laden' })).toBeVisible());
     held = true;
     fireEvent.click(dialog().getByRole('button', { name: 'Stand neu laden' }));
-    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    await vi.waitFor(() => expect(days.yesterday.asked).toBe(true));
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-    expect(reads.length).toBeGreaterThan(1);
-    const yesterday = () => act(async () => { reads[0]({ ...DECISION, party: 'Leitung von gestern' }); });
-    const current = () => act(async () => { reads.slice(1).forEach(resolve => resolve({ ...DECISION, party: 'Leitung Süd' })); });
-    if (order === 'nach') await current();
-    await yesterday();
-    await current();
+    expect(days.today.asked).toBe(true);
+    const [first, second] = order === 'vor' ? [days.yesterday, days.today] : [days.today, days.yesterday];
+    await act(async () => { first.open(); });
+    await act(async () => { second.open(); });
     await vi.waitFor(() => expect(dialog().queryByRole('button', { name: 'Stand neu laden' })).toBeNull());
     expect(dialog().getByText('Partei', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Leitung Süd');
   } finally { vi.useRealTimers(); }

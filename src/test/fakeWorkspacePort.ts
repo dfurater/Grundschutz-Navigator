@@ -24,7 +24,7 @@ export const SCOPE: WorkspaceScope = {
 export const ok = <T,>(value: T): Promise<WorkspaceResult<T>> => Promise.resolve({ ok: true, value });
 export const fail = (code: string) => Promise.resolve(failure(new StorageFailure(code)));
 
-type FakeOverrides = Partial<WorkspacePort> & { /** Nur die Bewertung; den übrigen Stand ergänzen die Listen des Fakes. */ readonly methodikResult?: () => Promise<WorkspaceResult<MethodikResult>> };
+type FakeOverrides = Partial<WorkspacePort> & { /** Nur die Bewertung; den übrigen Stand ergänzen die Listen des Fakes. */ readonly methodikResult?: (day: string) => Promise<WorkspaceResult<MethodikResult>> };
 
 export function fakePort({ methodikResult = () => ok({ state: 'none', causes: ['Keine Entscheidung'], current: null }), ...overrides }: FakeOverrides = {}): WorkspacePort {
   const port: WorkspacePort = {
@@ -35,8 +35,8 @@ export function fakePort({ methodikResult = () => ok({ state: 'none', causes: ['
     getDraft: () => ok(undefined),
     listBindings: () => ok([]),
     listMethodikDecisions: () => ok([]),
-    readMethodikStand: async ({ scopeId }) => {
-      const [scopes, verbuende, decisions, result] = await Promise.all([port.listScopes(), port.listVerbuende(), port.listMethodikDecisions(scopeId), methodikResult()]);
+    readMethodikStand: async ({ scopeId }, day) => {
+      const [scopes, verbuende, decisions, result] = await Promise.all([port.listScopes(), port.listVerbuende(), port.listMethodikDecisions(scopeId), methodikResult(day)]);
       if (!scopes.ok) return scopes;
       if (!verbuende.ok) return verbuende;
       if (!decisions.ok) return decisions;
