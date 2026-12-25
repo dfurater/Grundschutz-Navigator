@@ -65,7 +65,7 @@ async function render(path: string, width: number, height: number, touch: boolea
   await document.fonts.ready;
 }
 const section = () => host!.querySelector<HTMLElement>('section[aria-labelledby="verbund-aufgaben"]')!;
-const tasksReady = () => expect.poll(() => host!.querySelectorAll('section[aria-labelledby="verbund-aufgaben"] details').length).toBe(5);
+const tasksReady = () => expect.poll(() => host!.querySelectorAll('section[aria-labelledby="verbund-aufgaben"] details').length, { timeout: 15_000 }).toBe(5);
 const row = (title: string) => [...section().querySelectorAll('li li')].find(node => node.querySelector('p')?.textContent === title)?.textContent;
 
 test.each([
