@@ -1,6 +1,6 @@
 import {
   activeRole, decisionConflicts, evaluateMethodikDecision, methodikHash, methodikProjection, sameSubject, validLocalSubject, validMethodikDecision,
-  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikResult,
+  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikStand,
 } from '@/domain/methodikDecision';
 import Dexie, { type Table } from 'dexie';
 import { enforceClass2ObjectGraphInvariants } from '@/domain/oscalObjectGraph';
@@ -396,7 +396,7 @@ export class WorkspaceStore {
     return this.decisions.where('scopeId').equals(subject.scopeId).filter(row => sameSubject(row.subject, subject)).sortBy('sequence');
   }
 
-  private async decisionHash(scope: WorkspaceScope, subject: LocalSubject) {
+  private async decisionStand(scope: WorkspaceScope, subject: LocalSubject) {
     const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).primaryKeys();
     const memberIds = new Set(members);
     const projection = methodikProjection(scope, subject, members);
@@ -414,18 +414,22 @@ export class WorkspaceStore {
       if (!document || !memberIds.has(document.verbundId)) continue;
       resolveDecisionTargets(document, group);
     }
+    const unresolvedEvidence = projection.evidenceTargets.filter(({ target }) => target.kind === 'local-document' && target.resolution !== 'present').length;
     // Web Crypto läuft außerhalb von IndexedDB. Die Transaktion muss während des Hashens offen bleiben.
-    return Dexie.waitFor(methodikHash(projection));
+    return { hash: await Dexie.waitFor(methodikHash(projection)), unresolvedEvidence };
   }
 
-  readMethodikDecision(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikResult>> {
+  readMethodikStand(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikStand>> {
     const subject = { ...requested };
     return this.read(['methodikScopes', 'methodikDecisions', 'verbuende', 'documents'], async () => {
       if (!validLocalSubject(subject)) reject('WORKSPACE_SCOPE_INVALID');
       const scope = await this.scopes.get(subject.scopeId);
       if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
-      const hash = await this.decisionHash(scope, subject);
-      return evaluateMethodikDecision(scope, subject, await this.decisionChain(subject), hash ? { hash } : null, day);
+      const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).toArray();
+      const decisions = await this.decisions.where('scopeId').equals(scope.scopeId).sortBy('sequence');
+      const chain = decisions.filter(row => sameSubject(row.subject, subject));
+      const stand = await this.decisionStand(scope, subject);
+      return { scope, members, decisions, result: evaluateMethodikDecision(scope, subject, chain, stand, day) };
     });
   }
 
@@ -444,7 +448,7 @@ export class WorkspaceStore {
       if (!role?.details.role) reject('WORKSPACE_SCOPE_INVALID');
       const chain = await this.decisionChain(subject);
       if (chain.length !== lastSequence) reject('WORKSPACE_SAVE_CONFLICT');
-      const hash = await this.decisionHash(scope, subject);
+      const hash = (await this.decisionStand(scope, subject))?.hash;
       if (!hash || hash !== expectedHash || (declaration.decision === 'approved' && hash !== declaration.boundHash)) reject('WORKSPACE_SAVE_CONFLICT');
       const row: MethodikDecision = {
         ...declaration, subject, scopeId: scope.scopeId, sequence: chain.length + 1, decisionId: crypto.randomUUID(), recordedAt,
