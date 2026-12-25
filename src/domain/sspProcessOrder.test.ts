@@ -279,6 +279,7 @@ it.each([
   const others = [await member(2, 'Süd', [{ ...P2, priority: 1 }]), await member(3, 'West', [{ ...P2, priority: west }])];
   const identities = deriveProcessIdentities([await member(1, 'Nord', [P1]), ...others]);
   expect(priorityFindings(identities, P1.uuid, 'd1', '1')).toEqual({ shared, deviating: [] });
+  for (const input of ['01', '1.0', 'null']) expect(priorityFindings(identities, P1.uuid, 'd1', input).shared).toEqual([]);
   const order = await derive([await member(1, 'Nord', [{ ...P1, priority: 1 }]), ...others]);
   expect(order.state).toBe(shared.length ? 'conflict' : 'open');
 });

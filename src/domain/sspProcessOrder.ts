@@ -293,7 +293,7 @@ export function priorityFindings(identities: ReadonlyMap<string, ProcessIdentity
     .map(({ verbundName, priority: value }) => ({ verbundName, priority: value }));
   // Mit einer abweichenden Beschreibung hat der eigene Prozess keine effektive Priorität und damit keinen Gleichstand.
   const shared = priority && !deviating.length
-    ? [...identities].filter(([other, { descriptions }]) => other !== own && effectivePriority(descriptions) === Number(priority)).map(([, { descriptions }]) => processName(descriptions))
+    ? [...identities].filter(([other, { descriptions }]) => other !== own && descriptions.every(row => priorityValue(row) === priority)).map(([, { descriptions }]) => processName(descriptions))
     : [];
   return { shared, deviating };
 }
