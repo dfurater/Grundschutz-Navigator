@@ -44,7 +44,7 @@ interface TaskReads {
  * Jeder neue Bestand, Belegstand oder Prüftag verwirft die bisherige Lesung.
  */
 export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | null {
-  const { scopes, scopesFailed, verbuende, evidenceStates, documents: port, listScopeProcesses, readMethodikDecision } = useWorkspace();
+  const { scopes, scopesFailed, verbuende, evidenceStates, documents: port, listScopes, listScopeProcesses, readMethodikDecision } = useWorkspace();
   const day = useReviewDay();
   const member = verbuende?.find(row => row.verbundId === view.verbund.verbundId) ?? view.verbund;
   const packageState = usePackageState(member);
@@ -65,16 +65,20 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
           const result = await readMethodikDecision(subject, reviewDay);
           return [decisionKey(subject), result.ok ? result.value : null] as const;
         })),
-        Promise.all(documents.filter(document => document.rootType === 'system-security-plan').map(async ({ localId }) => {
+        Promise.all(documents.filter(document => document.rootType === 'system-security-plan').map(async ({ localId, savedAt }) => {
           const result = await getDocument(localId);
-          return [localId, result.ok && result.value ? await readSspProcesses(result.value.source).catch(() => null) : null] as const;
+          // Ein inzwischen neuer Stand gehört nicht zu Titel und Version der angezeigten Ansicht.
+          return [localId, result.ok && result.value?.savedAt === savedAt ? await readSspProcesses(result.value.source).catch(() => null) : null] as const;
         })),
       ]);
-      return { ssps, decisions: new Map(decisions), processes: new Map(processes) };
+      // Trägt der Bereich nach den Lesungen noch den angezeigten Stempel, gehören sie zu diesem Stand.
+      const after = stored ? await listScopes() : undefined;
+      const bound = Boolean(after?.ok && after.value.some(row => row.scopeId === stored?.scopeId && row.savedAt === stored.savedAt));
+      return { ssps: bound ? ssps : null, decisions: new Map(bound ? decisions : []), processes: new Map(processes) };
     };
     void read().then(reads => { if (current) setLoaded({ request, ...reads }); });
     return () => { current = false; };
-  }, [ready, request, listScopeProcesses, readMethodikDecision, getDocument]);
+  }, [ready, request, listScopes, listScopeProcesses, readMethodikDecision, getDocument]);
   if (loaded?.request !== request) return null;
   return deriveMethodikSteps({
     verbundId: view.verbund.verbundId, scope, day, packageState, documents: view.documents,

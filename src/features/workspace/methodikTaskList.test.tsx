@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildStationUrl, buildVerbundUrl } from '@/app/routes';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
@@ -100,4 +101,40 @@ it('zeigt einen nicht lesbaren Entscheidungsstand als solchen', async () => {
   }), buildVerbundUrl(VERBUND.verbundId));
   const details = await step('Erhebung und Planung');
   expect(await within(details).findByText(/Entscheidungsstand nicht lesbar/)).toBeVisible();
+});
+
+it('verknüpft einen inzwischen geänderten Bereich nicht mit einer Entscheidung zum neuen Stand', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const policy = { itemId: crypto.randomUUID(), category: 'policy', details: {}, evidenceIds: [], conflictsWith: [], supersedes: [] };
+  const shown = { ...scope, items: [policy] as never };
+  let read = false;
+  renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([read ? { ...shown, savedAt: '2099-01-01T00:00:00.000Z' } : shown]),
+    listVerbuende: () => ok([{ ...VERBUND, scopeId: scope.scopeId }]),
+    readMethodikDecision: () => { read = true; return ok({ state: 'approved', causes: [], current: { hash: 'neu' } }); },
+  }), buildVerbundUrl(VERBUND.verbundId));
+  const details = await step('Erhebung und Planung');
+  expect(await within(details).findByText(/Entscheidungsstand nicht lesbar/)).toBeVisible();
+  expect(within(details).queryByText('Erfasst')).toBeNull();
+});
+
+it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigten Dokumentstand', async () => {
+  const { verbundId, ssp } = await seedWorkspace();
+  const real = value(await WorkspaceStore.open());
+  let reads = 0;
+  const port = new Proxy(real, {
+    get(target, key) {
+      if (key === 'getDocument') return async (localId: never) => {
+        const result = await target.getDocument(localId);
+        // Die Verbundansicht liest zuerst; erst die Aufgabenlesung trifft den neuen Stand.
+        return result.ok && result.value?.localId === ssp.localId && reads++ > 0 ? { ok: true, value: { ...result.value, savedAt: '2099-01-01T00:00:00.000Z' } } : result;
+      };
+      const member = Reflect.get(target, key) as unknown;
+      return typeof member === 'function' ? member.bind(target) as unknown : member;
+    },
+  });
+  renderWorkspaceWithPort(port, buildVerbundUrl(verbundId));
+  const details = await step('Erhebung und Planung');
+  expect(await within(details).findByText('Geschäftsprozesse prüfen')).toBeVisible();
+  real.close();
 });
