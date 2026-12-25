@@ -20,7 +20,7 @@ import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbun
 
 export type TaskState = EvidenceLabel | 'missing' | 'conflict' | 'withdrawn';
 export type TaskTarget = { readonly label: string } & (
-  | { readonly kind: 'assign' | 'package' | 'index' | 'scope' | 'foundations' }
+  | { readonly kind: 'assign' | 'package' | 'index' | 'scope' | 'order' | 'foundations' }
   | { readonly kind: 'station'; readonly station: WorkspaceStation }
   | { readonly kind: 'document'; readonly localId: LocalId });
 
@@ -232,7 +232,8 @@ function scopeTasks(input: MethodikTaskInput): readonly MethodikTask[] {
   if (scope === 'unreadable') {
     return [{ id: 'scope-unreadable', state: 'unresolved', title: 'Anwendungsbereich prüfen', subject: 'Zugeordneter Anwendungsbereich', missing: ['Anwendungsbereich nicht lesbar'], target: { kind: 'index', label: 'Arbeitsbereich öffnen' } }];
   }
-  const order: MethodikTask = { id: 'gap:order', state: 'open', title: 'Prozessreihenfolge festlegen und freigeben', subject: scope.name, responsibility: MANAGEMENT, missing: ['Prozessreihenfolge', 'Leitungsfreigabe'], gap: NOT_IN_APP };
+  // shortcut: Der Zustand steht nur in der Zielansicht, solange die App keine Freigabe der Reihenfolge erfasst; danach hier ableiten.
+  const order: MethodikTask = { id: 'gap:order', state: 'open', title: 'Prozessreihenfolge festlegen und freigeben', subject: scope.name, responsibility: MANAGEMENT, missing: ['Leitungsfreigabe'], target: { kind: 'order', label: 'Reihenfolge öffnen' }, gap: NO_DECISION_ENTRY };
   if (scope.items.length === 0) {
     return [{
       id: 'foundations', state: 'missing', title: 'Gemeinsame Grundlagen erfassen', subject: scope.name,

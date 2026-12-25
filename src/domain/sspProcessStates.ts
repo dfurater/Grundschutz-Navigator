@@ -1,6 +1,6 @@
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
 import { readSspValue } from '@/domain/sspAuthoring';
-import { deriveProcessApproval, processActionChain, type ProcessApprovalState } from '@/domain/sspProcessApproval';
+import { deriveProcessApproval, processActionChain, uuidCounts, type ProcessApprovalState } from '@/domain/sspProcessApproval';
 import { processOwnerReferences, processProps } from '@/domain/sspProcessProjection';
 import { deriveSspProcessProtection, type SspProcessProtection } from '@/domain/sspProcessProtection';
 
@@ -41,10 +41,10 @@ function decisionView(source: unknown, action: JsonObject): ProcessDecisionView 
   };
 }
 
-export async function readProcessApproval(source: unknown, processUuid: string): Promise<ProcessApprovalView> {
-  const { state } = await deriveProcessApproval(source, processUuid);
+export async function readProcessApproval(source: unknown, processUuid: string, counts?: ReadonlyMap<string, number>): Promise<ProcessApprovalView> {
+  const { state } = await deriveProcessApproval(source, processUuid, counts);
   if (state === 'missing' || state === 'invalid') return { state };
-  const chain = processActionChain(source, processUuid);
+  const chain = processActionChain(source, processUuid, counts);
   return {
     state,
     last: chain.action && decisionView(source, chain.action),
@@ -67,13 +67,14 @@ export async function readSspProcesses(source: unknown): Promise<readonly SspPro
     const key = readString(row.uuid)?.toLowerCase();
     if (key !== undefined && !components.has(key)) components.set(key, row);
   }
+  const counts = uuidCounts(source);
   const states: SspProcessState[] = [];
   // Nacheinander: Jede Freigabe baut eine eigene Hash-Projektion auf; gleichzeitig lägen alle im Speicher.
   for (const { uuid, path, context, cia } of deriveSspProcessProtection(source).processes) {
     const component = uuid === undefined ? undefined : components.get(uuid.toLowerCase());
     states.push({
       uuid: uuid ?? path, title: readString(component?.title) ?? 'ohne Titel', owner: ownerText(source, component), context, cia,
-      approval: uuid ? await readProcessApproval(source, uuid) : { state: 'invalid' },
+      approval: uuid ? await readProcessApproval(source, uuid, counts) : { state: 'invalid' },
     });
   }
   return states;

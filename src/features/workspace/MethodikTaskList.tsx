@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router';
-import { buildScopeFoundationsUrl, buildScopeUrl, buildStationUrl, buildWorkspaceDocumentUrl, buildWorkspaceIndexUrl } from '@/app/routes';
+import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildStationUrl, buildWorkspaceDocumentUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import type { MethodikStep, MethodikTask, TaskState, TaskTarget } from '@/features/workspace/methodikTasks';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { PackageChip } from '@/features/workspace/RequirementPackageState';
@@ -33,6 +33,7 @@ function targetUrl(target: TaskTarget, verbundId: string, scopeId: string | unde
     case 'station': return buildStationUrl(verbundId, target.station);
     case 'document': return buildWorkspaceDocumentUrl(verbundId, target.localId);
     case 'scope': return scopeId ? buildScopeUrl(scopeId) : buildWorkspaceIndexUrl();
+    case 'order': return scopeId ? buildScopeOrderUrl(scopeId) : buildWorkspaceIndexUrl();
     case 'foundations': return scopeId ? buildScopeFoundationsUrl(scopeId) : buildWorkspaceIndexUrl();
     default: return buildWorkspaceIndexUrl();
   }

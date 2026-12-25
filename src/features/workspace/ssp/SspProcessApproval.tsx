@@ -65,6 +65,7 @@ export function decisionGate(editor: SspEditor, lock: string | undefined): Decis
   if (!blocked && editor.unadoptedDecision) blocked = 'Eine gespeicherte Entscheidung ist noch nicht in den Editor übernommen; angezeigt ist der gespeicherte Freigabestand. Offene Eingaben verwerfen; danach übernimmt der Editor den gespeicherten Stand. Bis dahin sind Freigabe, Rücknahme und Export gesperrt.';
   if (!blocked && editor.dirty) blocked = 'Ungespeicherte Änderungen: Der Freigabestand gilt für den gespeicherten Stand. Bitte zuerst speichern; Freigabe und Rücknahme sind bis dahin nicht verfügbar.';
   if (!blocked) blocked = AUTOSAVE_BLOCKS[editor.saveState.kind];
+  if (!blocked && editor.targetFailure) blocked = 'Freigabe und Rücknahme brauchen einen gespeicherten Stand ohne Projektregelbefund.';
   if (!blocked && editor.envelope?.documentState === 'draft') blocked = 'Das SSP ist als Entwurf gespeichert. Freigabe und Rücknahme brauchen einen technisch gültigen gespeicherten Stand.';
   if (!blocked && editor.busy) blocked = 'Speichern läuft.';
   // Eine vorhandene Rolle ohne Titel wird unter Metadaten ergänzt; eine zweite Rolle derselben ID wäre ungültig.

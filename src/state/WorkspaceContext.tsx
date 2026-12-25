@@ -8,7 +8,6 @@ import type { CatalogDelivery } from '@/domain/workspaceCatalogPin';
 import { catalogDelivery, verifiedCatalogArtifacts } from '@/state/workspaceCatalogSession';
 import type { WorkspaceClass1Artifact } from '@/domain/workspaceGraphModel';
 import type { LocalId, VerbundId, VerbundWriteExpectation, WorkspaceResult, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
-import type { MethodikStand } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { evidenceStateKey, type EvidencePickDrafts, type LocalEvidenceResolution } from '@/domain/scopeEvidence';
 import type { RiskRecordDrafts } from '@/domain/riskReviews';
@@ -162,6 +161,7 @@ export interface WorkspaceContextValue {
   readonly clearRequirementPackage: WorkspacePort['clearRequirementPackage'];
   readonly listEvidenceCandidates: WorkspacePort['listEvidenceCandidates'];
   readonly listScopeProcesses: WorkspacePort['listScopeProcesses'];
+  readonly readProcessOrder: WorkspacePort['readProcessOrder'];
   readonly addScopeEvidence: WorkspacePort['addScopeEvidence'];
   readonly assignScopeEvidence: WorkspacePort['assignScopeEvidence'];
   readonly removeScopeEvidence: WorkspacePort['removeScopeEvidence'];
@@ -261,6 +261,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   clearRequirementPackage: unavailable,
   listEvidenceCandidates: unavailable,
   listScopeProcesses: unavailable,
+  readProcessOrder: unavailable,
   addScopeEvidence: unavailable,
   assignScopeEvidence: unavailable,
   removeScopeEvidence: unavailable,
@@ -649,22 +650,20 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const quiet = useCallback(async <T,>(operation: (store: WorkspacePort) => Promise<WorkspaceResult<T>>): Promise<WorkspaceResult<T>> => {
     if (!port) return storageFailed();
     const result = await operation(port).catch(storageFailed);
-    if (!result.ok) report(result.diagnostic);
+    // Ein inzwischen gelöschter Bereich ist kein Speicherfehler; seine Ansicht endet mit dem nächsten Bestandslauf.
+    if (!result.ok && result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') report(result.diagnostic);
     return result;
   }, [port, report]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
   const listScopes = useCallback<WorkspacePort['listScopes']>(() => quiet(store => store.listScopes()), [quiet]);
   const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
   const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
+  const readProcessOrder = useCallback<WorkspacePort['readProcessOrder']>((scopeId) => quiet(store => store.readProcessOrder(scopeId)), [quiet]);
 
-  // Ein inzwischen gelöschter Bereich ist kein Speicherfehler; seine Ansicht endet mit dem nächsten Bestandslauf.
   const readMethodikStand = useCallback<WorkspaceContextValue['readMethodikStand']>(async (subject, day) => {
-    if (!port) return storageFailed();
-    const result: WorkspaceResult<MethodikStand> = await port.readMethodikStand(subject, day).catch(storageFailed);
-    if (result.ok) return { ok: true, value: { ...result.value, members: [...result.value.members].sort(byName) } };
-    if (result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') report(result.diagnostic);
-    return result;
-  }, [port, report]);
+    const result = await quiet(store => store.readMethodikStand(subject, day));
+    return result.ok ? { ok: true, value: { ...result.value, members: [...result.value.members].sort(byName) } } : result;
+  }, [quiet]);
 
   const documents = useMemo(
     () => createWorkspaceDocuments({ port, write, quiet, class1, delivery, targets: importTargets, analysisVersion }),
@@ -829,6 +828,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     clearRequirementPackage: (...args) => writeMembership((store) => store.clearRequirementPackage(...args)),
     listEvidenceCandidates: (scopeId) => quiet((store) => store.listEvidenceCandidates(scopeId)),
     listScopeProcesses,
+    readProcessOrder,
     // Belegwriter schreiben den Bereich fort; offene Grundlagenentwürfe auf genau diesem Stand behalten ihre Eingabe.
     // Das ist sicher, weil saveScopeItem() die gespeicherten evidenceIds übernimmt und die des Entwurfs ignoriert.
     addScopeEvidence: async (scopeId, expected, ...args) => keepScope(await writeMembership((store) => store.addScopeEvidence(scopeId, expected, ...args)), expected.savedAt),
@@ -968,7 +968,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     methodikDecisionDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, methodikDecisionDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listScopes, listVerbuende, listScopeProcesses, readMethodikStand, taskView, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
+  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, methodikDecisionDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listScopes, listVerbuende, listScopeProcesses, readProcessOrder, readMethodikStand, taskView, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

@@ -1,6 +1,6 @@
 import type { RawOscalProp, VocabularyNamespaceData } from '@/domain/models';
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
-import { actionProjectPropCarrier, componentProjectPropCarrier, createCatalogReferenceProjectProps, createProjectProp, readProjectProps, validateBusinessProcessProjectProps, PROJECT_PROPS_NAMESPACE as ns, type ProjectPropCarrier } from '@/domain/projectProps';
+import { actionProjectPropCarrier, componentProjectPropCarrier, createCatalogReferenceProjectProps, createProjectProp, isCanonicalPositiveInteger, readProjectProps, validateBusinessProcessProjectProps, PROJECT_PROPS_NAMESPACE as ns, type ProjectPropCarrier } from '@/domain/projectProps';
 import { readSspValue, sspBody, SspPatchError, type SspPath } from '@/domain/sspAuthoring';
 import { readCatalogPins } from '@/domain/workspaceCatalogPin';
 import { closeTargetCategories, type CategoryClosure } from '@/domain/targetObjectCategories';
@@ -22,6 +22,17 @@ export function sspTargets(source: unknown) {
 
 export function targetProps(item: unknown, name: string): readonly RawOscalProp[] {
   return readArray<RawOscalProp>(isJsonObject(item) ? item.props : undefined).filter(prop => isJsonObject(prop) && prop.ns === ns && prop.name === name);
+}
+
+/**
+ * Alle Werte von `process-priority` an einer Component; mehr als einer verletzt die Kardinalität, auch bei gleichem Wert.
+ * Ein kanonischer Wert an einer ungültigen Property, etwa mit `group`, ist gekennzeichnet und damit nirgends eine gültige Priorität.
+ */
+export function processPriorities(item: unknown): string[] {
+  return targetProps(item, 'process-priority').map(prop => {
+    const value = readString(prop.value) ?? '';
+    return isCanonicalPositiveInteger(value) && !readProjectProps([prop], 'business-process').writeAllowed ? `${value} (ungültig)` : value;
+  });
 }
 
 export function targetCoverage(source: unknown): { assessed: number; total: number; value: 'complete' | 'incomplete' } {
@@ -155,6 +166,18 @@ export function validateSspTargets(source: unknown, context?: TargetCategoryCont
     if (categories) return categories;
   }
   return validateBusinessProcessProjectProps(processReads).diagnostics[0] ?? processActionFailure(source);
+}
+
+/** Befund, der auch die Bearbeitung sperrt: Fehlerhafte Prioritäten von Geschäftsprozessen bleiben im Prozessformular korrigierbar. */
+export function sspEditFailure(source: unknown, context?: TargetCategoryContext): TargetFailure | undefined {
+  const failure = validateSspTargets(source, context);
+  if (!failure) return undefined;
+  const copy = structuredClone(source);
+  for (const { item, carrier } of sspTargets(copy)) if (carrier === 'business-process') replaceProps(item, ['process-priority'], []);
+  // Ohne die fehlerhafte Priorität zählt der Prozess als bewertet. Ein Abdeckungsvermerk, der zur Quelle oder zum Stand ohne sie passt, ist kein eigener Befund.
+  const coverage = targetProps(sspBody(copy)?.metadata, 'protection-need-coverage')[0];
+  if (coverage?.value === targetCoverage(source).value) coverage.value = targetCoverage(copy).value;
+  return validateSspTargets(copy, context);
 }
 
 export function prepareSspTargets(

@@ -70,12 +70,17 @@ describe('deriveMethodikSteps', () => {
     }
     const gaps = deriveMethodikSteps(full).map(row => row.tasks.filter(task => task.gap && !task.target).map(task => task.title));
     expect(gaps).toEqual([
-      ['Prozessreihenfolge festlegen und freigeben'],
+      [],
       [],
       ['Umsetzung und Risiko je Anforderung entscheiden'],
       ['Internes Audit durchführen und bewerten', 'Managementbewertung durchführen'],
       ['Wirksamkeit der Maßnahmen evaluieren'],
     ]);
+  });
+
+  it('führt zur Reihenfolge der Prozesse und nennt die nicht erfassbare Freigabe', () => {
+    const order = step(input({ scope: scopeWith([boundary]) }), 1).tasks.find(task => task.id === 'gap:order');
+    expect(order).toMatchObject({ state: 'open', missing: ['Leitungsfreigabe'], target: { kind: 'order', label: 'Reihenfolge öffnen' }, gap: 'Entscheidung in der App nicht erfassbar' });
   });
 
   it('fasst einen Bereich ohne Grundlagen zusammen und trennt unvollständige Angaben von der Leitungsentscheidung', () => {

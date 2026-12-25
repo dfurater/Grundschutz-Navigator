@@ -122,7 +122,7 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
   const riskTriggers = protection.processes.filter(process => process.riskConsideration === 'required').length;
   const canExport = !processFailure && !editor.targetFailure && editor.envelope.documentState === 'export-ready' && !editor.dirty && !editor.busy && !editor.unadoptedDecision;
   // Schreibschutz durch den Katalogstand: Lesen, Export und Löschen bleiben, Bearbeiten und Prüfen nicht.
-  const locked = editLocked(document.catalogPin) || editor.targetFailure !== undefined;
+  const locked = editLocked(document.catalogPin) || editor.targetLocked;
   const save = () => { void editor.save(); };
   const exportDocument = () => { void editor.exportDocument(); };
 
@@ -143,7 +143,9 @@ export function SspEditorPage({ view, document }: Readonly<{ view: VerbundView; 
                 {riskTriggers > 0 && ` · ${riskTriggers} ${riskTriggers === 1 ? 'Anlass' : 'Anlässe'} zur Risikobetrachtung`}</p>}
             {processFailure && <p role="alert" className="text-[var(--color-danger-text)]">Speichern und validierter Export sind gesperrt. Prozessangaben und GS++-Zuordnungen prüfen.</p>}
             {coverage.value === 'incomplete' && <p>Arbeitsstand mit offenen Bewertungen. Die Abdeckung beschreibt ausschließlich die erfassten Objekte.</p>}
-            {editor.targetFailure && <output className="block">Projektregelbefund: <span className="font-mono text-xs">{editor.targetFailure.code} · {editor.targetFailure.path}</span>. Semantische Änderungen und validierter Export sind gesperrt.</output>}
+            {editor.targetFailure && <output className="block">Projektregelbefund: <span className="font-mono text-xs">{editor.targetFailure.code} · {editor.targetFailure.path}</span>. {editor.targetLocked
+              ? 'Semantische Änderungen und validierter Export sind gesperrt.'
+              : 'Speichern und validierter Export sind gesperrt, bis jeder Prozess höchstens eine gültige Priorität trägt.'}</output>}
             <Button variant="ghost" size="sm" className="min-h-touch desktop:min-h-0" onClick={editor.exportPreserved}>Ungeprüften Erhaltungs-Export herunterladen</Button>
           </section>
           {!desktop && <OpenStructure missing={missing} processItems={processItems} identityNote={identityNote} />}

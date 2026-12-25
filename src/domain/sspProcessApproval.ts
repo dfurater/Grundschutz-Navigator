@@ -1,6 +1,6 @@
 import { isJsonObject, readArray, readString, type JsonObject } from '@/domain/jsonGuards';
 import { PROCESS_CIA_ACTIONS_SYSTEM, PROJECT_PROPS_NAMESPACE as ns, readProjectProps } from '@/domain/projectProps';
-import { readSspValue, sspBody } from '@/domain/sspAuthoring';
+import { readSspValue } from '@/domain/sspAuthoring';
 import { deriveSspProcessProtection } from '@/domain/sspProcessProtection';
 import { processBindingError, processContentHash, processDecisionReferences, processObjects, processProps, processUuidKey, PROCESS_HASH_PATTERN } from '@/domain/sspProcessProjection';
 import { parseTimestamp } from '@/domain/evidenceReadModel';
@@ -28,7 +28,8 @@ function property(action: JsonObject, name: string): string | undefined {
 function validDate(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(parseTimestamp(value));
 }
-function uuidCounts(source: unknown): Map<string, number> {
+/** Vorkommen jeder UUID im Quellgraphen; ein Aufrufer mit mehreren Prozessen zählt einmal und reicht das Ergebnis weiter. */
+export function uuidCounts(source: unknown): Map<string, number> {
   const counts = new Map<string, number>();
   const visit = (node: unknown): void => {
     if (!isJsonObject(node) && !Array.isArray(node)) return;
@@ -43,7 +44,7 @@ function uuidCounts(source: unknown): Map<string, number> {
 }
 
 /** Sequenzen wählen die Kette; ein fehlerhafter Beleg wird niemals übersprungen. */
-export function processActionChain(source: unknown, processUuid: string): { sequence: number; action?: JsonObject; withdrawable?: JsonObject } {
+export function processActionChain(source: unknown, processUuid: string, counts: ReadonlyMap<string, number> = uuidCounts(source)): { sequence: number; action?: JsonObject; withdrawable?: JsonObject } {
   const target = processUuidKey(processUuid);
   const all = processObjects(readSspValue(source, ['metadata', 'actions']));
   const own = all.filter(action => action.system === PROCESS_CIA_ACTIONS_SYSTEM);
@@ -53,9 +54,6 @@ export function processActionChain(source: unknown, processUuid: string): { sequ
     const components = processObjects(readSspValue(source, ['system-implementation', 'components'])).filter(component => processUuidKey(component.uuid) === target);
     if (components.length !== 1 || components[0].type !== 'business-process') return processBindingError();
   }
-  // Ohne Entscheidung gibt es nichts zu prüfen; der Durchlauf über das ganze SSP entfällt je Prozess.
-  if (!selected.length) return { sequence: 0 };
-  const counts = uuidCounts(source);
   for (const action of selected) {
     if (counts.get(processUuidKey(action.uuid)) !== 1 || !validDate(action.date) || typeof action.remarks !== 'string' || !action.remarks.trim()) return processBindingError();
     if (!readProjectProps(action.props, 'metadata-action').writeAllowed || !['approved', 'withdrawn'].includes(action.type as string)) return processBindingError();
@@ -93,20 +91,20 @@ export function processActionFailure(source: unknown): { code: string; path: str
 function protection(source: unknown, processUuid: string, ignoreDuplicateId = false) {
   let input = source;
   if (ignoreDuplicateId) {
-    // Nur die Komponentenliste weicht ab; die Ableitung liest den Rest unverändert aus der Quelle.
-    const root = sspBody(source);
+    const body = isJsonObject(source) ? source['system-security-plan'] : undefined;
     const implementation = readSspValue(source, ['system-implementation']);
-    if (root && isJsonObject(implementation)) {
+    if (isJsonObject(body) && isJsonObject(implementation)) {
+      // Flache Kopie nur des geänderten Pfads: Die Ableitung liest die Quelle und verändert sie nicht.
       const components = processObjects(implementation.components).filter(component => component.type !== 'business-process' || processUuidKey(component.uuid) === processUuidKey(processUuid));
-      input = { 'system-security-plan': { ...root, 'system-implementation': { ...implementation, components } } };
+      input = { 'system-security-plan': { ...body, 'system-implementation': { ...implementation, components } } };
     }
   }
   return deriveSspProcessProtection(input).processes.find(process => process.uuid?.toLowerCase() === processUuidKey(processUuid));
 }
 
-export async function deriveProcessApproval(source: unknown, processUuid: string): Promise<ProcessApproval> {
+export async function deriveProcessApproval(source: unknown, processUuid: string, counts?: ReadonlyMap<string, number>): Promise<ProcessApproval> {
   try {
-    const chain = processActionChain(source, processUuid);
+    const chain = processActionChain(source, processUuid, counts);
     if (!chain.action) return { state: 'missing', sequence: 0 };
     const actionUuid = chain.action.uuid as string;
     if (chain.action.type === 'withdrawn') return { state: 'withdrawn', sequence: chain.sequence, actionUuid };
