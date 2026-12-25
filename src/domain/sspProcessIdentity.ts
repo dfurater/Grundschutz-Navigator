@@ -6,7 +6,7 @@ import { PROCESS_GOAL_KEYS, PROCESS_OWNER_ROLE, SSP_COMPONENT_PATH, type Process
 import { processOwnerReferences } from '@/domain/sspProcessProjection';
 import { deriveSspProcessProtection, type EffectiveProcessObjective } from '@/domain/sspProcessProtection';
 import { localFragmentUuid } from '@/domain/referenceResolution';
-import { targetProps, validateSspTargets, type TargetCategoryContext } from '@/domain/sspTargetObjects';
+import { processPriorities, targetProps, validateSspTargets, type TargetCategoryContext } from '@/domain/sspTargetObjects';
 import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
 
 /** Datenvertrag Prozess-CIA §6a: übernommene Prozess-Properties; Anwendungsbezüge und Nullfall bleiben im Quellverbund. */
@@ -238,7 +238,9 @@ export interface ProcessDescription {
   readonly uuid: string;
   readonly processId: string;
   readonly title: string;
+  /** Mehrere verschiedene Werte stehen gemeinsam im Text; er ist dann keine gültige Priorität. */
   readonly priority: string;
+  readonly ambiguousPriority: boolean;
   readonly objectives: Readonly<Record<ProcessGoal, EffectiveProcessObjective['value']>>;
   /** Die UUID trägt in diesem SSP mehr als eine Component, Anwendungen eingeschlossen. */
   readonly duplicated: boolean;
@@ -277,9 +279,10 @@ function describeUncached(ssp: ScopeSsp): ProcessDescription[] {
     const effective = protection.get(index);
     if (!isJsonObject(item) || item.type !== BUSINESS_PROCESS_COMPONENT_TYPE || uuid === undefined || !effective) return [];
     const objectives = Object.fromEntries(PROCESS_GOAL_KEYS.map(goal => [goal, effective.objectives[goal].value])) as ProcessDescription['objectives'];
+    const priorities = processPriorities(item);
     return [{ verbundId: ssp.verbundId, verbundName: ssp.verbundName, localId: ssp.localId, uuid,
       processId: readString(targetProps(item, 'process-id')[0]?.value) ?? '', title: readString(item.title) ?? '',
-      priority: readString(targetProps(item, 'process-priority')[0]?.value) ?? '', objectives, duplicated: (counts.get(uuid) ?? 0) > 1 }];
+      priority: priorities.join(' und '), ambiguousPriority: priorities.length > 1, objectives, duplicated: (counts.get(uuid) ?? 0) > 1 }];
   });
 }
 
@@ -288,8 +291,13 @@ function describeUncached(ssp: ScopeSsp): ProcessDescription[] {
  * Die Menge zeigt nur die übergebenen SSPs; sie belegt keine vollständige Prozessliste der Institution.
  */
 export function deriveProcessIdentities(ssps: readonly ScopeSsp[]): ReadonlyMap<string, ProcessIdentity> {
+  return identifyProcesses(ssps.flatMap(describeProcesses));
+}
+
+/** Wie `deriveProcessIdentities()`, aus bereits gelesenen Beschreibungen ohne die Dokumentquellen. */
+export function identifyProcesses(all: readonly ProcessDescription[]): ReadonlyMap<string, ProcessIdentity> {
   const byUuid = new Map<string, ProcessDescription[]>();
-  for (const description of ssps.flatMap(describeProcesses)) {
+  for (const description of all) {
     const list = byUuid.get(description.uuid);
     if (list) list.push(description);
     else byUuid.set(description.uuid, [description]);

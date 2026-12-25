@@ -35,6 +35,7 @@ export const PAGE_TITLES = {
   workspace: 'Arbeitsbereich',
   scope: 'Anwendungsbereich',
   scopeFoundations: 'Gemeinsame Grundlagen',
+  scopeOrder: 'Reihenfolge der Prozesse',
   scopeNotFound: 'Anwendungsbereich nicht gefunden',
   verbund: 'Informationsverbund',
   verbundNotFound: 'Informationsverbund nicht gefunden',

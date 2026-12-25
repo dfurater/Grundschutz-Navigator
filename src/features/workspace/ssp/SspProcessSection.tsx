@@ -21,6 +21,7 @@ import { SspTargetFields, TargetResponsibility } from '@/features/workspace/ssp/
 import { ApprovalChip, decisionGate, ProcessApprovalBlock, type DecisionGate, useProcessApprovals, type ProcessApprovalView } from '@/features/workspace/ssp/SspProcessApproval';
 import { SspProcessApprovalDialog, type ProcessDecisionMode } from '@/features/workspace/ssp/SspProcessApprovalDialog';
 import type { ProcessDecisionInput } from '@/domain/sspProcessApproval';
+import { SspProcessPriority } from '@/features/workspace/ssp/SspProcessPriority';
 import type { SspEditor } from '@/features/workspace/ssp/useSspEditor';
 import { SspProcessAdoptDialog } from '@/features/workspace/ssp/SspProcessAdoptDialog';
 import { IdentityBlock, IdentityChips, identityOf, type Identities } from '@/features/workspace/ssp/SspProcessIdentityView';
@@ -133,8 +134,11 @@ interface DecisionContext extends DecisionGate {
   readonly parties: ReturnType<typeof referenceOptions>;
 }
 
-function ProcessRow({ editor, protection, allProtection, autoOpen, parties, applications, decision, identity, sharedUuid }: Readonly<{
+function ProcessRow({ editor, protection, allProtection, autoOpen, parties, applications, decision, identity, identities, unassignedVerbund, sharedUuid }: Readonly<{
   identity?: ProcessIdentity;
+  identities: Identities;
+  /** Gesetzt, wenn der Verbund keinem Anwendungsbereich zugeordnet ist; dann gibt es keine Reihenfolgeachse. */
+  unassignedVerbund?: string;
   /** Eine weitere Prozesszeile dieses SSP trägt dieselbe UUID. */
   sharedUuid: boolean;
   editor: SspEditor;
@@ -257,6 +261,8 @@ function ProcessRow({ editor, protection, allProtection, autoOpen, parties, appl
         {errors.length > 0 && <span className="block text-sm text-[var(--color-text-secondary)]">{errors.join(' · ')}</span>}
       </output>
       <ProcessFields draft={draft} update={update} parties={parties} applications={applications} protection={preview} />
+      <SspProcessPriority draft={draft} update={update} uuid={uuid} localId={editor.localId} identities={identities}
+        unassignedVerbund={unassignedVerbund} />
       {categoryConflict && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Eine andere Prozesszeile hat die Kategorie geändert. Eingaben prüfen oder zurücksetzen.</p>}
       {pending && !categoryConflict && (invalid || incompleteInput) && <p role="alert" className="text-sm text-[var(--color-danger-text)]">Prozess kann noch nicht übernommen werden. Angaben und Zuordnungen prüfen.</p>}
       {affected.length > 0 && <p role="alert" className="text-sm text-[var(--color-danger-text)]">
@@ -376,6 +382,7 @@ export function SspProcessSection({ editor, protection, decisionLock, scope, ide
       : <div className="rounded-md border border-[var(--color-border-default)]">
         {protection.processes.map(process => (
           <ProcessRow key={rowKey(process)} sharedUuid={sameUuid(process).length > 1} editor={editor} allProtection={protection} identity={identityOf(identities, process)}
+            identities={identities} unassignedVerbund={scope.status === 'no-scope' ? editor.envelope?.verbundId : undefined}
             protection={process} autoOpen={process.uuid !== undefined && process.uuid.toLowerCase() === added?.toLowerCase()} parties={parties} applications={applications}
             decision={{ ...gate, approval: process.uuid ? approvals?.get(process.uuid.toLowerCase()) : undefined, parties: decisionParties }} />
         ))}
