@@ -24,9 +24,9 @@ export function targetProps(item: unknown, name: string): readonly RawOscalProp[
   return readArray<RawOscalProp>(isJsonObject(item) ? item.props : undefined).filter(prop => isJsonObject(prop) && prop.ns === ns && prop.name === name);
 }
 
-/** Verschiedene Werte von `process-priority` an einer Component; mehr als einer ist ein Widerspruch. */
+/** Alle Werte von `process-priority` an einer Component; mehr als einer verletzt die Kardinalität, auch bei gleichem Wert. */
 export function processPriorities(item: unknown): string[] {
-  return [...new Set(targetProps(item, 'process-priority').map(prop => readString(prop.value) ?? ''))];
+  return targetProps(item, 'process-priority').map(prop => readString(prop.value) ?? '');
 }
 
 export function targetCoverage(source: unknown): { assessed: number; total: number; value: 'complete' | 'incomplete' } {
@@ -160,6 +160,15 @@ export function validateSspTargets(source: unknown, context?: TargetCategoryCont
     if (categories) return categories;
   }
   return validateBusinessProcessProjectProps(processReads).diagnostics[0] ?? processActionFailure(source);
+}
+
+/** Befund, der auch die Bearbeitung sperrt: Fehlerhafte Prioritäten von Geschäftsprozessen bleiben im Prozessformular korrigierbar. */
+export function sspEditFailure(source: unknown, context?: TargetCategoryContext): TargetFailure | undefined {
+  const failure = validateSspTargets(source, context);
+  if (!failure) return undefined;
+  const copy = structuredClone(source);
+  for (const { item, carrier } of sspTargets(copy)) if (carrier === 'business-process') replaceProps(item, ['process-priority'], []);
+  return validateSspTargets(copy, context);
 }
 
 export function prepareSspTargets(

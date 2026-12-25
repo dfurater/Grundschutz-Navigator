@@ -190,6 +190,34 @@ it('erfasst die Priorität im Prozess, weist ungültige Werte ab und nennt gleic
   }, WAIT);
 });
 
+it.each([['mehrere', ['1', '2'], '1 und 2'], ['doppelte', ['1', '1'], '1 und 1'], ['ungültige', ['0'], '0']])('lässt %s importierte Prioritäten im Editor korrigieren und sperrt bis dahin Speichern und Export', async (_, values, shown) => {
+  const source = await orderSsp(root(1), [{ ...P1, priority: 1 }]);
+  const [process] = readSspValue(source, ['system-implementation', 'components']) as JsonObject[];
+  const props = process.props as JsonObject[];
+  const priority = props.find(prop => prop.name === 'process-priority')!;
+  process.props = [...props.filter(prop => prop !== priority), ...values.map(value => ({ ...priority, value }))];
+  const { localId } = await readStore(store => store.addDocument(seeded.verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  const stored = async () => {
+    const document = await readStore(store => store.getDocument(localId));
+    const [component] = readSspValue(document?.source, ['system-implementation', 'components']) as JsonObject[];
+    return (component.props as JsonObject[]).filter(prop => prop.name === 'process-priority').map(prop => prop.value);
+  };
+  const field = (await openProcess(localId)).getByLabelText('Priorität');
+  expect(field).toHaveValue(shown);
+  expect(field).toBeEnabled();
+  expect(main().getByRole('button', { name: 'Export' })).toBeDisabled();
+  expect(await main().findByText(/Freigabe und Rücknahme brauchen einen gespeicherten Stand ohne Projektregelbefund/, undefined, WAIT)).toBeInTheDocument();
+  expect(main().getByRole('button', { name: 'Freigabe zurücknehmen…', hidden: true })).toBeDisabled();
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  expect(await main().findByText(/Projektregeln für Zielobjekte und Prozesse sind nicht erfüllt/, undefined, WAIT)).toBeInTheDocument();
+  expect(await stored()).toEqual(values);
+  fireEvent.change(field, { target: { value: '3' } });
+  fireEvent.click(main().getByRole('button', { name: 'Prozess übernehmen', hidden: true }));
+  fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
+  await waitFor(async () => expect(await stored()).toEqual(['3']), WAIT);
+  await waitFor(() => expect(main().queryByText(/Projektregelbefund/)).not.toBeInTheDocument(), WAIT);
+});
+
 it('zeigt ohne Anwendungsbereich keine Reihenfolgeachse und erhält den Wert', async () => {
   const verbund = (await readStore(store => store.listVerbuende())).find(row => row.verbundId === seeded.verbundId)!;
   const [current] = await readStore(store => store.listScopes());

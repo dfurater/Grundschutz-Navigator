@@ -4,7 +4,7 @@ import { BUSINESS_PROCESS_COMPONENT_TYPE, isCanonicalPositiveInteger } from '@/d
 import { isJsonObject, readArray } from '@/domain/jsonGuards';
 import { isUuid, uuidKey } from '@/domain/scopeItems';
 import { readSspValue } from '@/domain/sspAuthoring';
-import { deriveProcessApproval, type ProcessApproval } from '@/domain/sspProcessApproval';
+import { deriveProcessApproval, uuidCounts, type ProcessApproval } from '@/domain/sspProcessApproval';
 import { describeProcesses, identifyProcesses, type ProcessDescription, type ProcessIdentity, type ScopeSsp } from '@/domain/sspProcessIdentity';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 
@@ -85,8 +85,9 @@ export async function readOrderSsp(ssp: OrderSource): Promise<OrderSsp> {
   const { source, ...row } = ssp;
   const uuid = readSspValue(source, ['uuid']);
   const rootUuid = isUuid(uuid) ? uuidKey(uuid) : undefined;
+  const counts = uuidCounts(source);
   const descriptions = await Promise.all(describeProcesses(ssp).map(async (description): Promise<OrderDescription> => {
-    const approval = await deriveProcessApproval(source, description.uuid);
+    const approval = await deriveProcessApproval(source, description.uuid, counts);
     const current = approval.state === 'current';
     return { ...description, sspUuid: rootUuid, approval: approval.state,
       approvalUuid: current ? uuidKey(approval.actionUuid!) : null, contentHash: current ? approval.hash! : null };
