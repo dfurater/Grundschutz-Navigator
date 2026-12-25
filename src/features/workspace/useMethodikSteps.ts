@@ -81,7 +81,7 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
   }, [ready, request, listScopes, listScopeProcesses, readMethodikDecision, getDocument]);
   if (loaded?.request !== request) return null;
   return deriveMethodikSteps({
-    verbundId: view.verbund.verbundId, scope, day, metricsComputedAt: view.metricsComputedAt, packageState, documents: view.documents,
+    verbundId: view.verbund.verbundId, scope, day, metricsComputedAt: view.metricsComputedAt, packageState, documents: view.documents, edges: view.edges,
     ssps: loaded.ssps, decisions: loaded.decisions, processes: loaded.processes,
     evidence: evidence => found && evidenceStates?.get(evidenceStateKey(found.scopeId, evidence)),
   });

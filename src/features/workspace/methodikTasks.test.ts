@@ -5,7 +5,7 @@ import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { ScopeItem } from '@/domain/scopeItems';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { decisionKey, decisionSubjects, deriveMethodikSteps, type MethodikTaskInput, type SspProcessState } from '@/features/workspace/methodikTasks';
-import type { WorkspaceDocumentView } from '@/state/workspaceVerbundView';
+import type { WorkspaceDocumentView, WorkspaceEdgeView } from '@/state/workspaceVerbundView';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const scopeId = id(1) as ScopeId;
@@ -32,7 +32,7 @@ function documentView(n: number, rootType: WorkspaceDocumentView['rootType'], me
 function input(overrides: Partial<MethodikTaskInput> = {}): MethodikTaskInput {
   return {
     verbundId: id(2) as VerbundId, scope: null, ssps: [], evidence: () => undefined, day: '2026-11-01', metricsComputedAt: '2026-11-01T09:30:00.000Z', decisions: new Map(),
-    packageState: { kind: 'missing' }, documents: [], processes: new Map(), ...overrides,
+    packageState: { kind: 'missing' }, documents: [], edges: new Map(), processes: new Map(), ...overrides,
   };
 }
 const approvedBy = (state: MethodikResult['state'], causes: string[] = []): MethodikResult => ({
@@ -93,11 +93,29 @@ describe('deriveMethodikSteps', () => {
     const scope = scopeWith([boundary, { ...policy, evidenceIds: [external.evidenceId] }], [external]);
     const tasks = step(input({ scope, decisions: new Map([[policyKey, { state: 'none', causes: [], current: { hash: 'x' } }]]) }), 1).tasks;
     expect(tasks.find(task => task.title === 'Leitungsfreigabe der Leitlinie')).toMatchObject({ state: 'missing', source: 'Richtlinie · v1.3 · 15.09.2026; Beleg „Leitlinie“ · v1.3 · extern referenziert', responsibility: 'ISB · Stabsstelle' });
-    expect(tasks.find(task => task.title === 'Leitlinie: Beleg nur extern referenziert')?.state).toBe('external');
+    // Ein benannter externer Beleg ist zulässig; er begründet keine Pflicht zu einem lokalen Nachweis.
+    expect(tasks.find(task => task.title === 'Leitlinie: Beleg extern referenziert')).toMatchObject({ state: 'external', missing: [] });
     const incomplete = scopeWith([{ ...policy, details: {}, evidenceIds: [external.evidenceId] }], [external]);
     const open = step(input({ scope: incomplete }), 1).tasks.find(task => task.title === 'Leitlinie vervollständigen');
     expect(open).toMatchObject({ state: 'open', source: expect.stringContaining('extern referenziert') });
-    expect(open?.missing[0]).toBe('Lokaler Nachweis');
+    expect(open?.missing).not.toContain('Lokaler Nachweis');
+    expect(open?.missing).toHaveLength(5);
+  });
+
+  it('nennt zur Entscheidung über Ressourcen jede gebundene Vorlage', () => {
+    const second = { ...resources, itemId: id(16), source: { ...source, label: 'Haushaltsplan' }, responsibility: { role: 'Finanzen', party: 'Kämmerei' } };
+    const task = step(input({ scope: scopeWith([resources, second]) }), 1).tasks.find(row => row.id === 'decision:resources');
+    expect(task).toMatchObject({ source: 'Richtlinie · v1.3 · 15.09.2026; Haushaltsplan · v1.3 · 15.09.2026', responsibility: 'ISB · Stabsstelle; Finanzen · Kämmerei' });
+  });
+
+  it('verlangt Prüfergebnisse je Prüfplan, bis ein Ergebnis an genau diesen Plan gebunden ist', () => {
+    const documents = [documentView(34, 'assessment-plan'), documentView(35, 'assessment-plan'), documentView(31, 'assessment-results', { kind: 'assessment-results', assessed: 1, notSatisfied: 0, unknown: 0 })];
+    const edge = (state: WorkspaceEdgeView['state'], plan: number): WorkspaceEdgeView => ({ kind: 'ar-import-ap', path: '/assessment-results/import-ap/href', state, targetLocalId: id(plan) as LocalId });
+    const open = (...edges: WorkspaceEdgeView[]) => step(input({ documents, edges: new Map([[id(31) as LocalId, edges]]) }), 4).tasks
+      .filter(task => task.title === 'Prüfergebnisse zum Prüfplan aufnehmen').map(task => task.source?.split(' · ')[1]);
+    expect(open(edge('resolved', 35))).toEqual(['Dokument 34']);
+    expect(open(edge('missing-source', 35))).toEqual(['Dokument 34', 'Dokument 35']);
+    expect(open()).toEqual(['Dokument 34', 'Dokument 35']);
   });
 
   it('ordnet geänderte Belege vor übrige Aufgaben und nennt Widersprüche', () => {

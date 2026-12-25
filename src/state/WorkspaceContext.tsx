@@ -97,8 +97,8 @@ export interface TaskViewMemory {
   readonly open: Map<string, ReadonlySet<number>>;
   /** Je `verbundId` der auslösende Aktionslink; die Rückkehr in denselben Verbund fokussiert ihn. */
   readonly returnTo: Map<string, { readonly taskId: string; readonly step: number; readonly all: boolean }>;
-  /** Mit Eintrag fokussiert die nächste Station oder das nächste Dokument seine Überschrift. */
-  readonly arriving: Set<'heading'>;
+  /** Pfad des gewählten Aufgabenziels; nur Station oder Dokument unter diesem Pfad fokussiert seine Überschrift. */
+  readonly arriving: Set<string>;
 }
 
 export interface VerbundViewState {

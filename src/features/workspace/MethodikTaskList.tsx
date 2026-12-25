@@ -49,13 +49,14 @@ function TaskAction({ id, name, target, verbundId, scopeId, onLeave, onMembershi
     return <button type="button" aria-label={label} disabled={locked} className={ACTION}
       onClick={event => (assign ? onMembership : onPick)(event.currentTarget)}>{target.label}</button>;
   }
+  const url = targetUrl(target, verbundId, scopeId);
   const leave = (event: MouseEvent) => {
     // Ein neuer Tab oder ein neues Fenster verlässt diese Ansicht nicht.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     onLeave();
-    if (target.kind === 'station' || target.kind === 'document') taskView.arriving.add('heading');
+    if (target.kind === 'station' || target.kind === 'document') taskView.arriving.add(url);
   };
-  return <Link id={id} to={targetUrl(target, verbundId, scopeId)} state={target.kind === 'foundations' ? { fromVerbund: verbundId } : undefined}
+  return <Link id={id} to={url} state={target.kind === 'foundations' ? { fromVerbund: verbundId } : undefined}
     aria-label={label} onClick={leave} className={ACTION}>
     <span>{target.label}<span aria-hidden="true">&nbsp;→</span></span>
   </Link>;

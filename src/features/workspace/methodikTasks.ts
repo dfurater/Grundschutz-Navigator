@@ -16,7 +16,7 @@ import { ROOT_TYPE_LABELS, type WorkspaceStation } from '@/domain/workspaceStati
 import { COMPUTED_AT } from '@/features/workspace/StationCards';
 import { FOUNDATION_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { formatDecisionDate, shortHash, type ProcessApprovalView } from '@/features/workspace/ssp/SspProcessApproval';
-import type { WorkspaceDocumentView } from '@/state/workspaceVerbundView';
+import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbundView';
 
 export type TaskState = EvidenceLabel | 'missing' | 'conflict' | 'withdrawn';
 export type TaskTarget = { readonly label: string } & (
@@ -71,6 +71,7 @@ export interface MethodikTaskInput {
   readonly decisions: ReadonlyMap<string, MethodikResult | null>;
   readonly packageState: RequirementPackageState | null;
   readonly documents: readonly WorkspaceDocumentView[];
+  readonly edges: VerbundView['edges'];
   /** Prozesse je SSP; `null`, wenn die SSP nicht lesbar ist. */
   readonly processes: ReadonlyMap<string, readonly SspProcessState[] | null>;
 }
@@ -133,26 +134,26 @@ function decisionFacts(result: MethodikResult): readonly string[] | undefined {
   ];
 }
 
-function subjectText(scope: WorkspaceScope, subject: LocalSubject): { title: string; item: ScopeItem | undefined } {
+function subjectText(scope: WorkspaceScope, subject: LocalSubject): { title: string; items: readonly ScopeItem[] } {
   const active = foundationIndex(scope.items).active;
   if ('itemId' in subject) {
     const item = active.find(row => uuidKey(row.itemId) === uuidKey(subject.itemId));
     const name = item?.category === 'leadership-input' ? item.details.subjectTitle : undefined;
-    return { title: subject.kind === 'policy' ? 'Leitungsfreigabe der Leitlinie' : `Leitungsentscheidung „${name}“`, item };
+    return { title: subject.kind === 'policy' ? 'Leitungsfreigabe der Leitlinie' : `Leitungsentscheidung „${name}“`, items: item ? [item] : [] };
   }
-  if (subject.kind === 'scope') return { title: 'Leitungsentscheidung zur Abgrenzung', item: boundaryItem(active) };
-  return { title: 'Leitungsentscheidung zu Ressourcen', item: active.find(row => row.category === 'leadership-input' && row.details.purpose === 'resources') };
+  if (subject.kind === 'scope') return { title: 'Leitungsentscheidung zur Abgrenzung', items: active.filter(row => row.category === 'scope') };
+  // Die Entscheidung bindet alle aktiven Vorlagen; die Herkunft nennt deshalb jede.
+  return { title: 'Leitungsentscheidung zu Ressourcen', items: active.filter(row => row.category === 'leadership-input' && row.details.purpose === 'resources') };
 }
 
 function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: LocalSubject): MethodikTask {
   const result = input.decisions.get(decisionKey(subject));
-  const { title, item } = subjectText(scope, subject);
+  const { title, items } = subjectText(scope, subject);
   const state = result ? DECISION_STATES[result.state] : 'unresolved';
-  const items = item ? [item] : [];
   let missing = result?.causes ?? ['Entscheidungsstand nicht lesbar'];
   if (state === 'missing') missing = ['Leitungsentscheidung'];
   return {
-    id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: responsibilityText(item), missing,
+    id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: unique(items.map(responsibilityText)), missing,
     decision: result ? decisionFacts(result) : undefined,
     bound: result?.latest?.decision === 'approved' ? shortHash(result.latest.boundHash) : undefined,
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
@@ -166,13 +167,12 @@ function foundationTitle(label: string, state: TaskState): string {
     case 'conflict': return `${label}: Widerspruch klären`;
     case 'unresolved': return `${label}: Beleg nicht auflösbar`;
     case 'stale': return `${label}: Beleg oder Stand überholt`;
-    case 'external': return `${label}: Beleg nur extern referenziert`;
+    case 'external': return `${label}: Beleg extern referenziert`;
     default: return `${label} vervollständigen`;
   }
 }
 
-function foundationMissing(state: TaskState, fields: readonly string[], findings: readonly EvidenceFinding[]): readonly string[] {
-  if (state === 'external' || (state === 'open' && evidenceLabel(findings, 0) === 'external')) return ['Lokaler Nachweis', ...fields];
+function foundationMissing(state: TaskState, fields: readonly string[]): readonly string[] {
   if (state === 'stale') return ['Nachweis zum aktuellen Stand', ...fields];
   if (state === 'unresolved') return ['Auflösbarer Beleg', ...fields];
   return fields;
@@ -191,7 +191,7 @@ function boundaryTask(input: MethodikTaskInput, scope: WorkspaceScope): Methodik
   const state = item ? itemLabel(input, scope, items, findings, fields.length) : 'missing';
   return {
     id: 'boundary', state, title: foundationTitle('Abgrenzung', state), subject: scope.name, source: sourcesText(items, findings), responsibility: responsibilityText(item),
-    missing: item ? foundationMissing(state, fields, findings) : ['Abgrenzung', 'Quelle', 'Zuständigkeit'], target: { kind: 'scope', label: 'Abgrenzung öffnen' },
+    missing: item ? foundationMissing(state, fields) : ['Abgrenzung', 'Quelle', 'Zuständigkeit'], target: { kind: 'scope', label: 'Abgrenzung öffnen' },
   };
 }
 
@@ -207,7 +207,7 @@ function foundationTask(input: MethodikTaskInput, scope: WorkspaceScope, foundat
   return {
     id: `foundation:${foundation.category}`, state, title: foundationTitle(label, state), subject: `Gemeinsame Grundlagen · ${scope.name}`,
     source: sourcesText(items, findings), responsibility: unique(items.map(responsibilityText)),
-    missing: foundation.status === 'missing' ? [`Eintrag ${label}`] : foundationMissing(state, fields, findings),
+    missing: foundation.status === 'missing' ? [`Eintrag ${label}`] : foundationMissing(state, fields),
     target: { kind: 'foundations', label: 'Grundlage öffnen' },
   };
 }
@@ -322,14 +322,17 @@ function realisationTasks(documents: readonly WorkspaceDocumentView[]): readonly
   ];
 }
 
-function monitoringTasks(documents: readonly WorkspaceDocumentView[]): readonly MethodikTask[] {
+function monitoringTasks({ documents, edges }: MethodikTaskInput): readonly MethodikTask[] {
   const results = documents.filter(document => document.rootType === 'assessment-results');
-  const plan = documents.find(document => document.rootType === 'assessment-plan');
+  // Nur die aufgelöste Bindung ordnet ein Ergebnis seinem Prüfplan zu, nicht die Anzahl der Ergebnisse.
+  const assessed = new Set(results.flatMap(({ localId }) => edges.get(localId) ?? [])
+    .filter(edge => edge.kind === 'ar-import-ap' && edge.state === 'resolved').map(edge => edge.targetLocalId));
+  const plans = documents.filter(document => document.rootType === 'assessment-plan' && !assessed.has(document.localId));
   return [
-    ...(plan && results.length === 0 ? [{
-      id: 'results', state: 'missing', title: 'Prüfergebnisse zum Prüfplan aufnehmen', subject: 'Prüfplan', source: documentSource(plan), missing: ['Prüfergebnisse'],
+    ...plans.map(plan => ({
+      id: `plan:${plan.localId}`, state: 'missing', title: 'Prüfergebnisse zum Prüfplan aufnehmen', subject: 'Prüfplan', source: documentSource(plan), missing: ['Prüfergebnisse'],
       target: { kind: 'station', station: 'assessment', label: 'Prüfung öffnen' },
-    } as const] : []),
+    } as const)),
     ...results.flatMap((document): readonly MethodikTask[] => {
       const { metric } = document;
       if (metric?.kind !== 'assessment-results') return [metricTask(document, 'results', 'unresolved', 'Prüfergebnisse prüfen', 'Lesbare Findings', 'Findings')];
@@ -383,7 +386,7 @@ export function deriveMethodikSteps(input: MethodikTaskInput): readonly Methodik
     step('Anforderungsanalyse', packageTasks(input)),
     step('Realisierung', realisationTasks(documents), has('system-security-plan', 'plan-of-action-and-milestones') ? undefined
       : { text: '0 SSP-Dokumente', target: { kind: 'station', station: 'ssp', label: 'SSP-Station öffnen' } }),
-    step('Überwachung', monitoringTasks(documents), has('assessment-plan', 'assessment-results') ? undefined
+    step('Überwachung', monitoringTasks(input), has('assessment-plan', 'assessment-results') ? undefined
       : { text: '0 Prüfergebnisse', target: { kind: 'station', station: 'assessment', label: 'Prüfergebnisse importieren' } }),
     step('Kontinuierliche Verbesserung', improvementTasks(input), has('assessment-results', 'plan-of-action-and-milestones') ? undefined
       : { text: '0 Findings · 0 Maßnahmen', target: { kind: 'station', station: 'poam', label: 'Umsetzungsplanung öffnen' } }),

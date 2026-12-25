@@ -142,6 +142,17 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
   }
 });
 
+it('fokussiert nach einem gescheiterten Aufgabenziel keine andere Station', async () => {
+  const { verbundId, ssp } = await seedWorkspace();
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
+  const link = within(await step('Realisierung')).getByRole('link', { name: /^SSP öffnen, Umsetzungsstand prüfen/, hidden: true });
+  await readStore(store => store.deleteDocument(ssp.localId));
+  fireEvent.click(link);
+  await waitFor(() => expect(router.state.location.pathname).toContain(ssp.localId));
+  await router.navigate(buildStationUrl(verbundId, 'assessment'));
+  expect(await main().findByRole('heading', { level: 1, name: SENTINEL_VERBUND })).not.toHaveFocus();
+});
+
 it('nennt auf der Station zur fokussierten Überschrift auch die Station', async () => {
   const { verbundId } = await seedWorkspace();
   renderWorkspaceArea(buildStationUrl(verbundId, 'assessment'));

@@ -53,6 +53,8 @@ export function processActionChain(source: unknown, processUuid: string): { sequ
     const components = processObjects(readSspValue(source, ['system-implementation', 'components'])).filter(component => processUuidKey(component.uuid) === target);
     if (components.length !== 1 || components[0].type !== 'business-process') return processBindingError();
   }
+  // Ohne Entscheidung gibt es nichts zu prüfen; der Durchlauf über das ganze SSP entfällt je Prozess.
+  if (!selected.length) return { sequence: 0 };
   const counts = uuidCounts(source);
   for (const action of selected) {
     if (counts.get(processUuidKey(action.uuid)) !== 1 || !validDate(action.date) || typeof action.remarks !== 'string' || !action.remarks.trim()) return processBindingError();
