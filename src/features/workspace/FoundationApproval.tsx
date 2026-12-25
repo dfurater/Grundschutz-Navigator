@@ -98,7 +98,8 @@ function itemSubject(scope: WorkspaceScope, item: ScopeItem): LocalSubject | und
 }
 
 export function PolicyApproval({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {
-  return <MethodikDecisionBar subject={{ kind: 'policy', scopeId: scope.scopeId, itemId }} title="Leitlinie" texts={policyTexts(itemId)} />;
+  // Eine ersetzte Leitlinie ist ein anderer Gegenstand; ein offener Dialog endet mit ihr.
+  return <MethodikDecisionBar key={itemId} subject={{ kind: 'policy', scopeId: scope.scopeId, itemId }} title="Leitlinie" texts={policyTexts(itemId)} />;
 }
 
 export function ResourcesApproval({ scope }: Readonly<{ scope: WorkspaceScope }>) {

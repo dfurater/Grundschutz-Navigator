@@ -347,3 +347,18 @@ it('blendet den bisherigen Stand in den Details aus, bis die neue Lesung vorlieg
   expect(await line('Ressourcen').findByText('Freigabestand wird gelesen…')).toBeVisible();
   expect(line('Ressourcen').queryByText('Gespeicherter Stand')).toBeNull();
 });
+
+it('beendet den offenen Freigabedialog, wenn ein anderer Tab die Leitlinie durch eine neue Version ersetzt', async () => {
+  const scope = await seed(LEAD, POLICY);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  await save({ ...nextFoundationVersion(POLICY, ids(11)), source: { label: 'Leitlinie Nord', version: 'v1.4' } });
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer Tab');
+  channel.close();
+  await closed();
+  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
+  // Der Entwurf gehört zur ersetzten Version.
+  expect(dialog().getByLabelText('Partei')).toHaveValue('');
+});
