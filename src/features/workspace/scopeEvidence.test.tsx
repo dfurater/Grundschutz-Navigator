@@ -145,7 +145,7 @@ it('entfernt eine Indexzeile nach Bestätigung und zeigt verwaiste Referenz und 
   const remove = await main().findByRole('button', { name: 'Register: Beleg entfernen…' });
   fireEvent.click(remove);
   const dialog = within(await screen.findByRole('alertdialog', { name: 'Beleg „Register“ entfernen' }));
-  expect(dialog.getByText(/Ein Eintrag behält die Zuordnung als verwaiste Referenz/)).toBeVisible();
+  expect(dialog.getByText(/Ein Eintrag behält die Zuordnung als verwaiste Referenz und zeigt „Nicht auflösbar“/)).toBeVisible();
   fireEvent.click(dialog.getByRole('button', { name: 'Beleg entfernen' }));
   const section = within(main().getByRole('region', { name: 'Belege' }));
   expect(await section.findByText('Verwaiste Referenz')).toBeVisible();
