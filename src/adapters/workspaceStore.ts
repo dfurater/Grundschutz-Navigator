@@ -1,6 +1,6 @@
 import {
   activeRole, decisionConflicts, evaluateMethodikDecision, methodikHash, methodikProjection, sameSubject, validLocalSubject, validMethodikDecision,
-  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikResult,
+  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikStand,
 } from '@/domain/methodikDecision';
 import Dexie, { type Table } from 'dexie';
 import { enforceClass2ObjectGraphInvariants } from '@/domain/oscalObjectGraph';
@@ -35,6 +35,7 @@ import { hasRiskFramework, isUuid, normalizeScopeItem, sameProcess, uuidKey, val
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import { readSspValue } from '@/domain/sspAuthoring';
+import { readOrderSsp, type OrderSsp } from '@/domain/sspProcessOrder';
 import { validAdoptionOrigins, validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
 import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, sameStand, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
@@ -395,7 +396,7 @@ export class WorkspaceStore {
     return this.decisions.where('scopeId').equals(subject.scopeId).filter(row => sameSubject(row.subject, subject)).sortBy('sequence');
   }
 
-  private async decisionHash(scope: WorkspaceScope, subject: LocalSubject) {
+  private async decisionStand(scope: WorkspaceScope, subject: LocalSubject) {
     const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).primaryKeys();
     const memberIds = new Set(members);
     const projection = methodikProjection(scope, subject, members);
@@ -413,18 +414,22 @@ export class WorkspaceStore {
       if (!document || !memberIds.has(document.verbundId)) continue;
       resolveDecisionTargets(document, group);
     }
+    const unresolvedEvidence = projection.evidenceTargets.filter(({ target }) => target.kind === 'local-document' && target.resolution !== 'present').length;
     // Web Crypto läuft außerhalb von IndexedDB. Die Transaktion muss während des Hashens offen bleiben.
-    return Dexie.waitFor(methodikHash(projection));
+    return { hash: await Dexie.waitFor(methodikHash(projection)), unresolvedEvidence };
   }
 
-  readMethodikDecision(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikResult>> {
+  readMethodikStand(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikStand>> {
     const subject = { ...requested };
     return this.read(['methodikScopes', 'methodikDecisions', 'verbuende', 'documents'], async () => {
       if (!validLocalSubject(subject)) reject('WORKSPACE_SCOPE_INVALID');
       const scope = await this.scopes.get(subject.scopeId);
       if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
-      const hash = await this.decisionHash(scope, subject);
-      return evaluateMethodikDecision(scope, subject, await this.decisionChain(subject), hash ? { hash } : null, day);
+      const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).toArray();
+      const decisions = await this.decisions.where('scopeId').equals(scope.scopeId).sortBy('sequence');
+      const chain = decisions.filter(row => sameSubject(row.subject, subject));
+      const stand = await this.decisionStand(scope, subject);
+      return { scope, members, decisions, result: evaluateMethodikDecision(scope, subject, chain, stand, day) };
     });
   }
 
@@ -443,7 +448,7 @@ export class WorkspaceStore {
       if (!role?.details.role) reject('WORKSPACE_SCOPE_INVALID');
       const chain = await this.decisionChain(subject);
       if (chain.length !== lastSequence) reject('WORKSPACE_SAVE_CONFLICT');
-      const hash = await this.decisionHash(scope, subject);
+      const hash = (await this.decisionStand(scope, subject))?.hash;
       if (!hash || hash !== expectedHash || (declaration.decision === 'approved' && hash !== declaration.boundHash)) reject('WORKSPACE_SAVE_CONFLICT');
       const row: MethodikDecision = {
         ...declaration, subject, scopeId: scope.scopeId, sequence: chain.length + 1, decisionId: crypto.randomUUID(), recordedAt,
@@ -715,6 +720,26 @@ export class WorkspaceStore {
   listScopeProcesses(scopeId: ScopeId): Promise<WorkspaceResult<ScopeProcessSsp[]>> {
     // Dexie erkennt nur eine async-Funktion als Transaktionsrumpf mit nativen awaits; sonst endet die Lesetransaktion vorzeitig.
     return this.read(['verbuende', 'documents'], async () => this.scopeSspRows(scopeId));
+  }
+
+  /** Grundlage der Gesamtreihenfolge (Scope-Vertrag §5a) aus einer Lesetransaktion: der Anwendungsbereich, die Anzahl seiner Verbünde, seine gespeicherten SSPs, auch mit `documentState: 'draft'`, und seine Entscheidungen; ohne die Tabelle `drafts`. */
+  readProcessOrder(scopeId: ScopeId): Promise<WorkspaceResult<{ readonly scope: WorkspaceScope; readonly members: number; readonly ssps: OrderSsp[]; readonly decisions: MethodikDecision[] }>> {
+    return this.read(['methodikScopes', 'verbuende', 'documents', 'methodikDecisions'], async () => {
+      const scope = await this.scopes.get(scopeId);
+      if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
+      const ssps: OrderSsp[] = [];
+      const verbuende = await this.verbuende.filter(row => row.scopeId === scopeId).toArray();
+      for (const { verbundId, name } of verbuende) {
+        // Einzeln gelesen: Höchstens eine Dokumentquelle ist zugleich im Speicher; `waitFor` hält die Transaktion über das Hashen offen.
+        for (const localId of await this.documents.where('verbundId').equals(verbundId).primaryKeys()) {
+          const document = await this.documents.get(localId);
+          if (document?.rootType !== 'system-security-plan') continue;
+          const { source, savedAt, backupSavedAt } = document;
+          ssps.push(await Dexie.waitFor(readOrderSsp({ verbundId, verbundName: name, localId, source, savedAt, restored: backupSavedAt !== undefined })));
+        }
+      }
+      return { scope, members: verbuende.length, ssps, decisions: await this.decisions.where('scopeId').equals(scopeId).sortBy('sequence') };
+    });
   }
 
   /** Aktueller Stand eines Dokuments gegenüber einem gebundenen: vollständig bei gleichem Stempel, sonst nur sein Stempel. */

@@ -640,7 +640,7 @@ function hasText(value: string | undefined): boolean {
   return value !== undefined && value.trim().length > 0;
 }
 
-function isCanonicalPositiveInteger(value: string): boolean {
+export function isCanonicalPositiveInteger(value: string): boolean {
   // Die Längengrenze kommt zuerst, damit überlange Importwerte nicht vollständig gescannt werden.
   return value.length <= MAX_CANONICAL_INTEGER_LENGTH
     && isCanonicalEffortInteger(value)

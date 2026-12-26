@@ -122,6 +122,7 @@ export const STATION_ROUTE_PATTERN = '/informationsverbuende/:verbundId/station/
 export const WORKSPACE_DOCUMENT_ROUTE_PATTERN = '/informationsverbuende/:verbundId/dokument/:localId';
 export const SCOPE_ROUTE_PATTERN = '/informationsverbuende/anwendungsbereiche/:scopeId';
 export const SCOPE_FOUNDATIONS_ROUTE_PATTERN = `${SCOPE_ROUTE_PATTERN}/grundlagen`;
+export const SCOPE_ORDER_ROUTE_PATTERN = `${SCOPE_ROUTE_PATTERN}/reihenfolge`;
 
 // Die Form, die `crypto.randomUUID()` im Speicher und die Backup-Prüfung vergeben.
 const LOCAL_IDENTITY = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -159,6 +160,10 @@ export function buildScopeUrl(scopeId: string): string {
 
 export function buildScopeFoundationsUrl(scopeId: string): string {
   return `${buildScopeUrl(scopeId)}/grundlagen`;
+}
+
+export function buildScopeOrderUrl(scopeId: string): string {
+  return `${buildScopeUrl(scopeId)}/reihenfolge`;
 }
 
 export function buildStationUrl(verbundId: string, station: WorkspaceStation): string {

@@ -53,7 +53,8 @@ function renderWith(port: WorkspacePort) {
 }
 
 async function choose(file: File = new File(['{}'], 'sicherung.json', { type: 'application/json' })) {
-  const entry = await screen.findByRole('button', { name: 'Sicherung wiederherstellen…' });
+  // Der erste Aufruf lädt die Seite nach; auf langsamen Rechnern dauert das länger als die übliche Sekunde.
+  const entry = await screen.findByRole('button', { name: 'Sicherung wiederherstellen…' }, { timeout: 4000 });
   await waitFor(() => expect(entry).toBeEnabled());
   fireEvent.change(screen.getAllByLabelText('Sicherungsdatei')[0], { target: { files: [file] } });
   return within(main());
@@ -346,6 +347,18 @@ describe('Sicherung wiederherstellen', () => {
     expect(workspace.riskRecordDrafts.size).toBe(0);
   });
 
+  it('verwirft beim Gesamt-Restore eine begonnene Leitungsentscheidung, bevor die Vorschau erscheint', async () => {
+    renderWith(fakePort({ previewRestore: () => ok(workspacePreview), listScopes: () => ok([SCOPE]) }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    const draft = { roleItemId: '', party: 'Leitung Nord', decidedAt: '2026-12-24', validUntil: '', reason: '', target: '' };
+    const key = `approved ${JSON.stringify({ kind: 'scope', scopeId: SCOPE.scopeId })}`;
+    workspace.methodikDecisionDrafts.set(SCOPE.scopeId, new Map([[key, draft]]));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: `Verwerfen: Freigabe · ${SCOPE.name}` }));
+    expect(await sheet.findByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeInTheDocument();
+    expect(workspace.methodikDecisionDrafts.size).toBe(0);
+  });
+
   it('klärt beim Gesamt-Restore Abgrenzungsentwürfe durch Speichern oder Verwerfen', async () => {
     const netz = { scopeId: '3c2b1a00-5b3f-4c6d-8e9f-0a1b2c3d4e5f' as ScopeId, name: 'Netz', createdAt: TODAY, savedAt: '2026-11-14T00:00:00.000Z', items: [], evidence: [] } as const;
     const portal = { ...netz, scopeId: '4d3c2b11-5b3f-4c6d-8e9f-0a1b2c3d4e5f' as ScopeId, name: 'Portal' };
@@ -504,6 +517,20 @@ describe('Sicherung wiederherstellen', () => {
     workspace.riskRecordDrafts.get(SCOPE.scopeId)!.set('review', later);
     await act(async () => { finish(); await running; });
     expect([...workspace.riskRecordDrafts.get(SCOPE.scopeId)!]).toEqual([['review', later]]);
+  });
+
+  it('verwirft nach der Gesamtwiederherstellung nur die zuvor begonnene Leitungsentscheidung', async () => {
+    let finish = () => {};
+    const restoreBackup = vi.fn<WorkspacePort['restoreBackup']>(() => new Promise(resolve => { finish = () => resolve({ ok: true, value: undefined }); }));
+    renderWith(fakePort({ listScopes: () => ok([SCOPE]), restoreBackup }));
+    await screen.findByRole('link', { name: SCOPE.name });
+    const draft = (party: string) => ({ roleItemId: '', party, decidedAt: '2026-12-24', validUntil: '', reason: '', target: '' });
+    workspace.methodikDecisionDrafts.set(SCOPE.scopeId, new Map([['approved {}', draft('bestätigt')]]));
+    const running = workspace.restoreBackup(workspacePreview);
+    const later = draft('währenddessen begonnen');
+    workspace.methodikDecisionDrafts.get(SCOPE.scopeId)!.set('withdrawn {}', later);
+    await act(async () => { finish(); await running; });
+    expect([...workspace.methodikDecisionDrafts.get(SCOPE.scopeId)!]).toEqual([['withdrawn {}', later]]);
   });
 
   it('speichert Name, Abgrenzung und Grundlagen eines Bereichs nacheinander', async () => {

@@ -23,11 +23,11 @@ async function seed(version: 11 | 12) {
   store = await open();
 }
 
-async function read() { return value(await store.readMethodikDecision(subject, day)); }
+async function read() { return value(await store.readMethodikStand(subject, day)).result; }
 async function scope() { return value(await store.listScopes()).find(row => row.scopeId === scopeId)!; }
 async function prepare(id = scopeId) {
   const target = { scopeId: id, kind: 'scope' } as const;
-  const current = value(await store.readMethodikDecision(target, day));
+  const current = value(await store.readMethodikStand(target, day)).result;
   const hash = current.current!.hash;
   const savedAt = value(await store.listScopes()).find(row => row.scopeId === id)!.savedAt;
   return {
