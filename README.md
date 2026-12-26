@@ -36,12 +36,14 @@ Das BSI veröffentlicht die Kontrollen in [OSCAL](https://pages.nist.gov/OSCAL/)
 
 „Verifiziert“ in der Fußzeile bedeutet, dass die Prüfsumme des geladenen Katalogs mit dem beim Build erfassten Wert übereinstimmt. Die App bewertet die fachliche Richtigkeit der BSI-Inhalte nicht.
 
-Melde Sicherheitslücken vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben. Technische Details findest du unter [Integritätsprüfung](docs/INTEGRITY.md), [OSCAL-Validierung](docs/OSCAL_VALIDATION.md), [Content Security Policy](docs/ARCHITECTURE.md#content-security-policy) und [Build-Attestierung und SBOM](docs/INTEGRITY.md#slsa-provenance).
+Die [Content Security Policy](docs/ARCHITECTURE.md#content-security-policy) steht als Meta-Tag im HTML, weil GitHub Pages für die App keine eigenen HTTP-Header erlaubt. Die Direktive `frame-ancestors` wirkt dort nicht, sodass fremde Seiten die App einbetten können.
+
+Melde Sicherheitslücken vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben. Technische Details findest du unter [Integritätsprüfung](docs/INTEGRITY.md), [OSCAL-Validierung](docs/OSCAL_VALIDATION.md) und [Build-Attestierung und SBOM](docs/INTEGRITY.md#slsa-provenance).
 
 <details>
 <summary>Eine Datei der Live-Demo selbst prüfen</summary>
 
-Für die Prüfung im geklonten Repository brauchst du Node.js, curl und die [GitHub CLI](https://cli.github.com/). Diese Befehle laden das Prüfsummen-Manifest und eine Beispielseite herunter und zeigen die Commit-SHA des letzten erfolgreichen Deployments an.
+Für die Prüfung im geklonten Repository brauchst du Node.js, curl und eine angemeldete [GitHub CLI](https://cli.github.com/). Diese Befehle laden das Prüfsummen-Manifest und eine Beispielseite herunter und zeigen die Commit-SHA des letzten erfolgreichen Deployments an.
 
 ```bash
 curl -sSo SHA256SUMS https://gspp-navigator.furater.com/SHA256SUMS
