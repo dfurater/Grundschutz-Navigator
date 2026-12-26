@@ -248,17 +248,28 @@ it('liest die Prozesse des Bereichs nur für Leitungsvorgaben mit Prozessbezug',
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const process = { verbundId: VERBUND.verbundId, sspLocalId: crypto.randomUUID(), processUuid: crypto.randomUUID() };
   const listScopeProcesses = vi.fn(() => ok([]));
-  const open = (details: object) => renderWorkspaceWithPort(fakePort({
-    listScopes: () => ok([{ ...scope, items: [{ itemId: crypto.randomUUID(), category: 'leadership-input', details, evidenceIds: [], conflictsWith: [], supersedes: [] }] as never }]),
+  const entry = (details: object, supersedes: string[] = []) => ({ itemId: crypto.randomUUID(), category: 'leadership-input', details, evidenceIds: [], conflictsWith: [], supersedes });
+  const open = (...items: ReturnType<typeof entry>[]) => renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...scope, items: items as never }]),
     listVerbuende: () => ok([{ ...VERBUND, scopeId: scope.scopeId }]), listScopeProcesses,
   }), buildVerbundUrl(VERBUND.verbundId));
-  const { unmount } = open({ purpose: 'process-protection', request: 'Anfrage' });
+  const plain = { purpose: 'process-protection', request: 'Anfrage' };
+  const referencing = entry({ ...plain, process });
+  // Auch der Prozessbezug einer ersetzten Vorgabe braucht keine Bereichslesung.
+  for (const items of [[entry(plain)], [referencing, entry(plain, [referencing.itemId])]]) {
+    const { unmount } = open(...items);
+    await step('Erhebung und Planung');
+    expect(listScopeProcesses).not.toHaveBeenCalled();
+    unmount();
+  }
+  open(referencing);
   await step('Erhebung und Planung');
-  expect(listScopeProcesses).not.toHaveBeenCalled();
-  unmount();
-  open({ purpose: 'process-protection', request: 'Anfrage', process });
-  await step('Erhebung und Planung');
-  expect(listScopeProcesses).toHaveBeenCalledWith(scope.scopeId);
+  expect(listScopeProcesses.mock.calls).toEqual([[scope.scopeId]]);
+  // Ein Import in einem anderen Tab kann eine Prozess-UUID mehrdeutig machen, ohne den Bereich fortzuschreiben.
+  const channel = new BroadcastChannel('gspp-workspace-change');
+  channel.postMessage('anderer-tab');
+  await waitFor(() => expect(listScopeProcesses).toHaveBeenCalledTimes(2));
+  channel.close();
 });
 
 it('zeigt die Aufgaben als nicht auflösbar, wenn das Lesen abbricht', async () => {

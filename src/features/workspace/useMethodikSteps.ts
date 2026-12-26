@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
+import { foundationIndex } from '@/domain/scopeFoundations';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import { decisionKey, decisionSubjects, deriveMethodikSteps, displayedSsps, taskDecision, type MethodikStep, type TaskDecision } from '@/features/workspace/methodikTasks';
@@ -52,7 +53,7 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
         return states;
       };
       // Nur ein Prozessbezug braucht die SSPs aller Verbünde des Bereichs.
-      const referenced = stored?.items.some(item => item.category === 'leadership-input' && item.details.process);
+      const referenced = stored && foundationIndex(stored.items).active.some(item => item.category === 'leadership-input' && item.details.process);
       const [ssps, decisions, processes] = await Promise.all([
         stored && referenced ? listScopeProcesses(stored.scopeId).then(result => result.ok ? result.value : null) : null,
         Promise.all((stored ? decisionSubjects(stored) : []).map(async subject => {
