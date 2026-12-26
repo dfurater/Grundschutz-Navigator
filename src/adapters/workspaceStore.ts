@@ -445,7 +445,8 @@ export class WorkspaceStore {
     const order = await Dexie.waitFor(deriveProcessOrder(scope, ssps, chain, recordedAt.slice(0, 10)));
     const read = new Map(documents.map(row => [row.localId, row.savedAt]));
     if (read.size !== order.documents.length || order.documents.some(row => read.get(row.localId) !== row.savedAt)) reject('WORKSPACE_SAVE_CONFLICT');
-    if (decision === 'approved' && orderObstacle(order)) reject('WORKSPACE_SCOPE_INVALID');
+    const obstacle = orderObstacle(order);
+    if (obstacle === 'conflict' || (obstacle && decision === 'approved')) reject('WORKSPACE_SCOPE_INVALID');
     if (!order.current?.projection) reject('WORKSPACE_SAVE_CONFLICT');
     return { hash: order.current.hash, projection: order.current.projection };
   }

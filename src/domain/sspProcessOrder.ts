@@ -219,15 +219,17 @@ function compareStand(stored: OrderProjection, processes: readonly OrderProcess[
     if (process) changes.push(...changedDescriptions(process, before));
     for (const { sspUuid } of before.descriptions) {
       const ssp = roots.get(sspUuid);
-      if (!ssp) notices.push({ kind: 'document-missing', text: `Zu ${name} liegt das SSP ${sspUuid} im Anwendungsbereich nicht mehr vor.` });
-      else if (!process?.descriptions.some(row => row.sspUuid === sspUuid)) {
+      if (!ssp) {
+        const place = `SSP ${sspUuid}`;
+        notices.push({ kind: 'document-missing', text: `Zu ${name} liegt das ${place} im Anwendungsbereich nicht mehr vor.` });
+        changes.push({ text: `${name} · ${place}: Dokument fehlt.`, change: { processUuid: before.processUuid, place, labels: ['Dokument fehlt'] } });
+      } else if (!process?.descriptions.some(row => row.sspUuid === sspUuid)) {
         changes.push({ text: `${name} in ${ssp.place} wird nicht mehr beschrieben.`, change: { processUuid: before.processUuid, place: ssp.place, labels: ['Nicht mehr beschrieben'] } });
       }
     }
   }
   const known = new Set(stored.processes.map(row => row.processUuid));
   for (const process of processes) if (!known.has(process.uuid)) changes.push(...changedDescriptions(process, undefined));
-  if (notices.length) changes.push({ text: 'Mindestens eine Beschreibung der entschiedenen Reihenfolge fehlt.' });
   return { changes, notices };
 }
 

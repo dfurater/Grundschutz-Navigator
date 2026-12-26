@@ -101,4 +101,16 @@ describe('Freigabe der Gesamtreihenfolge', () => {
     expect(again.result.current!.hash).toBe(documented.result.current!.hash);
     expect(again.order!.state).toBe('withdrawn');
   });
+
+  it('nimmt eine Freigabe bei offener, nicht aber bei widersprüchlicher Reihenfolge zurück', async () => {
+    const { localId, savedAt } = await add([{ ...P1, priority: 1 }]);
+    const documented = await read();
+    const { decisionId } = value(await store.appendMethodikDecision(approval(documented), expectation(documented)));
+    const withdrawal = { ...declaration, subject: { kind: 'process-order', scopeId }, decision: 'withdrawn', withdraws: decisionId } as const;
+    const { savedAt: next } = value(await store.saveDocument(localId, savedAt, null, document(await orderSsp(ROOT, [{ ...P1, priority: 1 }, { ...P2, priority: 1 }]))));
+    expect(await store.appendMethodikDecision(withdrawal, expectation(await read()))).toMatchObject(invalid);
+    expect(value(await store.listMethodikDecisions(scopeId))).toHaveLength(1);
+    value(await store.saveDocument(localId, next, null, document(await orderSsp(ROOT, [{ ...P1, priority: 1 }, P2]))));
+    value(await store.appendMethodikDecision(withdrawal, expectation(await read())));
+  });
 });

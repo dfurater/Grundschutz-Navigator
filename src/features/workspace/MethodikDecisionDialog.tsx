@@ -68,8 +68,8 @@ function draftErrors(draft: MethodikDecisionDraft, mode: Mode, roleKnown: boolea
 const draftTarget = ({ result }: MethodikStand, mode: Mode) => (mode === 'withdrawn' ? result.latest && serializeWorkspaceJsonSorted(result.latest) : result.current?.hash) ?? '';
 
 /** Warum der gelesene Stand die gewählte Entscheidung nicht zulässt, etwa nach „Stand neu laden“. */
-function refusal({ result }: MethodikStand, mode: Mode, absent?: string): string | undefined {
-  if (!result.current) return `${absent ?? 'Kein aktiver Eintrag trägt diesen Gegenstand mehr.'} Eine ${mode === 'approved' ? 'Freigabe' : 'Rücknahme'} ist nicht möglich.`;
+function refusal({ result, order }: MethodikStand, mode: Mode, absent?: string): string | undefined {
+  if (!result.current || (absent && order?.state === 'conflict')) return `${absent ?? 'Kein aktiver Eintrag trägt diesen Gegenstand mehr.'} Eine ${mode === 'approved' ? 'Freigabe' : 'Rücknahme'} ist nicht möglich.`;
   if (result.state === 'conflict') return CONFLICT;
   if (mode === 'approved') return result.state === 'approved' ? 'Für diesen Stand liegt inzwischen eine Freigabe vor.' : undefined;
   return result.latest?.decision === 'approved' ? undefined : 'Die Freigabe ist inzwischen zurückgenommen.';

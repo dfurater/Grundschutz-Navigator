@@ -187,7 +187,7 @@ describe('Zustand mit Entscheidung', () => {
     const order = await derive([nord, broken], [approval]);
     expect(order.state).toBe('conflict');
     expect(order.notices.map(row => row.kind)).toContain('document-missing');
-    expect(texts(order, 'stale')).toEqual(['Mindestens eine Beschreibung der entschiedenen Reihenfolge fehlt.']);
+    expect(texts(order, 'stale')).toEqual([`Prozess ${P2.uuid} · SSP ${root(2)}: Dokument fehlt.`]);
   });
 
   it('nennt nach einem Restore den Verbund und je geänderter Beschreibung Prozess und Verbund', async () => {
@@ -208,13 +208,13 @@ describe('Zustand mit Entscheidung', () => {
     const order = await derive([nord, await member(4, 'Neu', [{ uuid: uuid(4), id: 'P-04', title: 'Beschaffung', priority: 5 }])], [approval]);
     expect(texts(order, 'stale')).toEqual([
       'P-01 Antragsbearbeitung · Nord: Freigabe der Beschreibung am 08.11.2026 erneuert.',
+      `Prozess ${P2.uuid} · SSP ${root(2)}: Dokument fehlt.`,
       `Prozess ${P3.uuid} in Nord wird nicht mehr beschrieben.`,
       'P-04 Beschaffung in Neu ist hinzugekommen.',
-      'Mindestens eine Beschreibung der entschiedenen Reihenfolge fehlt.',
     ]);
     // Die Tabelle ordnet jede Änderung ihrer Zeile zu; ein nirgends mehr beschriebener Prozess hat keine.
     expect(order.causes.flatMap(cause => cause.change ? [[cause.change.processUuid, cause.change.place, cause.change.labels]] : [])).toEqual([
-      [P1.uuid, 'Nord', ['Freigabe erneuert']], [P3.uuid, 'Nord', ['Nicht mehr beschrieben']], [uuid(4), 'Neu', ['Hinzugekommen']],
+      [P1.uuid, 'Nord', ['Freigabe erneuert']], [P2.uuid, `SSP ${root(2)}`, ['Dokument fehlt']], [P3.uuid, 'Nord', ['Nicht mehr beschrieben']], [uuid(4), 'Neu', ['Hinzugekommen']],
     ]);
     expect(order.notices).toEqual([{ kind: 'document-missing', text: `Zu Prozess ${P2.uuid} liegt das SSP ${root(2)} im Anwendungsbereich nicht mehr vor.` }]);
   });

@@ -191,3 +191,31 @@ it('zeigt die Bestätigung nur bis zur nächsten Änderung eines SSP', async () 
   tab.close();
   expect((await panel()).queryByText('Freigabe dokumentiert')).not.toBeInTheDocument();
 });
+
+it('sperrt eine geöffnete Rücknahme, wenn der neu geladene Stand widersprüchlich ist', async () => {
+  const { localId } = await add(nord, 1, [{ ...P1, priority: 1 }]);
+  open();
+  await approve();
+  await press('Freigabe zurücknehmen…');
+  fill('Partei', 'Behördenleitung');
+  fill('Anlass', 'Neuorganisation abwarten');
+  await replace(localId, 1, [{ ...P1, priority: 1 }, { ...P2, priority: 1 }]);
+  confirm('Rücknahme dokumentieren');
+  await dialog().findByText('Nicht gespeichert', undefined, WAIT);
+  confirm('Stand neu laden');
+  expect(await dialog().findByText('Gesamtreihenfolge im Konflikt. Eine Rücknahme ist nicht möglich.', undefined, WAIT)).toBeInTheDocument();
+  expect(dialog().getByRole('button', { name: 'Rücknahme dokumentieren' })).toHaveAttribute('aria-disabled', 'true');
+  expect(dialog().getByLabelText('Anlass')).toHaveValue('Neuorganisation abwarten');
+});
+
+it('nennt ein gelöschtes SSP an der Zeile des weiter beschriebenen Prozesses', async () => {
+  await add(nord, 1, [{ ...P1, priority: 1 }]);
+  const second = await add(portal, 2, [{ ...P1, priority: 1 }]);
+  const view = open();
+  await approve();
+  view.unmount();
+  await readStore(store => store.deleteDocument(second.localId));
+  open();
+  const table = await main().findByRole('table', { name: 'Geschäftsprozesse nach Priorität' }, WAIT);
+  expect(rows(table).map(cells => cells.at(-1))).toEqual([expect.stringMatching(/^Dokument fehltSSP /)]);
+});
