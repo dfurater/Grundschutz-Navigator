@@ -10,9 +10,11 @@ import { foundationIndex, type FoundationDraft } from '@/domain/scopeFoundations
 import { hasRiskFramework, uuidKey, type ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FoundationActions, VERSION_SESSION_MESSAGE, VersionNotice, FoundationFooter, foundationEditorTitle, foundationFormProps } from '@/features/workspace/FoundationActions';
+import { MethodikDecisionLine } from '@/features/workspace/MethodikDecision';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { EvidenceSection, EvidenceStateChip, ScopeStatusChip, useEvidenceFindings, useEvidencePick } from '@/features/workspace/ScopeEvidence';
-import { FOUNDATION_PANEL, RISK_FRAMEWORK_SLOT_LABELS, SLOT_FIELD_LABELS, evidenceName, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { RISK_FRAMEWORK_SLOT_LABELS, evidenceName } from '@/features/workspace/riskFrameworkText';
+import { FOUNDATION_PANEL, SLOT_FIELD_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { CurrentFramework } from '@/features/workspace/CurrentFramework';
 import { RiskReviewSections } from '@/features/workspace/RiskReviewSections';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
@@ -321,7 +323,10 @@ export function RiskFrameworkEditor({ version, onVersion, scope, item, transferr
             <StateChip label={overall} />
           </div>
           {missingText.length > 0 && <p className="wrap-anywhere text-[var(--color-text-secondary)]">Offene Angaben: {missingText.join(', ')}</p>}
-          <p className="text-[var(--color-text-secondary)]">Rahmenautorisierung: nicht nachgewiesen</p>
+          {stored && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-[var(--color-text-secondary)]">Rahmenautorisierung des gespeicherten Stands:</span>
+            <MethodikDecisionLine subject={{ kind: 'other', scopeId: scope.scopeId, itemId: stored.itemId }} />
+          </div>}
         </section>
       </div>
       <form ref={formRef} {...foundationFormProps(choosing, version)} noValidate onSubmit={event => void save(event)}

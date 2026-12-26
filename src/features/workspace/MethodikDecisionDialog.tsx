@@ -1,14 +1,14 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { sameSubject, type LocalSubject, type MethodikStand } from '@/domain/methodikDecision';
+import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikStand } from '@/domain/methodikDecision';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { isInstitutionManagement, uuidKey } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
-import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { FOCUS_RING, UuidText } from '@/features/workspace/DocumentMarks';
 import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { INPUT, ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { DESKTOP_QUERY } from '@/hooks/breakpointQueries';
@@ -69,7 +69,8 @@ const draftTarget = ({ result }: MethodikStand, mode: Mode) => (mode === 'withdr
 
 /** Warum der gelesene Stand die gewählte Entscheidung nicht zulässt, etwa nach „Stand neu laden“. */
 function refusal({ result }: MethodikStand, mode: Mode): string | undefined {
-  if (result.state === 'conflict' || !result.current) return CONFLICT;
+  if (!result.current) return `Kein aktiver Eintrag trägt diesen Gegenstand mehr. Eine ${mode === 'approved' ? 'Freigabe' : 'Rücknahme'} ist nicht möglich.`;
+  if (result.state === 'conflict') return CONFLICT;
   if (mode === 'approved') return result.state === 'approved' ? 'Für diesen Stand liegt inzwischen eine Freigabe vor.' : undefined;
   return result.latest?.decision === 'approved' ? undefined : 'Die Freigabe ist inzwischen zurückgenommen.';
 }
@@ -95,14 +96,50 @@ function roleWarning(roles: ReturnType<typeof decisionRoles>, chosen: { readonly
   return chosen && !chosen.lead ? 'Diese Rolle ist nicht als Institutionsleitung gekennzeichnet. Die Entscheidung wird mit diesem Befund gespeichert.' : undefined;
 }
 
+export function counted(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * Belege im Umfang einer Freigabe; `unresolvedTargets` zählt lokale Ziele aus derselben Lesung wie der gebundene Hash und fehlt ohne ihn.
+ * Referenzen der Einträge ohne Belegzeile bindet der Hash mit; sie zählen als nicht auflösbar.
+ */
+export function boundEvidenceText(rows: WorkspaceScope['evidence'], items: WorkspaceScope['items'], unresolvedTargets?: number): string {
+  const known = new Set(rows.map(row => uuidKey(row.evidenceId)));
+  const orphaned = new Set(items.flatMap(item => item.evidenceIds.map(uuidKey)).filter(id => !known.has(id))).size;
+  const total = rows.length + orphaned;
+  if (total === 0) return 'keine';
+  const external = rows.filter(row => row.target.kind === 'external');
+  const unavailable = external.filter(row => row.unavailableReason).length;
+  const unresolved = unavailable + (unresolvedTargets ?? 0) + orphaned;
+  const referenced = external.length - unavailable;
+  const unknown = unresolvedTargets === undefined && rows.length > external.length;
+  const notes = [unresolved && `${unresolved} nicht auflösbar`, referenced && `${referenced} extern referenziert`, unknown && 'Auflösung unbekannt'].filter(Boolean);
+  return [`${total} zugeordnet`, ...(notes.length ? notes : ['alle auflösbar'])].join(' · ');
+}
+
+/** Von der Freigabe gemeinsam gebundene Einträge; lange Texte brechen in den drei Spalten um. */
+function BoundTable({ rows: [head, ...rows] }: Readonly<{ rows: readonly (readonly string[])[] }>) {
+  return <table className="w-full table-fixed border border-[var(--color-border-default)] text-left">
+    <thead className="bg-[var(--color-surface-subtle)] text-xs uppercase tracking-wide text-[var(--color-text-secondary)]">
+      <tr>{head.map(cell => <th key={cell} scope="col" className="px-3 py-2 font-semibold wrap-break-word hyphens-auto">{cell}</th>)}</tr>
+    </thead>
+    <tbody className="divide-y divide-[var(--color-border-subtle)]">
+      {rows.map(([itemId, ...cells]) => <tr key={itemId}>{cells.map((cell, index) => <td key={head[index]} className="px-3 py-2 align-top whitespace-pre-wrap wrap-break-word hyphens-auto"><UuidText text={cell} /></td>)}</tr>)}
+    </tbody>
+  </table>;
+}
+
 export interface DecisionTexts {
-  /** Gegenstand im Dialogtitel. */
-  readonly label: string;
+  /** Gegenstand in Dialogtitel und Bestätigung, benannt nach dem vorgelegten Stand. */
+  readonly label: (stand: MethodikStand) => string;
   /** Gegenstand mit Artikel am Satzanfang. */
   readonly subject: string;
   /** Was die Freigabe bindet, vor dem gebundenen Hash. */
   readonly bound: (stand: MethodikStand) => string;
   readonly facts: (stand: MethodikStand) => readonly (readonly [string, string])[];
+  /** Mehrere gemeinsam gebundene Einträge: zuerst die Spaltenköpfe, dann je Eintrag seine ID und die Zellen. */
+  readonly table?: (stand: MethodikStand) => readonly (readonly string[])[];
   /** Umfang des gebundenen Stands, solange er dem gespeicherten entspricht. */
   readonly summary: (stand: MethodikStand) => string;
 }
@@ -120,11 +157,12 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   today: string;
   refresh: () => Promise<MethodikStand | undefined>;
   onClose: () => void;
-  /** `savedAt` ist der von der Entscheidung fortgeschriebene Stempel des Bereichs. */
-  onDone: (savedAt: string) => Promise<void>;
+  /** Die gespeicherte Entscheidung und der Stand, der ihr im Dialog zugrunde lag. */
+  onDone: (saved: MethodikDecision, stand: MethodikStand) => Promise<void>;
 }>) {
   const { writable, appendMethodikDecision, methodikDecisionDrafts } = useWorkspace();
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const location = useLocation();
   const text = MODES[mode];
   const [stand, setStand] = useState(opened);
   const roles = decisionRoles(stand.scope);
@@ -164,15 +202,15 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     scoped.delete(draftKey);
     if (!scoped.size) methodikDecisionDrafts.delete(subject.scopeId);
   };
-  // Nach einem Speicherkonflikt, bei erreichter Sicherungsgrenze und bis zur erneuten Vorlage bleibt die Eingabe auch beim Abbrechen erhalten.
+  // Nach einem Speicherkonflikt, bei erreichter Sicherungsgrenze, ohne Gegenstand und bis zur erneuten Vorlage bleibt die Eingabe auch beim Abbrechen erhalten.
   const cancel = () => {
-    if (!failure?.conflict && !failure?.limit && !differs) discard();
+    if (!failure?.conflict && !failure?.limit && !differs && stand.result.current) discard();
     onClose();
   };
   const warning = roleWarning(roles, role);
   const differs = mode === 'approved' ? unsaved?.(stand.scope) : undefined;
   const absent = mode === 'approved' ? missing?.(stand.scope) : undefined;
-  const refused = refusal(stand, mode) ?? absent ?? (differs && `${text.title}: ${differs}`);
+  const refused = absent ?? refusal(stand, mode) ?? (differs && `${text.title}: ${differs}`);
   // Wieder geöffnete oder neu vorgelegte Eingaben können zu einer anderen Freigabe oder einem anderen Stand gehören; sie gelten erst nach ausdrücklicher Übernahme.
   const moved = draft.target !== draftTarget(stand, mode);
   const adopt = () => {
@@ -199,7 +237,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       : { ...declaration, decision: 'approved', boundHash: current.hash, ...(draft.validUntil ? { validUntil: draft.validUntil } : {}) }, {
       savedAt: stand.scope.savedAt, lastSequence: stand.decisions.filter(row => sameSubject(row.subject, subject)).length, hash: current.hash,
     });
-    if (result.ok) { discard(); await onDone(result.value.recordedAt); return; }
+    if (result.ok) { discard(); await onDone(result.value, stand); return; }
     setBusy(false);
     setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT', limit: result.diagnostic.code === 'WORKSPACE_BACKUP_LIMIT_EXCEEDED' });
   };
@@ -214,7 +252,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     setFailure(undefined);
   };
 
-  return <ConfirmDialog open form title={`${text.title} · ${texts.label}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
+  return <ConfirmDialog open form title={`${text.title} · ${texts.label(stand)}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
     busy={busy} confirmDisabled={!writable || refused !== undefined || moved || failure?.conflict === true} onCancel={cancel} onDismiss={onClose} onConfirm={() => { void confirm(); }}>
     <div ref={form} className="space-y-4 p-1 text-[var(--color-text-primary)]">
       {failure && <div role="alert" className="space-y-1 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-[var(--color-danger-text)]">
@@ -229,15 +267,17 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
         <p className="font-semibold">Diese Eingaben wurden zu einem anderen Stand begonnen.</p>
         <Button ref={takeOver} variant="secondary" size="sm" className={ROW_BUTTON} onClick={adopt}>Eingaben übernehmen</Button>
       </div>}
-      {mode === 'approved' ? <>
+      {mode === 'approved' ? (current || absent) && <>
         <div className={BOX}>
           <p className="font-semibold">Gebundener Stand</p>
-          <p>{texts.bound(stand)} <span className="inline-block max-w-full break-all font-mono text-xs">{shortHash(current?.hash)}</span>. Ändert sich der Stand, wird sie „überholt“.</p>
+          <p className="whitespace-pre-wrap">{texts.bound(stand)} <span className="inline-block max-w-full break-all font-mono text-xs">{shortHash(current?.hash)}</span>. Ändert sich der Stand, wird sie „überholt“.</p>
         </div>
-        <dl className={FACTS}>{texts.facts(stand).map(([term, value]) => <Row key={term} term={term}>{value}</Row>)}</dl>
+        {texts.table && <BoundTable rows={texts.table(stand)} />}
+        <dl className={FACTS}>{texts.facts(stand).map(([term, value]) => <Row key={term} term={term}><span className="min-w-0 whitespace-pre-wrap"><UuidText text={value} /></span></Row>)}</dl>
       </> : latest?.decision === 'approved' && <div className={`${BOX} space-y-1`}>
         <p className="font-semibold">Zurückgenommen wird</p>
         <dl className={FACTS}>
+          {subject.kind === 'other' && <Row term="Vorlage">{texts.label(stand)}</Row>}
           <Row term="Freigabe"><span className="tabular-nums">Nr. {latest.sequence} · {decisionDay(latest.decidedAt)}</span></Row>
           <Row term="Partei">{latest.party}</Row>
           <Row term="Gebundener Stand"><span className="font-mono text-xs">{shortHash(latest.boundHash)}</span></Row>
@@ -246,7 +286,8 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       <fieldset disabled={busy || reloading} className="min-w-0 space-y-4">
       <div className="grid items-start gap-3 sm:grid-cols-2">
         <Field label="Rolle" error={errors.roleItemId} hint="Aus den Rollen der Gemeinsamen Grundlagen" warning={warning}
-          link={warning && <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={LINK}>Rollen bearbeiten<span aria-hidden="true">&nbsp;→</span></Link>}>
+          link={warning && <Link to={buildScopeFoundationsUrl(subject.scopeId)} state={{ ...location.state, focusItem: role?.itemId ?? roles[0]?.itemId }}
+            aria-disabled={busy || undefined} onClick={event => { if (busy) event.preventDefault(); else onClose(); }} className={LINK}>Rollen bearbeiten<span aria-hidden="true">&nbsp;→</span></Link>}>
           {props => <select {...props} name="roleItemId" value={role?.itemId ?? ''} onChange={set('roleItemId')}>
             <option value="">Rolle wählen</option>
             {roles.map(entry => <option key={entry.itemId} value={entry.itemId}>{entry.title}{entry.lead ? ' · Institutionsleitung' : ''}</option>)}
