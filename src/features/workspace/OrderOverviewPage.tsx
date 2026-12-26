@@ -57,7 +57,7 @@ function OrderFindings({ order }: Readonly<{ order: ProcessOrder }>) {
   const noticeKinds = [...new Set(notices.map(notice => notice.kind))];
   return <section aria-label="Zustand und Ursachen" className={`space-y-3 rounded-md border p-3 text-sm ${BOX_TONES[tone]}`}>
     {tone !== 'notice' && <p className="flex flex-wrap items-center gap-2 font-semibold">{STATES[tone].text}
-      <Chip text={plural(causes.length, 'Ursache', 'Ursachen')} tone={tone === 'open' ? 'warning' : 'error'} />
+      <Chip text={plural(new Set(causes.map(cause => cause.text)).size, 'Ursache', 'Ursachen')} tone={tone === 'open' ? 'warning' : 'error'} />
     </p>}
     {kinds.map(kind => <FindingGroup key={kind} title={CAUSES[kind]} hidden={kind === tone} texts={causes.filter(cause => cause.kind === kind).map(cause => cause.text)} />)}
     {noticeKinds.map(kind => <FindingGroup key={kind} title={NOTICES[kind]} texts={notices.filter(notice => notice.kind === kind).map(notice => notice.text)}>

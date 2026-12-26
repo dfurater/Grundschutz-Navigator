@@ -209,6 +209,28 @@ it('zeigt eine überholte Bestätigung nach dem Löschen des geänderten SSP nic
   expect((await panel()).queryByText('Freigabe dokumentiert')).not.toBeInTheDocument();
 });
 
+it('zählt im Konflikt gleich lautende Änderungen zweier Prozesse wie in der Liste einmal', async () => {
+  const [scope] = await readStore(store => store.listScopes());
+  const { verbundId } = await readStore(store => store.createVerbund('X · Kundenportal', scope));
+  const stand = (integrity: 'hoch' | 'normal') => [[{ ...P1, title: 'A · X', priority: 1, integrity }], [{ ...P2, id: P1.id, title: 'A', priority: 2, integrity }]] as const;
+  const [first, second] = stand('hoch');
+  const a = await add(portal, 1, first);
+  const b = await add(verbundId, 2, second);
+  open();
+  await approve();
+  const [changedFirst, changedSecond] = stand('normal');
+  await replace(a.localId, 1, changedFirst);
+  await replace(b.localId, 2, changedSecond);
+  await add(nord, 3, [{ ...P4, priority: 2 }]);
+  const tab = new BroadcastChannel('gspp-workspace-change');
+  tab.postMessage('anderer-tab');
+  const findings = within(await main().findByRole('region', { name: 'Zustand und Ursachen' }, WAIT));
+  tab.close();
+  expect(findings.getAllByText(/P-01 A · X · Kundenportal/)).toHaveLength(1);
+  // Doppelte Priorität, hinzugekommener Prozess und die gemeinsame Änderung.
+  expect(findings.getByText('3 Ursachen')).toBeInTheDocument();
+});
+
 it('sperrt eine geöffnete Rücknahme, wenn der neu geladene Stand widersprüchlich ist', async () => {
   const { localId } = await add(nord, 1, [{ ...P1, priority: 1 }]);
   open();
