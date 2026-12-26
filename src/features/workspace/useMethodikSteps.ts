@@ -51,8 +51,10 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
         }
         return states;
       };
+      // Nur ein Prozessbezug braucht die SSPs aller Verbünde des Bereichs.
+      const referenced = stored?.items.some(item => item.category === 'leadership-input' && item.details.process);
       const [ssps, decisions, processes] = await Promise.all([
-        stored ? listScopeProcesses(stored.scopeId).then(result => result.ok ? result.value : null) : null,
+        stored && referenced ? listScopeProcesses(stored.scopeId).then(result => result.ok ? result.value : null) : null,
         Promise.all((stored ? decisionSubjects(stored) : []).map(async subject => {
           const result = await readMethodikStand(subject, reviewDay);
           return [decisionKey(subject), result.ok ? taskDecision(result.value) : null] as const;

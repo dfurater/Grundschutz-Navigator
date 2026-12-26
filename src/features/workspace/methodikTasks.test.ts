@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MethodikDecision, MethodikResult } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
@@ -153,12 +153,26 @@ describe('deriveMethodikSteps', () => {
     expect(found.indexOf('stale: Abgrenzung: Beleg oder Stand überholt')).toBeLessThan(found.indexOf('missing: Kontext erfassen'));
   });
 
+  it('nennt das Datum eines Belegs in jeder Zeitzone als denselben Kalendertag', async () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    vi.resetModules();
+    try {
+      const { deriveMethodikSteps: derive } = await import('@/features/workspace/methodikTasks');
+      const evidence: ScopeEvidence = { evidenceId: id(41), title: 'Verfahren', recordedAt: '2026-10-01T00:00:00.000Z', issuedAt: '2026-10-01', target: { kind: 'external', locator: 'Ablage' } as never };
+      const scope = scopeWith([{ ...boundary, evidenceIds: [evidence.evidenceId] }], [evidence]);
+      expect(derive(input({ scope }))[0].tasks.find(task => task.id === 'boundary')?.source).toContain('Beleg „Verfahren“ · 01.10.2026');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it('zeigt gebundenen Stand, erklärte Rolle und Partei und erledigt nur eine aktuelle Freigabe', () => {
     const scope = scopeWith([boundary]);
     const read = (result: MethodikResult & { withdrawnHash?: string } | null) => step(input({ scope, decisions: new Map([[scopeKey, result]]) }), 1);
     const current = read(approvedBy('approved'));
     expect(current.tasks.map(task => task.title)).not.toContain('Leitungsentscheidung zur Abgrenzung');
-    expect(current.settled[0]).toMatchObject({ state: 'complete', decision: ['Freigabe erklärt am 23.10.2026', 'Vorstand · Stadtwerke'], bound: 'methodik-subject/1:sha-256:aaaa…aaaa' });
+    expect(current.settled[0]).toMatchObject({ state: 'complete', decision: ['Freigabe erklärt am 23.10.2026', 'Vorstand · Stadtwerke', 'Begründung: Beschluss'], bound: 'methodik-subject/1:sha-256:aaaa…aaaa' });
     expect(read(approvedBy('stale', ['Freigabe überholt'])).tasks[0]).toMatchObject({ state: 'stale', missing: ['Freigabe überholt'] });
     const withdrawn = { ...approvedBy('withdrawn', ['Freigabe zurückgenommen']), withdrawnHash: `methodik-subject/1:sha-256:${'b'.repeat(64)}` };
     expect(read(withdrawn).tasks[0]).toMatchObject({ state: 'withdrawn', bound: 'methodik-subject/1:sha-256:bbbb…bbbb' });
@@ -178,6 +192,7 @@ describe('deriveMethodikSteps', () => {
     const result = { ...approvedBy('withdrawn'), latest: withdrawal };
     expect(taskDecision({ result, decisions: [latest!, withdrawal] }).withdrawnHash).toBe((latest as { boundHash: string }).boundHash);
     expect(taskDecision({ result: approvedBy('approved'), decisions: [latest!] }).withdrawnHash).toBeUndefined();
+    expect(step(input({ scope: scopeWith([boundary]), decisions: new Map([[scopeKey, result]]) }), 1).tasks[0].decision).toContain('Anlass: Beschluss');
   });
 
   it('liest nur Gegenstände, die der Bereich führt', () => {
@@ -196,7 +211,7 @@ describe('deriveMethodikSteps', () => {
     expect(read([process({ state: 'missing' })]).tasks[0]).toMatchObject({ state: 'missing', title: 'Leitungsfreigabe Schutzbedarf „Versorgung“', responsibility: 'Prozessverantwortung · Betrieb' });
     const last = { date: '2026-10-23T10:00:00Z', partyUuids: [], parties: ['Vorstand'], remarks: 'ok', hash: `process-cia/3:sha-256:${'b'.repeat(64)}` };
     expect(read([process({ state: 'stale', last })]).tasks[0]).toMatchObject({ state: 'stale' });
-    expect(read([process({ state: 'current', last })]).settled[0]).toMatchObject({ decision: ['Freigabe erklärt am 23.10.2026', 'Institutionsleitung · Vorstand'], bound: 'process-cia/3:sha-256:bbbb…bbbb' });
+    expect(read([process({ state: 'current', last })]).settled[0]).toMatchObject({ decision: ['Freigabe erklärt am 23.10.2026', 'Institutionsleitung · Vorstand', 'Begründung: ok'], bound: 'process-cia/3:sha-256:bbbb…bbbb' });
     // Unvollständige Angaben verdrängen weder eine überholte Freigabe noch eine Rücknahme.
     const [stale, edit] = read([process({ state: 'stale', last }, 'partial')]).tasks.filter(task => task.id.includes(id(60)));
     expect(stale).toMatchObject({ state: 'stale', title: 'Leitungsfreigabe Schutzbedarf „Versorgung“', bound: 'process-cia/3:sha-256:bbbb…bbbb' });
@@ -205,7 +220,7 @@ describe('deriveMethodikSteps', () => {
       .toContain('withdrawn: Leitungsfreigabe Schutzbedarf „Versorgung“');
     const withdrawnHash = `process-cia/3:sha-256:${'c'.repeat(64)}`;
     expect(step(input({ documents: [documentView(30, 'system-security-plan')], processes: new Map([[id(30), [process({ state: 'withdrawn', last, withdrawnHash }, 'unknown')]]]) }), 1).tasks
-      .find(task => task.state === 'withdrawn')?.bound).toBe('process-cia/3:sha-256:cccc…cccc');
+      .find(task => task.state === 'withdrawn')).toMatchObject({ bound: 'process-cia/3:sha-256:cccc…cccc', decision: ['Rücknahme erklärt am 23.10.2026', 'Institutionsleitung · Vorstand', 'Anlass: ok'] });
     expect(read(null).tasks.map(task => task.state)).toContain('unresolved');
   });
 

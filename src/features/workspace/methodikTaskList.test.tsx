@@ -241,6 +241,23 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
   }
 });
 
+it('liest die Prozesse des Bereichs nur für Leitungsvorgaben mit Prozessbezug', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const process = { verbundId: VERBUND.verbundId, sspLocalId: crypto.randomUUID(), processUuid: crypto.randomUUID() };
+  const listScopeProcesses = vi.fn(() => ok([]));
+  const open = (details: object) => renderWorkspaceWithPort(fakePort({
+    listScopes: () => ok([{ ...scope, items: [{ itemId: crypto.randomUUID(), category: 'leadership-input', details, evidenceIds: [], conflictsWith: [], supersedes: [] }] as never }]),
+    listVerbuende: () => ok([{ ...VERBUND, scopeId: scope.scopeId }]), listScopeProcesses,
+  }), buildVerbundUrl(VERBUND.verbundId));
+  const { unmount } = open({ purpose: 'process-protection', request: 'Anfrage' });
+  await step('Erhebung und Planung');
+  expect(listScopeProcesses).not.toHaveBeenCalled();
+  unmount();
+  open({ purpose: 'process-protection', request: 'Anfrage', process });
+  await step('Erhebung und Planung');
+  expect(listScopeProcesses).toHaveBeenCalledWith(scope.scopeId);
+});
+
 it('zeigt die Aufgaben als nicht auflösbar, wenn das Lesen abbricht', async () => {
   const { verbundId } = await seedWorkspace();
   vi.mocked(readSspProcessesInWorker).mockRejectedValueOnce(new Error('Chunk nicht ladbar'));

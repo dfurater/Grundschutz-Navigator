@@ -14,6 +14,7 @@ import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { ROOT_TYPE_LABELS, type WorkspaceStation } from '@/domain/workspaceStations';
 import { COMPUTED_AT } from '@/features/workspace/StationCards';
+import { evidenceText } from '@/features/workspace/ScopeEvidence';
 import { FOUNDATION_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbundView';
@@ -33,7 +34,7 @@ export interface MethodikTask {
   readonly responsibility?: string;
   /** Fehlender Nachweis oder Ursache des Zustands. */
   readonly missing: readonly string[];
-  /** Letzte erklärte Entscheidung: Ereignis und Tag, Rolle und Partei, gebundener Stand. */
+  /** Letzte erklärte Entscheidung: Ereignis und Tag, Rolle und Partei, Begründung oder Anlass. */
   readonly decision?: readonly string[];
   /** Aktueller Umfang einer Leitungsentscheidung. */
   readonly covers?: string;
@@ -105,8 +106,8 @@ function findingsOf(input: MethodikTaskInput, scope: WorkspaceScope, items: read
 /** Erfasste Quellen und zugeordnete Belege mit ihrem Stand. */
 function sourcesText(items: readonly ScopeItem[], findings: readonly EvidenceFinding[]): string | undefined {
   return unique([...items.map(sourceText), ...findings.map(finding => finding.kind === 'orphan' ? 'Beleg ohne Indexeintrag' : [
-    `Beleg „${finding.evidence.title}“`, finding.evidence.sourceVersion, finding.evidence.issuedAt && formatDecisionDate(finding.evidence.issuedAt), EVIDENCE_STATES[finding.kind],
-  ].filter(Boolean).join(' · '))]);
+    evidenceText({ ...finding.evidence, title: `Beleg „${finding.evidence.title}“` }), EVIDENCE_STATES[finding.kind],
+  ].join(' · '))]);
 }
 const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
 
@@ -131,11 +132,12 @@ const boundText = (hash: string | undefined) => hash && shortHash(hash);
 function decisionFacts(result: MethodikResult): readonly string[] | undefined {
   const { latest } = result;
   if (!latest) return undefined;
-  const event = latest.decision === 'approved' ? 'Freigabe erklärt' : 'Rücknahme erklärt';
+  const [event, reason] = latest.decision === 'approved' ? ['Freigabe erklärt', 'Begründung'] : ['Rücknahme erklärt', 'Anlass'];
   return [
     `${event} am ${formatDecisionDate(latest.decidedAt)}`,
     `${latest.role.title} · ${latest.party}`,
     ...(result.roleFinding ? [result.roleFinding] : []),
+    `${reason}: ${latest.reason}`,
   ];
 }
 
@@ -285,6 +287,7 @@ function processRows(document: WorkspaceDocumentView, process: SspProcessState):
       missing: approval.state === 'current' ? [] : [APPROVAL_CAUSES[approval.state]],
       decision: last && [
         `${approval.state === 'withdrawn' ? 'Rücknahme' : 'Freigabe'} erklärt am ${formatDecisionDate(last.date)}`, `${MANAGEMENT} · ${last.parties.join(', ')}`,
+        `${approval.state === 'withdrawn' ? 'Anlass' : 'Begründung'}: ${last.remarks}`,
       ],
       bound: boundText(approval.withdrawnHash ?? last?.hash),
     },
