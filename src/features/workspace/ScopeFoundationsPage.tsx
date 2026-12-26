@@ -74,9 +74,9 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   const [{ dialog: decision, notice }, setDecision] = useState<HostedDecision>({});
   const hadDecision = useRef(false);
   useLayoutEffect(() => {
-    // Ist der Gegenstand oder die auslösende Zeile inzwischen entfallen, erhält die Überschrift den Fokus zurück.
+    // Eine sichtbare Bestätigung und eine entfallene auslösende Zeile geben den Fokus an die Überschrift.
     const lost = hadDecision.current && document.activeElement?.tagName === 'BODY';
-    if (!decision && (notice?.gone || lost)) heading.current?.focus();
+    if (!decision && (notice?.visible || lost)) heading.current?.focus();
     hadDecision.current = Boolean(decision);
   }, [decision, notice]);
   const closeEditor = (savedId?: string) => {
@@ -120,7 +120,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
             <span aria-hidden="true">‹</span> {from ? <>Zurück zu <span className="wrap-anywhere">{from.name}</span></> : 'Zurück zum Anwendungsbereich'}
           </Link>
         </header>
-        <output className={notice?.gone ? 'block text-sm font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{notice?.text}</output>
+        <output className={notice?.visible ? 'block text-sm font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{notice?.text}</output>
         {!edit && !picked && <WorkspaceNotices />}
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />

@@ -86,6 +86,11 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
   const evidenceSplit = [{ sourceVersion: '1' }, { title: 'Beleg · 1', sourceVersion: undefined }, { target: { kind: 'external', locator: 'Akte · Nicht verfügbar: weg' } }, { target: { kind: 'external', locator: 'Akte' }, unavailableReason: 'weg' }]
     .map(change => stand(items, [evidence(50, { issuedAt: undefined, title: 'Beleg', ...change })]).shown);
   expect(new Set(evidenceSplit).size).toBe(evidenceSplit.length);
+  // Ohne Zusammenfassung steht ein Ersatzname; er darf nicht wie eine erfasste Zusammenfassung aussehen.
+  for (const source of [first.source, undefined]) {
+    const names = ['', 'Quelle Quelle', 'Eintrag 1', 'Leitlinie'].map(content => item({ content, source }).shown);
+    expect(new Set(names).size).toBe(names.length);
+  }
   if (subject.kind === 'resources') {
     const text = (details: object) => item({ details: { purpose: 'resources', ...details } }).shown;
     for (const end of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {

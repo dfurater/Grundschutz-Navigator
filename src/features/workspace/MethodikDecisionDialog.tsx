@@ -157,8 +157,8 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   today: string;
   refresh: () => Promise<MethodikStand | undefined>;
   onClose: () => void;
-  /** `savedAt` ist der von der Entscheidung fortgeschriebene Stempel des Bereichs, `bound` der entschiedene Stand. */
-  onDone: (savedAt: string, bound: MethodikStand) => Promise<void>;
+  /** `savedAt` ist der von der Entscheidung fortgeschriebene Stempel des Bereichs, `boundHash` der freigegebene oder zurückgenommene Stand. */
+  onDone: (savedAt: string, boundHash?: string) => Promise<void>;
 }>) {
   const { writable, appendMethodikDecision, methodikDecisionDrafts } = useWorkspace();
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -237,7 +237,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       : { ...declaration, decision: 'approved', boundHash: current.hash, ...(draft.validUntil ? { validUntil: draft.validUntil } : {}) }, {
       savedAt: stand.scope.savedAt, lastSequence: stand.decisions.filter(row => sameSubject(row.subject, subject)).length, hash: current.hash,
     });
-    if (result.ok) { discard(); await onDone(result.value.recordedAt, stand); return; }
+    if (result.ok) { discard(); await onDone(result.value.recordedAt, mode === 'withdrawn' && latest?.decision === 'approved' ? latest.boundHash : current.hash); return; }
     setBusy(false);
     setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT', limit: result.diagnostic.code === 'WORKSPACE_BACKUP_LIMIT_EXCEEDED' });
   };

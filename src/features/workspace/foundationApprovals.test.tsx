@@ -8,6 +8,7 @@ import { nextFoundationVersion } from '@/domain/scopeFoundations';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
+import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { mainLandmark, renderWorkspaceArea } from '@/test/renderWorkspaceArea';
 import { readStore, resetWorkspace } from '@/test/workspaceAreaFixture';
 
@@ -35,6 +36,11 @@ const dialog = () => within(screen.getByRole('alertdialog'));
 const fill = (label: string, text: string) => fireEvent.change(dialog().getByLabelText(label), { target: { value: text } });
 const confirm = (name: 'Freigeben' | 'Zurücknehmen') => fireEvent.click(dialog().getByRole('button', { name }));
 const SHOWN = { ignore: '.sr-only' };
+/** Die Bestätigung nennt den Stand der gemeinten Freigabe wie Dialog und Details. */
+const receipt = async (label: string, done = 'Freigabe dokumentiert') => {
+  const row = (await decisions()).find(({ decision }) => decision === 'approved');
+  return `${label}: ${done} · Stand ${shortHash(row && 'boundHash' in row ? row.boundHash : undefined)}`;
+};
 const closed = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 const scopeNow = async () => (await readStore(store => store.listScopes()))[0];
 const decisions = async () => { const { scopeId } = await scopeNow(); return readStore(store => store.listMethodikDecisions(scopeId)); };
@@ -526,7 +532,7 @@ it('bestätigt eine gespeicherte Freigabe, deren Zeile vor dem Nachlesen entfall
   await lineGone('Ressourcen');
   release();
   await closed();
-  expect(main().getByText('Ressourcen: Freigabe dokumentiert (1 Eintrag)', SHOWN)).toBeVisible();
+  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
   expect(main().getByRole('heading', { level: 1 })).toHaveFocus();
 });
 
@@ -553,7 +559,7 @@ it('bestätigt die Freigabe auch, wenn erst die Bestandsliste nach dem Nachlesen
   stale = false;
   otherTab();
   await lineGone('Ressourcen');
-  expect(main().getByText('Ressourcen: Freigabe dokumentiert (1 Eintrag)', SHOWN)).toBeVisible();
+  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
   await waitFor(() => expect(main().getByRole('heading', { level: 1 })).toHaveFocus());
 });
 
@@ -598,7 +604,7 @@ it.each([['während des Nachlesens', true], ['erst nach der Bestätigung', false
   otherTab();
   await waitFor(() => expect(line('Leitlinie').getByText('Freigabe fehlt')).toBeVisible());
   const shown = main().queryAllByText(/Freigabe dokumentiert/, SHOWN).map(node => node.textContent);
-  expect(shown).toEqual(early ? ['Leitlinie: Freigabe dokumentiert (Leitlinie v1.3)'] : []);
+  expect(shown).toEqual(early ? [await receipt('Leitlinie')] : []);
 });
 
 it('meldet die gespeicherte Freigabe auch, wenn ihre Zeile vor dem Ende des Nachlesens neu entstanden ist', async () => {
@@ -621,6 +627,34 @@ it('meldet die gespeicherte Freigabe auch, wenn ihre Zeile vor dem Ende des Nach
   await waitFor(() => expect(screen.getByRole('region', { name: 'Leitungsfreigabe · Ressourcen', hidden: true })).toBeInTheDocument());
   release();
   await closed();
-  expect(main().getByText('Ressourcen: Freigabe dokumentiert (1 Eintrag)')).toBeInTheDocument();
+  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
   expect(await line('Ressourcen').findByText('Freigegeben')).toBeVisible();
+});
+
+it('nennt bei einer Rücknahme den Stand der zurückgenommenen Freigabe, nicht den heutigen', async () => {
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await approve('Ressourcen');
+  await save(STAFF);
+  otherTab();
+  expect(await line('Ressourcen').findByText('Überholt')).toBeVisible();
+  await startAction('Ressourcen', /^Zurücknehmen…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Anlass', 'Neue Beratung');
+  confirm('Zurücknehmen');
+  await closed();
+  expect(main().getByText(await receipt('Ressourcen', 'Rücknahme dokumentiert'))).toBeInTheDocument();
+  expect(main().queryByText(/Rücknahme dokumentiert/, SHOWN)).toBeNull();
+});
+
+it('bestätigt eine gespeicherte Freigabe sichtbar, wenn das Nachlesen scheitert', async () => {
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Budget bewilligt');
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockRejectedValue(new Error('Lesefehler'));
+  confirm('Freigeben');
+  await closed();
+  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
 });

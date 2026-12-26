@@ -85,8 +85,9 @@ function slotText(slot: RiskFrameworkSlot, evidence: WorkspaceScope['evidence'])
   ]);
 }
 
-/** Name eines Eintrags ohne Zusammenfassung: Die Quelle an ihrer Stelle ist als solche benannt. */
+/** Name eines Eintrags; ohne Zusammenfassung steht ein Ersatz, den `noSummary()` bei den Angaben als solchen kenntlich macht. */
 const entryTitle = (item: ScopeContextItem | undefined, fallback: string) => item?.content || (item?.source?.label && `Quelle ${item.source.label}`) || fallback;
+const noSummary = (item?: ScopeContextItem) => ['Zusammenfassung', item && !item.content ? 'nicht erfasst' : undefined] as const;
 
 export function policyTexts(itemId: string): DecisionTexts {
   const policy = ({ scope }: MethodikStand) => {
@@ -102,7 +103,7 @@ export function policyTexts(itemId: string): DecisionTexts {
       return [
         ['Leitlinie', sourceText(item?.source) || 'ohne Quelle'],
         ...captured([
-          ['Ziele', item?.details.objectives], ['Strategie', item?.details.strategy],
+          noSummary(item), ['Ziele', item?.details.objectives], ['Strategie', item?.details.strategy],
           ['Sicherheitsorganisation', item?.details.securityOrganization], ['Verpflichtung der Leitung', item?.details.managementCommitment],
         ]),
         ['Bekanntgabe', item?.details.communication || 'nicht erfasst'],
@@ -123,7 +124,7 @@ export const RESOURCES: DecisionTexts = {
     ...activeResources(stand).map((item, index) => [
       item.itemId, entryTitle(item, `Eintrag ${index + 1}`), item.details.request || '–',
       lines([
-        ['Rahmenbedingungen', item.details.constraints], ['Gültigkeit', item.details.validity], ['Quelle', sourceText(item.source)], ...itemFacts(stand.scope, item),
+        noSummary(item), ['Rahmenbedingungen', item.details.constraints], ['Gültigkeit', item.details.validity], ['Quelle', sourceText(item.source)], ...itemFacts(stand.scope, item),
         ['Belege', item.evidenceIds.map(id => evidenceName(stand.scope.evidence, id)).join('\n')], ['ID', item.itemId],
       ]),
     ]),
