@@ -389,10 +389,10 @@ function improvementTasks({ documents, scope, metricsComputedAt }: MethodikTaskI
   ];
 }
 
-/** Prozessbestand der SSPs; `null`, sobald ein angezeigtes SSP darin einen anderen Stand trägt als in der Ansicht. */
-export function displayedSsps(ssps: readonly ScopeProcessSsp[] | null, documents: readonly WorkspaceDocumentView[]): readonly ScopeProcessSsp[] | null {
+/** Prozessbestand der SSPs; `null`, sobald ein SSP dieses Verbunds darin einen anderen Stand trägt als in der Ansicht oder ihr fehlt. */
+export function displayedSsps(ssps: readonly ScopeProcessSsp[] | null, verbundId: VerbundId, documents: readonly WorkspaceDocumentView[]): readonly ScopeProcessSsp[] | null {
   const shown = new Map(documents.map(document => [document.localId, document.savedAt]));
-  return ssps?.every(ssp => (shown.get(ssp.localId) ?? ssp.savedAt) === ssp.savedAt) ? ssps : null;
+  return ssps?.every(ssp => ssp.verbundId !== verbundId || shown.get(ssp.localId) === ssp.savedAt) ? ssps : null;
 }
 
 /** Leitungsentscheidungen, fehlende Umsetzungsaussagen, Überholtes und Widersprüche, Übriges, fehlende App-Fähigkeiten. */

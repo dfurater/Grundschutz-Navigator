@@ -29,12 +29,12 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
   const scope = member.scopeId ? found ?? 'unreadable' : null;
   const ready = verbuende !== null || scopesFailed;
   const { getDocument } = port;
-  const request = useMemo(() => ({ found, documents: view.documents, verbuende, evidenceStates, day }), [found, view.documents, verbuende, evidenceStates, day]);
+  const request = useMemo(() => ({ found, verbundId: view.verbund.verbundId, documents: view.documents, verbuende, evidenceStates, day }), [found, view.verbund.verbundId, view.documents, verbuende, evidenceStates, day]);
   const [loaded, setLoaded] = useState<TaskReads & { readonly request: typeof request }>();
   useEffect(() => {
     if (!ready) return;
     const reading = new AbortController();
-    const { found: stored, documents, day: reviewDay } = request;
+    const { found: stored, verbundId, documents, day: reviewDay } = request;
     const read = async (): Promise<TaskReads> => {
       // Nacheinander: Jede Lesung kopiert ihr SSP in einen eigenen Worker.
       const readProcesses = async () => {
@@ -64,7 +64,7 @@ export function useMethodikSteps(view: VerbundView): readonly MethodikStep[] | n
       const bound = Boolean(after?.ok && after.value.some(row => row.scopeId === stored?.scopeId && row.savedAt === stored.savedAt));
       // Ein hier nicht lesbares SSP belegt auch keinen Prozessbezug des Bereichs.
       const readable = ![...processes.values()].includes(null);
-      return { outdated: Boolean(stored) && !bound, ssps: readable ? displayedSsps(ssps, documents) : null, decisions: new Map(decisions), processes };
+      return { outdated: Boolean(stored) && !bound, ssps: readable ? displayedSsps(ssps, verbundId, documents) : null, decisions: new Map(decisions), processes };
     };
     // Auch ein unerwartet abgebrochenes Lesen endet sichtbar als nicht auflösbar; der Stempel des Bereichs ist dann nicht bestätigt.
     void read().catch((): TaskReads => ({ outdated: Boolean(stored), ssps: null, decisions: new Map(), processes: new Map() })).then(reads => { if (!reading.signal.aborted) setLoaded({ request, ...reads }); });

@@ -244,12 +244,15 @@ describe('deriveMethodikSteps', () => {
   });
 
   it('wertet Prozessbezüge nur gegen die angezeigten SSP-Stände aus', () => {
+    const verbundId = id(2) as VerbundId;
     const shown = documentView(30, 'system-security-plan');
-    const row = { localId: shown.localId, savedAt: shown.savedAt } as ScopeProcessSsp;
-    const foreign = { localId: id(39), savedAt: '2099-01-01T00:00:00.000Z' } as ScopeProcessSsp;
-    expect(displayedSsps([row, foreign], [shown])).toEqual([row, foreign]);
-    expect(displayedSsps([{ ...row, savedAt: '2099-01-01T00:00:00.000Z' }], [shown])).toBeNull();
-    expect(displayedSsps(null, [shown])).toBeNull();
+    const row = { verbundId, localId: shown.localId, savedAt: shown.savedAt } as ScopeProcessSsp;
+    const foreign = { verbundId: id(38), localId: id(39), savedAt: '2099-01-01T00:00:00.000Z' } as ScopeProcessSsp;
+    expect(displayedSsps([row, foreign], verbundId, [shown])).toEqual([row, foreign]);
+    expect(displayedSsps([{ ...row, savedAt: '2099-01-01T00:00:00.000Z' }], verbundId, [shown])).toBeNull();
+    // Ein nach der Ansicht importiertes SSP desselben Verbunds gehört noch nicht zum angezeigten Bestand.
+    expect(displayedSsps([row, { ...foreign, verbundId }], verbundId, [shown])).toBeNull();
+    expect(displayedSsps(null, verbundId, [shown])).toBeNull();
   });
 
   it('meldet einen nicht lesbaren Anwendungsbereich statt eines fehlenden', () => {
