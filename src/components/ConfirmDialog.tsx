@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BackdropTint } from '@/components/BackdropTint';
 import { Button, type ButtonVariant } from '@/components/Button';
 import { ModalPortal } from '@/components/ModalPortal';
@@ -27,6 +27,31 @@ export interface ConfirmDialogProps {
   readonly onDismiss?: () => void;
   /** Rückkehrziel des Fokus nach dem Schließen; ohne Angabe das beim Öffnen fokussierte Element. */
   readonly returnFocus?: RefObject<HTMLElement | null>;
+}
+
+/**
+ * Scrollender Dialoginhalt. Läuft er über, gehört er zum Tab-Umlauf und lässt sich mit den Pfeiltasten, Bild ab und Ende lesen.
+ * Gemessen wird nach dem Startfokus, damit dieser auf der Aktion oder Überschrift bleibt. Mit `-1` behält ein fokussierter Inhalt
+ * den Fokus, wenn er nach einem Größenwechsel wieder passt.
+ */
+function DialogContent({ id, titleId, className, children }: Readonly<{ id: string; titleId: string; className: string; children: ReactNode }>) {
+  const frame = useRef<HTMLDivElement>(null);
+  const text = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element || !text.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setOverflows(element.scrollHeight > element.clientHeight));
+    observer.observe(element);
+    observer.observe(text.current);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div id={id} ref={frame} {...(overflows ? { role: 'group', 'aria-labelledby': titleId, tabIndex: 0 } : { tabIndex: -1 })}
+      className={`mt-2 min-h-0 overflow-y-auto wrap-anywhere text-sm leading-relaxed text-[var(--color-text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[var(--color-focus-ring)] ${className}`}>
+      <div ref={text}>{children}</div>
+    </div>
+  );
 }
 
 /** Ausdrückliche Bestätigung mit Abbrechen als anfänglichem Fokus. */
@@ -65,7 +90,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, confirmVari
           {/* Ein langer Name lässt dem Inhalt Platz; vollständig nennt ihn der Inhalt. */}
           <h2 id={titleId} ref={titleRef} tabIndex={form ? -1 : undefined} className="line-clamp-3 shrink-0 text-base font-semibold leading-snug wrap-anywhere text-[var(--color-text-primary)]">{title}</h2>
           {/* Ein langer Name scrollt im Text; die Aktionen bleiben im Bild. */}
-          <div id={descriptionId} className={`mt-2 min-h-0 overflow-y-auto wrap-anywhere text-sm leading-relaxed text-[var(--color-text-secondary)] ${form ? 'compact:flex-1' : ''}`}>{children}</div>
+          <DialogContent id={descriptionId} titleId={titleId} className={form ? 'compact:flex-1' : ''}>{children}</DialogContent>
           <div className={`mt-4 flex shrink-0 flex-wrap justify-end gap-2 ${form ? FORM_ACTIONS : ''}`}>
             {/* Abbrechen steht zuerst und erhält den Fokus: Enter löscht nichts. */}
             <Button variant="secondary" className="min-h-touch aria-disabled:cursor-not-allowed aria-disabled:opacity-50 desktop:min-h-0" aria-disabled={busy || undefined} onClick={cancel}>Abbrechen</Button>

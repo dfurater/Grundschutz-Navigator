@@ -82,6 +82,18 @@ test.each([390, 1440])('dokumentiert die Ressourcenfreigabe bei %i px per Tastat
   expect(JSON.stringify(router!.state.location) + document.title + document.URL).not.toContain(SECRET);
 });
 
+/** Erreicht den überlaufenden Dialoginhalt mit Umschalt+Tab und scrollt ihn mit „Ende“ bis zum letzten Wort. */
+async function readToEnd(body: Element) {
+  expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+  await expect.poll(() => body.getAttribute('tabindex')).toBe('0');
+  for (let step = 0; step < 10 && active() !== body; step++) await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(active()).toBe(body);
+  expect(body.matches(':focus-visible')).toBe(true);
+  expect(getComputedStyle(body).boxShadow).not.toBe('none');
+  await userEvent.keyboard('{End}');
+  await expect.poll(() => body.scrollHeight - body.clientHeight - body.scrollTop).toBeLessThanOrEqual(1);
+}
+
 const LONG = 'Freigabe der Schulung für alle Beschäftigten der Außenstelle Nord im Haushaltsjahr 2027 einschließlich Unterbringung und Reisekosten. '.repeat(10).trim();
 const UNBROKEN = `Vorlage_${'x'.repeat(65)}`;
 
@@ -102,13 +114,15 @@ test.each([
     expect(form.clientHeight).toBeGreaterThan(height / 2);
     // Der gekürzte Titel ist nicht die einzige Stelle mit dem vollständigen Namen.
     expect(form.textContent).toContain(name);
+    if (name === LONG) await readToEnd(form);
     for (const label of ['Partei', reason]) {
       const field = dialog.getByLabelText(label, { exact: true }).element() as HTMLElement;
       field.focus();
       field.scrollIntoView({ block: 'nearest' });
       const [box, frame] = [field.getBoundingClientRect(), form.getBoundingClientRect()];
-      expect(box.top).toBeGreaterThanOrEqual(frame.top);
-      expect(box.bottom).toBeLessThanOrEqual(frame.bottom);
+      // Browser runden Scrollpositionen auf Gerätepixel.
+      expect(box.top).toBeGreaterThanOrEqual(frame.top - 1);
+      expect(box.bottom).toBeLessThanOrEqual(frame.bottom + 1);
       await userEvent.keyboard('Leitung Nord');
     }
     const action = dialog.getByRole('button', { name: confirm });
@@ -143,6 +157,11 @@ test.each([
   expect(body.textContent).toContain(title.trim());
   const remove = dialog.getByRole('button', { name: 'Beleg entfernen' });
   expect(remove.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+  expect(active().textContent).toBe('Abbrechen');
+  if (height === 568) {
+    await readToEnd(body);
+    await assertNoAxeViolations(dialog.element(), `Beleg entfernen ${width}`);
+  }
   await tabTo(remove);
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => dialog.query()).toBeNull();

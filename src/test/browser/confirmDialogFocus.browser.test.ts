@@ -76,3 +76,33 @@ test.each(['{Control>}k{/Control}', '{Meta>}k{/Meta}'])('Suchkürzel %s schließ
   expect(dismissed).toBe(1);
   await expect.poll(() => document.activeElement).toBe(document.querySelector('[data-testid="header-search"]'));
 });
+
+test('nimmt den Inhalt nur in den Tab-Umlauf auf, solange er überläuft', async () => {
+  await page.viewport(390, 800);
+  host = document.createElement('div');
+  host.id = 'root';
+  document.body.append(host);
+  root = createRoot(host);
+  flushSync(() => root!.render(createElement(ConfirmDialog, {
+    open: true, title: 'Beleg entfernen', confirmLabel: 'Entfernen', onConfirm: () => {}, onCancel: () => {}, children: 'Folge '.repeat(60),
+  })));
+  const content = document.querySelector('dialog h2')!.nextElementSibling!;
+  const back = () => userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(document.activeElement?.textContent).toBe('Abbrechen');
+  await back();
+  expect(document.activeElement?.textContent).toBe('Entfernen');
+  await back();
+
+  await page.viewport(390, 260);
+  await expect.poll(() => content.getAttribute('tabindex')).toBe('0');
+  expect(document.activeElement?.textContent).toBe('Abbrechen');
+  await back();
+  expect(document.activeElement).toBe(content);
+
+  // Passt der Text wieder, bleibt der Fokus stehen; der nächste Umlauf lässt den Inhalt aus.
+  await page.viewport(390, 800);
+  await expect.poll(() => content.getAttribute('tabindex')).toBe('-1');
+  expect(document.activeElement).toBe(content);
+  await userEvent.keyboard('{Tab}');
+  expect(document.activeElement?.textContent).toBe('Abbrechen');
+});
