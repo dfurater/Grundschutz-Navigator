@@ -6,7 +6,7 @@ Inoffizielles Community-Projekt, kein Angebot des BSI.
 
 **[Live-Demo öffnen](https://gspp-navigator.furater.com/)** · Ohne Konto und ohne Installation
 
-<img src="docs/assets/navigator-katalog.png" width="1040" alt="gspp-navigator.furater.com zeigt links unter „Katalog / Grundschutz++“ die aufgeklappte Praktik „Berechtigung“ mit ihren Themen. Über der Kontrollliste stehen die Auswahlmenüs „Grundschutz++“ und „Berechtigung“. Rechts sind „normal-SdT“, „MUSS“ und „SOLLTE“ ausgewählt.">
+<img src="docs/assets/navigator-katalog.png" width="1040" alt="Grundschutz++ Navigator mit dem Umschalter „Katalog | Arbeitsbereich“ in der Kopfzeile, „Katalog“ ist gewählt. Links steht unter „Katalog / Grundschutz++“ die aufgeklappte Praktik „Berechtigung“ mit ihren Themen. Über der Kontrollliste stehen die Auswahlmenüs „Grundschutz++“ und „Berechtigung“. Rechts sind „normal-SdT“, „MUSS“ und „SOLLTE“ ausgewählt.">
 
 ## In drei Schritten zur gefilterten Liste
 
@@ -14,11 +14,16 @@ Inoffizielles Community-Projekt, kein Angebot des BSI.
 2. **Filtern und nachlesen.** Die Filter findest du rechts, auf dem Smartphone hinter dem Filtersymbol. Wähle unter „Sicherheitsniveau“ den Wert „normal-SdT“ und unter „Modalverben“ die Werte „MUSS“ und „SOLLTE“. Tippe auf dem Smartphone auf „Schließen“. Suche in der Liste die Kontrolle „Verfahren und Regelungen“ und öffne sie über ihren Titel.
 3. **Liste teilen oder herunterladen.** Öffne mit dem Pfeil neben der Kontroll-ID wieder die Liste. Kopiere die Adresse aus dem Browser, um die gefilterte Ansicht zu teilen. Für die CSV-Datei wählst du „CSV Export“, auf dem Smartphone das Download-Symbol und dann „Aktuelle Ansicht“.
 
+## Arbeitsbereich für eigene Dokumente
+
+Im Arbeitsbereich ordnest du OSCAL-Dokumente lokal in Informationsverbünden: Profile und Systemsicherheitspläne kannst du importieren, bearbeiten und exportieren. Du öffnest ihn mit dem Umschalter „Arbeitsbereich“ im Kopf der App, auf schmaleren Bildschirmen im Menü. Fehlt der Umschalter in der Live-Demo, [starte die App lokal](#lokal-starten) aus dem Branch `develop`. Einzelheiten zur Speicherung stehen unter [Persistenz](docs/PERSISTENCE.md).
+
 ## Wofür eignet sich der Navigator?
 
 - **Sicherheitsbeauftragte** finden über eine ID oder ein Stichwort die passende Kontrolle und können Anforderungen und Umsetzungshinweise nachlesen.
 - **Für ein Audit** kannst du Kontrollen nach Schutzziel oder Aufwand filtern und eine eigene Auswahl für die Prüfung exportieren.
 - **Für den Einstieg** kannst du die Kataloge nach Praktiken und Themen durchgehen und Begriffe in den BSI-Vokabularen nachschlagen.
+- **Für eigene OSCAL-Dokumente** gibt es den [Arbeitsbereich](#arbeitsbereich-für-eigene-dokumente) mit Informationsverbünden, die du als Sicherungsdatei exportieren kannst.
 
 Zur Auswahl stehen „Anwenderkatalog Grundschutz++“, „Supply Chain Security“, „DIVA“ und „WLAN-Personal- und Gastnetze“. Die Katalogauswahl nennt bei Grundschutz++ die Norm „§ 44 Abs. 1 BSIG“ und bei DIVA die Zielgruppe „Bundesbehörden“.
 
@@ -28,7 +33,7 @@ Das BSI veröffentlicht die Kontrollen in [OSCAL](https://pages.nist.gov/OSCAL/)
 
 **Herkunft und Datenstand.** Die Kataloge stammen aus der [Stand-der-Technik-Bibliothek des BSI](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek). [upstream-manifest.json](upstream-manifest.json) legt den Stand für den Build fest.
 
-**Datenschutz.** Suche, Filterung und CSV-Export laufen im Browser. Die App setzt keine Cookies und verwendet weder Tracking noch Analytics. Suchbegriffe und Filter stehen in der Adresse. Wer den Link erhält, kann sie lesen. Beim Öffnen oder Neuladen der Seite erhält auch GitHub Pages die Adresse mit diesen Angaben. Mehr dazu in der [Datenschutzerklärung](https://gspp-navigator.furater.com/datenschutz/).
+**Datenschutz.** Suche, Filterung und CSV-Export laufen im Browser. Die App setzt keine Cookies und verwendet weder Tracking noch Analytics. Suchbegriffe und Filter stehen in der Adresse. Wer den Link erhält, kann sie lesen. Beim Öffnen oder Neuladen der Seite erhält auch GitHub Pages die Adresse mit diesen Angaben. Dokumente des Arbeitsbereichs liegen unverschlüsselt in deinem Browserprofil, und der Betreiber hat keine Kopie davon. Der Browser kann sie entfernen, etwa bei knappem Speicherplatz. Die einzige Sicherung ist eine Sicherungsdatei, die du selbst exportierst. Mehr dazu in der [Datenschutzerklärung](https://gspp-navigator.furater.com/datenschutz/).
 
 **Lizenzen.** Für die BSI-Daten gilt [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.de), für den App-Code die [AGPL v3 oder neuer](LICENSE). Hinweise zu Drittkomponenten stehen in [NOTICE](NOTICE).
 
@@ -75,7 +80,6 @@ Für Pull Requests nach `develop` und `main` verlangen die GitHub-Rulesets vier 
 - `documentation-contract` und `catalog-sync-guard` ([ci.yml](.github/workflows/ci.yml)): Jede Codeänderung muss angeben, ob und wo sie die Dokumentation anpasst; Änderungen am Datenstand des BSI werden gegen die Quelle geprüft.
 - SonarCloud mit Quality Gate, als eigener Job in [validate.yml](.github/workflows/validate.yml). Bei Pull Requests aus Forks entfällt die SonarCloud-Analyse, weil GitHub dort keine Secrets bereitstellt.
 - CodeQL über das Code Scanning von GitHub, als Regel im Ruleset von `develop` und `main`.
-- `Greptile Review` (nur Pflichtprüfung für `main`): ein automatisches Code-Review.
 
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=gspp&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=gspp)
 [![Bugs](https://sonarcloud.io/api/project_badges/measure?project=gspp&metric=bugs)](https://sonarcloud.io/summary/new_code?id=gspp)
