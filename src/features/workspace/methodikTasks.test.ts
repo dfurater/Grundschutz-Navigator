@@ -272,6 +272,10 @@ describe('deriveMethodikSteps', () => {
       'open: Ursache zu 2 nicht erfüllten Findings untersuchen', 'open: 1 Maßnahme mit überschrittener Frist nachsteuern',
       'open: Erkenntnisse in die erneute Planung übernehmen', 'open: Wirksamkeit der Maßnahmen evaluieren',
     ]);
+    // Maßnahmen zeigt nur die Station, Findings das Dokument selbst.
+    const measures = { kind: 'station', station: 'poam', label: 'Umsetzungsplanung öffnen' };
+    expect([step(value, 3).tasks[0].target, step(value, 5).tasks[1].target]).toEqual([measures, measures]);
+    expect(step(value, 5).tasks[0].target).toMatchObject({ kind: 'document', localId: id(31) });
     expect(step(value, 5).tasks[1].source).toMatch(/ · Fristlage berechnet am 01\.11\.2026/);
     const gap = input({ documents: [documentView(30, 'system-security-plan', { kind: 'ssp', documented: 2, baseline: 5 })] });
     expect(titles(gap, 3)[0]).toBe('missing: 3 Anforderungen ohne Umsetzungsaussage');

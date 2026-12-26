@@ -122,7 +122,10 @@ function documentSource(document: WorkspaceDocumentView): string {
   return [ROOT_TYPE_LABELS[document.rootType], document.title, document.version && `Version ${document.version}`,
     document.lastModified && `Stand ${formatDecisionDate(document.lastModified)}`].filter(Boolean).join(' · ');
 }
-const openDocument = (document: WorkspaceDocumentView): TaskTarget => ({ kind: 'document', localId: document.localId, label: `${ROOT_TYPE_LABELS[document.rootType]} öffnen` });
+/** Maßnahmen mit Verantwortlichen und Fristen zeigt die Station; die POA&M-Dokumentansicht nennt nur Dokumentangaben. */
+const openDocument = (document: WorkspaceDocumentView): TaskTarget => document.rootType === 'plan-of-action-and-milestones'
+  ? { kind: 'station', station: 'poam', label: 'Umsetzungsplanung öffnen' }
+  : { kind: 'document', localId: document.localId, label: `${ROOT_TYPE_LABELS[document.rootType]} öffnen` };
 
 const DECISION_STATES = { none: 'missing', approved: 'complete', stale: 'stale', withdrawn: 'withdrawn', conflict: 'conflict' } as const;
 
