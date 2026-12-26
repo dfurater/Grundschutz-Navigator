@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
@@ -233,9 +233,14 @@ interface DecisionProps {
 
 /**
  * Eine Seite mit Freigabezeilen hält deren offenen Dialog selbst. Entfernt ein anderer Tab den Gegenstand und damit seine Zeile,
- * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt. `notice` bestätigt eine Entscheidung, deren Zeile entfallen ist.
+ * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt. `notice` nennt die zuletzt gespeicherte Entscheidung; die Seite
+ * bestätigt sie, sobald ihr Gegenstand keine Zeile mehr hat.
  */
-export const DecisionDialogHost = createContext<((dialog?: ReactNode, notice?: string) => void) | undefined>(undefined);
+export interface HostedDecision {
+  readonly dialog?: ReactNode;
+  readonly notice?: { readonly subject: LocalSubject; readonly text: string };
+}
+export const DecisionDialogHost = createContext<Dispatch<SetStateAction<HostedDecision>> | undefined>(undefined);
 
 /** Zustand, Sperren und Dialoge eines Gegenstands für Freigabeblock und Freigabezeile. */
 function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<DecisionProps, 'title'> & Readonly<{ unsaved?: Obstacle; busy?: boolean }>) {
@@ -264,21 +269,21 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
   const approval = actions.find(action => action.mode === 'approved');
   const reason = lock ?? (approval && !absent && differs ? `${approval.label}: ${differs}` : undefined);
   const disabled = (action: Action) => busy || lock !== undefined || (action.mode === 'approved' && (absent !== undefined || differs !== undefined));
-  const element = (mode: Mode, opened: MethodikStand, close: () => void) => <DecisionDialog mode={mode} subject={subject} texts={texts} opened={opened} missing={missing} unsaved={unsaved}
+  const element = (mode: Mode, opened: MethodikStand, close: (notice?: HostedDecision['notice']) => void) => <DecisionDialog mode={mode} subject={subject} texts={texts} opened={opened} missing={missing} unsaved={unsaved}
     today={today} refresh={refresh}
-    onClose={close}
+    onClose={() => close()}
     onDone={async savedAt => {
       await refresh();
-      // Ist die Zeile während des Speicherns entfallen, bestätigt die Seite die Entscheidung.
-      if (host && !heading.current) { host(undefined, `${texts.label}: ${MODES[mode].done}`); return; }
-      close();
+      close({ subject, text: `${texts.label}: ${MODES[mode].done}` });
       setDone({ mode, savedAt });
     }} />;
   const start = (mode: Mode) => {
     if (!stand) return;
     setDone(undefined);
-    if (host) host(element(mode, stand, () => host()));
-    else setDialog({ mode, stand });
+    if (!host) { setDialog({ mode, stand }); return; }
+    // Ein später Abschluss schließt nur den eigenen Dialog.
+    const own: ReactNode = element(mode, stand, notice => host(current => ({ dialog: current.dialog === own ? undefined : current.dialog, notice: notice ?? current.notice })));
+    host({ dialog: own });
   };
   return { stand, outdated, view, message, rows, actions, reason, disabled, start, heading, actionRow, dialog: dialog && element(dialog.mode, dialog.stand, () => setDialog(undefined)) };
 }

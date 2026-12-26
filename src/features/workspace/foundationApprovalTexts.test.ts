@@ -80,7 +80,7 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
   expect(new Set(places).size).toBe(3);
   // Trennzeichen und Zeilenumbrüche im Wert täuschen kein anderes Feld vor.
   const variant = (change: object) => item({ source: { label: 'A' }, responsibility: { role: 'R', party: '' }, ...change }).shown;
-  const split = [{ source: { label: 'A · 1' } }, { source: { label: 'A', version: '1' } }, { source: { label: '"A · 1"' } }, { source: { label: 'A', version: 'ohne Version', issuedAt: '2026-01-01' } }, { source: { label: 'A', issuedAt: '2026-01-01' } },
+  const split = [{ source: { label: 'A · 1' } }, { source: { label: 'A', version: '1' } }, { source: { label: '"A · 1"' } }, { source: { label: 'A\u2028B' } }, { source: { label: '"A\u2028B"' } }, { source: { label: 'A', version: 'ohne Version', issuedAt: '2026-01-01' } }, { source: { label: 'A', issuedAt: '2026-01-01' } },
     { source: { label: 'A', version: '01.01.2026' } }, { responsibility: { role: 'R · S', party: '' } }, { responsibility: { role: 'R', party: 'S' } }].map(variant);
   expect(new Set(split).size).toBe(split.length);
   const evidenceSplit = [{ sourceVersion: '1' }, { title: 'Beleg · 1', sourceVersion: undefined }, { target: { kind: 'external', locator: 'Akte · Nicht verfügbar: weg' } }, { target: { kind: 'external', locator: 'Akte' }, unavailableReason: 'weg' }]
@@ -88,7 +88,7 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
   expect(new Set(evidenceSplit).size).toBe(evidenceSplit.length);
   if (subject.kind === 'resources') {
     const text = (details: object) => item({ details: { purpose: 'resources', ...details } }).shown;
-    expect(text({ constraints: 'A\nGültigkeit: B' })).not.toBe(text({ constraints: 'A', validity: 'B' }));
+    for (const end of ['\n', '\r', '\r\n', '\u2028', '\u2029']) expect(text({ constraints: `A${end}Gültigkeit: B` })).toContain(String.raw`A\n  Gültigkeit: B`);
   }
   // Der Hash bindet die Auflösung je lokalem Ziel; bei gleicher Anzahl muss die betroffene Zeile erkennbar sein.
   const locally = [evidence(50, local(id(60), id(61))), evidence(51, local(id(62), id(61)))];

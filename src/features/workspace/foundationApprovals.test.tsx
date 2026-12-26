@@ -527,3 +527,50 @@ it('bestätigt eine gespeicherte Freigabe, deren Zeile vor dem Nachlesen entfall
   expect(main().getByText('Ressourcen: Freigabe dokumentiert')).toBeVisible();
   expect(main().getByRole('heading', { level: 1 })).toHaveFocus();
 });
+
+it('bestätigt die Freigabe auch, wenn erst die Bestandsliste nach dem Nachlesen das Entfallen der Zeile zeigt', async () => {
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Budget bewilligt');
+  const { listScopes, readMethodikStand } = WorkspaceStore.prototype;
+  const old = await readStore(async store => ({ ok: true as const, value: await store.listScopes() }));
+  let stale = true;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(WorkspaceStore.prototype, 'listScopes').mockImplementation(async function (this: WorkspaceStore) { return stale ? old : listScopes.call(this); });
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return readMethodikStand.apply(this, args); });
+  confirm('Freigeben');
+  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  const [{ recordedAt }] = await decisions();
+  await readStore(store => store.saveScopeItem(scope.scopeId, recordedAt, { ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem));
+  release();
+  await closed();
+  expect(line('Ressourcen')).toBeDefined();
+  stale = false;
+  otherTab();
+  await lineGone('Ressourcen');
+  expect(main().getByText('Ressourcen: Freigabe dokumentiert')).toBeVisible();
+  await waitFor(() => expect(main().getByRole('heading', { level: 1 })).toHaveFocus());
+});
+
+it('schließt den Dialog während des Speicherns nicht über „Rollen bearbeiten“', async () => {
+  const scope = await seed(ISB, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  fireEvent.change(dialog().getByLabelText('Rolle'), { target: { value: ISB.itemId } });
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Budget bewilligt');
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const append = WorkspaceStore.prototype.appendMethodikDecision;
+  vi.spyOn(WorkspaceStore.prototype, 'appendMethodikDecision').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return append.apply(this, args); });
+  confirm('Freigeben');
+  fireEvent.click(dialog().getByRole('link', { name: /Rollen bearbeiten/ }));
+  expect(dialog().getByRole('link', { name: /Rollen bearbeiten/ })).toHaveAttribute('aria-disabled', 'true');
+  release();
+  await closed();
+  expect(await line('Ressourcen').findByText('Freigegeben')).toBeVisible();
+  expect(main().queryByText('Ressourcen: Freigabe dokumentiert', { ignore: '.sr-only' })).toBeNull();
+});

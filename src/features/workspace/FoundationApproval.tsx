@@ -28,7 +28,7 @@ const activeItem = (scope: WorkspaceScope, itemId: string) => foundationIndex(sc
 const withId = (name: string, id: string) => `${name} (ID ${id})`;
 
 /** Ein Wert, der selbst wie eine Trennstelle oder Lücke aussieht, steht in Anführungszeichen; so bleibt jede Folge eindeutig lesbar. */
-const quoted = (value: string) => /[·"\n]|^ohne /.test(value) ? JSON.stringify(value) : value;
+const quoted = (value: string) => /[·"\n\r\u2028\u2029]|^ohne /.test(value) ? JSON.stringify(value) : value;
 /** Angaben in fester Folge; vor einer erfassten steht jede fehlende als Lücke, damit kein Wert wie der eines anderen Felds aussieht. */
 function inOrder(parts: readonly (readonly [string | undefined, string])[]): string {
   const end = parts.findLastIndex(([value]) => value) + 1;
@@ -76,7 +76,7 @@ function itemFacts(scope: WorkspaceScope, item?: ScopeContextItem) {
 }
 
 /** Jede Angabe eines Eintrags oder Rahmenbereichs auf eigener Zeile unter ihrem Namen; Folgezeilen eines Werts sind eingerückt und so von Namen zu unterscheiden. */
-const lines = (rows: Parameters<typeof captured>[0]) => captured(rows).map(([name, value]) => `${name}: ${value.replaceAll('\n', '\n  ')}`).join('\n');
+const lines = (rows: Parameters<typeof captured>[0]) => captured(rows).map(([name, value]) => `${name}: ${value.replaceAll(/\r\n|[\n\r\u2028\u2029]/g, '\n  ')}`).join('\n');
 
 function slotText(slot: RiskFrameworkSlot, evidence: WorkspaceScope['evidence']): string {
   return lines([
@@ -173,6 +173,14 @@ function itemSubject(scope: WorkspaceScope, item: ScopeItem): LocalSubject | und
   if (!isLeadership(item)) return undefined;
   if (item.details.purpose === 'other') return { kind: 'other', scopeId: scope.scopeId, itemId: item.itemId };
   return isResource(item) ? { kind: 'resources', scopeId: scope.scopeId } : undefined;
+}
+
+/** Trägt noch ein aktiver Eintrag den Gegenstand und damit seine Freigabezeile? */
+export function hasApproval(scope: WorkspaceScope, subject: LocalSubject): boolean {
+  return foundationIndex(scope.items).active.some(item => {
+    const own = itemSubject(scope, item);
+    return own !== undefined && sameSubject(own, subject);
+  });
 }
 
 export function PolicyApproval({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {

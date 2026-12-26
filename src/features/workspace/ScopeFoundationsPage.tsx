@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { PageTitle } from '@/app/PageTitle';
 import { PAGE_TITLES } from '@/app/pageTitles';
@@ -14,8 +14,8 @@ import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
 import {
   EntryEvidence, PreviousVersions, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
-import { FormerDecisions, LeadershipApproval, ResourcesApproval, isResource } from '@/features/workspace/FoundationApproval';
-import { DecisionDialogHost } from '@/features/workspace/MethodikDecision';
+import { FormerDecisions, LeadershipApproval, ResourcesApproval, hasApproval, isResource } from '@/features/workspace/FoundationApproval';
+import { DecisionDialogHost, type HostedDecision } from '@/features/workspace/MethodikDecision';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
 import { RiskFrameworkEditor } from '@/features/workspace/RiskFrameworkEditor';
@@ -71,14 +71,14 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   useLayoutEffect(() => {
     if (state?.focusItem) document.getElementById(`edit-${state.focusItem}`)?.focus();
   }, [key, state]);
-  const [{ decision, notice }, setDecision] = useState<{ readonly decision?: ReactNode; readonly notice?: string }>({});
-  const hostDecision = useCallback((next?: ReactNode, confirmed?: string) => setDecision({ decision: next, notice: confirmed }), []);
+  const [{ dialog: decision, notice: saved }, setDecision] = useState<HostedDecision>({});
+  const notice = saved && !hasApproval(scope, saved.subject) ? saved.text : undefined;
   const hadDecision = useRef(false);
   useLayoutEffect(() => {
     // Ist die auslösende Zeile inzwischen entfallen, erhält die Überschrift den Fokus zurück.
-    if (hadDecision.current && !decision && document.activeElement?.tagName === 'BODY') heading.current?.focus();
+    if ((notice || hadDecision.current) && !decision && document.activeElement?.tagName === 'BODY') heading.current?.focus();
     hadDecision.current = Boolean(decision);
-  }, [decision]);
+  }, [decision, notice]);
   const closeEditor = (savedId?: string) => {
     if (edit?.version) savedVersion.current = savedId;
     returnTo.current = edit?.trigger ?? null;
@@ -106,7 +106,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
       !scope.items.some(row => uuidKey(row.itemId) === uuidKey(input.itemId)));
     setEdit({ ...edit, version: true, item: pending?.input ?? nextFoundationVersion(original, crypto.randomUUID()) });
   };
-  return <DecisionDialogHost value={hostDecision}>
+  return <DecisionDialogHost value={setDecision}>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
       {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={closePick} onSaved={closePick}
