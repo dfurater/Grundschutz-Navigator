@@ -246,7 +246,11 @@ export function EvidenceSection({ scope, item, label, onPick, onWritten, locked 
           if (!evidenceId) return;
           void run(expected => removeScopeEvidence(scope.scopeId, expected, evidenceId, 'remove-evidence')).then(ok => { focusPick.current = ok; setRemoving(undefined); });
         }}>
-        Der Beleg verschwindet aus dem Belegindex des Anwendungsbereichs. {users === 1 ? 'Ein Eintrag behält' : `${users} Einträge behalten`} die Zuordnung als verwaiste Referenz und zeigen „Nicht auflösbar“.
+        <p>Der Beleg verschwindet aus dem Belegindex des Anwendungsbereichs. {users === 1 ? 'Ein Eintrag behält' : `${users} Einträge behalten`} die Zuordnung als verwaiste Referenz und zeigen „Nicht auflösbar“.</p>
+        <p className="mt-3 text-[var(--color-text-primary)]">
+          <strong className="font-semibold">Zu entfernender Beleg:</strong>
+          <span className="block">„{removing?.title}“</span>
+        </p>
       </ConfirmDialog>
     </section>
   );

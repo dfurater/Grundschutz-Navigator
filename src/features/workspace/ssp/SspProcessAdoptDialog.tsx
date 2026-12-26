@@ -181,7 +181,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
             <input type="checkbox" className={CHOICE_INPUT} disabled={blocked} checked={selected.includes(process.uuid)}
               onChange={event => toggle(process.uuid, event.currentTarget.checked)} />
             {process.processId && <span className="break-all font-mono text-xs">{process.processId}</span>}
-            <span className="min-w-40 flex-1 break-words font-medium">{process.title || 'Geschäftsprozess ohne Namen'}</span>
+            <span className="min-w-40 flex-1 wrap-anywhere font-medium">{process.title || 'Geschäftsprozess ohne Namen'}</span>
             <span className="font-mono text-xs text-[var(--color-text-secondary)] max-sm:hidden" title={process.uuid}>{shortUuid(process.uuid)}</span>
             <span className="flex flex-wrap gap-1.5">
               {blocked

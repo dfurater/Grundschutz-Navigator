@@ -10,6 +10,7 @@ import { AppShell } from '@/app/AppShell';
 import { createAppRoutes } from '@/app/appRoutes';
 import { buildWorkspaceDocumentUrl } from '@/app/routes';
 import { CatalogContext } from '@/state/CatalogContext';
+import { SspProcessAdoptDialog } from '@/features/workspace/ssp/SspProcessAdoptDialog';
 import { WorkspaceProvider } from '@/state/WorkspaceContext';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { withLoadedCatalog } from '@/test/renderWorkspaceArea';
@@ -34,9 +35,11 @@ afterEach(async () => {
   await resetWorkspace();
 });
 
-async function open(width: number) {
+async function open(width: number, title?: string, action = 'Freigabe zurücknehmen…') {
   const seeded = await seedWorkspace();
-  const document_ = await readStore(store => store.addDocument(seeded.verbundId, { source: makeProcessCiaSsp('1.2.2'), context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  const source = makeProcessCiaSsp('1.2.2');
+  if (title) (source['system-security-plan'] as { 'system-implementation': { components: { title: string }[] } })['system-implementation'].components[0].title = title;
+  const document_ = await readStore(store => store.addDocument(seeded.verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
   await page.viewport(width, width < 768 ? 844 : 900);
   router = createMemoryRouter(createAppRoutes(createElement(AppShell)), { initialEntries: [buildWorkspaceDocumentUrl(seeded.verbundId, document_.localId)] });
   host = document.createElement('div');
@@ -45,8 +48,8 @@ async function open(width: number) {
   root = createRoot(host);
   flushSync(() => root!.render(createElement(CatalogContext.Provider, { value: withLoadedCatalog(true) },
     createElement(WorkspaceProvider, null, createElement(RouterProvider, { router: router! })))));
-  await expect.poll(() => button('Freigabe zurücknehmen…'), { timeout: 8000 }).toBeTruthy();
-  button('Freigabe zurücknehmen…')!.click();
+  await expect.poll(() => button(action), { timeout: 8000 }).toBeTruthy();
+  button(action)!.click();
   await expect.poll(() => document.querySelector('dialog')).toBeTruthy();
   return document_;
 }
@@ -158,4 +161,40 @@ test('lässt den Fokus bei einem Speicherkonflikt auf der gewählten Dialogaktio
 
   expect(focus).toBe(cancel);
   expect(document.activeElement).toBe(cancel);
+});
+
+const UNBROKEN = `Prozess_${'x'.repeat(65)}`;
+
+/** Titel und Inhalt des offenen Dialogs laufen nicht seitlich heraus; der Inhalt nennt den Namen vollständig, die Aktionen liegen im Bild. */
+function expectReadable(name: string) {
+  const heading = document.querySelector('dialog h2')!;
+  const body = heading.nextElementSibling!;
+  expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+  expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+  expect(body.textContent).toContain(name);
+  expect(button('Abbrechen')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+}
+
+test.each([
+  [320, 'Freigabe zurücknehmen…'], [390, 'Freigabe zurücknehmen…'], [320, 'Neu freigeben…'], [390, 'Neu freigeben…'],
+])('bricht bei %i px einen nicht trennbaren Prozessnamen nach „%s“ um', async (width, action) => {
+  await open(width, UNBROKEN, action);
+  expectReadable(UNBROKEN);
+});
+
+test.each([320, 390])('bricht bei %i px nicht trennbare Namen im Übernahmedialog um', async (width) => {
+  await page.viewport(width, 844);
+  const source = makeProcessCiaSsp('1.2.2');
+  (source['system-security-plan'] as { 'system-implementation': { components: { title: string }[] } })['system-implementation'].components[0].title = UNBROKEN;
+  host = document.createElement('div');
+  host.id = 'root';
+  document.body.append(host);
+  root = createRoot(host);
+  const target = `Verbund_${'y'.repeat(65)}`;
+  flushSync(() => root!.render(createElement(SspProcessAdoptDialog, {
+    targetName: target, scopeName: target, others: [{ verbundId: 'quelle', verbundName: target, localId: 'ssp', source }], working: {}, stale: false,
+    readSource: vi.fn(), onRetry: vi.fn(), onAdopt: vi.fn(), onClose: vi.fn(), returnFocus: { current: null },
+  })));
+  expectReadable(target);
+  expectReadable(UNBROKEN);
 });

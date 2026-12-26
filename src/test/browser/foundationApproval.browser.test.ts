@@ -38,6 +38,8 @@ async function openFoundations(width: number, height: number, ...entries: readon
   let scope = await readStore(store => store.createScope('Netzbetrieb'));
   for (const entry of [item('roles', { role: 'Leitung', designation: 'institution-management' }), ...entries]) {
     scope = await readStore(store => store.saveScopeItem(scope.scopeId, scope.savedAt, entry));
+    if (entry.category === 'compliance') scope = await readStore(store => store.addScopeEvidence(scope.scopeId, { savedAt: scope.savedAt }, entry.itemId,
+      { title: entry.content!, sourceVersion: '1', target: { kind: 'external', locator: 'DMS' } }));
   }
   await page.viewport(width, height);
   router = createMemoryRouter(createAppRoutes(createElement(AppShell)), { initialEntries: [buildScopeFoundationsUrl(scope.scopeId)] });
@@ -116,4 +118,33 @@ test.each([
     await expect.poll(() => dialog.query()).toBeNull();
   }
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+});
+
+test.each([
+  [320, 568, 'langem', LONG.slice(0, 650)], [390, 844, 'langem', LONG.slice(0, 650)], [320, 568, 'nicht trennbarem', 'x'.repeat(650)], [390, 844, 'nicht trennbarem', 'x'.repeat(650)],
+])('zeigt bei %i × %i px vor dem Entfernen eines Belegs mit %s Titel die Folgen, den vollständigen Titel und die Aktionen', async (width, height, _, title) => {
+  await openFoundations(width, height, item('compliance', { kind: 'legal', obligation: 'NIS2' }, title));
+  for (const name of ['Compliance: Eintrag 1 bearbeiten', `${title.trim()}: Beleg entfernen…`]) {
+    const trigger = page.getByRole('button', { name, exact: true });
+    await expect.poll(() => trigger.query()?.hasAttribute('disabled')).toBe(false);
+    (trigger.element() as HTMLElement).click();
+  }
+  const dialog = page.getByRole('alertdialog');
+  await expect.element(dialog).toBeVisible();
+  const heading = dialog.getByRole('heading').element();
+  const body = heading.nextElementSibling!;
+  expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+  expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+  const warning = dialog.getByText(/als verwaiste Referenz/).element().getBoundingClientRect();
+  const frame = body.getBoundingClientRect();
+  expect(warning.height).toBeGreaterThan(0);
+  expect(warning.top).toBeGreaterThanOrEqual(frame.top);
+  expect(warning.bottom).toBeLessThanOrEqual(frame.bottom);
+  expect(body.textContent).toContain(title.trim());
+  const remove = dialog.getByRole('button', { name: 'Beleg entfernen' });
+  expect(remove.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+  await tabTo(remove);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => dialog.query()).toBeNull();
+  await expect.element(page.getByRole('region', { name: 'Belege', exact: true }).getByText('Verwaiste Referenz')).toBeVisible();
 });
