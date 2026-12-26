@@ -88,7 +88,11 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
   expect(new Set(evidenceSplit).size).toBe(evidenceSplit.length);
   if (subject.kind === 'resources') {
     const text = (details: object) => item({ details: { purpose: 'resources', ...details } }).shown;
-    for (const end of ['\n', '\r', '\r\n', '\u2028', '\u2029']) expect(text({ constraints: `A${end}Gültigkeit: B` })).toContain(String.raw`A\n  Gültigkeit: B`);
+    for (const end of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+      const wrapped = text({ constraints: `A${end}Gültigkeit: B` });
+      expect(wrapped).toContain(String.raw`A\n  Gültigkeit: B`);
+      expect(wrapped).not.toBe(text({ constraints: 'A', validity: 'B' }));
+    }
   }
   // Der Hash bindet die Auflösung je lokalem Ziel; bei gleicher Anzahl muss die betroffene Zeile erkennbar sein.
   const locally = [evidence(50, local(id(60), id(61))), evidence(51, local(id(62), id(61)))];
