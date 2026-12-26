@@ -219,6 +219,14 @@ describe('Zustand mit Entscheidung', () => {
     expect(order.notices).toEqual([{ kind: 'document-missing', text: `Zu Prozess ${P2.uuid} liegt das SSP ${root(2)} im Anwendungsbereich nicht mehr vor.` }]);
   });
 
+  it('behält die Änderungen verschiedener Prozesse, auch wenn ihr Text gleich lautet', async () => {
+    const [a, b] = [{ uuid: P1.uuid, id: 'P-01', title: 'A · B' }, { uuid: P2.uuid, id: 'P-01', title: 'A' }];
+    const stand = (integrity: 'hoch' | 'normal') => Promise.all([member(1, 'C', [{ ...a, priority: 1, integrity }]), member(2, 'B · C', [{ ...b, priority: 2, integrity }])]);
+    const order = await derive(await stand('normal'), [decide(await derive(await stand('hoch')))]);
+    expect(new Set(texts(order, 'stale')).size).toBe(1);
+    expect(order.causes.flatMap(cause => cause.change ? [cause.change.processUuid] : [])).toEqual([P1.uuid, P2.uuid]);
+  });
+
   it('nennt je Beschreibung eine Ursache und unterscheidet mehrere SSPs desselben Verbunds', async () => {
     const twins = [await member(1, 'Nord', [{ ...P1, priority: 1 }]), { ...await member(2, 'Nord', [{ ...P1, priority: 1 }]), verbundId: 'v1' }];
     const approval = decide(await derive(twins));

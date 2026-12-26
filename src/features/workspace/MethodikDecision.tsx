@@ -103,7 +103,7 @@ function decisionView({ result, scope, order }: MethodikStand, missing: string |
   if (state === 'conflict') return { chip: state, causes: result.causes.map(cause => `${cause}.`) } as const;
   if (state !== 'stale') return { chip: state, causes: [] } as const;
   // Die Reihenfolge benennt jede Änderung selbst (`deriveProcessOrder()`).
-  if (order) return { chip: state, causes: order.causes.filter(cause => cause.kind === 'stale').map(cause => cause.text) } as const;
+  if (order) return { chip: state, causes: [...new Set(order.causes.filter(cause => cause.kind === 'stale').map(cause => cause.text))] } as const;
   return { chip: state, causes: result.causes.map(cause => cause === 'Geltung abgelaufen' && latest?.validUntil
     ? `Geltung abgelaufen am ${day(latest.validUntil)}.` : 'Gebundener Stand weicht vom gespeicherten Stand ab.') } as const;
 }
@@ -259,9 +259,9 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
 
   const absent = obstacle(missing, stand);
   const view = stand && decisionView(stand, absent);
-  // Die Meldung gilt bis zur nächsten Änderung des Bereichs oder eines SSP der Reihenfolge, auch wenn das Nachlesen scheitert.
-  const written = stand ? [stand.scope, ...stand.order?.documents ?? []] : [];
-  const message = done && written.every(({ savedAt }) => savedAt <= done.savedAt) ? MODES[done.mode].done : undefined;
+  // Die Meldung gilt bis zur nächsten Änderung des Bereichs oder der Reihenfolge, auch wenn das Nachlesen scheitert. Einmal erledigt, erscheint sie nicht erneut.
+  if (done && stand && (stand.scope.savedAt > done.savedAt || (stand.order && stand.result.state !== done.mode))) setDone(undefined);
+  const message = done && MODES[done.mode].done;
   const rows = stand?.decisions.filter(row => sameSubject(row.subject, subject)) ?? [];
   const differs = obstacle(unsaved, stand);
   // „Freigabe nicht möglich“ bietet nur die gesperrte Freigabe an; frühere Entscheidungen stehen im Verlauf.

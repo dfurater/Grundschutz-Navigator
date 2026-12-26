@@ -301,8 +301,8 @@ export async function deriveProcessOrder(scope: WorkspaceScope, extracts: readon
     ...findings.causes,
     ...openCauses(processes).map((text): OrderCause => ({ kind: 'open', text })),
   ];
-  // Gleiche Texte stammen aus mehreren Components derselben UUID in einem SSP; sie sind eine Beschreibung.
-  const causes = PRECEDENCE.flatMap(kind => [...new Map(all.filter(cause => cause.kind === kind).map(cause => [cause.text, cause])).values()]);
+  // Gleiche Ursachen stammen aus mehreren Components derselben UUID in einem SSP; sie sind eine Beschreibung. Verschiedene Prozesse können gleich lauten.
+  const causes = PRECEDENCE.flatMap(kind => [...new Map(all.filter(cause => cause.kind === kind).map(cause => [JSON.stringify(cause), cause])).values()]);
   const settled = decision.latest ? 'approved' : 'documented';
   return { state: causes[0]?.kind ?? settled, causes, notices: findings.notices, processes, current, decision,
     documents: extracts.map(({ localId, savedAt }) => ({ localId, savedAt })) };

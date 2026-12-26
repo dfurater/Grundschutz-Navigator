@@ -32,7 +32,7 @@ function FindingGroup({ title, hidden = false, texts, children }: Readonly<{ tit
   const id = useId();
   return <section aria-labelledby={id} className="space-y-1">
     <p id={id} className={hidden ? 'sr-only' : 'font-semibold'}>{title}</p>
-    <ul className="list-disc space-y-0.5 pl-5 wrap-anywhere">{texts.map(text => <li key={text}><UuidText text={text} /></li>)}</ul>
+    <ul className="list-disc space-y-0.5 pl-5 wrap-anywhere">{[...new Set(texts)].map(text => <li key={text}><UuidText text={text} /></li>)}</ul>
     {children}
   </section>;
 }

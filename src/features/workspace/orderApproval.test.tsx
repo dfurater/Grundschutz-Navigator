@@ -192,6 +192,23 @@ it('zeigt die Bestätigung nur bis zur nächsten Änderung eines SSP', async () 
   expect((await panel()).queryByText('Freigabe dokumentiert')).not.toBeInTheDocument();
 });
 
+it('zeigt eine überholte Bestätigung nach dem Löschen des geänderten SSP nicht erneut', async () => {
+  await add(nord, 1, [{ ...P1, priority: 1 }]);
+  const { localId } = await add(portal, 2, [{ ...P2, priority: 2 }]);
+  open();
+  await approve();
+  expect(await (await panel()).findByText('Freigabe dokumentiert', undefined, WAIT)).toBeInTheDocument();
+  const tab = new BroadcastChannel('gspp-workspace-change');
+  await replace(localId, 2, [{ ...P2, priority: 3 }]);
+  tab.postMessage('anderer-tab');
+  expect(await (await panel()).findByText(/Priorität 2 → 3/, undefined, WAIT)).toBeInTheDocument();
+  await readStore(store => store.deleteDocument(localId));
+  tab.postMessage('anderer-tab');
+  expect(await (await panel()).findByText(/Dokument fehlt/, undefined, WAIT)).toBeInTheDocument();
+  tab.close();
+  expect((await panel()).queryByText('Freigabe dokumentiert')).not.toBeInTheDocument();
+});
+
 it('sperrt eine geöffnete Rücknahme, wenn der neu geladene Stand widersprüchlich ist', async () => {
   const { localId } = await add(nord, 1, [{ ...P1, priority: 1 }]);
   open();
