@@ -91,6 +91,16 @@ function packageMap(
 export type AutosaveFlush = () => Promise<WorkspaceResult<unknown>>;
 
 
+/** Anzeigezustand des Abschnitts „Aufgaben“; trägt nur Verbund- und Aufgabenkennungen. */
+export interface TaskViewMemory {
+  /** Je `verbundId` die aufgeklappten Prozessschritte (0 bis 4). */
+  readonly open: Map<string, ReadonlySet<number>>;
+  /** Je `verbundId` der auslösende Aktionslink; die Rückkehr in denselben Verbund fokussiert ihn. */
+  readonly returnTo: Map<string, { readonly taskId: string; readonly step: number; readonly limit: number }>;
+  /** Letzter Seitenwechsel aus einem Aufgabenlink, dessen Zielüberschrift den Fokus schon hatte (`location.key`). */
+  readonly arrived: Set<string>;
+}
+
 /** Zusammen gelesener Stand einer Leitungsentscheidung; eine Entscheidung vergleicht genau diesen Stand. */
 /** Offene Eingaben eines Entscheidungsdialogs. */
 export interface MethodikDecisionDraft {
@@ -190,6 +200,8 @@ export interface WorkspaceContextValue {
    * und ein Bestand ohne den Verbund verwerfen den Eintrag.
    */
   readonly renameDrafts: Map<string, string>;
+  /** Aufgeklappte Prozessschritte und Rückkehrziel der Verbund-Übersicht, nur im Arbeitsspeicher des Tabs. */
+  readonly taskView: TaskViewMemory;
   /**
    * Offene Namen im Arbeitsspeicher des Tabs: Anlage eines Bereichs, Umbenennung eines Bereichs
    * oder Anlage eines Verbunds in einem Bereich. Löschen oder Ersetzen des Bereichs verwirft seine Eingaben.
@@ -272,6 +284,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
   pendingRestoreInputs: unavailable,
   discardRestoreInput: () => undefined,
   renameDrafts: new Map(),
+  taskView: { open: new Map(), returnTo: new Map(), arrived: new Set() },
   scopeDrafts: new Map(),
   boundaryDrafts: new Map(),
   foundationDrafts: new Map(),
@@ -353,6 +366,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   // Ein stabiles Objekt je Provider, nur im Arbeitsspeicher dieses Tabs.
   const [importTargets] = useState(() => new Map<LocalId, Map<string, PendingImportTarget>>());
   const [renameDrafts] = useState(() => new Map<string, string>());
+  const [taskView] = useState<TaskViewMemory>(() => ({ open: new Map(), returnTo: new Map(), arrived: new Set() }));
   const [scopeDrafts] = useState(() => new Map<string, string>());
   const [boundaryDrafts] = useState(() => new Map<string, ScopeBoundaryDraft>());
   const [foundationDrafts] = useState<FoundationDrafts>(() => new Map());
@@ -641,6 +655,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     return result;
   }, [port, report]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
+  const listScopes = useCallback<WorkspacePort['listScopes']>(() => quiet(store => store.listScopes()), [quiet]);
   const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
   const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
   const readProcessOrder = useCallback<WorkspacePort['readProcessOrder']>((scopeId) => quiet(store => store.readProcessOrder(scopeId)), [quiet]);
@@ -719,7 +734,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       }
     },
     refreshInventory: () => setRevision((current) => current + 1),
-    listScopes: () => quiet((store) => store.listScopes()),
+    listScopes,
     listVerbuende,
     listDocuments,
     createScope: (name) => {
@@ -944,6 +959,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     documents,
     analysisRevision,
     renameDrafts,
+    taskView,
     scopeDrafts,
     boundaryDrafts,
     foundationDrafts,
@@ -952,7 +968,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     methodikDecisionDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, methodikDecisionDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listVerbuende, listScopeProcesses, readProcessOrder, readMethodikStand, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
+  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, methodikDecisionDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listScopes, listVerbuende, listScopeProcesses, readProcessOrder, readMethodikStand, taskView, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

@@ -1,5 +1,6 @@
 import type { TargetCategoryContext } from '@/domain/sspTargetObjects';
 import type { ProfileExportResult } from '@/domain/profileExport';
+import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { DocumentState } from '@/domain/workspaceModel';
 import type { ProfileAnalysis, ProfileAnalysisSnapshot } from '@/state/workspaceProfileAnalysis';
 import type { VerbundView, VerbundViewSnapshot } from '@/state/workspaceVerbundView';
@@ -16,6 +17,7 @@ export interface ProfileExportRequest {
 export type WorkbenchRequest =
   | { readonly type: 'view'; readonly snapshot: VerbundViewSnapshot }
   | { readonly type: 'analyze'; readonly snapshot: ProfileAnalysisSnapshot }
+  | { readonly type: 'ssp-processes'; readonly source: unknown }
   | { readonly type: 'export'; readonly document: ProfileExportRequest }
   | { readonly type: 'ssp-export'; readonly document: ProfileExportRequest & { readonly categories?: TargetCategoryContext } };
 
@@ -28,8 +30,9 @@ async function inProcess(request: WorkbenchRequest): Promise<Record<string, unkn
   return handleProfileWorkbenchRequest(request);
 }
 
-/** Ein Worker je Anfrage; nach Antwort, Fehler oder Frist wird er beendet. */
-export function runWorkbenchRequest<T>(request: WorkbenchRequest, accept: (frame: Record<string, unknown>) => T | undefined): Promise<T | null> {
+/** Ein Worker je Anfrage; nach Antwort, Fehler, Frist oder Abbruch wird er beendet. */
+export function runWorkbenchRequest<T>(request: WorkbenchRequest, accept: (frame: Record<string, unknown>) => T | undefined, signal?: AbortSignal): Promise<T | null> {
+  if (signal?.aborted) return Promise.resolve(null);
   if (typeof Worker === 'undefined') {
     return inProcess(request).then((frame) => accept(frame) ?? null).catch(() => null);
   }
@@ -55,6 +58,7 @@ export function runWorkbenchRequest<T>(request: WorkbenchRequest, accept: (frame
       worker.removeEventListener('message', onMessage);
       worker.removeEventListener('error', onFailure);
       worker.removeEventListener('messageerror', onFailure);
+      signal?.removeEventListener('abort', onFailure);
       worker.terminate();
       resolve(value);
     }
@@ -62,6 +66,7 @@ export function runWorkbenchRequest<T>(request: WorkbenchRequest, accept: (frame
       worker.addEventListener('message', onMessage);
       worker.addEventListener('error', onFailure);
       worker.addEventListener('messageerror', onFailure);
+      signal?.addEventListener('abort', onFailure, { once: true });
       timeout = setTimeout(onFailure, PROFILE_WORKBENCH_TIMEOUT_MS);
       worker.postMessage(request);
     } catch {
@@ -73,6 +78,14 @@ export function runWorkbenchRequest<T>(request: WorkbenchRequest, accept: (frame
 /** Leitet die Verbundansicht im Worker ab; `null` bei Worker-Ausfall. */
 export function deriveVerbundViewInWorker(snapshot: VerbundViewSnapshot): Promise<VerbundView | null> {
   return runWorkbenchRequest({ type: 'view', snapshot }, (frame) => frame.type === 'view' ? frame.view as VerbundView : undefined);
+}
+
+/**
+ * Liest Schutzbedarf und Freigaben eines SSP im Worker; `null` bei Ausfall, Frist oder Abbruch.
+ * Der Aufwand wächst mit Prozesszahl mal Dokumentgröße, und die Quelle kann von Dritten stammen.
+ */
+export function readSspProcessesInWorker(source: unknown, signal: AbortSignal): Promise<readonly SspProcessState[] | null> {
+  return runWorkbenchRequest({ type: 'ssp-processes', source }, (frame) => frame.type === 'ssp-processes' ? frame.processes as readonly SspProcessState[] : undefined, signal);
 }
 
 /** Leitet die Analyse im Worker ab; `null` bei Worker-Ausfall. */
