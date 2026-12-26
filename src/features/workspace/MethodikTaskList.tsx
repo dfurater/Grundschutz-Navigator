@@ -58,7 +58,7 @@ function TaskAction({ id, name, target, verbundId, scopeId, onLeave, onMembershi
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     onLeave();
   };
-  return <Link id={id} to={targetUrl(target, verbundId, scopeId)} state={target.kind === 'foundations' ? { fromVerbund: verbundId } : TASK_ARRIVAL_STATE}
+  return <Link id={id} to={targetUrl(target, verbundId, scopeId)} state={target.kind === 'foundations' ? { fromVerbund: verbundId, focusItem: target.focusItem } : TASK_ARRIVAL_STATE}
     aria-label={label} onClick={leave} className={ACTION}>
     <span>{target.label}<span aria-hidden="true">&nbsp;→</span></span>
   </Link>;

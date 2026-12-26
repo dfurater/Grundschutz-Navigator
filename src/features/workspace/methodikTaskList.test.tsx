@@ -86,6 +86,9 @@ it('zeigt höchstens drei Aufgaben je Schritt und klappt die übrigen an Ort und
   expect(within(first).getByText('Interessierte Parteien erfassen')).toBeVisible();
   // Der erste neu gezeigte Eintrag erhält den Fokus, weil der Knopf entfällt.
   expect(within(first).getAllByRole('listitem')[3]).toHaveFocus();
+  // Die fehlende Ressourcenentscheidung führt auf der Grundlagenseite direkt zu den Leitungsvorgaben.
+  fireEvent.click(within(first).getByRole('link', { name: /^Grundlagen öffnen, Leitungsentscheidung zu Ressourcen/ }));
+  await waitFor(() => expect(main().getByRole('button', { name: 'Leitungsvorgaben: Eintrag hinzufügen' })).toHaveFocus());
 });
 
 it('zeigt sehr viele Aufgaben in Abschnitten statt auf einmal', async () => {

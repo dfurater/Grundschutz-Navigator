@@ -191,12 +191,25 @@ describe('deriveMethodikSteps', () => {
     expect(read(withdrawn).tasks[0]).toMatchObject({ state: 'withdrawn', bound: 'methodik-subject/1:sha-256:bbbb…bbbb' });
     expect(read(approvedBy('conflict', ['Sequenzlücke'])).tasks[0]).toMatchObject({ state: 'conflict', missing: ['Sequenzlücke'] });
     expect(read(null).tasks[0]).toMatchObject({ state: 'unresolved', missing: ['Entscheidungsstand nicht lesbar'] });
-    // Nur die Abgrenzung hat eine Erfassungsansicht; die übrigen Zeilen benennen diese Grenze neben dem Leselink.
-    const decisions = read(approvedBy('stale')).tasks.filter(row => row.id.startsWith('decision:'));
-    expect(decisions.length).toBeGreaterThan(1);
-    for (const task of decisions) expect(task.gap).toBe(task.id === `decision:${scopeKey}` ? undefined : 'Entscheidung in der App nicht erfassbar');
+    for (const task of read(approvedBy('stale')).tasks.filter(row => row.id.startsWith('decision:'))) expect(task.gap, task.title).toBeUndefined();
     expect(current.settled[0].gap).toBeUndefined();
     expect(read(null).tasks[0].gap).toBeUndefined();
+  });
+
+  it('führt jede Entscheidung zu Leitlinie, Ressourcen und weiterer Vorlage zu ihrem Eintrag', () => {
+    const other = { ...resources, itemId: id(14), details: { purpose: 'other', subjectTitle: 'Risikorahmen' } } as const satisfies ScopeItem;
+    const targets = (items: readonly ScopeItem[]) => Object.fromEntries(step(input({ scope: scopeWith(items) }), 1).tasks
+      .filter(task => task.id.startsWith('decision:')).map(task => [task.id, task.target?.kind === 'foundations' && task.target.focusItem]));
+    expect(targets([policy, resources, other])).toEqual({ [`decision:${policyKey}`]: policy.itemId, 'decision:resources': resources.itemId, [`decision:other:${other.itemId}`]: other.itemId });
+    expect(targets([boundary])).toMatchObject({ 'decision:resources': 'leadership-input' });
+  });
+
+  it('lässt eine Freigabe ohne gekennzeichnete Institutionsleitung offen', () => {
+    const roleFinding = 'Rolle nicht als Institutionsleitung gekennzeichnet';
+    const { tasks, settled } = step(input({ scope: scopeWith([boundary]), decisions: new Map([[scopeKey, { ...approvedBy('approved'), roleFinding }]]) }), 1);
+    expect(settled).toEqual([]);
+    expect(tasks[0]).toMatchObject({ state: 'open', missing: ['Als Institutionsleitung gekennzeichnete Rolle'], bound: 'methodik-subject/1:sha-256:aaaa…aaaa' });
+    expect(tasks[0].decision).toContain(roleFinding);
   });
 
   it('findet zur Rücknahme den Stand der Freigabe, die sie nennt', () => {

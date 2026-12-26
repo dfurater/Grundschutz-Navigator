@@ -22,7 +22,9 @@ import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbun
 
 export type TaskState = EvidenceLabel | 'missing' | 'conflict' | 'withdrawn';
 export type TaskTarget = { readonly label: string } & (
-  | { readonly kind: 'assign' | 'package' | 'index' | 'scope' | 'order' | 'foundations' }
+  | { readonly kind: 'assign' | 'package' | 'index' | 'scope' | 'order' }
+  /** `focusItem`: Eintrag oder Kategorie, deren Bearbeitung auf der Zielseite den Fokus erhält. */
+  | { readonly kind: 'foundations'; readonly focusItem?: string }
   | { readonly kind: 'station'; readonly station: WorkspaceStation }
   | { readonly kind: 'document'; readonly localId: LocalId });
 
@@ -176,17 +178,19 @@ function coversText(scope: WorkspaceScope, subject: LocalSubject): string {
 function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: LocalSubject): MethodikTask {
   const result = input.decisions.get(decisionKey(subject));
   const { title, items } = subjectText(scope, subject);
-  const state = result ? DECISION_STATES[result.state] : 'unresolved';
+  // Ohne gekennzeichnete Institutionsleitung ist die Entscheidung dokumentiert, die Leitungsfreigabe aber offen.
+  const unled = result?.state === 'approved' && result.roleFinding !== undefined;
+  let state: TaskState = 'unresolved';
+  if (result) state = unled ? 'open' : DECISION_STATES[result.state];
   let missing = result?.causes ?? ['Entscheidungsstand nicht lesbar'];
   if (state === 'missing') missing = ['Leitungsentscheidung'];
+  if (unled) missing = ['Als Institutionsleitung gekennzeichnete Rolle'];
   return {
     id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: unique(declared(items).map(responsibilityText)), missing,
     decision: result ? decisionFacts(result) : undefined,
     covers: coversText(scope, subject),
     bound: boundText(result?.withdrawnHash ?? (result?.latest?.decision === 'approved' ? result.latest.boundHash : undefined)),
-    target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen' },
-    // Die Abgrenzung lässt sich an ihrem Arbeitsziel freigeben.
-    gap: subject.kind === 'scope' || state === 'complete' || state === 'unresolved' ? undefined : NO_DECISION_ENTRY,
+    target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen', focusItem: items[0]?.itemId },
   };
 }
 
@@ -262,7 +266,7 @@ function scopeTasks(input: MethodikTaskInput): readonly MethodikTask[] {
     ...subjects.map(subject => decisionTask(input, scope, subject)),
     ...(subjects.some(subject => subject.kind === 'resources') ? [] : [{
       id: 'decision:resources', state: 'missing', title: 'Leitungsentscheidung zu Ressourcen', subject: scope.name,
-      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen' }, gap: NO_DECISION_ENTRY,
+      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen', focusItem: 'leadership-input' },
     } as const]),
     boundaryTask(input, scope),
     ...deriveScopeFoundations(scope.items, input.ssps).map(foundation => foundationTask(input, scope, foundation)),
