@@ -62,7 +62,8 @@ export function ConfirmDialog({ open, title, children, confirmLabel, confirmVari
           aria-describedby={descriptionId}
           className={`pointer-events-auto static m-0 flex w-full flex-col border-[var(--color-border-default)] bg-[var(--color-surface-overlay)] p-4 text-inherit ${form ? FORM_FRAME : 'max-h-[calc(100dvh-2rem)] max-w-md rounded-lg border shadow-overlay'}`}
         >
-          <h2 id={titleId} ref={titleRef} tabIndex={form ? -1 : undefined} className="shrink-0 text-base font-semibold leading-snug text-[var(--color-text-primary)]">{title}</h2>
+          {/* Im Formulardialog lässt ein langer Name dem Inhalt Platz. */}
+          <h2 id={titleId} ref={titleRef} tabIndex={form ? -1 : undefined} className={`shrink-0 text-base font-semibold leading-snug wrap-anywhere text-[var(--color-text-primary)] ${form ? 'line-clamp-3' : ''}`}>{title}</h2>
           {/* Ein langer Name scrollt im Text; die Aktionen bleiben im Bild. */}
           <div id={descriptionId} className={`mt-2 min-h-0 overflow-y-auto break-words text-sm leading-relaxed text-[var(--color-text-secondary)] ${form ? 'compact:flex-1' : ''}`}>{children}</div>
           <div className={`mt-4 flex shrink-0 flex-wrap justify-end gap-2 ${form ? FORM_ACTIONS : ''}`}>

@@ -34,18 +34,23 @@ async function tabTo(target: { element(): Element }) {
   expect(active().matches(':focus-visible')).toBe(true);
 }
 
-test.each([390, 1440])('dokumentiert die Ressourcenfreigabe bei %i px per Tastatur, ohne Inhalte aus dem Browser zu senden', async width => {
+async function openFoundations(width: number, height: number, ...entries: readonly ScopeContextItem[]) {
   let scope = await readStore(store => store.createScope('Netzbetrieb'));
-  for (const entry of [
-    item('roles', { role: 'Leitung', designation: 'institution-management' }), item('policy', {}, 'Leitlinie'),
-    item('leadership-input', { purpose: 'resources', request: SECRET }, 'Budget'), item('leadership-input', { purpose: 'other', request: 'Ohne Gegenstand' }),
-  ]) scope = await readStore(store => store.saveScopeItem(scope.scopeId, scope.savedAt, entry));
-  await page.viewport(width, 900);
+  for (const entry of [item('roles', { role: 'Leitung', designation: 'institution-management' }), ...entries]) {
+    scope = await readStore(store => store.saveScopeItem(scope.scopeId, scope.savedAt, entry));
+  }
+  await page.viewport(width, height);
   router = createMemoryRouter(createAppRoutes(createElement(AppShell)), { initialEntries: [buildScopeFoundationsUrl(scope.scopeId)] });
   host = document.createElement('div'); host.id = 'root'; document.body.append(host);
   root = createRoot(host);
   flushSync(() => root!.render(createElement(CatalogContext.Provider, { value: createA11yCatalogState() },
     createElement(WorkspaceProvider, null, createElement(RouterProvider, { router: router! })))));
+}
+
+test.each([390, 1440])('dokumentiert die Ressourcenfreigabe bei %i px per Tastatur, ohne Inhalte aus dem Browser zu senden', async width => {
+  await openFoundations(width, 900,
+    item('policy', {}, 'Leitlinie'), item('leadership-input', { purpose: 'resources', request: SECRET }, 'Budget'),
+    item('leadership-input', { purpose: 'other', request: 'Ohne Gegenstand' }));
   const line = page.getByRole('region', { name: 'Leitungsfreigabe · Ressourcen' });
   const start = line.getByRole('button', { name: /^Freigabe dokumentieren/ });
   await expect.poll(() => start.query()?.hasAttribute('disabled')).toBe(false);
@@ -65,12 +70,50 @@ test.each([390, 1440])('dokumentiert die Ressourcenfreigabe bei %i px per Tastat
   await tabTo(details);
   await userEvent.keyboard('{Enter}');
   await expect.element(line.getByRole('region', { name: 'Verlauf der Entscheidungen' })).toBeVisible();
-  await assertNoAxeViolations(host, `Gemeinsame Grundlagen ${width}`);
+  await assertNoAxeViolations(host!, `Gemeinsame Grundlagen ${width}`);
 
-  if (width < 1024) for (const target of host.querySelectorAll('section[aria-label^="Leitungsfreigabe"] button')) {
+  if (width < 1024) for (const target of host!.querySelectorAll('section[aria-label^="Leitungsfreigabe"] button')) {
     expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   }
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   for (const spy of network) expect(spy).not.toHaveBeenCalled();
-  expect(JSON.stringify(router.state.location) + document.title + document.URL).not.toContain(SECRET);
+  expect(JSON.stringify(router!.state.location) + document.title + document.URL).not.toContain(SECRET);
+});
+
+const LONG = 'Freigabe der Schulung für alle Beschäftigten der Außenstelle Nord im Haushaltsjahr 2027 einschließlich Unterbringung und Reisekosten. '.repeat(10).trim();
+const UNBROKEN = `Vorlage_${'x'.repeat(65)}`;
+
+test.each([
+  [320, 568, 'langem', LONG], [390, 844, 'langem', LONG], [320, 568, 'nicht trennbarem', UNBROKEN], [390, 844, 'nicht trennbarem', UNBROKEN],
+])('hält bei %i × %i px Formular und Aktionen mit %s Namen der Vorlage in Freigabe und Rücknahme erreichbar', async (width, height, _, name) => {
+  await openFoundations(width, height, item('leadership-input', { purpose: 'other', subjectTitle: name, request: 'Termin festlegen' }));
+  const dialog = page.getByRole('alertdialog');
+  for (const [start, reason, confirm] of [[/^Freigabe dokumentieren…/, 'Begründung', /^Freig/], [/^Zurücknehmen…/, 'Anlass', /^Zurück/]] as const) {
+    const trigger = page.getByRole('button', { name: start });
+    await expect.poll(() => trigger.query()?.hasAttribute('disabled')).toBe(false);
+    (trigger.element() as HTMLElement).focus();
+    await userEvent.keyboard('{Enter}');
+    const heading = dialog.getByRole('heading').element();
+    const form = heading.nextElementSibling!;
+    expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+    expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth);
+    expect(form.clientHeight).toBeGreaterThan(height / 2);
+    // Der gekürzte Titel ist nicht die einzige Stelle mit dem vollständigen Namen.
+    expect(form.textContent).toContain(name);
+    for (const label of ['Partei', reason]) {
+      const field = dialog.getByLabelText(label, { exact: true }).element() as HTMLElement;
+      field.focus();
+      field.scrollIntoView({ block: 'nearest' });
+      const [box, frame] = [field.getBoundingClientRect(), form.getBoundingClientRect()];
+      expect(box.top).toBeGreaterThanOrEqual(frame.top);
+      expect(box.bottom).toBeLessThanOrEqual(frame.bottom);
+      await userEvent.keyboard('Leitung Nord');
+    }
+    const action = dialog.getByRole('button', { name: confirm });
+    expect(action.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+    await tabTo(action);
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => dialog.query()).toBeNull();
+  }
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 });

@@ -277,6 +277,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       </> : latest?.decision === 'approved' && <div className={`${BOX} space-y-1`}>
         <p className="font-semibold">Zurückgenommen wird</p>
         <dl className={FACTS}>
+          {subject.kind === 'other' && <Row term="Vorlage">{texts.label(stand)}</Row>}
           <Row term="Freigabe"><span className="tabular-nums">Nr. {latest.sequence} · {decisionDay(latest.decidedAt)}</span></Row>
           <Row term="Partei">{latest.party}</Row>
           <Row term="Gebundener Stand"><span className="font-mono text-xs">{shortHash(latest.boundHash)}</span></Row>
