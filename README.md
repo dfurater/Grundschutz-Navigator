@@ -24,15 +24,19 @@ Zur Auswahl stehen „Anwenderkatalog Grundschutz++“, „Supply Chain Security
 
 Das BSI veröffentlicht die Kontrollen in [OSCAL](https://pages.nist.gov/OSCAL/), einem maschinenlesbaren Datenformat für Sicherheitsanforderungen.
 
-## Daten, Datenschutz und Sicherheit
+## Daten und Datenschutz
 
-**Herkunft und Datenstand.** Die Kataloge stammen aus der [Stand-der-Technik-Bibliothek des BSI](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek). [upstream-manifest.json](upstream-manifest.json) legt den Stand für den Build fest. „Verifiziert“ in der Fußzeile bedeutet, dass die Prüfsumme des geladenen Katalogs mit dem beim Build erfassten Wert übereinstimmt. Die App bewertet die fachliche Richtigkeit der BSI-Inhalte nicht.
+**Herkunft und Datenstand.** Die Kataloge stammen aus der [Stand-der-Technik-Bibliothek des BSI](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek). [upstream-manifest.json](upstream-manifest.json) legt den Stand für den Build fest.
 
 **Datenschutz.** Suche, Filterung und CSV-Export laufen im Browser. Die App setzt keine Cookies und verwendet weder Tracking noch Analytics. Suchbegriffe und Filter stehen in der Adresse. Wer den Link erhält, kann sie lesen. Beim Öffnen oder Neuladen der Seite erhält auch GitHub Pages die Adresse mit diesen Angaben. Mehr dazu in der [Datenschutzerklärung](https://gspp-navigator.furater.com/datenschutz/).
 
 **Lizenzen.** Für die BSI-Daten gilt [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.de), für den App-Code die [AGPL v3 oder neuer](LICENSE). Hinweise zu Drittkomponenten stehen in [NOTICE](NOTICE).
 
-**Sicherheit.** Melde Sicherheitslücken vertraulich über den in [SECURITY.md](SECURITY.md) beschriebenen Weg. Technische Details findest du unter [Integritätsprüfung](docs/INTEGRITY.md), [OSCAL-Validierung](docs/OSCAL_VALIDATION.md), [Content Security Policy](docs/ARCHITECTURE.md#content-security-policy) und [Build-Attestierung und SBOM](docs/INTEGRITY.md#slsa-provenance).
+## Sicherheit
+
+„Verifiziert“ in der Fußzeile bedeutet, dass die Prüfsumme des geladenen Katalogs mit dem beim Build erfassten Wert übereinstimmt. Die App bewertet die fachliche Richtigkeit der BSI-Inhalte nicht.
+
+Melde Sicherheitslücken vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben. Technische Details findest du unter [Integritätsprüfung](docs/INTEGRITY.md), [OSCAL-Validierung](docs/OSCAL_VALIDATION.md), [Content Security Policy](docs/ARCHITECTURE.md#content-security-policy) und [Build-Attestierung und SBOM](docs/INTEGRITY.md#slsa-provenance).
 
 <details>
 <summary>Eine Datei der Live-Demo selbst prüfen</summary>
