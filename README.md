@@ -100,6 +100,8 @@ npm run setup
 npm run dev
 ```
 
+Nach dem Klonen ist der Standardbranch `develop` ausgecheckt.
+
 `npm run setup` installiert die Abhängigkeiten, prüft die OSCAL-Schemas und lädt die Katalogdaten in dem Stand, den `upstream-manifest.json` festlegt. Sind die lokalen Daten schon aktuell, entfällt das Laden; `npm run setup -- --force` erzwingt es. Danach läuft die App unter http://localhost:5173. Für die Impressum-Angaben kannst du optional `.env.local.example` nach `.env.local` kopieren; Tests und Build laufen auch ohne.
 
 | Befehl | Zweck |
