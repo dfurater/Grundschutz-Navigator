@@ -41,6 +41,8 @@ const receipt = async (label: string, done = 'Freigabe dokumentiert') => {
   const row = (await decisions()).find(({ decision }) => decision === 'approved');
   return `${label}: ${done} · Stand ${shortHash(row && 'boundHash' in row ? row.boundHash : undefined)}`;
 };
+/** Der Hash steht als eigenes Element in Plex Mono; verglichen wird die ganze Meldung. */
+const confirms = (text: string) => (_: string, node: Element | null) => node?.tagName === 'OUTPUT' && node.textContent === text;
 const closed = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 const scopeNow = async () => (await readStore(store => store.listScopes()))[0];
 const decisions = async () => { const { scopeId } = await scopeNow(); return readStore(store => store.listMethodikDecisions(scopeId)); };
@@ -532,7 +534,7 @@ it('bestätigt eine gespeicherte Freigabe, deren Zeile vor dem Nachlesen entfall
   await lineGone('Ressourcen');
   release();
   await closed();
-  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
+  expect(main().getByText(confirms(await receipt('Ressourcen')), SHOWN)).toBeVisible();
   expect(main().getByRole('heading', { level: 1 })).toHaveFocus();
 });
 
@@ -559,7 +561,7 @@ it('bestätigt die Freigabe auch, wenn erst die Bestandsliste nach dem Nachlesen
   stale = false;
   otherTab();
   await lineGone('Ressourcen');
-  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
+  expect(main().getByText(confirms(await receipt('Ressourcen')), SHOWN)).toBeVisible();
   await waitFor(() => expect(main().getByRole('heading', { level: 1 })).toHaveFocus());
 });
 
@@ -627,7 +629,7 @@ it('meldet die gespeicherte Freigabe auch, wenn ihre Zeile vor dem Ende des Nach
   await waitFor(() => expect(screen.getByRole('region', { name: 'Leitungsfreigabe · Ressourcen', hidden: true })).toBeInTheDocument());
   release();
   await closed();
-  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
+  expect(main().getByText(confirms(await receipt('Ressourcen')), SHOWN)).toBeVisible();
   expect(await line('Ressourcen').findByText('Freigegeben')).toBeVisible();
 });
 
@@ -643,7 +645,7 @@ it('nennt bei einer Rücknahme den Stand der zurückgenommenen Freigabe, nicht d
   fill('Anlass', 'Neue Beratung');
   confirm('Zurücknehmen');
   await closed();
-  expect(main().getByText(await receipt('Ressourcen', 'Rücknahme dokumentiert'))).toBeInTheDocument();
+  expect(main().getByText(confirms(await receipt('Ressourcen', 'Rücknahme dokumentiert')))).toBeInTheDocument();
   expect(main().queryByText(/Rücknahme dokumentiert/, SHOWN)).toBeNull();
 });
 
@@ -656,5 +658,6 @@ it('bestätigt eine gespeicherte Freigabe sichtbar, wenn das Nachlesen scheitert
   vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockRejectedValue(new Error('Lesefehler'));
   confirm('Freigeben');
   await closed();
-  expect(main().getByText(await receipt('Ressourcen'), SHOWN)).toBeVisible();
+  expect(main().getByText(confirms(await receipt('Ressourcen')), SHOWN)).toBeVisible();
+  expect(main().getByText(/^methodik-subject/, { selector: 'output *' })).toHaveClass('font-mono');
 });

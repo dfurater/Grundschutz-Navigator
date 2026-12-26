@@ -16,6 +16,7 @@ import {
 } from '@/features/workspace/ScopeFoundationsSummary';
 import { FormerDecisions, LeadershipApproval, ResourcesApproval, isResource } from '@/features/workspace/FoundationApproval';
 import { DecisionDialogHost, type HostedDecision } from '@/features/workspace/MethodikDecision';
+import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
 import { RiskFrameworkEditor } from '@/features/workspace/RiskFrameworkEditor';
@@ -120,7 +121,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
             <span aria-hidden="true">‹</span> {from ? <>Zurück zu <span className="wrap-anywhere">{from.name}</span></> : 'Zurück zum Anwendungsbereich'}
           </Link>
         </header>
-        <output className={notice?.visible ? 'block text-sm font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{notice?.text}</output>
+        <output className={notice?.visible ? 'block text-sm font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{notice && <>{notice.text} · Stand <span className="font-mono text-xs">{shortHash(notice.boundHash)}</span></>}</output>
         {!edit && !picked && <WorkspaceNotices />}
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />

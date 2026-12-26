@@ -238,7 +238,7 @@ interface DecisionProps {
  */
 export interface HostedDecision {
   readonly dialog?: ReactNode;
-  readonly notice?: { readonly text: string; readonly visible: boolean };
+  readonly notice?: { readonly text: string; readonly boundHash?: string; readonly visible: boolean };
 }
 export const DecisionDialogHost = createContext<Dispatch<SetStateAction<HostedDecision>> | undefined>(undefined);
 
@@ -274,7 +274,7 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
     onClose={() => close()}
     onDone={async (savedAt, boundHash) => {
       const read = await refresh();
-      close({ text: `${texts.label}: ${MODES[mode].done} · Stand ${shortHash(boundHash)}`, visible: !heading.current || read?.result.state !== mode });
+      close({ text: `${texts.label}: ${MODES[mode].done}`, boundHash, visible: !heading.current || read?.result.state !== mode });
       setDone({ mode, savedAt });
     }} />;
   const start = (mode: Mode) => {
