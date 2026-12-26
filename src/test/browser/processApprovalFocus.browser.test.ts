@@ -172,7 +172,9 @@ function expectReadable(name: string) {
   expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
   expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
   expect(body.textContent).toContain(name);
-  expect(button('Abbrechen')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+  const actions = [...body.nextElementSibling!.querySelectorAll('button')];
+  expect(actions).toHaveLength(2);
+  for (const action of actions) expect(action.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
 }
 
 test.each([
