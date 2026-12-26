@@ -15,7 +15,8 @@ import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel
 import { ROOT_TYPE_LABELS, type WorkspaceStation } from '@/domain/workspaceStations';
 import { COMPUTED_AT } from '@/features/workspace/StationCards';
 import { evidenceText } from '@/features/workspace/ScopeEvidence';
-import { FOUNDATION_LABELS, foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
+import { foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
 import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbundView';
 

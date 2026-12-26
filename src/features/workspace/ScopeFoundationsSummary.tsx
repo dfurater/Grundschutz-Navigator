@@ -5,24 +5,16 @@ import { RISK_FRAMEWORK_SLOTS, type RiskFramework, type RiskFrameworkSlotName } 
 import { scopeBoundarySourceText } from '@/domain/scopeBoundary';
 import { foundationIndex, deriveScopeFoundations, PROCESS_CAUSES, type FoundationState } from '@/domain/scopeFoundations';
 import { processKey, resolveScopeProcess, scopeProcessOption, scopeProcessReferenceText, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
-import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemCategory, type ScopeItemProcess } from '@/domain/scopeItems';
+import { hasRiskFramework, isInstitutionManagement, uuidKey, type ScopeContextItem, type ScopeItem, type ScopeItemProcess } from '@/domain/scopeItems';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { RISK_FRAMEWORK_SLOT_LABELS, riskFrameworkSlotText } from '@/features/workspace/riskFrameworkText';
+import { LeadershipApprovalSummary, PastDecisions, PolicyApprovalSummary } from '@/features/workspace/FoundationApproval';
+import { FOUNDATION_LABELS, foundationName, foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
 import { evidenceStateKey } from '@/domain/scopeEvidence';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useReviewDay, EvidenceStateChip, EvidenceSummary, ItemStateChip, ScopeStatusChip, useEvidenceFindings, useFoundationLabels } from '@/features/workspace/ScopeEvidence';
 import { useScopeProcesses } from '@/features/workspace/useScopeProcesses';
-
-export const FOUNDATION_LABELS: Record<ScopeItemCategory, string> = {
-  context: 'Kontext',
-  compliance: 'Compliance',
-  stakeholder: 'Interessierte Parteien',
-  policy: 'Leitlinie',
-  roles: 'Rollen',
-  communication: 'Kommunikation',
-  'document-control': 'Dokumentenlenkung',
-  'leadership-input': 'Leitungsvorgaben',
-};
 
 const DETAIL_LABELS: Record<string, string> = {
   side: 'Seite', influence: 'Auswirkung auf das ISMS',
@@ -52,16 +44,6 @@ const COMMON_LABELS: Record<string, string> = {
 };
 
 /** Slotüberschriften nach BSI-Standard 300-1 Anhang 3 Nr. 1–8 und 10. */
-export const RISK_FRAMEWORK_SLOT_LABELS: Readonly<Record<RiskFrameworkSlotName, string>> = {
-  identificationAssessmentProcedure: 'Verfahren zur Risikoidentifikation und -bewertung',
-  treatmentProcedure: 'Verfahren zur Risikobehandlung',
-  roles: 'Rollen und Risikoeigentum',
-  criteria: 'Risikokriterien',
-  appetite: 'Risikoappetit',
-  acceptanceCriteria: 'Akzeptanzkriterien',
-  identificationBasis: 'Methodische Grundlage der Identifikation',
-};
-
 export const SLOT_FIELD_LABELS: Readonly<Record<string, string>> = {
   content: 'Inhalt', 'source.label': 'Quelle', 'source.stand': 'Version oder Datum', 'responsibility.role': 'Rolle',
   'responsibility.party': 'Zuständige Stelle', anchoring: 'Verankerung', evidenceIds: 'Verfahrensbeleg', referencePeriod: 'Bezugszeitraum',
@@ -79,23 +61,6 @@ export function foundationFieldLabel(path: string): string {
   return COMMON_LABELS[path] ?? riskFrameworkFieldLabel(path) ?? DETAIL_LABELS[path.replace(/^details\./, '')] ?? path;
 }
 
-const OPTIONS: Readonly<Record<string, string>> = {
-  internal: 'Intern', external: 'Extern', legal: 'Gesetzlich', regulatory: 'Regulatorisch', contractual: 'Vertraglich',
-};
-
-/** Anlässe einer Leitungsvorgabe nach BSI-Standard 300-1 § 2.10; `other` ist ein weiterer benannter ISMS-Gegenstand. */
-const PURPOSES: Readonly<Record<string, string>> = {
-  scope: 'Anwendungsbereich', 'process-protection': 'Schutzbedarf eines Geschäftsprozesses', 'process-order': 'Reihenfolge der Prozesse',
-  resources: 'Ressourcen', policy: 'Leitlinie', other: 'Weiterer ISMS-Gegenstand',
-};
-
-export function foundationOptionLabel(key: string, value: string): string {
-  if (key === 'purpose') return Object.hasOwn(PURPOSES, value) ? PURPOSES[value] : value;
-  if (key !== 'side' && key !== 'kind') return value;
-  if (key === 'kind' && value === 'internal') return 'Internes Regelwerk';
-  return Object.hasOwn(OPTIONS, value) ? OPTIONS[value] : value;
-}
-
 /** Anzeige eines Prozessbezugs: Prozess, SSP und Verbund, sonst die Ursache; der gespeicherte Bezug bleibt in jedem Fall erhalten. */
 export function processReferenceText(process: ScopeItemProcess, ssps: readonly ScopeProcessSsp[] | null): string {
   // `null` heißt laufendes oder gescheitertes Lesen; die Anzeige gilt für beide.
@@ -109,37 +74,10 @@ export function processReferenceText(process: ScopeItemProcess, ssps: readonly S
   return option ? scopeProcessReferenceText(option) : scopeProcessReferenceText({ key, process, ssp: resolution.ssp, entry: resolution.process });
 }
 
-/** Endet der Titel auf `(ID …)` ohne schließende Klammer in der ID? Prüft mit zwei Suchen statt eines Musters, also in linearer Zeit. */
-function endsWithIdSuffix(title: string): boolean {
-  const start = title.lastIndexOf('(ID ');
-  return start >= 0 && title.indexOf(')', start) === title.length - 1;
-}
-
-function shownTitle(title: string): string {
-  return title.replaceAll(/\s+/g, ' ').trim();
-}
-
-/**
- * Belegname für Vergleich und Auswahl. Belege mit gleichem sichtbarem Titel unterscheidet ihre vollständige `evidenceId`, ebenso jede
- * verwaiste Referenz und jeden Beleg, dessen Titel selbst auf `(ID …)` endet; so endet jeder erzeugte Name auf die eigene ID, kein Titel
- * gleicht einem erzeugten Namen, und jede ID trägt in Auswahl und Konfliktvergleich einen eigenen Namen.
- */
-export function evidenceName(evidence: WorkspaceScope['evidence'], evidenceId: string): string {
-  const row = evidence.find(entry => uuidKey(entry.evidenceId) === uuidKey(evidenceId));
-  if (!row) return `Verwaiste Referenz (ID ${evidenceId})`;
-  const title = shownTitle(row.title);
-  const twins = evidence.filter(entry => shownTitle(entry.title) === title).length > 1;
-  return twins || endsWithIdSuffix(title) ? `${title} (ID ${row.evidenceId})` : title;
-}
-
 function historicalSlots(framework: RiskFramework, evidence: WorkspaceScope['evidence']) {
   return RISK_FRAMEWORK_SLOTS.flatMap(key => {
     const slot = framework[key];
-    if (!slot) return [];
-    const titles = slot.evidenceIds.map(id => evidenceName(evidence, id));
-    const value = [slot.content, slot.anchoring, slot.referencePeriod, scopeBoundarySourceText(slot.source),
-      slot.responsibility?.role, slot.responsibility?.party, `Belege: ${titles.join('; ') || 'keine'}`];
-    return [[RISK_FRAMEWORK_SLOT_LABELS[key], value.filter(Boolean).join(' · ')]];
+    return slot ? [[RISK_FRAMEWORK_SLOT_LABELS[key], riskFrameworkSlotText(slot, evidence)]] : [];
   });
 }
 
@@ -170,7 +108,6 @@ export function FoundationEntry({ scope, item, missing, ssps, historical }: Read
       </div>)}
     </dl>}
     {missing.length > 0 && <p className="text-[var(--color-text-secondary)]">Offene Angaben: {missing.map((path): string => foundationFieldLabel(path)).join(', ')}</p>}
-    {leadership && <p className="text-[var(--color-text-secondary)]">{hasRiskFramework(item) ? 'Rahmenautorisierung' : 'Leitungsentscheidung'}: nicht nachgewiesen</p>}
     <EvidenceSummary findings={findings} />
   </div>;
 }
@@ -266,20 +203,16 @@ export function ScopeFoundationsCard({ scope }: Readonly<{ scope: WorkspaceScope
       {states.map(state => (
         <div key={state.category} className="contents">
           <dt className="text-[var(--color-text-secondary)]">{FOUNDATION_LABELS[state.category]}</dt>
-          <dd className="mb-2 min-w-0 sm:mb-0"><FoundationSummary scope={scope} state={state} showSources /></dd>
+          <dd className="mb-2 min-w-0 sm:mb-0">
+            <FoundationSummary scope={scope} state={state} showSources />
+            {state.category === 'policy' && state.entries.map(({ item }) => <PolicyApprovalSummary key={item.itemId} scope={scope} itemId={item.itemId} />)}
+            {state.category === 'leadership-input' && state.entries.length > 0 && <LeadershipApprovalSummary scope={scope} items={state.entries.map(({ item }) => item)} />}
+          </dd>
         </div>
       ))}
     </dl>
     <ScopeFoundationsLink scopeId={scope.scopeId} />
   </section>;
-}
-
-export function foundationName(item: ScopeItem) {
-  const category = item.category === 'scope' ? 'Abgrenzung' : FOUNDATION_LABELS[item.category];
-  const detail = Object.entries(item.details).find(([key, value]) =>
-    !['side', 'kind', 'purpose', 'designation'].includes(key) && typeof value === 'string' && value)?.[1];
-  const title = item.content || (typeof detail === 'string' && detail) || item.source?.label || item.itemId;
-  return `${category} · ${title}`;
 }
 
 export function ConflictLink({ scope, peer, short }: Readonly<{ scope: WorkspaceScope; peer: ScopeItem; short?: boolean }>) {
@@ -309,6 +242,7 @@ export function PreviousVersions({ scope, item, ssps }: Readonly<{ scope: Worksp
     {Array.from(history, ([old, successor]) => <div key={old.itemId} className="space-y-1 border-l pl-3">
       <p>Ersetzt durch {foundationName(successor)} {successor.source?.version}</p>
       <FoundationEntry scope={scope} item={old} missing={[]} ssps={ssps} historical />
+      <PastDecisions scope={scope} item={old} />
     </div>)}
   </details>;
 }
