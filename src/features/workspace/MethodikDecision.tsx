@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { IconChevronDown, IconChevronRight } from '@/components/icons';
-import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikResult, type MethodikStand } from '@/domain/methodikDecision';
+import { sameSubject, type MethodikSubject, type MethodikDecision, type MethodikResult, type MethodikStand } from '@/domain/methodikDecision';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import {
   CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, day, decisionDay, decisionRoles, type DecisionTexts, type Mode, type Obstacle,
@@ -41,11 +41,11 @@ function Chip({ text, tone }: Readonly<{ text: string; tone: keyof typeof TONES 
 }
 
 /** Freigabestand von Gegenständen; liest nach jedem Bestandslauf, auch aus einem anderen Tab, und zum Tageswechsel neu. */
-export function useMethodikStands(subjects: readonly LocalSubject[]) {
+export function useMethodikStands(subjects: readonly MethodikSubject[]) {
   const { scopes, verbuende, analysisRevision, readMethodikStand } = useWorkspace();
   const today = useReviewDay();
   const identity = JSON.stringify(subjects);
-  const target = useMemo(() => JSON.parse(identity) as readonly LocalSubject[], [identity]);
+  const target = useMemo(() => JSON.parse(identity) as readonly MethodikSubject[], [identity]);
   // Wozu eine Lesung gehört: Gegenstand, Prüftag (eine gestern gültige Freigabe erscheint nach Mitternacht erst nach neuer Bewertung)
   // und Bestandslauf (auch ein gelöschtes Belegziel ändert die Bewertung, schreibt aber `savedAt` nicht fort).
   const pass = useMemo(() => ({ target, today, scopes, verbuende, analysisRevision }), [target, today, scopes, verbuende, analysisRevision]);
@@ -85,23 +85,25 @@ export function useMethodikStands(subjects: readonly LocalSubject[]) {
   return { stands, outdated: Boolean(stands) && read?.pass !== pass, refresh, today };
 }
 
-function useMethodikStand(subject: LocalSubject) {
+function useMethodikStand(subject: MethodikSubject) {
   const { stands, refresh: refreshAll, ...rest } = useMethodikStands([subject]);
   const refresh = useCallback(async () => (await refreshAll())?.[0], [refreshAll]);
   return { ...rest, stand: stands === null ? null : stands?.[0], refresh };
 }
 
 /** Ursachen in Anzeigeform; `missing` nennt eine fehlende Vorbedingung des Gegenstands. */
-function decisionView({ result, scope }: MethodikStand, missing: string | undefined) {
+function decisionView({ result, scope, order }: MethodikStand, missing: string | undefined) {
   const { state, latest } = result;
   if (state === 'none') {
     const blocked = missing ?? (decisionRoles(scope).length ? undefined : NO_ROLE);
     return { chip: blocked ? 'blocked' : 'none', causes: blocked ? [blocked] : [] } as const;
   }
   // Ohne Vorbedingung ist der Gegenstand nicht auflösbar; genannt wird, was fehlt, nicht ein Konflikt der Entscheidungen.
-  if (missing && !result.current) return { chip: 'blocked', causes: [missing] } as const;
+  if (missing && (!result.current || order?.state === 'conflict')) return { chip: 'blocked', causes: [missing] } as const;
   if (state === 'conflict') return { chip: state, causes: result.causes.map(cause => `${cause}.`) } as const;
   if (state !== 'stale') return { chip: state, causes: [] } as const;
+  // Die Reihenfolge benennt jede Änderung selbst (`deriveProcessOrder()`).
+  if (order) return { chip: state, causes: order.causes.filter(cause => cause.kind === 'stale').map(cause => cause.text) } as const;
   return { chip: state, causes: result.causes.map(cause => cause === 'Geltung abgelaufen' && latest?.validUntil
     ? `Geltung abgelaufen am ${day(latest.validUntil)}.` : 'Gebundener Stand weicht vom gespeicherten Stand ab.') } as const;
 }
@@ -118,10 +120,10 @@ function StateChips({ stand, chip }: Readonly<{ stand: MethodikStand; chip: keyo
 }
 
 /** Kompakte Zeile für Karten und Listen: Zustand, Ursache, Datum, Rolle und Partei der letzten Entscheidung. */
-export function MethodikDecisionLine({ subject, missing }: Readonly<{ subject: LocalSubject; missing?: Obstacle }>) {
+export function MethodikDecisionLine({ subject, missing }: Readonly<{ subject: MethodikSubject; missing?: Obstacle }>) {
   const { stand, outdated } = useMethodikStand(subject);
   if (!stand || outdated) return <span className={TERM}>{stand === null ? UNREADABLE : READING}</span>;
-  const { chip, causes } = decisionView(stand, missing?.(stand.scope));
+  const { chip, causes } = decisionView(stand, missing?.(stand.scope, stand));
   const { state, latest } = stand.result;
   const short = state === 'stale' ? causes.map(cause => cause.startsWith('Geltung') ? 'Geltung abgelaufen' : 'weicht ab') : causes;
   const last = latest && state !== 'conflict'
@@ -208,7 +210,7 @@ export function deletedDecisions(decisions: readonly MethodikDecision[]): string
   return `${decisions.length} ${decisions.length === 1 ? 'Leitungsentscheidung' : 'Leitungsentscheidungen'} zu ${new Intl.ListFormat('de').format(subjects)}`;
 }
 
-const obstacle = (check: Obstacle | undefined, stand: MethodikStand | null | undefined) => stand ? check?.(stand.scope) : undefined;
+const obstacle = (check: Obstacle | undefined, stand: MethodikStand | null | undefined) => stand ? check?.(stand.scope, stand) : undefined;
 
 interface Action {
   readonly mode: Mode;
@@ -224,7 +226,7 @@ function decisionActions(state: MethodikResult['state']): readonly Action[] {
 }
 
 interface DecisionProps {
-  readonly subject: LocalSubject;
+  readonly subject: MethodikSubject;
   readonly title: string;
   readonly texts: DecisionTexts;
   /** Fehlende Vorbedingung des Gegenstands, etwa „Abgrenzung nicht erfasst.“; sperrt nur die Freigabe. */
@@ -257,17 +259,22 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
 
   const absent = obstacle(missing, stand);
   const view = stand && decisionView(stand, absent);
-  // Die Meldung gilt bis zur nächsten Änderung des Bereichs, auch wenn das Nachlesen scheitert.
-  const message = done && (!stand || stand.scope.savedAt <= done.savedAt) ? MODES[done.mode].done : undefined;
+  // Die Meldung gilt bis zur nächsten Änderung des Bereichs oder eines SSP der Reihenfolge, auch wenn das Nachlesen scheitert.
+  const written = stand ? [stand.scope, ...stand.order?.documents ?? []] : [];
+  const message = done && written.every(({ savedAt }) => savedAt <= done.savedAt) ? MODES[done.mode].done : undefined;
   const rows = stand?.decisions.filter(row => sameSubject(row.subject, subject)) ?? [];
   const differs = obstacle(unsaved, stand);
-  const actions = stand ? decisionActions(stand.result.state) : [];
+  // „Freigabe nicht möglich“ bietet nur die gesperrte Freigabe an; frühere Entscheidungen stehen im Verlauf.
+  const state = view?.chip === 'blocked' ? 'none' : stand?.result.state;
+  const actions = state ? decisionActions(state) : [];
   let lock: ReactNode;
   if (!writable) lock = LOCKED;
   else if (view?.chip === 'conflict') lock = CONFLICT;
   else if (stand && !decisionRoles(stand.scope).length) lock = <><span className="block desktop:inline">Die Rolle der entscheidenden Stelle wird aus den erfassten Rollen gewählt.</span> <Link to={buildScopeFoundationsUrl(subject.scopeId)} state={{ ...location.state, focusItem: 'roles' }} className={LINK}>Rollen erfassen<span aria-hidden="true">&nbsp;→</span></Link></>;
   const approval = actions.find(action => action.mode === 'approved');
-  const reason = lock ?? (approval && !absent && differs ? `${approval.label}: ${differs}` : undefined);
+  // Als „Freigabe nicht möglich“ steht die fehlende Vorbedingung schon am Zustand.
+  const hindrance = view?.chip === 'blocked' ? undefined : absent ?? differs;
+  const reason = lock ?? (approval && hindrance && `${approval.label}: ${hindrance}`);
   const disabled = (action: Action) => busy || lock !== undefined || (action.mode === 'approved' && (absent !== undefined || differs !== undefined));
   const element = (mode: Mode, opened: MethodikStand, close: (notice?: HostedDecision['notice']) => void) => <DecisionDialog mode={mode} subject={subject} texts={texts} opened={opened} missing={missing} unsaved={unsaved}
     today={today} refresh={refresh}
@@ -312,7 +319,7 @@ export function MethodikDecisionPanel({ title, ...props }: DecisionProps & Reado
       {outdated ? <p className={TERM}>{READING}</p> : <dl className={FACTS}>
         <Row term="Stand"><StateChips stand={stand} chip={view.chip} />{view.causes.length === 1 && <span>{view.causes[0]}</span>}</Row>
         {view.causes.length > 1 && <Row term="Ursachen"><ul className="list-disc pl-4">{view.causes.map(cause => <li key={cause}>{cause}</li>)}</ul></Row>}
-        <DecisionRows result={stand.result} summary={props.texts.summary(stand)} />
+        {view.chip !== 'blocked' && <DecisionRows result={stand.result} summary={props.texts.summary(stand)} />}
       </dl>}
       <div ref={actionRow} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         {actions.map(action => <Button key={action.mode} variant={action.variant} className={ROW_BUTTON} disabled={disabled(action)}

@@ -14,6 +14,7 @@ import { buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/
 import type { JsonObject } from '@/domain/jsonGuards';
 import { methodikHash } from '@/domain/methodikDecision';
 import { readSspValue } from '@/domain/sspAuthoring';
+import { marked } from '@/test/browser/methodikDecisionFixtures';
 import { deriveProcessOrder, readOrderSsp } from '@/domain/sspProcessOrder';
 import type { ScopeId } from '@/domain/workspaceModel';
 import { CatalogContext } from '@/state/CatalogContext';
@@ -91,13 +92,48 @@ test.each([320, 1440])('führt bei %i px per Tastatur zur Reihenfolge und zeigt 
   await expect.element(page.getByRole(width < 1024 ? 'list' : 'table', { name: 'Geschäftsprozesse nach Priorität' })).toBeVisible();
   expect(document.activeElement?.textContent).toBe('Reihenfolge der Prozesse');
   const main = host!.querySelector<HTMLElement>('main')!;
-  for (const name of ['Freigabe überholt', 'Datei geändert', 'Dokument fehlt']) await expect.element(page.getByRole('region', { name })).toBeVisible();
+  for (const name of ['Leitungsfreigabe der Gesamtreihenfolge', 'Datei geändert', 'Dokument fehlt']) await expect.element(page.getByRole('region', { name })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Erneut freigeben…' })).toBeDisabled();
   expect(main.querySelector('li .font-mono')?.textContent).toBe('20000000-0000-4000-8000-000000000009');
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   if (width < 1024) {
     for (const target of main.querySelectorAll('a, button')) expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   }
   await assertNoAxeViolations(main, `Reihenfolge bei ${width} px`);
+});
+
+test.each([320, 1440])('gibt die Gesamtreihenfolge bei %i px per Tastatur frei, ohne Überlauf und axe-Befund', async (width) => {
+  const { scopeId } = await seed([{ ...P1, priority: 1, integrity: 'normal' }, { ...P2, priority: 2 }]);
+  const [scope] = await readStore(store => store.listScopes());
+  await readStore(store => store.saveScopeItem(scopeId, scope.savedAt, marked));
+  await render(buildScopeOrderUrl(scopeId), width);
+  const start = page.getByRole('button', { name: 'Freigabe dokumentieren…' });
+  await expect.element(start).toBeEnabled();
+  await tabTo(() => start.element());
+  await userEvent.keyboard('{Enter}');
+  const dialog = page.getByRole('alertdialog', { name: 'Freigabe dokumentieren · Reihenfolge der Prozesse' });
+  await expect.element(dialog.getByRole(width < 1024 ? 'list' : 'table', { name: 'Vorgelegte Reihenfolge' })).toBeInTheDocument();
+  await expect.element(dialog.getByText('Start weicht von der Empfehlung ab')).toBeInTheDocument();
+  await expect.poll(() => document.activeElement?.getAttribute('name')).toBe('party');
+  const frame = dialog.element();
+  for (const element of [frame, ...frame.querySelectorAll('*')]) {
+    if (!element.classList.contains('sr-only')) expect(element.scrollWidth, element.outerHTML.slice(0, 200)).toBeLessThanOrEqual(Math.max(element.clientWidth, element.getBoundingClientRect().width) + 1);
+  }
+  if (width < 1024) {
+    for (const target of frame.querySelectorAll('button, input, select, textarea')) expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  }
+  await assertNoAxeViolations(frame, `Freigabedialog der Reihenfolge bei ${width} px`);
+  await userEvent.keyboard('Behördenleitung');
+  await tabTo(() => frame.querySelector('textarea'));
+  await userEvent.keyboard('Fachbereich zuerst verfügbar');
+  await tabTo(() => dialog.getByRole('button', { name: width < 1024 ? 'Freigeben' : 'Freigabe dokumentieren' }).element());
+  await userEvent.keyboard('{Enter}');
+  const panel = page.getByRole('region', { name: 'Leitungsfreigabe der Gesamtreihenfolge' });
+  await expect.element(panel.getByText('Freigegeben', { exact: true })).toBeVisible();
+  // Nach dem Speichern steht der Fokus auf der neuen Hauptaktion.
+  await expect.poll(() => document.activeElement?.textContent).toBe('Freigabe zurücknehmen…');
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+  await assertNoAxeViolations(host!.querySelector<HTMLElement>('main')!, `Freigegebene Reihenfolge bei ${width} px`);
 });
 
 test('erfasst die Priorität per Tastatur; der gespeicherte Stand besteht Schemaprüfung und erneuten Import', async () => {

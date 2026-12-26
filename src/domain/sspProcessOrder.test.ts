@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { JsonObject } from '@/domain/jsonGuards';
 import type { MethodikDecision } from '@/domain/methodikDecision';
 import { readSspValue } from '@/domain/sspAuthoring';
-import { deriveProcessOrder, priorityFindings, readOrderSsp, type OrderSource, type ProcessOrder } from '@/domain/sspProcessOrder';
+import { deriveProcessOrder, orderObstacle, priorityFindings, readOrderSsp, startDeviation, type OrderSource, type ProcessOrder } from '@/domain/sspProcessOrder';
 import { deriveProcessIdentities } from '@/domain/sspProcessIdentity';
 import type { ScopeId, WorkspaceScope } from '@/domain/workspaceModel';
 import { orderSsp, type OrderProcess } from '@/test/fixtures/processOrder';
@@ -135,8 +135,8 @@ describe('Zustand mit Entscheidung', () => {
     const stale = await derive(swapped, [approval]);
     expect(stale.state).toBe('stale');
     expect(texts(stale)).toEqual([
-      'P-01 Antragsbearbeitung in Nord: Priorität 1 → 2.',
-      'P-02 Rechnungsstellung in Portal: Priorität 2 → 1.',
+      'P-01 Antragsbearbeitung · Nord: Priorität 1 → 2.',
+      'P-02 Rechnungsstellung · Portal: Priorität 2 → 1.',
     ]);
     expect(stale.processes.flatMap(row => row.descriptions.map(entry => entry.approval))).toEqual(['current', 'current']);
     const again = await derive(swapped, [approval, decide(stale, { sequence: 2, recordedAt: '2026-11-12T08:00:00Z' })]);
@@ -196,7 +196,7 @@ describe('Zustand mit Entscheidung', () => {
     const restored = { ...await member(1, 'Nord', [{ ...P1, priority: 1, approved: false }]), savedAt: '2026-11-20T08:00:00Z', restored: true };
     const order = await derive([restored, portal], [approval]);
     expect(order.state).toBe('stale');
-    expect(texts(order, 'stale')).toEqual(['P-01 Antragsbearbeitung in Nord: Einzelfreigabe nicht mehr aktuell.']);
+    expect(texts(order, 'stale')).toEqual(['P-01 Antragsbearbeitung · Nord: Freigabe der Beschreibung nicht mehr aktuell.']);
     expect(texts(order, 'open')).toEqual(['P-01 Antragsbearbeitung in Nord hat keine aktuelle Freigabe (fehlt).']);
     expect(order.notices).toEqual([{ kind: 'file-changed', text: 'Reihenfolge prüfen: Verbund Nord wurde wiederhergestellt.' }]);
   });
@@ -207,10 +207,14 @@ describe('Zustand mit Entscheidung', () => {
     const approval = decide(await derive([both, portal]));
     const order = await derive([nord, await member(4, 'Neu', [{ uuid: uuid(4), id: 'P-04', title: 'Beschaffung', priority: 5 }])], [approval]);
     expect(texts(order, 'stale')).toEqual([
-      'P-01 Antragsbearbeitung in Nord: Einzelfreigabe geändert.',
+      'P-01 Antragsbearbeitung · Nord: Freigabe der Beschreibung am 08.11.2026 erneuert.',
       `Prozess ${P3.uuid} in Nord wird nicht mehr beschrieben.`,
       'P-04 Beschaffung in Neu ist hinzugekommen.',
       'Mindestens eine Beschreibung der entschiedenen Reihenfolge fehlt.',
+    ]);
+    // Die Tabelle ordnet jede Änderung ihrer Zeile zu; ein nirgends mehr beschriebener Prozess hat keine.
+    expect(order.causes.flatMap(cause => cause.change ? [[cause.change.processUuid, cause.change.place, cause.change.labels]] : [])).toEqual([
+      [P1.uuid, 'Nord', ['Freigabe erneuert']], [P3.uuid, 'Nord', ['Nicht mehr beschrieben']], [uuid(4), 'Neu', ['Hinzugekommen']],
     ]);
     expect(order.notices).toEqual([{ kind: 'document-missing', text: `Zu Prozess ${P2.uuid} liegt das SSP ${root(2)} im Anwendungsbereich nicht mehr vor.` }]);
   });
@@ -220,7 +224,7 @@ describe('Zustand mit Entscheidung', () => {
     const approval = decide(await derive(twins));
     const changed = await derive(twins.map(ssp => reprioritize(ssp, { [P1.uuid]: '2' })), [approval]);
     expect(changed.state).toBe('stale');
-    expect(texts(changed, 'stale')).toEqual([1, 2].map(n => `P-01 Antragsbearbeitung in Nord (SSP ${root(n)}): Priorität 1 → 2.`));
+    expect(texts(changed, 'stale')).toEqual([1, 2].map(n => `P-01 Antragsbearbeitung · Nord (SSP ${root(n)}): Priorität 1 → 2.`));
     expect(changed.notices.map(row => row.text)).toEqual([1, 2].map(n => `Das SSP in Nord (SSP ${root(n)}) wurde nach der Entscheidung neu gespeichert.`));
     const open = await derive([await member(1, 'Nord', [P1]), await member(2, 'Nord', [P1])]);
     expect(texts(open).slice(1)).toEqual([1, 2].map(n => `P-01 Antragsbearbeitung in Nord (SSP ${root(n)}) hat keine Priorität.`));
@@ -287,4 +291,55 @@ it.each([
   for (const input of ['01', '1.0', 'null']) expect(priorityFindings(identities, P1.uuid, 'd1', input).shared).toEqual([]);
   const order = await derive([await member(1, 'Nord', [{ ...P1, priority: 1 }]), ...others]);
   expect(order.state).toBe(shared.length ? 'conflict' : 'open');
+});
+
+describe('Freigabe der Gesamtreihenfolge', () => {
+  it.each([
+    ['documented', undefined, [{ ...P1, priority: 1 }]],
+    ['open', 'open', [{ ...P1, priority: 1 }, P2]],
+    ['conflict', 'conflict', [{ ...P1, priority: 1 }, { ...P2, priority: 1 }]],
+  ] as const)('lässt sie im Zustand %s nur ohne offene Ursache und ohne Konflikt zu', async (state, obstacle, processes) => {
+    const order = await derive([await member(1, 'Nord', processes)]);
+    expect(order.state).toBe(state);
+    expect(orderObstacle(order)).toBe(obstacle);
+  });
+
+  it('sperrt eine überholte Reihenfolge mit offener Ursache und nennt die gelesenen SSP-Stände', async () => {
+    const before = await member(1, 'Nord', [{ ...P1, priority: 1 }]);
+    const order = await derive([await member(1, 'Nord', [{ ...P1, priority: 1, approved: false }])], [decide(await derive([before]))]);
+    expect(order.state).toBe('stale');
+    expect(orderObstacle(order)).toBe('open');
+    expect(order.documents).toEqual([{ localId: 'd1', savedAt: before.savedAt }]);
+  });
+});
+
+describe('Abweichung des Starts von der Empfehlung', () => {
+  const start = { ...P3, priority: 1, integrity: 'normal' } as const;
+  const high = { ...P1, priority: 2 } as const;
+
+  it('nennt den normal bewerteten Start und jeden Prozess mit hohem Schutzziel, auch nach der Freigabe', async () => {
+    const ssps = [await member(1, 'Nord', [start, high, { ...P2, priority: 3, integrity: 'normal' }])];
+    const order = await derive(ssps);
+    const named = (row: ProcessOrder) => { const found = startDeviation(row); return found && [found.start.name, found.high.map(process => process.name)]; };
+    expect(named(order)).toEqual(['P-03 Archivierung', ['P-01 Antragsbearbeitung']]);
+    expect(order.state).toBe('documented');
+    const approved = await derive(ssps, [decide(order)]);
+    expect(approved.state).toBe('approved');
+    expect(named(approved)).toEqual(named(order));
+  });
+
+  it.each([
+    ['der Start selbst ein hohes Schutzziel hat', [{ ...start, integrity: 'hoch' }, high]],
+    ['kein Prozess ein hohes Schutzziel hat', [start, { ...high, integrity: 'normal' }]],
+    ['die Reihenfolge offen ist', [start, high, P2]],
+  ] as const)('entfällt, wenn %s', async (_, processes) => {
+    expect(startDeviation(await derive([await member(1, 'Nord', processes)]))).toBeUndefined();
+  });
+
+  it('entfällt, solange eine Bewertung fehlt', async () => {
+    const order = await derive([await member(1, 'Nord', [start, high])]);
+    const [first, ...rest] = order.processes;
+    const unrated = { ...first, descriptions: first.descriptions.map(row => ({ ...row, objectives: { ...row.objectives, availability: 'unknown' as const } })) };
+    expect(startDeviation({ ...order, processes: [unrated, ...rest] })).toBeUndefined();
+  });
 });

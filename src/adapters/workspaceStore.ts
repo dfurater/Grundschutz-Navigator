@@ -1,6 +1,6 @@
 import {
-  activeRole, decisionConflicts, evaluateMethodikDecision, methodikHash, methodikProjection, sameSubject, validLocalSubject, validMethodikDecision,
-  type DecisionExpectation, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikStand,
+  activeRole, decisionConflicts, evaluateMethodikDecision, methodikHash, methodikProjection, sameSubject, validMethodikDecision, validMethodikSubject,
+  type DecisionExpectation, type DecisionStand, type LocalSubject, type MethodikDecision, type MethodikDecisionInput, type MethodikStand, type MethodikSubject, type OrderDocument, type OrderProjection,
 } from '@/domain/methodikDecision';
 import Dexie, { type Table } from 'dexie';
 import { enforceClass2ObjectGraphInvariants } from '@/domain/oscalObjectGraph';
@@ -35,7 +35,7 @@ import { hasRiskFramework, isUuid, normalizeScopeItem, sameProcess, uuidKey, val
 import { BUSINESS_PROCESS_COMPONENT_TYPE } from '@/domain/projectProps';
 import type { ScopeProcessExpectation, ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import { readSspValue } from '@/domain/sspAuthoring';
-import { readOrderSsp, type OrderSsp } from '@/domain/sspProcessOrder';
+import { deriveProcessOrder, orderObstacle, readOrderSsp, type OrderSsp } from '@/domain/sspProcessOrder';
 import { validAdoptionOrigins, validWorkspaceScope } from '@/adapters/workspaceBackupStructure';
 import { reviewTrailInWorker } from '@/adapters/reviewTrailWork';
 import { appendDecisionError, deriveReviewState, documentStamp, resolveActionReferences, sameStand, REVIEW_ACTIONS_SYSTEM, REVIEW_ACTION_TYPE_APPROVED } from '@/domain/reviewTrail';
@@ -392,7 +392,7 @@ export class WorkspaceStore {
     return this.read(['methodikDecisions'], () => this.decisions.where('scopeId').equals(scopeId).sortBy('sequence'));
   }
 
-  private decisionChain(subject: LocalSubject) {
+  private decisionChain(subject: MethodikSubject) {
     return this.decisions.where('scopeId').equals(subject.scopeId).filter(row => sameSubject(row.subject, subject)).sortBy('sequence');
   }
 
@@ -420,39 +420,66 @@ export class WorkspaceStore {
     return { hash: await Dexie.waitFor(methodikHash(projection)), unresolvedEvidence };
   }
 
-  readMethodikStand(requested: LocalSubject, day: string): Promise<WorkspaceResult<MethodikStand>> {
+  readMethodikStand(requested: MethodikSubject, day: string): Promise<WorkspaceResult<MethodikStand>> {
     const subject = { ...requested };
     return this.read(['methodikScopes', 'methodikDecisions', 'verbuende', 'documents'], async () => {
-      if (!validLocalSubject(subject)) reject('WORKSPACE_SCOPE_INVALID');
+      if (!validMethodikSubject(subject)) reject('WORKSPACE_SCOPE_INVALID');
       const scope = await this.scopes.get(subject.scopeId);
       if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
-      const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).toArray();
       const decisions = await this.decisions.where('scopeId').equals(scope.scopeId).sortBy('sequence');
+      if (subject.kind === 'process-order') {
+        const { members, ssps } = await this.orderSources(scope.scopeId);
+        const order = await Dexie.waitFor(deriveProcessOrder(scope, ssps, decisions, day));
+        return { scope, members, decisions, result: order.decision, order };
+      }
+      const members = await this.verbuende.filter(row => row.scopeId === scope.scopeId).toArray();
       const chain = decisions.filter(row => sameSubject(row.subject, subject));
       const stand = await this.decisionStand(scope, subject);
       return { scope, members, decisions, result: evaluateMethodikDecision(scope, subject, chain, stand, day) };
     });
   }
 
+  /** Gesamtreihenfolge zum Schreibzeitpunkt; ein seit der Vorlage neu gespeichertes SSP ist auch bei gleichem Hash ein anderer Lesestand. */
+  private async expectedOrder(scope: WorkspaceScope, chain: readonly MethodikDecision[], documents: readonly OrderDocument[], decision: MethodikDecision['decision'], recordedAt: string) {
+    const { ssps } = await this.orderSources(scope.scopeId);
+    const order = await Dexie.waitFor(deriveProcessOrder(scope, ssps, chain, recordedAt.slice(0, 10)));
+    const read = new Map(documents.map(row => [row.localId, row.savedAt]));
+    if (read.size !== order.documents.length || order.documents.some(row => read.get(row.localId) !== row.savedAt)) reject('WORKSPACE_SAVE_CONFLICT');
+    if (decision === 'approved' && orderObstacle(order)) reject('WORKSPACE_SCOPE_INVALID');
+    if (!order.current?.projection) reject('WORKSPACE_SAVE_CONFLICT');
+    return { hash: order.current.hash, projection: order.current.projection };
+  }
+
   /**
    * Dokumentiert die Erklärung mit jeder aktiven, benannten Rolle (GSPP-753, AK 5 und 6).
    * Die heutige Leitungskennzeichnung dient ausschließlich dem Rollenbefund beim Lesen.
+   * Die Gesamtreihenfolge entsteht in derselben Transaktion neu aus den gespeicherten SSPs; ihre Zeile trägt die vollständige Projektion.
    */
   appendMethodikDecision(input: MethodikDecisionInput, expected: DecisionExpectation): Promise<WorkspaceResult<MethodikDecision>> {
     const { subject: requested, roleItemId, ...declaration } = input;
     const subject = { ...requested };
-    const { savedAt, lastSequence, hash: expectedHash } = expected;
+    const { savedAt, lastSequence, hash: expectedHash, documents = [] } = expected;
     return this.write(async recordedAt => {
-      if (!validLocalSubject(subject) || !isUuid(roleItemId)) reject('WORKSPACE_SCOPE_INVALID');
+      if (!validMethodikSubject(subject) || !isUuid(roleItemId)) reject('WORKSPACE_SCOPE_INVALID');
       const scope = await this.expectedScope({ scopeId: subject.scopeId, savedAt });
       const role = activeRole(scope, roleItemId);
       if (!role?.details.role) reject('WORKSPACE_SCOPE_INVALID');
       const chain = await this.decisionChain(subject);
       if (chain.length !== lastSequence) reject('WORKSPACE_SAVE_CONFLICT');
-      const hash = (await this.decisionStand(scope, subject))?.hash;
+      let stand: DecisionStand | null;
+      let target: { subject: LocalSubject } | { subject: Extract<MethodikSubject, { kind: 'process-order' }>; projection: OrderProjection };
+      if (subject.kind === 'process-order') {
+        const order = await this.expectedOrder(scope, chain, documents, declaration.decision, recordedAt);
+        stand = order;
+        target = { subject, projection: order.projection };
+      } else {
+        stand = await this.decisionStand(scope, subject);
+        target = { subject };
+      }
+      const hash = stand?.hash;
       if (!hash || hash !== expectedHash || (declaration.decision === 'approved' && hash !== declaration.boundHash)) reject('WORKSPACE_SAVE_CONFLICT');
       const row: MethodikDecision = {
-        ...declaration, subject, scopeId: scope.scopeId, sequence: chain.length + 1, decisionId: crypto.randomUUID(), recordedAt,
+        ...declaration, ...target, scopeId: scope.scopeId, sequence: chain.length + 1, decisionId: crypto.randomUUID(), recordedAt,
         role: { itemId: role.itemId, title: normalizeText(role.details.role) },
       };
       if (!validMethodikDecision(row)) reject('WORKSPACE_SCOPE_INVALID');
@@ -723,23 +750,29 @@ export class WorkspaceStore {
     return this.read(['verbuende', 'documents'], async () => this.scopeSspRows(scopeId));
   }
 
+  /** Verbünde des Anwendungsbereichs und die Auszüge ihrer gespeicherten SSPs, innerhalb der Transaktion des Aufrufers. */
+  private async orderSources(scopeId: ScopeId): Promise<{ members: WorkspaceVerbund[]; ssps: OrderSsp[] }> {
+    const ssps: OrderSsp[] = [];
+    const members = await this.verbuende.filter(row => row.scopeId === scopeId).toArray();
+    for (const { verbundId, name } of members) {
+      // Einzeln gelesen: Höchstens eine Dokumentquelle ist zugleich im Speicher; `waitFor` hält die Transaktion über das Hashen offen.
+      for (const localId of await this.documents.where('verbundId').equals(verbundId).primaryKeys()) {
+        const document = await this.documents.get(localId);
+        if (document?.rootType !== 'system-security-plan') continue;
+        const { source, savedAt, backupSavedAt } = document;
+        ssps.push(await Dexie.waitFor(readOrderSsp({ verbundId, verbundName: name, localId, source, savedAt, restored: backupSavedAt !== undefined })));
+      }
+    }
+    return { members, ssps };
+  }
+
   /** Grundlage der Gesamtreihenfolge (Scope-Vertrag §5a) aus einer Lesetransaktion: der Anwendungsbereich, die Anzahl seiner Verbünde, seine gespeicherten SSPs, auch mit `documentState: 'draft'`, und seine Entscheidungen; ohne die Tabelle `drafts`. */
   readProcessOrder(scopeId: ScopeId): Promise<WorkspaceResult<{ readonly scope: WorkspaceScope; readonly members: number; readonly ssps: OrderSsp[]; readonly decisions: MethodikDecision[] }>> {
     return this.read(['methodikScopes', 'verbuende', 'documents', 'methodikDecisions'], async () => {
       const scope = await this.scopes.get(scopeId);
       if (!scope) reject('WORKSPACE_SCOPE_NOT_FOUND');
-      const ssps: OrderSsp[] = [];
-      const verbuende = await this.verbuende.filter(row => row.scopeId === scopeId).toArray();
-      for (const { verbundId, name } of verbuende) {
-        // Einzeln gelesen: Höchstens eine Dokumentquelle ist zugleich im Speicher; `waitFor` hält die Transaktion über das Hashen offen.
-        for (const localId of await this.documents.where('verbundId').equals(verbundId).primaryKeys()) {
-          const document = await this.documents.get(localId);
-          if (document?.rootType !== 'system-security-plan') continue;
-          const { source, savedAt, backupSavedAt } = document;
-          ssps.push(await Dexie.waitFor(readOrderSsp({ verbundId, verbundName: name, localId, source, savedAt, restored: backupSavedAt !== undefined })));
-        }
-      }
-      return { scope, members: verbuende.length, ssps, decisions: await this.decisions.where('scopeId').equals(scopeId).sortBy('sequence') };
+      const { members, ssps } = await this.orderSources(scopeId);
+      return { scope, members: members.length, ssps, decisions: await this.decisions.where('scopeId').equals(scopeId).sortBy('sequence') };
     });
   }
 

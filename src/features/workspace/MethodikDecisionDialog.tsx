@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikStand } from '@/domain/methodikDecision';
+import { sameSubject, type MethodikSubject, type MethodikDecision, type MethodikStand } from '@/domain/methodikDecision';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { isInstitutionManagement, uuidKey } from '@/domain/scopeItems';
@@ -33,8 +33,8 @@ export const day = (value: string) => value.split('-').reverse().join('.');
 export const decisionDay = (decidedAt: string) => day(decidedAt.slice(0, 10));
 
 export type Mode = keyof typeof MODES;
-/** Grund gegen eine Freigabe des übergebenen Bereichsstands; der Dialog prüft ihn auch nach „Stand neu laden“. */
-export type Obstacle = (bound: WorkspaceScope) => string | undefined;
+/** Grund gegen eine Freigabe des übergebenen Stands; der Dialog prüft ihn auch nach „Stand neu laden“. */
+export type Obstacle = (bound: WorkspaceScope, stand: MethodikStand) => string | undefined;
 
 export function Row({ term, children }: Readonly<{ term: string; children: ReactNode }>) {
   return <>
@@ -68,8 +68,8 @@ function draftErrors(draft: MethodikDecisionDraft, mode: Mode, roleKnown: boolea
 const draftTarget = ({ result }: MethodikStand, mode: Mode) => (mode === 'withdrawn' ? result.latest && serializeWorkspaceJsonSorted(result.latest) : result.current?.hash) ?? '';
 
 /** Warum der gelesene Stand die gewählte Entscheidung nicht zulässt, etwa nach „Stand neu laden“. */
-function refusal({ result }: MethodikStand, mode: Mode): string | undefined {
-  if (!result.current) return `Kein aktiver Eintrag trägt diesen Gegenstand mehr. Eine ${mode === 'approved' ? 'Freigabe' : 'Rücknahme'} ist nicht möglich.`;
+function refusal({ result }: MethodikStand, mode: Mode, absent?: string): string | undefined {
+  if (!result.current) return `${absent ?? 'Kein aktiver Eintrag trägt diesen Gegenstand mehr.'} Eine ${mode === 'approved' ? 'Freigabe' : 'Rücknahme'} ist nicht möglich.`;
   if (result.state === 'conflict') return CONFLICT;
   if (mode === 'approved') return result.state === 'approved' ? 'Für diesen Stand liegt inzwischen eine Freigabe vor.' : undefined;
   return result.latest?.decision === 'approved' ? undefined : 'Die Freigabe ist inzwischen zurückgenommen.';
@@ -137,6 +137,12 @@ export interface DecisionTexts {
   readonly subject: string;
   /** Was die Freigabe bindet, vor dem gebundenen Hash. */
   readonly bound: (stand: MethodikStand) => string;
+  /** Wodurch die Freigabe überholt wird, falls genauer benennbar als „der Stand“. */
+  readonly outdated?: string;
+  /** Meldung beim Speicherkonflikt, falls andere Daten als der Gegenstand selbst sie auslösen. */
+  readonly conflict?: string;
+  /** Eigene Darstellung der Vorlage zwischen gebundenem Stand und Angaben; der Dialog ist dafür breiter. */
+  readonly content?: (stand: MethodikStand) => ReactNode;
   readonly facts: (stand: MethodikStand) => readonly (readonly [string, string])[];
   /** Mehrere gemeinsam gebundene Einträge: zuerst die Spaltenköpfe, dann je Eintrag seine ID und die Zellen. */
   readonly table?: (stand: MethodikStand) => readonly (readonly string[])[];
@@ -146,7 +152,7 @@ export interface DecisionTexts {
 
 export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved, today, refresh, onClose, onDone }: Readonly<{
   mode: Mode;
-  subject: LocalSubject;
+  subject: MethodikSubject;
   texts: DecisionTexts;
   /** Beim Öffnen gezeigter Stand; er wechselt nur durch „Stand neu laden“, nie unbemerkt. */
   opened: MethodikStand;
@@ -208,9 +214,10 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     onClose();
   };
   const warning = roleWarning(roles, role);
-  const differs = mode === 'approved' ? unsaved?.(stand.scope) : undefined;
-  const absent = mode === 'approved' ? missing?.(stand.scope) : undefined;
-  const refused = absent ?? refusal(stand, mode) ?? (differs && `${text.title}: ${differs}`);
+  const differs = mode === 'approved' ? unsaved?.(stand.scope, stand) : undefined;
+  const obstacle = missing?.(stand.scope, stand);
+  const absent = mode === 'approved' ? obstacle : undefined;
+  const refused = absent ?? refusal(stand, mode, obstacle) ?? (differs && `${text.title}: ${differs}`);
   // Wieder geöffnete oder neu vorgelegte Eingaben können zu einer anderen Freigabe oder einem anderen Stand gehören; sie gelten erst nach ausdrücklicher Übernahme.
   const moved = draft.target !== draftTarget(stand, mode);
   const adopt = () => {
@@ -218,6 +225,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     focusField(first);
   };
   const { latest, current } = stand.result;
+  const facts = texts.facts(stand);
 
   const confirm = async () => {
     const found = draftErrors(draft, mode, role !== undefined, name =>
@@ -236,6 +244,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       ? { ...declaration, decision: 'withdrawn', withdraws: latest.decisionId }
       : { ...declaration, decision: 'approved', boundHash: current.hash, ...(draft.validUntil ? { validUntil: draft.validUntil } : {}) }, {
       savedAt: stand.scope.savedAt, lastSequence: stand.decisions.filter(row => sameSubject(row.subject, subject)).length, hash: current.hash,
+      documents: stand.order?.documents,
     });
     if (result.ok) { discard(); await onDone(result.value, stand); return; }
     setBusy(false);
@@ -252,12 +261,12 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     setFailure(undefined);
   };
 
-  return <ConfirmDialog open form title={`${text.title} · ${texts.label(stand)}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
+  return <ConfirmDialog open form wide={mode === 'approved' && texts.content !== undefined} title={`${text.title} · ${texts.label(stand)}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
     busy={busy} confirmDisabled={!writable || refused !== undefined || moved || failure?.conflict === true} onCancel={cancel} onDismiss={onClose} onConfirm={() => { void confirm(); }}>
     <div ref={form} className="space-y-4 p-1 text-[var(--color-text-primary)]">
       {failure && <div role="alert" className="space-y-1 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-[var(--color-danger-text)]">
         <p className="font-semibold">Nicht gespeichert</p>
-        <p>{failure.conflict && `${texts.subject} oder ihre Entscheidungen wurden inzwischen geändert, etwa in einem anderen Tab.`}
+        <p>{failure.conflict && (texts.conflict ?? `${texts.subject} oder ihre Entscheidungen wurden inzwischen geändert, etwa in einem anderen Tab.`)}
           {failure.limit && `Die Sicherung würde die zulässige Größe überschreiten.${mode === 'withdrawn' ? ' Die Freigabe ist nicht zurückgenommen.' : ''} Bestand verkleinern, etwa Dokumente löschen, und erneut speichern.`}
           {!failure.conflict && !failure.limit && 'Lokal speichern fehlgeschlagen.'} Ihre Eingaben bleiben erhalten.</p>
         {failure.conflict && <Button ref={reload} variant="secondary" size="sm" className={`mt-1 ${ROW_BUTTON}`} onClick={() => { void reloadStand(); }}>Stand neu laden</Button>}
@@ -270,10 +279,11 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       {mode === 'approved' ? (current || absent) && <>
         <div className={BOX}>
           <p className="font-semibold">Gebundener Stand</p>
-          <p className="whitespace-pre-wrap">{texts.bound(stand)} <span className="inline-block max-w-full break-all font-mono text-xs">{shortHash(current?.hash)}</span>. Ändert sich der Stand, wird sie „überholt“.</p>
+          <p className="whitespace-pre-wrap">{texts.bound(stand)} <span className="inline-block max-w-full break-all font-mono text-xs">{shortHash(current?.hash)}</span>. {texts.outdated ?? 'Ändert sich der Stand, wird sie „überholt“.'}</p>
         </div>
         {texts.table && <BoundTable rows={texts.table(stand)} />}
-        <dl className={FACTS}>{texts.facts(stand).map(([term, value]) => <Row key={term} term={term}><span className="min-w-0 whitespace-pre-wrap"><UuidText text={value} /></span></Row>)}</dl>
+        {texts.content?.(stand)}
+        {facts.length > 0 && <dl className={FACTS}>{facts.map(([term, value]) => <Row key={term} term={term}><span className="min-w-0 whitespace-pre-wrap"><UuidText text={value} /></span></Row>)}</dl>}
       </> : latest?.decision === 'approved' && <div className={`${BOX} space-y-1`}>
         <p className="font-semibold">Zurückgenommen wird</p>
         <dl className={FACTS}>
