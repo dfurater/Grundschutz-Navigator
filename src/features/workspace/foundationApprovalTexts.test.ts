@@ -113,3 +113,9 @@ it('zeigt je Feld eines Risikorahmenbereichs, wohin ein Wert gehört', () => {
   });
   expect(new Set(shown).size).toBe(slots.length);
 });
+
+it.each([[null, 'Auflösung unbekannt'], [{ hash: '', unresolvedEvidence: new Map() }, 'alle auflösbar']])('nennt lokale Belege nur nach einer Auswertung auflösbar', (current, expected) => {
+  const scope = { scopeId, name: 'Landesamt', items: [entry(1, 'leadership-input', 'other')], evidence: [evidence(50, local(id(60), id(61)))] };
+  const facts = otherTexts(id(1), 'Vorlage').facts({ scope, members: [], decisions: [], result: { current } } as unknown as MethodikStand);
+  expect(new Map(facts).get('Belege')).toBe(`1 zugeordnet · ${expected}`);
+});

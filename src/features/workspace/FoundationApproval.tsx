@@ -175,14 +175,6 @@ function itemSubject(scope: WorkspaceScope, item: ScopeItem): LocalSubject | und
   return isResource(item) ? { kind: 'resources', scopeId: scope.scopeId } : undefined;
 }
 
-/** Trägt noch ein aktiver Eintrag den Gegenstand und damit seine Freigabezeile? */
-export function hasApproval(scope: WorkspaceScope, subject: LocalSubject): boolean {
-  return foundationIndex(scope.items).active.some(item => {
-    const own = itemSubject(scope, item);
-    return own !== undefined && sameSubject(own, subject);
-  });
-}
-
 export function PolicyApproval({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {
   // Eine ersetzte Leitlinie ist ein anderer Gegenstand; Meldung und Details der Zeile gelten nicht für die neue.
   return <MethodikDecisionBar key={itemId} subject={{ kind: 'policy', scopeId: scope.scopeId, itemId }} title="Leitlinie" texts={policyTexts(itemId)} />;
@@ -280,11 +272,12 @@ export function LeadershipApprovalSummary({ scope, items }: Readonly<{ scope: Wo
   if (stands && !outdated) {
     const approved = stands.filter(({ result }) => result.state === 'approved');
     // Ohne gekennzeichnete Institutionsleitung ist die Entscheidung dokumentiert, die Leitungsfreigabe aber offen.
-    const findings = approved.filter(({ result }) => result.roleFinding).length;
-    if (distinct.length) parts.push(counted(distinct.length - approved.length + findings, 'Freigabe offen', 'Freigaben offen'));
+    const unled = approved.filter(({ result }) => result.roleFinding).length;
+    if (distinct.length) parts.push(counted(distinct.length - approved.length + unled, 'Freigabe offen', 'Freigaben offen'));
     // Ein nicht auflösbarer Gegenstand (Entscheidungsgegenstand fehlt) heißt in seiner Zeile „Freigabe nicht möglich“, nicht Konflikt.
     const conflicts = stands.filter(({ result }) => result.state === 'conflict' && result.current).length;
     if (conflicts) parts.push(`${conflicts} im Konflikt`);
+    const findings = stands.filter(({ result }) => result.state !== 'conflict' && result.roleFinding).length;
     if (findings) parts.push(`${findings} mit Rollenbefund`);
   } else parts.push(stands === null ? UNREADABLE : READING);
   return <p className={SUMMARY}>{parts.join(' · ')}</p>;

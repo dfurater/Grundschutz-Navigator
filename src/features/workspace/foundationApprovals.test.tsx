@@ -34,6 +34,7 @@ const findLine = async (title: string) => { await main().findByRole('region', { 
 const dialog = () => within(screen.getByRole('alertdialog'));
 const fill = (label: string, text: string) => fireEvent.change(dialog().getByLabelText(label), { target: { value: text } });
 const confirm = (name: 'Freigeben' | 'Zurücknehmen') => fireEvent.click(dialog().getByRole('button', { name }));
+const SHOWN = { ignore: '.sr-only' };
 const closed = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 const scopeNow = async () => (await readStore(store => store.listScopes()))[0];
 const decisions = async () => { const { scopeId } = await scopeNow(); return readStore(store => store.listMethodikDecisions(scopeId)); };
@@ -398,7 +399,7 @@ it('wertet die Freigabe nach einer Änderung in einem anderen Tab ohne erneutes 
   expect(line('Notfallübung').queryByText('Freigegeben')).toBeNull();
 });
 
-it('zählt eine Freigabe ohne Institutionsleitung als offen und nennt den Rollenbefund', async () => {
+it.each([['gültige', ''], ['abgelaufene', '2026-10-31']])('zählt eine %s Freigabe ohne Institutionsleitung einmal als offen und nennt den Rollenbefund', async (_, until) => {
   const scope = await seed(ISB, BUDGET);
   const page = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await startAction('Ressourcen', /^Freigabe dokumentieren…/);
@@ -406,6 +407,7 @@ it('zählt eine Freigabe ohne Institutionsleitung als offen und nennt den Rollen
   fireEvent.change(dialog().getByRole('combobox', { name: 'Rolle' }), { target: { value: ISB.itemId } });
   fill('Partei', 'Stabsstelle');
   fill('Freigegeben am', '2026-10-15');
+  if (until) fill('Gilt bis (optional)', until);
   fill('Begründung', 'Vertretung');
   confirm('Freigeben');
   await closed();
@@ -524,7 +526,7 @@ it('bestätigt eine gespeicherte Freigabe, deren Zeile vor dem Nachlesen entfall
   await lineGone('Ressourcen');
   release();
   await closed();
-  expect(main().getByText('Ressourcen: Freigabe dokumentiert')).toBeVisible();
+  expect(main().getByText('Ressourcen: Freigabe dokumentiert (1 Eintrag)', SHOWN)).toBeVisible();
   expect(main().getByRole('heading', { level: 1 })).toHaveFocus();
 });
 
@@ -551,7 +553,7 @@ it('bestätigt die Freigabe auch, wenn erst die Bestandsliste nach dem Nachlesen
   stale = false;
   otherTab();
   await lineGone('Ressourcen');
-  expect(main().getByText('Ressourcen: Freigabe dokumentiert')).toBeVisible();
+  expect(main().getByText('Ressourcen: Freigabe dokumentiert (1 Eintrag)', SHOWN)).toBeVisible();
   await waitFor(() => expect(main().getByRole('heading', { level: 1 })).toHaveFocus());
 });
 
@@ -572,5 +574,53 @@ it('schließt den Dialog während des Speicherns nicht über „Rollen bearbeite
   release();
   await closed();
   expect(await line('Ressourcen').findByText('Freigegeben')).toBeVisible();
-  expect(main().queryByText('Ressourcen: Freigabe dokumentiert', { ignore: '.sr-only' })).toBeNull();
+  expect(main().queryByText(/Freigabe dokumentiert/, SHOWN)).toBeNull();
+});
+
+const NEXT_POLICY = item(11, 'policy', { communication: 'Intranet' }, { content: 'Sicherheitsleitlinie', source: { label: 'Leitlinie Nord', version: 'v2.0' }, supersedes: [POLICY.itemId] });
+
+it.each([['während des Nachlesens', true], ['erst nach der Bestätigung', false]])('nennt die freigegebene Leitlinie nur, wenn sie %s ersetzt wird', async (_, early) => {
+  const scope = await seed(LEAD, POLICY);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Beschlossen');
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = WorkspaceStore.prototype.readMethodikStand;
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
+  confirm('Freigeben');
+  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  if (early) await save(NEXT_POLICY);
+  release();
+  await closed();
+  if (!early) await save(NEXT_POLICY);
+  otherTab();
+  await waitFor(() => expect(line('Leitlinie').getByText('Freigabe fehlt')).toBeVisible());
+  const shown = main().queryAllByText(/Freigabe dokumentiert/, SHOWN).map(node => node.textContent);
+  expect(shown).toEqual(early ? ['Leitlinie: Freigabe dokumentiert (Leitlinie v1.3)'] : []);
+});
+
+it('meldet die gespeicherte Freigabe auch, wenn ihre Zeile vor dem Ende des Nachlesens neu entstanden ist', async () => {
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Budget bewilligt');
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = WorkspaceStore.prototype.readMethodikStand;
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
+  confirm('Freigeben');
+  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  await save({ ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem);
+  otherTab();
+  await lineGone('Ressourcen');
+  await save(BUDGET);
+  otherTab();
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Leitungsfreigabe · Ressourcen', hidden: true })).toBeInTheDocument());
+  release();
+  await closed();
+  expect(main().getByText('Ressourcen: Freigabe dokumentiert (1 Eintrag)')).toBeInTheDocument();
+  expect(await line('Ressourcen').findByText('Freigegeben')).toBeVisible();
 });

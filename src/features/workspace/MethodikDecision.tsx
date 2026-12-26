@@ -233,12 +233,12 @@ interface DecisionProps {
 
 /**
  * Eine Seite mit Freigabezeilen hält deren offenen Dialog selbst. Entfernt ein anderer Tab den Gegenstand und damit seine Zeile,
- * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt. `notice` nennt die zuletzt gespeicherte Entscheidung; die Seite
- * bestätigt sie, sobald ihr Gegenstand keine Zeile mehr hat.
+ * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt. Auch die Bestätigung gehört der Seite, nicht der Zeile. `gone`
+ * hält aus dem nachgelesenen Stand fest, dass der Gegenstand beim Abschluss entfallen oder unlesbar war; spätere Änderungen zählen nicht.
  */
 export interface HostedDecision {
   readonly dialog?: ReactNode;
-  readonly notice?: { readonly subject: LocalSubject; readonly text: string };
+  readonly notice?: { readonly text: string; readonly gone: boolean };
 }
 export const DecisionDialogHost = createContext<Dispatch<SetStateAction<HostedDecision>> | undefined>(undefined);
 
@@ -272,9 +272,9 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
   const element = (mode: Mode, opened: MethodikStand, close: (notice?: HostedDecision['notice']) => void) => <DecisionDialog mode={mode} subject={subject} texts={texts} opened={opened} missing={missing} unsaved={unsaved}
     today={today} refresh={refresh}
     onClose={() => close()}
-    onDone={async savedAt => {
-      await refresh();
-      close({ subject, text: `${texts.label}: ${MODES[mode].done}` });
+    onDone={async (savedAt, bound) => {
+      const read = await refresh();
+      close({ text: `${texts.label}: ${MODES[mode].done} (${texts.summary(bound)})`, gone: !read?.result.current });
       setDone({ mode, savedAt });
     }} />;
   const start = (mode: Mode) => {
@@ -345,7 +345,7 @@ export function MethodikDecisionBar({ title, ...props }: DecisionProps) {
   const { writable } = useWorkspace();
   const id = useId();
   const [open, setOpen] = useState(false);
-  const { stand, outdated, view, message, rows, actions, reason, disabled, start, heading, actionRow, dialog } = useDecision(props);
+  const { stand, outdated, view, rows, actions, reason, disabled, start, heading, actionRow, dialog } = useDecision(props);
   const expandable = stand && (rows.length > 0 || view?.chip === 'none');
   const Chevron = open ? IconChevronDown : IconChevronRight;
   const pending = stand === null ? UNREADABLE : READING;
@@ -359,7 +359,6 @@ export function MethodikDecisionBar({ title, ...props }: DecisionProps) {
             ? <><StateChips stand={stand} chip={view.chip} /><span id={`${id}-text`} className="min-w-0 tabular-nums wrap-anywhere">{barText(stand, view)}</span></>
             : <span className={TERM}>{pending}</span>}
         </span>
-        <output className={message && !stand ? 'font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{message}</output>
       </div>
       {/* Ohne Schreibrecht nennt die Seite die Sperre einmal; die Zeilen bleiben lesbar. */}
       {writable && actions.length > 0 && <div ref={actionRow} className="grid auto-cols-fr grid-flow-col gap-2 sm:flex">

@@ -14,7 +14,7 @@ import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
 import {
   EntryEvidence, PreviousVersions, FOUNDATION_LINK, FOUNDATION_PANEL, FoundationEntry, FoundationSectionHead, FoundationSummary,
 } from '@/features/workspace/ScopeFoundationsSummary';
-import { FormerDecisions, LeadershipApproval, ResourcesApproval, hasApproval, isResource } from '@/features/workspace/FoundationApproval';
+import { FormerDecisions, LeadershipApproval, ResourcesApproval, isResource } from '@/features/workspace/FoundationApproval';
 import { DecisionDialogHost, type HostedDecision } from '@/features/workspace/MethodikDecision';
 import { EvidencePickPage } from '@/features/workspace/EvidencePickPage';
 import { DocumentControlPanel, PolicyPanel, hasPanel } from '@/features/workspace/ScopeFoundationPanels';
@@ -71,12 +71,12 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   useLayoutEffect(() => {
     if (state?.focusItem) document.getElementById(`edit-${state.focusItem}`)?.focus();
   }, [key, state]);
-  const [{ dialog: decision, notice: saved }, setDecision] = useState<HostedDecision>({});
-  const notice = saved && !hasApproval(scope, saved.subject) ? saved.text : undefined;
+  const [{ dialog: decision, notice }, setDecision] = useState<HostedDecision>({});
   const hadDecision = useRef(false);
   useLayoutEffect(() => {
-    // Ist die auslösende Zeile inzwischen entfallen, erhält die Überschrift den Fokus zurück.
-    if ((notice || hadDecision.current) && !decision && document.activeElement?.tagName === 'BODY') heading.current?.focus();
+    // Ist der Gegenstand oder die auslösende Zeile inzwischen entfallen, erhält die Überschrift den Fokus zurück.
+    const lost = hadDecision.current && document.activeElement?.tagName === 'BODY';
+    if (!decision && (notice?.gone || lost)) heading.current?.focus();
     hadDecision.current = Boolean(decision);
   }, [decision, notice]);
   const closeEditor = (savedId?: string) => {
@@ -120,7 +120,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
             <span aria-hidden="true">‹</span> {from ? <>Zurück zu <span className="wrap-anywhere">{from.name}</span></> : 'Zurück zum Anwendungsbereich'}
           </Link>
         </header>
-        <output className={notice ? 'block text-sm font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{notice}</output>
+        <output className={notice?.gone ? 'block text-sm font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{notice?.text}</output>
         {!edit && !picked && <WorkspaceNotices />}
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />

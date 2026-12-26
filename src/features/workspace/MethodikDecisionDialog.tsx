@@ -101,19 +101,20 @@ export function counted(count: number, one: string, many: string): string {
 }
 
 /**
- * Belege im Umfang einer Freigabe; `unresolvedTargets` zählt lokale Ziele aus derselben Lesung wie der gebundene Hash.
+ * Belege im Umfang einer Freigabe; `unresolvedTargets` zählt lokale Ziele aus derselben Lesung wie der gebundene Hash und fehlt ohne ihn.
  * Referenzen der Einträge ohne Belegzeile bindet der Hash mit; sie zählen als nicht auflösbar.
  */
-export function boundEvidenceText(rows: WorkspaceScope['evidence'], items: WorkspaceScope['items'], unresolvedTargets = 0): string {
+export function boundEvidenceText(rows: WorkspaceScope['evidence'], items: WorkspaceScope['items'], unresolvedTargets?: number): string {
   const known = new Set(rows.map(row => uuidKey(row.evidenceId)));
   const orphaned = new Set(items.flatMap(item => item.evidenceIds.map(uuidKey)).filter(id => !known.has(id))).size;
   const total = rows.length + orphaned;
   if (total === 0) return 'keine';
   const external = rows.filter(row => row.target.kind === 'external');
   const unavailable = external.filter(row => row.unavailableReason).length;
-  const unresolved = unavailable + unresolvedTargets + orphaned;
+  const unresolved = unavailable + (unresolvedTargets ?? 0) + orphaned;
   const referenced = external.length - unavailable;
-  const notes = [unresolved && `${unresolved} nicht auflösbar`, referenced && `${referenced} extern referenziert`].filter(Boolean);
+  const unknown = unresolvedTargets === undefined && rows.length > external.length;
+  const notes = [unresolved && `${unresolved} nicht auflösbar`, referenced && `${referenced} extern referenziert`, unknown && 'Auflösung unbekannt'].filter(Boolean);
   return [`${total} zugeordnet`, ...(notes.length ? notes : ['alle auflösbar'])].join(' · ');
 }
 
@@ -156,8 +157,8 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   today: string;
   refresh: () => Promise<MethodikStand | undefined>;
   onClose: () => void;
-  /** `savedAt` ist der von der Entscheidung fortgeschriebene Stempel des Bereichs. */
-  onDone: (savedAt: string) => Promise<void>;
+  /** `savedAt` ist der von der Entscheidung fortgeschriebene Stempel des Bereichs, `bound` der entschiedene Stand. */
+  onDone: (savedAt: string, bound: MethodikStand) => Promise<void>;
 }>) {
   const { writable, appendMethodikDecision, methodikDecisionDrafts } = useWorkspace();
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -236,7 +237,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       : { ...declaration, decision: 'approved', boundHash: current.hash, ...(draft.validUntil ? { validUntil: draft.validUntil } : {}) }, {
       savedAt: stand.scope.savedAt, lastSequence: stand.decisions.filter(row => sameSubject(row.subject, subject)).length, hash: current.hash,
     });
-    if (result.ok) { discard(); await onDone(result.value.recordedAt); return; }
+    if (result.ok) { discard(); await onDone(result.value.recordedAt, stand); return; }
     setBusy(false);
     setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT', limit: result.diagnostic.code === 'WORKSPACE_BACKUP_LIMIT_EXCEEDED' });
   };
