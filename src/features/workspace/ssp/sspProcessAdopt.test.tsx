@@ -137,6 +137,9 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     await vi.waitFor(() => expect(button).toBeEnabled(), WAIT);
     fireEvent.click(button);
     const dialog = within(await screen.findByRole('alertdialog'));
+    // Der Titel endet nach drei Zeilen; der Inhalt nennt den Zielverbund vollständig.
+    const target = dialog.getByRole('heading').textContent!.split('Ziel: ')[1];
+    expect(dialog.getByText('Zielverbund:').parentElement).toHaveTextContent(`Zielverbund: ${target}`);
     const sources = dialog.getAllByRole('option').filter(option => (option as HTMLOptionElement).value !== '');
     expect(sources.map(option => option.textContent)).toEqual(['Zweiter Verbund']);
   });

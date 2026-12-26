@@ -161,6 +161,7 @@ export function SspProcessAdoptDialog({ targetName, scopeName, others, working, 
   return <ConfirmDialog open form title={`Prozess aus anderem Verbund übernehmen · Ziel: ${targetName}`} confirmLabel="Prozess übernehmen" confirmVariant="primary"
     confirmDisabled={!source || chosen.length === 0 || checking || stale} onCancel={onClose} returnFocus={returnFocus} onConfirm={() => { void confirm(); }}>
     <div className="min-w-0 space-y-3 text-[var(--color-text-primary)]">
+      <p className="wrap-anywhere"><span className="font-medium">Zielverbund:</span> {targetName}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="min-w-0 space-y-1 max-sm:hidden">
           <p className="text-sm font-medium">Anwendungsbereich</p>
