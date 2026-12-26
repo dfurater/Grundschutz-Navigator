@@ -83,7 +83,8 @@ it('erfasst die Leitlinie mit externem Fundort, zeigt sie in der Kategoriezeile 
     expect(policy.getByText('Informationssicherheitsleitlinie v1.3 · 15.09.2026')).toBeVisible();
     expect(policy.getByText('ISB · Sicherheitsorganisation')).toBeVisible();
     expect(policy.getByText(LOCATOR).closest('a')).toBeNull();
-    expect(main().queryByText(/Leitungsfreigabe|Freigabe/)).toBeNull();
+    expect(await policy.findByText('Freigabe nicht möglich')).toBeVisible();
+    expect(main().queryByText('Freigegeben')).toBeNull();
   };
   await expectPanel();
   first.unmount();
@@ -127,7 +128,7 @@ it('bietet bei vorhandener Leitlinie, Kommunikation und Dokumentenlenkung keinen
   }
   expect(main().getByRole('button', { name: 'Leitlinie bearbeiten' })).toBeVisible();
   expect(main().getByRole('button', { name: 'Kommunikation: Eintrag 1 bearbeiten' })).toBeVisible();
-  expect(main().queryByText(/Leitungsfreigabe/)).toBeNull();
+  expect(main().queryByText('Freigegeben')).toBeNull();
 });
 
 it('meldet einen abgelehnten Schreibversuch ohne Inhalte und behält die Eingabe', async () => {

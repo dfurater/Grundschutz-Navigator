@@ -43,7 +43,7 @@ it('legt den Rahmen an, nennt offene Slots mit Feld, lehnt einen gemischten Bezu
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const view = renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await openCreate();
-  expect(main().getByText('Rahmenautorisierung: nicht nachgewiesen')).toBeVisible();
+  expect(main().queryByText(/^Rahmenautorisierung/)).toBeNull();
   expect(main().getAllByText('Fehlt').filter(chip => chip.closest('[hidden]') === null)).toHaveLength(RISK_FRAMEWORK_SLOTS.length + 1);
 
   fillSlot('Risikokriterien', { 'Bezugszeitraum der Eintrittshäufigkeit': 'P1Y6M' });
@@ -67,7 +67,8 @@ it('legt den Rahmen an, nennt offene Slots mit Feld, lehnt einen gemischten Bezu
 
   const [stored] = (await readStore(store => store.listScopes()))[0].items;
   expect(hasRiskFramework(stored) && stored.details.riskFramework.criteria?.referencePeriod).toBe('P1Y');
-  expect(within(row()).getByText('Rahmenautorisierung: nicht nachgewiesen')).toBeVisible();
+  const approval = within(row()).getByRole('region', { name: 'Leitungsfreigabe · Institutioneller Risikorahmen' });
+  expect(await within(approval).findByText('Freigabe nicht möglich')).toBeVisible();
   expect(within(row()).getByText(/Verfahren zur Risikobehandlung: Verankerung/)).toBeVisible();
   expect(main().queryByRole('button', { name: 'Risikorahmen erfassen' })).toBeNull();
 
@@ -237,6 +238,8 @@ it('behält einen gespeicherten Zeilenumbruch in einem einzeiligen Slotfeld beim
   const party = within(slotSection('Rollen und Risikoeigentum')).getByLabelText('Zuständige Stelle');
   expect(party.tagName).toBe('TEXTAREA');
   expect(party).toHaveValue('Team\nNord');
+  // Die Freigabe gilt für den gespeicherten Rahmen, auch wenn Eingabe oder ein anderer Tab davon abweichen.
+  expect(main().getByText('Rahmenautorisierung des gespeicherten Stands:')).toBeVisible();
   fireEvent.change(within(slotSection('Risikoappetit')).getByLabelText('Inhalt'), { target: { value: `Neuer Appetit ${SENTINEL}` } });
   fireEvent.click(main().getByRole('button', { name: 'Speichern' }));
   await main().findByRole('button', { name: 'Risikorahmen bearbeiten' }, WAIT);

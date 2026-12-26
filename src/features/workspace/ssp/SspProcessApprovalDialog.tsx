@@ -89,14 +89,15 @@ function DecisionFacts({ approve, label, protection, affected, bound }: Readonly
   approve: boolean; label: string; protection: ProcessProtection; affected?: ProcessDecisionView; bound?: string;
 }>) {
   if (approve) return <dl className={FACTS}>
-    <dt className={TERM}>Prozess</dt><dd className="break-words">{label}</dd>
+    <dt className={TERM}>Prozess</dt><dd>{label}</dd>
     <dt className={TERM}>Schutzziele</dt>
     <dd>{PROCESS_GOAL_KEYS.map(goal => `${PROCESS_GOALS[goal]} ${protection.objectives[goal].value}`).join(' · ')}</dd>
     <dt className={TERM}>Kontext</dt><dd>vollständig</dd>
   </dl>;
   return <dl className={FACTS}>
+    <dt className={TERM}>Prozess</dt><dd>{label}</dd>
     <dt className={TERM}>Betroffene Freigabe</dt>
-    <dd className="break-words">{affected ? `${formatDecisionDate(affected.date)} · ${DECISION_ROLE} · ${affected.parties.join(', ')}` : 'nicht lesbar'}</dd>
+    <dd>{affected ? `${formatDecisionDate(affected.date)} · ${DECISION_ROLE} · ${affected.parties.join(', ')}` : 'nicht lesbar'}</dd>
     <dt className={TERM}>Gebundener Stand</dt><dd className="break-all font-mono text-xs">{shortHash(bound)}</dd>
     <dt className={TERM}>Folge</dt><dd>Die Prozessübergabe bleibt vorläufig, bis neu freigegeben wird.</dd>
   </dl>;

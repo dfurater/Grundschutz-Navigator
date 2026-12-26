@@ -84,6 +84,8 @@ describe('Leitungsfreigabe je Prozess', () => {
     fireEvent.click(region.getByRole('button', { name: 'Freigabe zurücknehmen…' }));
     const withdraw = within(await screen.findByRole('alertdialog', { name: /^Freigabe zurücknehmen · P-01/ }));
     expect(withdraw.getByRole('heading', { name: /^Freigabe zurücknehmen · P-01/ })).toHaveFocus();
+    // Der Titel endet nach drei Zeilen; der Inhalt nennt den Prozess vollständig.
+    expect(withdraw.getByText('Prozess').nextElementSibling).toHaveTextContent(/^P-01/);
     expect(withdraw.getByText(/Weder Identität noch Befugnis werden geprüft/)).toBeInTheDocument();
     expect(withdraw.getByText(/^process-cia\/3:sha-256:24db…f640$/)).toBeInTheDocument();
     fireEvent.click(withdraw.getByRole('button', { name: 'Freigabe zurücknehmen' }));

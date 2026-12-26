@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { documentValidity } from '@/domain/workspaceStations';
 import type { DocumentState } from '@/domain/workspaceModel';
 
@@ -24,4 +25,16 @@ export function ValidityBadge({ state }: Readonly<{ state: DocumentState }>) {
     ? 'border-document-draft-border bg-document-draft-bg text-document-draft-text'
     : 'border-document-valid-border bg-document-valid-bg text-document-valid-text';
   return <span data-validity={validity} className={`${MARK} ${tone}`}>{validity}</span>;
+}
+
+const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+
+/** Fließtext, in dem jede UUID als Kennung in Plex Mono steht; Silbentrennung würde ihr ein Zeichen hinzufügen. */
+export function UuidText({ text }: Readonly<{ text: string }>) {
+  const ids = [...text.matchAll(UUID)];
+  const endOf = (index: number) => index < 0 ? 0 : ids[index].index + ids[index][0].length;
+  return <>
+    {ids.map((id, index) => <Fragment key={id.index}>{text.slice(endOf(index - 1), id.index)}<span className="font-mono text-xs hyphens-none">{id[0]}</span></Fragment>)}
+    {text.slice(endOf(ids.length - 1))}
+  </>;
 }
