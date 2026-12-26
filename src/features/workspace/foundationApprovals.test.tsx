@@ -74,6 +74,20 @@ async function approve(title: string, until = '') {
   await closed();
 }
 
+/** Speichert eine Freigabe und hält das anschließende Nachlesen an, bis der Test es über die Rückgabe freigibt. */
+async function saveBeforeReread(title: string, reason: string) {
+  await startAction(title, /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', reason);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = WorkspaceStore.prototype.readMethodikStand;
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
+  confirm('Freigeben');
+  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  return release;
+}
+
 it('gibt die Leitlinie frei, zeigt Zeile und Block vollständig und nimmt die Freigabe zurück', async () => {
   const scope = await seed(LEAD, POLICY);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
@@ -520,15 +534,7 @@ it('bewertet nach „Stand neu laden“ zum heutigen Tag, auch wenn die Zeile in
 it('bestätigt eine gespeicherte Freigabe, deren Zeile vor dem Nachlesen entfallen ist', async () => {
   const scope = await seed(LEAD, BUDGET);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
-  fill('Partei', 'Leitung Nord');
-  fill('Begründung', 'Budget bewilligt');
-  let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const read = WorkspaceStore.prototype.readMethodikStand;
-  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
-  confirm('Freigeben');
-  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  const release = await saveBeforeReread('Ressourcen', 'Budget bewilligt');
   await save({ ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem);
   otherTab();
   await lineGone('Ressourcen');
@@ -541,18 +547,11 @@ it('bestätigt eine gespeicherte Freigabe, deren Zeile vor dem Nachlesen entfall
 it('bestätigt die Freigabe auch, wenn erst die Bestandsliste nach dem Nachlesen das Entfallen der Zeile zeigt', async () => {
   const scope = await seed(LEAD, BUDGET);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
-  fill('Partei', 'Leitung Nord');
-  fill('Begründung', 'Budget bewilligt');
-  const { listScopes, readMethodikStand } = WorkspaceStore.prototype;
+  const { listScopes } = WorkspaceStore.prototype;
   const old = await readStore(async store => ({ ok: true as const, value: await store.listScopes() }));
   let stale = true;
-  let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
   vi.spyOn(WorkspaceStore.prototype, 'listScopes').mockImplementation(async function (this: WorkspaceStore) { return stale ? old : listScopes.call(this); });
-  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return readMethodikStand.apply(this, args); });
-  confirm('Freigeben');
-  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  const release = await saveBeforeReread('Ressourcen', 'Budget bewilligt');
   const [{ recordedAt }] = await decisions();
   await readStore(store => store.saveScopeItem(scope.scopeId, recordedAt, { ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem));
   release();
@@ -590,15 +589,7 @@ const NEXT_POLICY = item(11, 'policy', { communication: 'Intranet' }, { content:
 it.each([['während des Nachlesens', true], ['erst nach der Bestätigung', false]])('nennt die freigegebene Leitlinie nur, wenn sie %s ersetzt wird', async (_, early) => {
   const scope = await seed(LEAD, POLICY);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
-  fill('Partei', 'Leitung Nord');
-  fill('Begründung', 'Beschlossen');
-  let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const read = WorkspaceStore.prototype.readMethodikStand;
-  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
-  confirm('Freigeben');
-  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  const release = await saveBeforeReread('Leitlinie', 'Beschlossen');
   if (early) await save(NEXT_POLICY);
   release();
   await closed();
@@ -612,15 +603,7 @@ it.each([['während des Nachlesens', true], ['erst nach der Bestätigung', false
 it('meldet die gespeicherte Freigabe auch, wenn ihre Zeile vor dem Ende des Nachlesens neu entstanden ist', async () => {
   const scope = await seed(LEAD, BUDGET);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
-  fill('Partei', 'Leitung Nord');
-  fill('Begründung', 'Budget bewilligt');
-  let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const read = WorkspaceStore.prototype.readMethodikStand;
-  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
-  confirm('Freigeben');
-  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  const release = await saveBeforeReread('Ressourcen', 'Budget bewilligt');
   await save({ ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem);
   otherTab();
   await lineGone('Ressourcen');
@@ -636,15 +619,8 @@ it('meldet die gespeicherte Freigabe auch, wenn ihre Zeile vor dem Ende des Nach
 it('bestätigt die eigene Freigabe sichtbar, wenn die Zeile bereits eine spätere Freigabe zeigt', async () => {
   const scope = await seed(LEAD, BUDGET);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
-  fill('Partei', 'Leitung Nord');
-  fill('Begründung', 'Budget bewilligt');
-  let release = () => {};
-  const gate = new Promise<void>(resolve => { release = resolve; });
   const read = WorkspaceStore.prototype.readMethodikStand;
-  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
-  confirm('Freigeben');
-  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  const release = await saveBeforeReread('Ressourcen', 'Budget bewilligt');
   const own = await receipt('Ressourcen');
   await save(STAFF);
   const subject = { kind: 'resources', scopeId: scope.scopeId } as const;
