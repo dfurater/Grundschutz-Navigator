@@ -1,55 +1,49 @@
 # Grundschutz++ Navigator
 
-Der Grundschutz++-Anwenderkatalog des BSI zum Durchsuchen, Filtern und Exportieren, direkt im Browser.
+Finde passende Sicherheitsanforderungen in den Katalogen des BSI, teile die gefilterte Liste per Link oder lade sie als CSV-Datei herunter.
 
-Inoffizielles Community-Projekt, kein Angebot des BSI. Keine Rechtsberatung, keine Gewähr. Die offiziellen Daten veröffentlicht das BSI in der [Stand-der-Technik-Bibliothek](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek).
+Inoffizielles Community-Projekt, kein Angebot des BSI.
 
-**Direkt zum [Grundschutz++-Anwenderkatalog](https://gspp-navigator.furater.com/katalog/gspp/)** · [Startseite mit allen Katalogen](https://gspp-navigator.furater.com/)
+**[Live-Demo öffnen](https://gspp-navigator.furater.com/)** · Ohne Konto und ohne Installation
 
-<img src="docs/assets/katalog-mit-filtern.png" width="1040" alt="Katalogansicht des Grundschutz++ Navigators: links der Katalog-Explorer mit der Katalogwahl „Anwenderkatalog Grundschutz++“ im Kopf und den Praktiken darunter, die geöffnete Praktik „Berechtigung“ zeigt ihre Themen, in der Mitte die Kontrollen der Praktik „Berechtigung“, rechts die Filterleiste mit ausgewähltem Sicherheitsniveau „normal-SdT“ und den Modalverben MUSS und SOLLTE">
+<img src="docs/assets/navigator-katalog.png" width="1040" alt="gspp-navigator.furater.com zeigt links unter „Katalog / Grundschutz++“ die aufgeklappte Praktik „Berechtigung“ mit ihren Themen. Über der Kontrollliste stehen die Auswahlmenüs „Grundschutz++“ und „Berechtigung“. Rechts sind „normal-SdT“, „MUSS“ und „SOLLTE“ ausgewählt.">
 
-[![Deploy](https://github.com/dfurater/Grundschutz-Navigator/actions/workflows/deploy.yml/badge.svg)](https://github.com/dfurater/Grundschutz-Navigator/actions/workflows/deploy.yml)
-[![App-Code: AGPL v3](https://img.shields.io/badge/App--Code-AGPL%20v3-green)](LICENSE)
-[![Katalogdaten: CC BY-SA 4.0](https://img.shields.io/badge/Katalogdaten-CC%20BY--SA%204.0-blue)](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek)
+## In drei Schritten zur gefilterten Liste
 
-## Was kann die App?
+1. **Katalog wählen.** Öffne den [Anwenderkatalog Grundschutz++](https://gspp-navigator.furater.com/katalog/gspp/). Wähle im Menü „Alle Kontrollen“ die Praktik „Berechtigung“.
+2. **Filtern und nachlesen.** Die Filter findest du rechts, auf dem Smartphone hinter dem Filtersymbol. Wähle unter „Sicherheitsniveau“ den Wert „normal-SdT“ und unter „Modalverben“ die Werte „MUSS“ und „SOLLTE“. Tippe auf dem Smartphone auf „Schließen“. Suche in der Liste die Kontrolle „Verfahren und Regelungen“ und öffne sie über ihren Titel.
+3. **Liste teilen oder herunterladen.** Öffne mit dem Pfeil neben der Kontroll-ID wieder die Liste. Kopiere die Adresse aus dem Browser, um die gefilterte Ansicht zu teilen. Für die CSV-Datei wählst du „CSV Export“, auf dem Smartphone das Download-Symbol und dann „Aktuelle Ansicht“.
 
-- Vier BSI-Kataloge durchblättern: den „Anwenderkatalog Grundschutz++“, „Supply Chain Security“, „DIVA - Durchgängige Identitätsprüfung, Verifikation und Absicherung“ und „Stand der Technik WLAN-Personal- und Gastnetze mit gemeinsamem Kennwort“, gegliedert nach Praktiken und Themen.
-- Alle Kontrollen nach ID, Titel oder Stichwort durchsuchen.
-- Die Liste nach Sicherheitsniveau, Modalverb, Aufwandsstufe, Zielobjekt-Kategorie, Schutzziel, Dokumentationsvorgabe, Handlungswort, Tag und Link-Relation filtern.
-- Zu jeder Kontrolle den Anforderungstext und die Umsetzungshinweise lesen, dazu die betroffenen Schutzziele und Gefährdungen.
-- Die BSI-Vokabulare nachschlagen, also die Begriffslisten, auf denen Filter und Kontrollen aufbauen.
-- Die gefilterte Liste, Suchtreffer oder eine eigene Auswahl als CSV-Datei exportieren.
+## Wofür eignet sich der Navigator?
 
-Filter und Detailangaben richten sich nach den Daten des jeweiligen Katalogs: Der Katalog „Supply Chain Security“ enthält zum Beispiel keine Schutzziele, deshalb fehlt dort auch der Schutzziel-Filter.
+- **Sicherheitsbeauftragte** finden über eine ID oder ein Stichwort die passende Kontrolle und können Anforderungen und Umsetzungshinweise nachlesen.
+- **Für ein Audit** kannst du Kontrollen nach Schutzziel oder Aufwand filtern und eine eigene Auswahl für die Prüfung exportieren.
+- **Für den Einstieg** kannst du die Kataloge nach Praktiken und Themen durchgehen und Begriffe in den BSI-Vokabularen nachschlagen.
 
-Die App funktioniert am Desktop und auf dem Smartphone.
+Zur Auswahl stehen „Anwenderkatalog Grundschutz++“, „Supply Chain Security“, „DIVA“ und „WLAN-Personal- und Gastnetze“. Die Katalogauswahl nennt bei Grundschutz++ die Norm „§ 44 Abs. 1 BSIG“ und bei DIVA die Zielgruppe „Bundesbehörden“.
 
-## Für wen?
-
-Für IT-Sicherheitsbeauftragte, Berater:innen, Auditor:innen, Studierende und alle anderen, die mit dem Grundschutz++-Anwenderkatalog arbeiten. Du brauchst weder ein Konto noch eine Installation.
-
-## So funktioniert's
-
-1. Öffne die [Live-Demo](https://gspp-navigator.furater.com/) und wähle links oben im Katalog-Explorer den Katalog. Auf dem Smartphone öffnest du den Katalog-Explorer über das Menü-Symbol oder indem du über die Seite nach rechts wischst; nach links gewischt schließt er sich wieder.
-2. Wähle darunter eine Praktik oder ein Thema, oder suche oben nach einer ID oder einem Stichwort.
-3. Setze die Filter, etwa Sicherheitsniveau „normal-SdT“ und Modalverb „MUSS“. Am Desktop steht die Filterleiste rechts, auf schmalen Bildschirmen öffnet das Filter-Symbol sie. Die Liste zeigt sofort nur noch die passenden Kontrollen.
-4. Die gewählten Filter stehen in der Adresszeile. Kopiere den Link, um die Ansicht zu teilen oder als Lesezeichen zu speichern. Für eine einzelne Kontrolle gibt es in der Detailansicht „Link kopieren“.
-5. Über „CSV Export“ lädst du die Liste herunter, zum Beispiel für eine Tabellenkalkulation. Auf dem Smartphone steht dafür ein Download-Symbol neben dem Filter-Symbol.
+Das BSI veröffentlicht die Kontrollen in [OSCAL](https://pages.nist.gov/OSCAL/), einem maschinenlesbaren Datenformat für Sicherheitsanforderungen.
 
 ## Daten und Datenschutz
 
-Die Katalogdaten stammen aus der [Stand-der-Technik-Bibliothek](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek) des BSI und stehen unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.de). Sie werden beim Bauen der App aus einem fest vorgegebenen Stand dieser Bibliothek geladen; dieses Repository enthält keine Kopie. Neue BSI-Stände werden über einen automatisch geprüften Abgleich übernommen.
+**Herkunft und Datenstand.** Die Kataloge stammen aus der [Stand-der-Technik-Bibliothek des BSI](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek). [upstream-manifest.json](upstream-manifest.json) legt den Stand für den Build fest.
 
-Die App verwendet kein Tracking, keine Analytics und keine Cookies. Filter, Suche und Export werden vollständig in deinem Browser berechnet. Gewählte Filter und Suchbegriffe stehen allerdings in der Adresszeile: Wenn du einen solchen Link öffnest oder die Seite neu lädst, ist die Adresse wie bei jeder Webseite Teil der Anfrage an GitHub Pages. Einzelheiten dazu stehen in der Datenschutzerklärung der App.
+**Datenschutz.** Suche, Filterung und CSV-Export laufen im Browser. Die App setzt keine Cookies und verwendet weder Tracking noch Analytics. Suchbegriffe und Filter stehen in der Adresse. Wer den Link erhält, kann sie lesen. Beim Öffnen oder Neuladen der Seite erhält auch GitHub Pages die Adresse mit diesen Angaben. Mehr dazu in der [Datenschutzerklärung](https://gspp-navigator.furater.com/datenschutz/).
+
+**Lizenzen.** Für die BSI-Daten gilt [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.de), für den App-Code die [AGPL v3 oder neuer](LICENSE). Hinweise zu Drittkomponenten stehen in [NOTICE](NOTICE).
 
 ## Sicherheit
 
-**Keine Verbindungen zu fremden Servern.** Eine Content Security Policy erlaubt der Seite nur Verbindungen zur eigenen Adresse und lädt keine Skripte, Schriften oder Stylesheets von fremden Servern. Details: [Content Security Policy](docs/ARCHITECTURE.md#content-security-policy).
+„Verifiziert“ in der Fußzeile bedeutet, dass die Prüfsumme des geladenen Katalogs mit dem beim Build erfassten Wert übereinstimmt. Die App bewertet die fachliche Richtigkeit der BSI-Inhalte nicht.
 
-**Die Katalogdaten sind geprüft.** Beim Bauen lädt die App nur die im Projekt registrierten BSI-Dateien eines festgelegten Upstream-Stands. Jede Datei wird auf Pfad und Prüfsumme geprüft, die OSCAL-Dateien zusätzlich auf Dokumenttyp und deklarierte OSCAL-Version, und für die Vokabular-CSVs muss der Dateibestand exakt dem registrierten Verzeichnis entsprechen. Jede Abweichung bricht den Build ab. Im Browser vergleicht die App beim Laden die SHA-256-Prüfsumme jeder Katalog- und Vokabulardatei mit dem beim Build festgehaltenen Wert. Das Ergebnis für den gewählten Katalog steht in der Fußzeile („Verifiziert“ oder „Nicht verifiziert“); die Ergebnisse für Katalog und Vokabulare stehen ausführlich auf der Seite „Über das Projekt“. Bei einer Abweichung bleiben die Daten sichtbar, sind aber als nicht verifiziert gekennzeichnet. Diese Prüfung erkennt beschädigte oder unvollständige Auslieferungen; einen unabhängigen Herkunftsnachweis liefert die Build-Attestierung. Details: [Integritätsprüfung](docs/INTEGRITY.md) und [OSCAL-Validierung](docs/OSCAL_VALIDATION.md).
+Die [Content Security Policy](docs/ARCHITECTURE.md#content-security-policy) steht als Meta-Tag im HTML, weil GitHub Pages für die App keine eigenen HTTP-Header erlaubt. Die Direktive `frame-ancestors` wirkt dort nicht, sodass fremde Seiten die App einbetten können.
 
-**Jeder Build ist nachvollziehbar.** Jede ausgelieferte Version enthält die Datei `SHA256SUMS`, die für jede Datei der Live-Seite deren SHA-256-Prüfsumme festhält. Für genau dieses Manifest gibt es zwei von GitHub signierte Attestierungen: eine [SLSA](https://slsa.dev/)-Provenance, die belegt, welcher Workflow-Lauf aus welchem Commit gebaut hat, und eine CycloneDX-SBOM der Laufzeitabhängigkeiten. Mit der [GitHub CLI](https://cli.github.com/) und Node.js kannst du jede Datei der Live-Seite selbst prüfen. Lade dazu im geklonten Repository das Manifest, die gewünschte Datei und die Commit-SHA des letzten erfolgreichen Deploys:
+Melde Sicherheitslücken vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben. Technische Details findest du unter [Integritätsprüfung](docs/INTEGRITY.md), [OSCAL-Validierung](docs/OSCAL_VALIDATION.md) und [Build-Attestierung und SBOM](docs/INTEGRITY.md#slsa-provenance).
+
+<details>
+<summary>Eine Datei der Live-Demo selbst prüfen</summary>
+
+Für die Prüfung im geklonten Repository brauchst du Node.js, curl und eine angemeldete [GitHub CLI](https://cli.github.com/). Diese Befehle laden das Prüfsummen-Manifest und eine Beispielseite herunter und zeigen die Commit-SHA des letzten erfolgreichen Deployments an.
 
 ```bash
 curl -sSo SHA256SUMS https://gspp-navigator.furater.com/SHA256SUMS
@@ -57,23 +51,25 @@ curl -sSo GC.html https://gspp-navigator.furater.com/katalog/gspp/GC/index.html
 gh run list --repo dfurater/Grundschutz-Navigator --workflow deploy.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha'
 ```
 
-Dann prüft ein einziger Befehl beide Attestierungen des Manifests (Repository, Deploy-Workflow, `main` und genau diesen Commit) und anschließend die Prüfsumme der Datei. `--path` ist der Pfad der Datei auf der Live-Seite ohne `https://gspp-navigator.furater.com/`, zum Beispiel `favicon.svg`, `katalog/gspp/GC/index.html` oder `SHA256SUMS`:
+Ersetze `<commit-sha>` durch die ausgegebene SHA. Der Befehl prüft die beiden Attestierungen des Manifests für diesen Commit (SLSA-Provenance und CycloneDX-SBOM) und anschließend die Prüfsumme der heruntergeladenen Datei. `--path` bezeichnet ihren Pfad im Manifest.
 
 ```bash
 npm run verify:deployment -- --manifest SHA256SUMS --file GC.html --path katalog/gspp/GC/index.html --source-sha <commit-sha>
 ```
 
-Details: [Deployment](docs/ARCHITECTURE.md#deployment) und [SLSA Provenance](docs/INTEGRITY.md#slsa-provenance).
+Den Ablauf der Veröffentlichung beschreibt die [Dokumentation zum Deployment](docs/ARCHITECTURE.md#deployment).
 
-**Die Entwicklung ist abgesichert.** Alle Abhängigkeiten sind über `package-lock.json` fixiert und werden ohne Install-Skripte installiert. Dependabot prüft npm-Pakete wöchentlich und GitHub Actions täglich. Alle Actions sind auf Commit-SHAs gepinnt, und die Workflows werden mit [zizmor](https://github.com/zizmorcore/zizmor) auf unsichere Muster geprüft. Den Code analysieren CodeQL und SonarCloud. Secret Scanning mit Push-Schutz ist aktiv. Details: [Ausführungsumgebung und Berechtigungen](docs/ARCHITECTURE.md#ausführungsumgebung-und-berechtigungen).
+</details>
 
-**Bekannte Grenzen.** GitHub Pages erlaubt keine eigenen HTTP-Header. Die Content Security Policy steht deshalb als Meta-Tag im HTML, und ein Schutz gegen Einbetten in fremde Seiten (`frame-ancestors`) fehlt. Die Prüfungen sichern, dass die Daten unverändert vom BSI stammen; die fachliche Richtigkeit der BSI-Inhalte bewerten sie nicht.
-
-**Sicherheitslücke gefunden?** Bitte melde sie vertraulich wie in [SECURITY.md](SECURITY.md) beschrieben und nicht als öffentliches Issue.
+[![Deploy](https://github.com/dfurater/Grundschutz-Navigator/actions/workflows/deploy.yml/badge.svg)](https://github.com/dfurater/Grundschutz-Navigator/actions/workflows/deploy.yml)
+[![App-Code: AGPL v3](https://img.shields.io/badge/App--Code-AGPL%20v3-green)](LICENSE)
+[![Katalogdaten: CC BY-SA 4.0](https://img.shields.io/badge/Katalogdaten-CC%20BY--SA%204.0-blue)](https://github.com/BSI-Bund/Stand-der-Technik-Bibliothek)
 
 ## Qualitätssicherung
 
-Jede Änderung kommt als Pull Request in den Integrationszweig `develop`. Direktes Pushen, Force-Push und das Löschen von `develop` und `main` sind gesperrt. Ein Pull Request lässt sich erst zusammenführen, wenn alle Pflichtprüfungen bestanden sind:
+Für Pull Requests nach `develop` und `main` verlangen die GitHub-Rulesets vier erfolgreiche Status-Checks (`validate`, `catalog-sync-guard`, `documentation-contract` und `SonarCloud Code Analysis`), die Erfüllung der Code-Scanning-Regel für CodeQL und die Auflösung aller Review-Threads.
+
+### Prüfungen bei jedem Pull Request
 
 - `validate` ([validate.yml](.github/workflows/validate.yml)): Lint, Tests mit festen Coverage-Mindestwerten, Prüfung der OSCAL-Schemas und -Versionen und die Workflow-Prüfung mit zizmor. Bei Codeänderungen kommen Browser-Tests mit Netzwerksperre, der Produktions-Build und die Prüfung seines Prüfsummen-Manifests hinzu; reine Dokumentationsänderungen überspringen diese Schritte.
 - `documentation-contract` und `catalog-sync-guard` ([ci.yml](.github/workflows/ci.yml)): Jede Codeänderung muss angeben, ob und wo sie die Dokumentation anpasst; Änderungen am Datenstand des BSI werden gegen die Quelle geprüft.
@@ -85,7 +81,7 @@ Jede Änderung kommt als Pull Request in den Integrationszweig `develop`. Direkt
 [![Bugs](https://sonarcloud.io/api/project_badges/measure?project=gspp&metric=bugs)](https://sonarcloud.io/summary/new_code?id=gspp)
 [![Code Smells](https://sonarcloud.io/api/project_badges/measure?project=gspp&metric=code_smells)](https://sonarcloud.io/summary/new_code?id=gspp)
 
-Jeder Pull Request wird von zwei KI-Review-Werkzeugen geprüft: Greptile als Pflichtprüfung und Gitar mit Kommentaren, die einen Merge nicht blockieren. Beide arbeiten nach denselben öffentlichen, versionierten Regeln in [docs/REVIEW_INVARIANTS.md](docs/REVIEW_INVARIANTS.md). Umsetzung und Review erfolgen KI-gestützt. Ob ein Pull Request zusammengeführt und ob eine Version veröffentlicht wird, entscheidet der Maintainer.
+Greptile, Gitar und CodeRabbit ergänzen die Prüfungen mit KI-Reviews. Die Rulesets verlangen für keines der drei Werkzeuge einen eigenen Status-Check. Auch von ihnen eröffnete Review-Threads müssen vor dem Merge aufgelöst sein. Die [Review-Regeln](docs/REVIEW_INVARIANTS.md) beschreiben die Prüfkriterien.
 
 `develop` ist die Integrationslinie, `main` die Release-Linie. Jede Zusammenführung in `main` ist ein Release: Der Deploy-Workflow baut die App neu, führt die Tests aus, erstellt die Attestierungen und veröffentlicht auf GitHub Pages. Die einzige automatische Ausnahme sind neue BSI-Datenstände: Sie gelangen über einen eigenen Abgleich direkt nach `main`, wenn alle Pflichtprüfungen bestehen und der Abgleich den neuen Stand gegen die BSI-Quelle verifiziert hat. Details: [Policy-gesteuerter Catalog-Sync](docs/ARCHITECTURE.md#policy-gesteuerter-catalog-sync).
 
@@ -136,7 +132,7 @@ Die [Pull-Request-Vorlage](.github/pull_request_template.md) fragt unter anderem
 - [OSCAL-Round-trip](docs/OSCAL_ROUND_TRIP.md): No-op-Round-trip-Harnisch je OSCAL-Modell
 - [Filterung](docs/FILTERING.md): Filterdimensionen, URL-Parameter und Sortierung
 - [Vokabulare](docs/VOCABULARY.md): Namespace-Modell der BSI-Vokabulare
-- [Persistenz](docs/PERSISTENCE.md): Vertrag für lokale Arbeitsbereiche
+- [Persistenz](docs/PERSISTENCE.md) beschreibt den Vertrag für lokal gespeicherte Dokumente.
 - [Projekteigene OSCAL-Properties](docs/PROJECT_PROPS.md)
 - [Review-Regeln](docs/REVIEW_INVARIANTS.md): verbindlicher Reviewvertrag des Repositorys
 
