@@ -20,7 +20,7 @@ import {
 } from '@/state/workspaceRestore';
 import { CatalogContext } from '@/state/CatalogContext';
 import {
-  noticeForDiagnostic, quotaNearlyExhausted, withNotice, withoutNotice, type WorkspaceNotice,
+  noticeForDiagnostic, quotaNearlyExhausted, withNotice, withoutNotice, type WorkspaceNoticeEntry,
 } from '@/state/workspaceNotices';
 import { createWorkspaceDocuments, type PendingImportTarget, type WorkspaceDocuments } from '@/state/workspaceDocuments';
 import { discardDecisionDrafts } from '@/state/processDecisionDrafts';
@@ -127,7 +127,7 @@ export interface WorkspaceContextValue {
   readonly writable: boolean;
   /** Ausgelieferte BSI-Katalogstände dieser Sitzung; nur das Manifest, keine Katalogbytes. */
   readonly catalogDelivery: CatalogDelivery;
-  readonly notices: readonly WorkspaceNotice[];
+  readonly notices: readonly WorkspaceNoticeEntry[];
   readonly verbund: VerbundViewState | null;
   readonly activate: () => void;
   readonly selectVerbund: (verbundId: string | null) => void;
@@ -321,7 +321,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const [packages, setPackages] = useState<ReadonlyMap<string, RequirementPackageState> | null>(null);
   const [evidenceStates, setEvidenceStates] = useState<ReadonlyMap<string, LocalEvidenceResolution> | null>(null);
   const [writable, setWritable] = useState(true);
-  const [notices, setNotices] = useState<readonly WorkspaceNotice[]>([]);
+  const [notices, setNotices] = useState<readonly WorkspaceNoticeEntry[]>([]);
   const [selectedVerbundId, setSelectedVerbundId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<VerbundViewState | null>(null);
   const [revision, setRevision] = useState(0);
@@ -350,6 +350,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const openRef = useRef(open);
   const opening = useRef<Promise<WorkspacePort | null> | null>(null);
   const autosaves = useRef(new Set<AutosaveFlush>());
+  // Von `quiet` bereits gemeldete Diagnosen: `flushAutosaves` meldet dasselbe
+  // Ergebnis nicht ein zweites Mal; jede neue Diagnose ist ein neues Objekt.
+  const [quietReported] = useState(() => new WeakSet<object>());
   // Ein stabiles Objekt je Provider, nur im Arbeitsspeicher dieses Tabs.
   const [importTargets] = useState(() => new Map<LocalId, Map<string, PendingImportTarget>>());
   const [renameDrafts] = useState(() => new Map<string, string>());
@@ -637,9 +640,9 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     if (!port) return storageFailed();
     const result = await operation(port).catch(storageFailed);
     // Ein inzwischen gelöschter Bereich ist kein Speicherfehler; seine Ansicht endet mit dem nächsten Bestandslauf.
-    if (!result.ok && result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') report(result.diagnostic);
+    if (!result.ok && result.diagnostic.code !== 'WORKSPACE_SCOPE_NOT_FOUND') { quietReported.add(result.diagnostic); report(result.diagnostic); }
     return result;
-  }, [port, report]);
+  }, [port, report, quietReported]);
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
   const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
   const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
@@ -664,9 +667,12 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     const results = await Promise.all([...autosaves.current].map((flush) => flush().catch(storageFailed)));
     const failures = results.filter((result) => !result.ok);
     // Offene Formulareingaben sperren nur das Verlassen; der Editor zeigt den Hinweis selbst.
-    for (const failure of failures) if (!failure.ok && failure.diagnostic.code !== UNSAVED_INPUT_CODE) report(failure.diagnostic);
+    // Was `quiet` schon gemeldet hat (Autosave über den Dokumentenpfad), zählt nicht doppelt.
+    for (const failure of failures) {
+      if (!failure.ok && failure.diagnostic.code !== UNSAVED_INPUT_CODE && !quietReported.has(failure.diagnostic)) report(failure.diagnostic);
+    }
     return failures.length === 0;
-  }, [report]);
+  }, [report, quietReported]);
 
   const verbundExpectation = useCallback((verbundId: VerbundId, expected?: VerbundWriteExpectation): WorkspaceResult<readonly [] | readonly [VerbundWriteExpectation]> => {
     if (expected) return { ok: true, value: [expected] };
@@ -714,7 +720,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
       if (status === 'unavailable') {
         opening.current = null;
         activate();
-      } else if (port && !writable && !notices.includes('write-locked')) {
+      } else if (port && !writable && !notices.some((entry) => entry.notice === 'write-locked')) {
         void checkSchema(port);
       }
     },
@@ -843,7 +849,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
         if (!result.ok) report(result.diagnostic);
         return result;
       }
-      if (freeze.active() || !notices.includes('migration-failed')) return storageFailed();
+      if (freeze.active() || !notices.some((entry) => entry.notice === 'migration-failed')) return storageFailed();
       const result = await import('@/adapters/workspaceStore')
         .then(({ WorkspaceStore }) => WorkspaceStore.exportRecoveryBackup())
         .catch(storageFailed);

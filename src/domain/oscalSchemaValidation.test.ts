@@ -162,11 +162,69 @@ describe('validateAgainstPinnedSchema', () => {
         code: 'OSCAL_SCHEMA_ADDITIONAL_PROPERTY',
         stage: 'json-schema',
         path: `/catalog/metadata/${REDACTED_PATH_SEGMENT}`,
-        params: {},
       },
     });
+    if (!result.ok) expect(result.diagnostic.params).toEqual({});
     expect(JSON.stringify(result)).not.toContain(marker);
     expect(JSON.stringify(result)).not.toContain('must NOT have additional properties');
+  });
+
+  it.each(['title', 'version', 'last-modified'] as const)(
+    'gibt für ein Profil ohne metadata.%s nur die freigegebene Feldkennung weiter (GSPP-778)',
+    async (field) => {
+      const pin = getSchemaPin('profile', '1.2.2')!;
+      const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+      const profile = document.profile as Record<string, unknown>;
+      const metadata = { ...(profile.metadata as Record<string, unknown>) };
+      delete metadata[field];
+
+      const result = await validateAgainstPinnedSchema({ profile: { ...profile, metadata } }, pin);
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostic: {
+          code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING',
+          stage: 'json-schema',
+          path: '/profile/metadata',
+          params: { missingField: field },
+        },
+      });
+    },
+  );
+
+  it.each([
+    ['unbekannte Pflichtangabe', 'profile', '/profile/metadata', (body: Record<string, unknown>) => {
+      const metadata = { ...(body.metadata as Record<string, unknown>) };
+      delete metadata['oscal-version'];
+      return { ...body, metadata };
+    }],
+    ['fremder Root-Typ', 'catalog', '/catalog/metadata', (body: Record<string, unknown>) => {
+      const metadata = { ...(body.metadata as Record<string, unknown>) };
+      delete metadata.title;
+      return { ...body, metadata };
+    }],
+    // Nur der Pfad weicht ab: Profiltitel bleibt, der Rolle fehlt ihr eigener
+    // Pflichtwert `title` — so trägt allein die Pfadprüfung den Negativfall.
+    ['fremder Pfad', 'profile', '/profile/metadata/roles/0', (body: Record<string, unknown>) => {
+      const rest = { ...body };
+      rest.metadata = { ...(body.metadata as Record<string, unknown>), roles: [{ id: 'test' }] };
+      return rest;
+    }],
+  ] as const)('mappt %s nicht auf eine Feldkennung (GSPP-778)', async (_name, rootKey, path, mutate) => {
+    const pin = getSchemaPin(rootKey, '1.2.2')!;
+    const document = makeSchemaValidOscalDocument(rootKey, '1.2.2');
+    const body = document[rootKey] as Record<string, unknown>;
+
+    const result = await validateAgainstPinnedSchema({ [rootKey]: mutate(body) }, pin);
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostic: { code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING', path },
+    });
+    if (!result.ok) {
+      expect(result.diagnostic.params).toEqual({});
+      expect(result.diagnostic.params).not.toHaveProperty('missingField');
+    }
   });
 });
 
