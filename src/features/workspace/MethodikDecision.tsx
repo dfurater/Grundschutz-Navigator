@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
@@ -66,11 +66,12 @@ export function useMethodikStands(subjects: readonly LocalSubject[]) {
       results = await Promise.all(requested.map(subject => readMethodikStand(subject, day)));
     } while (started !== currentPass.current);
     // Eine ältere Lesung überschreibt nie eine jüngere; der Dialog erhält dann ebenfalls die jüngere.
-    if (mounted.current && run > runs.current.applied) {
+    // Auch nach dem Verlassen der Ansicht: Ein Dialog, den die Seite offen hält, liest über diese Zeile weiter.
+    if (run > runs.current.applied) {
       const stands = results.flatMap(result => result.ok ? [result.value] : []);
       const complete = stands.length === results.length;
       runs.current = { ...runs.current, applied: run, stands: complete ? stands : undefined };
-      setRead({ pass: started, stands: complete ? stands : null });
+      if (mounted.current) setRead({ pass: started, stands: complete ? stands : null });
     }
     return runs.current.stands;
   }, [readMethodikStand]);
@@ -229,11 +230,18 @@ interface DecisionProps {
   readonly missing?: Obstacle;
 }
 
+/**
+ * Eine Seite mit Freigabezeilen hält deren offenen Dialog selbst. Entfernt ein anderer Tab den Gegenstand und damit seine Zeile,
+ * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt.
+ */
+export const DecisionDialogHost = createContext<((dialog: ReactNode) => void) | undefined>(undefined);
+
 /** Zustand, Sperren und Dialoge eines Gegenstands für Freigabeblock und Freigabezeile. */
 function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<DecisionProps, 'title'> & Readonly<{ unsaved?: Obstacle; busy?: boolean }>) {
   const { writable } = useWorkspace();
   const location = useLocation();
   const { stand, outdated, refresh, today } = useMethodikStand(subject);
+  const host = useContext(DecisionDialogHost);
   const [dialog, setDialog] = useState<{ readonly mode: Mode; readonly stand: MethodikStand }>();
   const [done, setDone] = useState<{ readonly mode: Mode; readonly savedAt: string }>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -255,16 +263,21 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
   const approval = actions.find(action => action.mode === 'approved');
   const reason = lock ?? (approval && !absent && differs ? `${approval.label}: ${differs}` : undefined);
   const disabled = (action: Action) => busy || lock !== undefined || (action.mode === 'approved' && (absent !== undefined || differs !== undefined));
-  const start = (mode: Mode) => { if (stand) { setDone(undefined); setDialog({ mode, stand }); } };
-  const element = dialog && <DecisionDialog mode={dialog.mode} subject={subject} texts={texts} opened={dialog.stand} missing={missing} unsaved={unsaved}
+  const element = (mode: Mode, opened: MethodikStand, close: () => void) => <DecisionDialog mode={mode} subject={subject} texts={texts} opened={opened} missing={missing} unsaved={unsaved}
     today={today} refresh={refresh}
-    onClose={() => setDialog(undefined)}
+    onClose={close}
     onDone={async savedAt => {
       await refresh();
-      setDialog(undefined);
-      setDone({ mode: dialog.mode, savedAt });
+      close();
+      setDone({ mode, savedAt });
     }} />;
-  return { stand, outdated, view, message, rows, actions, reason, disabled, start, heading, actionRow, dialog: element };
+  const start = (mode: Mode) => {
+    if (!stand) return;
+    setDone(undefined);
+    if (host) host(element(mode, stand, () => host(undefined)));
+    else setDialog({ mode, stand });
+  };
+  return { stand, outdated, view, message, rows, actions, reason, disabled, start, heading, actionRow, dialog: dialog && element(dialog.mode, dialog.stand, () => setDialog(undefined)) };
 }
 
 /**

@@ -114,7 +114,7 @@ it('bindet alle Ressourceneinträge an eine gemeinsame Freigabe und weist jede �
   expect(main().getByText('2 Einträge · eine gemeinsame Freigabe')).toBeVisible();
   expect(main().getAllByRole('region', { name: /^Leitungsfreigabe · / })).toHaveLength(2);
   expect(dialog().getAllByRole('row').map(row => row.textContent)).toEqual([
-    'EintragEntscheidungsbedarfRahmen und Gültigkeit', 'IT-Sicherheitsbudget120.000 € für SchulungHaushaltsjahr 2027\nID: ' + BUDGET.itemId, 'Personal ISB0,5 VZÄBesetzung bis März\nID: ' + STAFF.itemId,
+    'EintragEntscheidungsbedarfRahmen und Gültigkeit', 'IT-Sicherheitsbudget120.000 € für SchulungGültigkeit: Haushaltsjahr 2027\nID: ' + BUDGET.itemId, 'Personal ISB0,5 VZÄRahmenbedingungen: Besetzung bis März\nID: ' + STAFF.itemId,
   ]);
   fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
   await approve('Ressourcen');
@@ -217,7 +217,7 @@ it('zeigt beim Freigeben des Risikorahmens jeden Bereich des gebundenen Stands, 
   await store(appetite.content);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await startAction(RISK_FRAMEWORK_SUBJECT, /^Freigabe dokumentieren…/);
-  expect(dialog().getByText('Gering für Bürgerdaten · Risikoleitfaden · v2 · ISB · Stabsstelle · Belege: keine')).toBeVisible();
+  expect(dialog().getByText(/^Gering für Bürgerdaten\s+Quelle: Risikoleitfaden · v2\s+Zuständigkeit: ISB · Stabsstelle\s+Belege: keine$/)).toBeVisible();
   // Nicht begonnene Bereiche bleiben als Lücke sichtbar; Felder, die der Rahmen nicht führt, behaupten keine.
   expect(dialog().getAllByText('nicht erfasst')).toHaveLength(6);
   expect(dialog().queryByText('ohne Quelle')).toBeNull();
@@ -226,7 +226,7 @@ it('zeigt beim Freigeben des Risikorahmens jeden Bereich des gebundenen Stands, 
   await store('Mittel für Bürgerdaten');
   confirm('Freigeben');
   fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
-  expect(await dialog().findByText(/^Mittel für Bürgerdaten · /)).toBeVisible();
+  expect(await dialog().findByText(/^Mittel für Bürgerdaten\s+Quelle/)).toBeVisible();
 });
 
 it('legt im Dialog die erfassten Angaben eines Eintrags vor, auch eine geänderte Zusammenfassung', async () => {
@@ -382,7 +382,7 @@ it('nennt im Dialog eine verwaiste Belegreferenz als nicht auflösbar', async ()
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await startAction('Leitlinie', /^Freigabe dokumentieren…/);
   expect(dialog().getByText('2 zugeordnet · 1 nicht auflösbar · 1 extern referenziert')).toBeVisible();
-  expect(dialog().getByText(/^Beschluss \(ID \) · v1 · Aktenplan 1\s+Verwaiste Referenz \(ID/)).toBeVisible();
+  expect(dialog().getByText(/^Beschluss \(ID \) · v1 · Fundort Aktenplan 1\s+Verwaiste Referenz \(ID/)).toBeVisible();
   expect(dialog().getByText(scope.evidence[1].evidenceId)).toHaveClass('font-mono', 'hyphens-none');
 });
 
@@ -430,17 +430,57 @@ it('blendet den bisherigen Stand in den Details aus, bis die neue Lesung vorlieg
   expect(line('Ressourcen').queryByText('Gespeicherter Stand')).toBeNull();
 });
 
-it('beendet den offenen Freigabedialog, wenn ein anderer Tab die Leitlinie durch eine neue Version ersetzt', async () => {
-  const scope = await seed(LEAD, POLICY);
+const otherTab = () => { const channel = new BroadcastChannel('gspp-workspace-change'); channel.postMessage('anderer Tab'); channel.close(); };
+const lineGone = (title: string) => waitFor(() => expect(screen.queryByRole('region', { name: `Leitungsfreigabe · ${title}`, hidden: true })).toBeNull());
+
+it('zeigt im Dialog der Ressourcen, dass eine Angabe zwischen Gültigkeit und Rahmenbedingungen gewechselt hat', async () => {
+  const scope = await seed(LEAD, BUDGET);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  expect(dialog().getByRole('cell', { name: /Gültigkeit: Haushaltsjahr 2027/ })).toBeVisible();
   fill('Partei', 'Leitung Nord');
-  await save({ ...nextFoundationVersion(POLICY, ids(11)), source: { label: 'Leitlinie Nord', version: 'v1.4' } });
-  const channel = new BroadcastChannel('gspp-workspace-change');
-  channel.postMessage('anderer Tab');
-  channel.close();
+  fill('Begründung', 'Budget bewilligt');
+  await save({ ...BUDGET, details: { purpose: 'resources', request: '120.000 € für Schulung', constraints: 'Haushaltsjahr 2027' } } as ScopeContextItem);
+  confirm('Freigeben');
+  fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
+  expect(await dialog().findByRole('cell', { name: /Rahmenbedingungen: Haushaltsjahr 2027/ })).toBeVisible();
+});
+
+it.each([
+  ['Ressourcen', BUDGET, { ...BUDGET, details: { purpose: 'scope' } }],
+  ['Notfallübung', OTHER, { ...OTHER, details: { purpose: 'scope' } }],
+  ['Leitlinie', POLICY, { ...nextFoundationVersion(POLICY, ids(11)), source: { label: 'Leitlinie Nord', version: 'v1.4' } }],
+])('hält Konflikt und Eingaben offen, wenn ein anderer Tab den Gegenstand entfernt: %s', async (title, entry, replaced) => {
+  const scope = await seed(LEAD, entry);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction(title, /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'In der Runde bewilligt');
+  await save(replaced as ScopeContextItem);
+  confirm('Freigeben');
+  await dialog().findByText('Nicht gespeichert');
+  otherTab();
+  if (title === 'Leitlinie') await waitFor(() => expect(mainLandmark()).toHaveTextContent('v1.4'));
+  else await lineGone(title);
+  expect(dialog().getByText('Nicht gespeichert')).toBeVisible();
+  expect(dialog().getByLabelText('Begründung')).toHaveValue('In der Runde bewilligt');
+  fireEvent.click(dialog().getByRole('button', { name: 'Stand neu laden' }));
+  expect(await dialog().findByText('Kein aktiver Eintrag trägt diesen Gegenstand mehr. Eine Freigabe ist nicht möglich.')).toBeVisible();
+  expect(dialog().getByLabelText('Begründung')).toHaveValue('In der Runde bewilligt');
+  expect(dialog().getByRole('button', { name: 'Freigeben' })).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(dialog().getByRole('button', { name: 'Abbrechen' }));
   await closed();
-  await startAction('Leitlinie', /^Freigabe dokumentieren…/);
-  // Der Entwurf gehört zur ersetzten Version.
-  expect(dialog().getByLabelText('Partei')).toHaveValue('');
+  if (title === 'Leitlinie') expect(document.activeElement?.tagName).not.toBe('BODY');
+  else expect(main().getByRole('heading', { level: 1 })).toHaveFocus();
+  expect(await decisions()).toEqual([]);
+  if (title === 'Leitlinie') {
+    // Der Entwurf gehört zur ersetzten Version.
+    await startAction(title, /^Freigabe dokumentieren…/);
+    expect(dialog().getByLabelText('Partei')).toHaveValue('');
+    return;
+  }
+  await save(entry);
+  otherTab();
+  await startAction(title, /^Freigabe dokumentieren…/);
+  expect(dialog().getByLabelText('Begründung')).toHaveValue('In der Runde bewilligt');
 });

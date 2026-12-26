@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
 import { sameSubject, type LocalSubject, type MethodikStand } from '@/domain/methodikDecision';
-import { RISK_FRAMEWORK_SLOTS } from '@/domain/riskFramework';
-import { boundaryItem, scopeBoundarySourceText } from '@/domain/scopeBoundary';
+import { RISK_FRAMEWORK_SLOTS, type RiskFrameworkSlot } from '@/domain/riskFramework';
+import { boundaryItem } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
 import { resolveScopeProcess, type ScopeProcessSsp } from '@/domain/scopeProcessReference';
@@ -12,9 +12,8 @@ import type { WorkspaceScope } from '@/domain/workspaceModel';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { BAR, BAR_TITLE, History, MethodikDecisionBar, READING, UNREADABLE, roleFindingText, useMethodikStands } from '@/features/workspace/MethodikDecision';
 import { boundEvidenceText, counted, day, decisionDay, type DecisionTexts } from '@/features/workspace/MethodikDecisionDialog';
-import { evidenceText } from '@/features/workspace/ScopeEvidence';
 import { foundationName } from '@/features/workspace/foundationOptionLabel';
-import { RISK_FRAMEWORK_SLOT_LABELS, evidenceName, riskFrameworkSlotText } from '@/features/workspace/riskFrameworkText';
+import { RISK_FRAMEWORK_SLOT_LABELS, evidenceName } from '@/features/workspace/riskFrameworkText';
 
 type LeadershipItem = Extract<ScopeContextItem, { category: 'leadership-input' }>;
 
@@ -28,11 +27,19 @@ const activeItem = (scope: WorkspaceScope, itemId: string) => foundationIndex(sc
 /** Der Hash bindet jede Referenz über ihre ID; gleichnamige Belege, Einträge und Verbünde unterscheidet nur sie. */
 const withId = (name: string, id: string) => `${name} (ID ${id})`;
 
+/** Angaben in fester Folge; vor einer erfassten steht jede fehlende als Lücke, damit kein Wert wie der eines anderen Felds aussieht. */
+function inOrder(parts: readonly (readonly [string | undefined, string])[]): string {
+  const end = parts.findLastIndex(([value]) => value) + 1;
+  return parts.slice(0, end).map(([value, name]) => value || `ohne ${name}`).join(' · ');
+}
+const sourceText = (source?: ScopeItem['source']) => inOrder([[source?.label, 'Bezeichnung'], [source?.version, 'Version'], [source?.issuedAt && day(source.issuedAt), 'Datum']]);
+
 /** Ein gebundener Beleg mit allem, was ihn von einem anderen unterscheidet; ein lokales Ziel bindet nur seine UUIDs. */
 function boundEvidenceLine(row: ScopeEvidence): string {
   const { target } = row;
-  const place = target.kind === 'external' ? [target.locator] : [`Lokales Dokument ${target.localId}`, `Dokument ${target.stand.uuid}`, target.resourceUuid && `Ressource ${target.resourceUuid}`];
-  return [evidenceText({ ...row, title: withId(row.title, row.evidenceId) }), ...place, row.unavailableReason].filter(Boolean).join(' · ');
+  const place = target.kind === 'external' ? [`Fundort ${target.locator}`] : [`Lokales Dokument ${target.localId}`, `Dokument ${target.stand.uuid}`, target.resourceUuid && `Ressource ${target.resourceUuid}`];
+  const source = { label: withId(row.title, row.evidenceId), version: row.sourceVersion, issuedAt: row.issuedAt };
+  return [sourceText(source), ...place, row.unavailableReason && `Nicht verfügbar: ${row.unavailableReason}`].filter(Boolean).join(' · ');
 }
 
 /** Der Hash jeder Freigabe bindet auch die zugeordneten Verbünde (`methodikProjection()`). */
@@ -48,7 +55,7 @@ function boundContext(stand: MethodikStand, items: readonly ScopeItem[]): (reado
   ];
 }
 
-const responsibilityText = (item?: ScopeItem) => [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ');
+const responsibilityText = (row?: Pick<ScopeItem, 'responsibility'>) => inOrder([[row?.responsibility?.role, 'Rolle'], [row?.responsibility?.party, 'Stelle']]);
 const reviewDay = (item?: ScopeContextItem) => item?.reviewDueAt && day(item.reviewDueAt);
 /** Nur erfasste Angaben; auch sie sind gebunden, und eine Änderung muss im neu geladenen Stand sichtbar sein. */
 const captured = (rows: readonly (readonly [string, string | undefined])[]) => rows.flatMap(([term, value]) => value ? [[term, value] as const] : []);
@@ -64,6 +71,19 @@ function itemFacts(scope: WorkspaceScope, item?: ScopeContextItem) {
   ]);
 }
 
+/** Jede Angabe eines Eintrags oder Rahmenbereichs auf eigener Zeile unter ihrem Namen. */
+const lines = (rows: Parameters<typeof captured>[0]) => captured(rows).map(row => row.join(': '));
+
+function slotText(slot: RiskFrameworkSlot, evidence: WorkspaceScope['evidence']): string {
+  return [slot.content, ...lines([
+    ['Verankerung', slot.anchoring], ['Bezugszeitraum', slot.referencePeriod], ['Quelle', sourceText(slot.source)], ['Zuständigkeit', responsibilityText(slot)],
+    ['Belege', slot.evidenceIds.map(id => evidenceName(evidence, id)).join('; ') || 'keine'],
+  ])].filter(Boolean).join('\n');
+}
+
+/** Name eines Eintrags ohne Zusammenfassung: Die Quelle an ihrer Stelle ist als solche benannt. */
+const entryTitle = (item: ScopeContextItem | undefined, fallback: string) => item?.content || (item?.source?.label && `Quelle ${item.source.label}`) || fallback;
+
 export function policyTexts(itemId: string): DecisionTexts {
   const policy = ({ scope }: MethodikStand) => {
     const item = activeItem(scope, itemId);
@@ -72,11 +92,11 @@ export function policyTexts(itemId: string): DecisionTexts {
   return {
     label: 'Leitlinie',
     subject: 'Die Leitlinie',
-    bound: stand => `Die Freigabe gilt für die Leitlinienzeile „${policy(stand)?.content || policy(stand)?.source?.label || 'Leitlinie'}“ in diesem gespeicherten Stand:`,
+    bound: stand => `Die Freigabe gilt für die Leitlinienzeile „${entryTitle(policy(stand), 'Leitlinie')}“ in diesem gespeicherten Stand:`,
     facts: stand => {
       const item = policy(stand);
       return [
-        ['Leitlinie', scopeBoundarySourceText(item?.source) || 'ohne Quelle'],
+        ['Leitlinie', sourceText(item?.source) || 'ohne Quelle'],
         ...captured([
           ['Ziele', item?.details.objectives], ['Strategie', item?.details.strategy],
           ['Sicherheitsorganisation', item?.details.securityOrganization], ['Verpflichtung der Leitung', item?.details.managementCommitment],
@@ -97,12 +117,11 @@ export const RESOURCES: DecisionTexts = {
   table: stand => [
     ['Eintrag', 'Entscheidungsbedarf', 'Rahmen und Gültigkeit'],
     ...activeResources(stand).map((item, index) => [
-      item.itemId, item.content || item.source?.label || `Eintrag ${index + 1}`, item.details.request || '–',
-      [item.details.constraints, item.details.validity, ...[
-        ...captured([['Quelle', scopeBoundarySourceText(item.source)]]), ...itemFacts(stand.scope, item),
-        ...captured([['Belege', item.evidenceIds.map(id => evidenceName(stand.scope.evidence, id)).join('; ')]]),
-        ['ID', item.itemId],
-      ].map(row => row.join(': '))].filter(Boolean).join('\n') || '–',
+      item.itemId, entryTitle(item, `Eintrag ${index + 1}`), item.details.request || '–',
+      lines([
+        ['Rahmenbedingungen', item.details.constraints], ['Gültigkeit', item.details.validity], ['Quelle', sourceText(item.source)], ...itemFacts(stand.scope, item),
+        ['Belege', item.evidenceIds.map(id => evidenceName(stand.scope.evidence, id)).join('; ')], ['ID', item.itemId],
+      ]).join('\n'),
     ]),
   ],
   facts: stand => boundContext(stand, activeResources(stand)),
@@ -124,7 +143,7 @@ export function otherTexts(itemId: string, title: string): DecisionTexts {
       const item = otherItem(stand.scope, itemId);
       const framework = item?.details.riskFramework;
       const request = item?.details.request;
-      const source = scopeBoundarySourceText(item?.source);
+      const source = sourceText(item?.source);
       return [
         ['Anlass', 'Weitere Vorlage'],
         ...captured([['Zusammenfassung', item?.content]]),
@@ -135,7 +154,7 @@ export function otherTexts(itemId: string, title: string): DecisionTexts {
         ...itemFacts(stand.scope, item),
         ...(framework ? RISK_FRAMEWORK_SLOTS.map(name => {
           const slot = framework[name];
-          return [RISK_FRAMEWORK_SLOT_LABELS[name], slot ? riskFrameworkSlotText(slot, stand.scope.evidence) : 'nicht erfasst'] as const;
+          return [RISK_FRAMEWORK_SLOT_LABELS[name], slot ? slotText(slot, stand.scope.evidence) : 'nicht erfasst'] as const;
         }) : []),
         ...boundContext(stand, item ? [item] : []),
       ];
@@ -153,7 +172,7 @@ function itemSubject(scope: WorkspaceScope, item: ScopeItem): LocalSubject | und
 }
 
 export function PolicyApproval({ scope, itemId }: Readonly<{ scope: WorkspaceScope; itemId: string }>) {
-  // Eine ersetzte Leitlinie ist ein anderer Gegenstand; ein offener Dialog endet mit ihr.
+  // Eine ersetzte Leitlinie ist ein anderer Gegenstand; Meldung und Details der Zeile gelten nicht für die neue.
   return <MethodikDecisionBar key={itemId} subject={{ kind: 'policy', scopeId: scope.scopeId, itemId }} title="Leitlinie" texts={policyTexts(itemId)} />;
 }
 

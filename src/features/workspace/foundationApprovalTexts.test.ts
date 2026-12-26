@@ -71,6 +71,24 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
   expect(Object.entries(variants).filter(([, { bound }]) => bound === base.bound).map(([name]) => name), 'ändert die Bindung nicht').toEqual([]);
   expect(Object.entries(variants).filter(([, { shown }]) => shown === base.shown).map(([name]) => name), 'im Dialog nicht sichtbar').toEqual([]);
   expect(new Set(locals).size).toBe(4);
+  // Derselbe Wert muss je Feld anders aussehen; sonst bliebe unsichtbar, dass er in ein anderes Feld gewandert ist. „03.02.2026“ gleicht dabei einem Datum.
+  const blank = fields.reduce<Json>((row, path) => changed(row, path, () => ''), { ...first, evidenceIds: [] });
+  const moved = fields.map(path => item(changed(blank, path, () => /issuedAt|reviewDueAt/.test(path.join()) ? '2026-02-03' : '03.02.2026')).shown);
+  expect(fields.map(path => path.join('.')).filter((_, index) => moved.indexOf(moved[index]) !== index), 'gleicht einem anderen Feld').toEqual([]);
+  const places = [{ sourceVersion: 'Akte' }, { target: { kind: 'external', locator: 'Akte' } }, { unavailableReason: 'Akte' }]
+    .map(place => stand(items, [{ ...evidence(50, { sourceVersion: undefined, issuedAt: undefined, target: { kind: 'external', locator: '' } }), ...place }]).shown);
+  expect(new Set(places).size).toBe(3);
   // Eine verwaiste Referenz ist mit ihrer ID gebunden, auch wenn kein Beleg mehr dazu gehört.
   expect(item({ evidenceIds: [id(70)] }).shown).not.toBe(item({ evidenceIds: [id(71)] }).shown);
+});
+
+it('zeigt je Feld eines Risikorahmenbereichs, wohin ein Wert gehört', () => {
+  const slots = [{ content: 'X' }, { anchoring: 'X' }, { referencePeriod: 'X' }, { source: { label: 'X' } }, { source: { label: '', version: 'X' } },
+    { responsibility: { role: 'X', party: '' } }, { responsibility: { role: '', party: 'X' } }];
+  const shown = slots.map(slot => {
+    const item = { ...entry(1, 'leadership-input', 'other'), evidenceIds: [], details: { purpose: 'other', subjectTitle: 'Rahmen', riskFramework: { criteria: { ...slot, evidenceIds: [] } } } };
+    const value = { scope: { scopeId, items: [item], evidence: [] }, members: [], result: {} } as unknown as MethodikStand;
+    return JSON.stringify(otherTexts(id(1), 'Rahmen').facts(value));
+  });
+  expect(new Set(shown).size).toBe(slots.length);
 });

@@ -69,7 +69,8 @@ const draftTarget = ({ result }: MethodikStand, mode: Mode) => (mode === 'withdr
 
 /** Warum der gelesene Stand die gewählte Entscheidung nicht zulässt, etwa nach „Stand neu laden“. */
 function refusal({ result }: MethodikStand, mode: Mode): string | undefined {
-  if (result.state === 'conflict' || !result.current) return CONFLICT;
+  if (!result.current) return `Kein aktiver Eintrag trägt diesen Gegenstand mehr. Eine ${mode === 'approved' ? 'Freigabe' : 'Rücknahme'} ist nicht möglich.`;
+  if (result.state === 'conflict') return CONFLICT;
   if (mode === 'approved') return result.state === 'approved' ? 'Für diesen Stand liegt inzwischen eine Freigabe vor.' : undefined;
   return result.latest?.decision === 'approved' ? undefined : 'Die Freigabe ist inzwischen zurückgenommen.';
 }
@@ -200,15 +201,15 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     scoped.delete(draftKey);
     if (!scoped.size) methodikDecisionDrafts.delete(subject.scopeId);
   };
-  // Nach einem Speicherkonflikt, bei erreichter Sicherungsgrenze und bis zur erneuten Vorlage bleibt die Eingabe auch beim Abbrechen erhalten.
+  // Nach einem Speicherkonflikt, bei erreichter Sicherungsgrenze, ohne Gegenstand und bis zur erneuten Vorlage bleibt die Eingabe auch beim Abbrechen erhalten.
   const cancel = () => {
-    if (!failure?.conflict && !failure?.limit && !differs) discard();
+    if (!failure?.conflict && !failure?.limit && !differs && stand.result.current) discard();
     onClose();
   };
   const warning = roleWarning(roles, role);
   const differs = mode === 'approved' ? unsaved?.(stand.scope) : undefined;
   const absent = mode === 'approved' ? missing?.(stand.scope) : undefined;
-  const refused = refusal(stand, mode) ?? absent ?? (differs && `${text.title}: ${differs}`);
+  const refused = absent ?? refusal(stand, mode) ?? (differs && `${text.title}: ${differs}`);
   // Wieder geöffnete oder neu vorgelegte Eingaben können zu einer anderen Freigabe oder einem anderen Stand gehören; sie gelten erst nach ausdrücklicher Übernahme.
   const moved = draft.target !== draftTarget(stand, mode);
   const adopt = () => {
@@ -265,7 +266,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
         <p className="font-semibold">Diese Eingaben wurden zu einem anderen Stand begonnen.</p>
         <Button ref={takeOver} variant="secondary" size="sm" className={ROW_BUTTON} onClick={adopt}>Eingaben übernehmen</Button>
       </div>}
-      {mode === 'approved' ? <>
+      {mode === 'approved' ? (current || absent) && <>
         <div className={BOX}>
           <p className="font-semibold">Gebundener Stand</p>
           <p className="whitespace-pre-wrap">{texts.bound(stand)} <span className="inline-block max-w-full break-all font-mono text-xs">{shortHash(current?.hash)}</span>. Ändert sich der Stand, wird sie „überholt“.</p>
