@@ -633,6 +633,52 @@ it('meldet die gespeicherte Freigabe auch, wenn ihre Zeile vor dem Ende des Nach
   expect(await line('Ressourcen').findByText('Freigegeben')).toBeVisible();
 });
 
+it('bestätigt die eigene Freigabe sichtbar, wenn die Zeile bereits eine spätere Freigabe zeigt', async () => {
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Budget bewilligt');
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = WorkspaceStore.prototype.readMethodikStand;
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
+  confirm('Freigeben');
+  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  const own = await receipt('Ressourcen');
+  await save(STAFF);
+  const subject = { kind: 'resources', scopeId: scope.scopeId } as const;
+  await readStore(async store => {
+    const now = await read.call(store, subject, '2026-10-15');
+    if (!now.ok || !now.value.result.current) throw new Error('Stand fehlt');
+    return store.appendMethodikDecision({
+      subject, roleItemId: LEAD.itemId, party: 'Leitung Süd', reason: 'Mit Personal', decidedAt: '2026-10-15T12:00:00Z',
+      decision: 'approved', boundHash: now.value.result.current.hash,
+    }, { savedAt: now.value.scope.savedAt, lastSequence: 1, hash: now.value.result.current.hash });
+  });
+  release();
+  await closed();
+  expect(await decisions()).toHaveLength(2);
+  expect(await line('Ressourcen').findByText('Freigegeben')).toBeVisible();
+  expect(main().getByText(confirms(own), SHOWN)).toBeVisible();
+});
+
+it('nennt in Dialog und Bestätigung den Namen der Vorlage aus dem freigegebenen Stand', async () => {
+  const scope = await seed(LEAD, OTHER);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Notfallübung', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Termin bestätigt');
+  await save({ ...OTHER, details: { ...OTHER.details, subjectTitle: 'Krisenübung' } } as ScopeContextItem);
+  confirm('Freigeben');
+  fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
+  fireEvent.click(await dialog().findByRole('button', { name: 'Eingaben übernehmen' }));
+  expect(dialog().getByRole('heading', { name: 'Freigabe dokumentieren · Krisenübung' })).toBeVisible();
+  confirm('Freigeben');
+  await closed();
+  expect(main().getByText(confirms(await receipt('Krisenübung')))).toBeInTheDocument();
+});
+
 it('nennt bei einer Rücknahme den Stand der zurückgenommenen Freigabe, nicht den heutigen', async () => {
   const scope = await seed(LEAD, BUDGET);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));

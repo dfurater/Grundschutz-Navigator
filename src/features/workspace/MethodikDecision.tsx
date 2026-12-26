@@ -234,7 +234,7 @@ interface DecisionProps {
 /**
  * Eine Seite mit Freigabezeilen hält deren offenen Dialog selbst. Entfernt ein anderer Tab den Gegenstand und damit seine Zeile,
  * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt. Auch die Bestätigung gehört der Seite, nicht der Zeile. `visible`
- * steht beim Abschluss fest: nur wenn dieselbe Zeile das Ergebnis schon zeigt, geht sie allein an assistive Technik.
+ * steht beim Abschluss fest: nur wenn dieselbe Zeile genau diese Entscheidung schon zeigt, geht sie allein an assistive Technik.
  */
 export interface HostedDecision {
   readonly dialog?: ReactNode;
@@ -272,10 +272,12 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
   const element = (mode: Mode, opened: MethodikStand, close: (notice?: HostedDecision['notice']) => void) => <DecisionDialog mode={mode} subject={subject} texts={texts} opened={opened} missing={missing} unsaved={unsaved}
     today={today} refresh={refresh}
     onClose={() => close()}
-    onDone={async (savedAt, boundHash) => {
+    onDone={async (saved, bound) => {
       const read = await refresh();
-      close({ text: `${texts.label}: ${MODES[mode].done}`, boundHash, visible: !heading.current || read?.result.state !== mode });
-      setDone({ mode, savedAt });
+      const boundHash = [saved, bound.result.latest].find(row => row?.decision === 'approved')?.boundHash;
+      const shown = heading.current && read?.result.state === mode && read.result.latest?.decisionId === saved.decisionId;
+      close({ text: `${texts.label(bound)}: ${MODES[mode].done}`, boundHash, visible: !shown });
+      setDone({ mode, savedAt: saved.recordedAt });
     }} />;
   const start = (mode: Mode) => {
     if (!stand) return;

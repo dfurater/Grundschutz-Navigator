@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { sameSubject, type LocalSubject, type MethodikStand } from '@/domain/methodikDecision';
+import { sameSubject, type LocalSubject, type MethodikDecision, type MethodikStand } from '@/domain/methodikDecision';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import { foundationIndex } from '@/domain/scopeFoundations';
 import { isInstitutionManagement, uuidKey } from '@/domain/scopeItems';
@@ -131,8 +131,8 @@ function BoundTable({ rows: [head, ...rows] }: Readonly<{ rows: readonly (readon
 }
 
 export interface DecisionTexts {
-  /** Gegenstand im Dialogtitel. */
-  readonly label: string;
+  /** Gegenstand in Dialogtitel und Bestätigung, benannt nach dem vorgelegten Stand. */
+  readonly label: (stand: MethodikStand) => string;
   /** Gegenstand mit Artikel am Satzanfang. */
   readonly subject: string;
   /** Was die Freigabe bindet, vor dem gebundenen Hash. */
@@ -157,8 +157,8 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
   today: string;
   refresh: () => Promise<MethodikStand | undefined>;
   onClose: () => void;
-  /** `savedAt` ist der von der Entscheidung fortgeschriebene Stempel des Bereichs, `boundHash` der freigegebene oder zurückgenommene Stand. */
-  onDone: (savedAt: string, boundHash?: string) => Promise<void>;
+  /** Die gespeicherte Entscheidung und der Stand, der ihr im Dialog zugrunde lag. */
+  onDone: (saved: MethodikDecision, stand: MethodikStand) => Promise<void>;
 }>) {
   const { writable, appendMethodikDecision, methodikDecisionDrafts } = useWorkspace();
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -237,7 +237,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
       : { ...declaration, decision: 'approved', boundHash: current.hash, ...(draft.validUntil ? { validUntil: draft.validUntil } : {}) }, {
       savedAt: stand.scope.savedAt, lastSequence: stand.decisions.filter(row => sameSubject(row.subject, subject)).length, hash: current.hash,
     });
-    if (result.ok) { discard(); await onDone(result.value.recordedAt, mode === 'withdrawn' && latest?.decision === 'approved' ? latest.boundHash : current.hash); return; }
+    if (result.ok) { discard(); await onDone(result.value, stand); return; }
     setBusy(false);
     setFailure({ conflict: result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT', limit: result.diagnostic.code === 'WORKSPACE_BACKUP_LIMIT_EXCEEDED' });
   };
@@ -252,7 +252,7 @@ export function DecisionDialog({ mode, subject, texts, opened, missing, unsaved,
     setFailure(undefined);
   };
 
-  return <ConfirmDialog open form title={`${text.title} · ${texts.label}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
+  return <ConfirmDialog open form title={`${text.title} · ${texts.label(stand)}`} confirmLabel={desktop ? text.confirm : text.compact} confirmVariant="primary"
     busy={busy} confirmDisabled={!writable || refused !== undefined || moved || failure?.conflict === true} onCancel={cancel} onDismiss={onClose} onConfirm={() => { void confirm(); }}>
     <div ref={form} className="space-y-4 p-1 text-[var(--color-text-primary)]">
       {failure && <div role="alert" className="space-y-1 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] p-3 text-[var(--color-danger-text)]">

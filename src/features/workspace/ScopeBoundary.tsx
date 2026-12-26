@@ -42,7 +42,7 @@ function boundaryDecisionTexts(): DecisionTexts {
     return count ? [counted(count, 'ersetzter Eintrag', 'ersetzte Einträge')] : [];
   };
   return {
-    label: 'Abgrenzung',
+    label: () => 'Abgrenzung',
     subject: 'Die Abgrenzung',
     bound: ({ scope }) => `Die Freigabe gilt für „${scope.name}“ mit Name, Abgrenzung, allen gemeinsamen Grundlagen außer Rollen, Belegen und zugeordneten Verbünden in diesem gespeicherten Stand:`,
     facts: stand => {

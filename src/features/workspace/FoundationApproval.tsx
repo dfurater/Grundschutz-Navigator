@@ -95,7 +95,7 @@ export function policyTexts(itemId: string): DecisionTexts {
     return item?.category === 'policy' ? item : undefined;
   };
   return {
-    label: 'Leitlinie',
+    label: () => 'Leitlinie',
     subject: 'Die Leitlinie',
     bound: stand => `Die Freigabe gilt für die Leitlinienzeile „${entryTitle(policy(stand), 'Leitlinie')}“ in diesem gespeicherten Stand:`,
     facts: stand => {
@@ -116,7 +116,7 @@ export function policyTexts(itemId: string): DecisionTexts {
 }
 
 export const RESOURCES: DecisionTexts = {
-  label: 'Ressourcen',
+  label: () => 'Ressourcen',
   subject: 'Die Ressourcen',
   bound: ({ scope }) => `Die Freigabe gilt für alle Einträge mit Anlass „Ressourcen“ von „${scope.name}“ in diesem gespeicherten Stand:`,
   table: stand => [
@@ -141,7 +141,7 @@ function otherItem(scope: WorkspaceScope, itemId: string) {
 export function otherTexts(itemId: string, title: string): DecisionTexts {
   const name = ({ scope }: MethodikStand) => otherItem(scope, itemId)?.details.subjectTitle ?? title;
   return {
-    label: title,
+    label: name,
     subject: 'Die Vorlage',
     bound: stand => `Die Freigabe gilt für die Vorlage „${name(stand)}“ in diesem gespeicherten Stand:`,
     facts: stand => {
