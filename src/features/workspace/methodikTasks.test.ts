@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MethodikDecision, MethodikResult } from '@/domain/methodikDecision';
 import type { RequirementPackageState } from '@/domain/requirementPackage';
+import { emptyRiskFramework } from '@/domain/riskFramework';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
@@ -151,6 +152,18 @@ describe('deriveMethodikSteps', () => {
     expect(step(input({ scope, evidence: () => ({ kind: 'stale', expected: { savedAt: 'a', verbundSavedAt: 'b' } }) }), 1).tasks
       .find(task => task.id === 'boundary')?.source).toContain('Beleg „Verfahren“ · 01.10.2026 · überholt');
     expect(found.indexOf('stale: Abgrenzung: Beleg oder Stand überholt')).toBeLessThan(found.indexOf('missing: Kontext erfassen'));
+  });
+
+  it('nennt Quellen und Zuständigkeiten der Abschnitte des Risikorahmens', () => {
+    const slot = (label: string, party: string) => ({ content: 'Verfahren', source: { label, issuedAt: '2026-09-15' }, responsibility: { role: 'Risikomanagement', party }, evidenceIds: [] });
+    const frame = { ...lists, itemId: id(15), category: 'leadership-input', details: { purpose: 'other', subjectTitle: 'Risikorahmen',
+      riskFramework: { ...emptyRiskFramework(), roles: slot('Rollenkonzept', 'Stabsstelle'), criteria: slot('Kriterien', 'Stabsstelle'), appetite: slot('Kriterien', 'Vorstand') } } } as const satisfies ScopeItem;
+    const { tasks } = step(input({ scope: scopeWith([boundary, frame]) }), 1);
+    for (const taskId of [`decision:${decisionKey({ kind: 'other', scopeId, itemId: frame.itemId })}`, 'foundation:leadership-input']) {
+      expect(tasks.find(task => task.id === taskId)).toMatchObject({
+        source: 'Rollenkonzept · 15.09.2026; Kriterien · 15.09.2026', responsibility: 'Risikomanagement · Stabsstelle; Risikomanagement · Vorstand',
+      });
+    }
   });
 
   it('nennt das Datum eines Belegs in jeder Zeitzone als denselben Kalendertag', async () => {

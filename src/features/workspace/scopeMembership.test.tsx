@@ -84,8 +84,8 @@ describe('Zuordnung im Arbeitsbereich', () => {
     for (const [verbund, profile] of [[north, seeded.profile], [portal, seeded.foreign]] as const) {
       fireEvent.click(await main().findByRole('link', { name: verbund.name }));
       await main().findByRole('heading', { level: 1, name: verbund.name });
-      expect(main().getByText('Anwendungsbereich:')).toBeVisible();
-      expect(main().getByText(networkName)).toBeVisible();
+      // Die Aufgaben darunter nennen denselben Anwendungsbereich.
+      expect(within(main().getByText('Anwendungsbereich:').parentElement!).getByText(networkName)).toBeVisible();
       const path = within(screen.getByRole('navigation', { name: 'Pfad' }));
       expect(path.getByRole('link', { name: networkName })).toHaveAttribute('href', buildScopeUrl(network.scopeId));
       fireEvent.click(path.getByRole('button', { name: /Informationsverbund/ }));

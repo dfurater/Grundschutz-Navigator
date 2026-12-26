@@ -8,7 +8,7 @@ import type { RequirementPackageState } from '@/domain/requirementPackage';
 import { boundaryItem, scopeBoundarySourceText, scopeBoundaryState } from '@/domain/scopeBoundary';
 import { evidenceLabel, itemEvidenceFindings, type EvidenceFinding, type EvidenceLabel, type LocalEvidenceResolution, type ScopeEvidence } from '@/domain/scopeEvidence';
 import { deriveScopeFoundations, foundationIndex, type FoundationState } from '@/domain/scopeFoundations';
-import { uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
+import { hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
@@ -94,8 +94,12 @@ export function decisionSubjects(scope: WorkspaceScope): readonly LocalSubject[]
   ];
 }
 
-const responsibilityText = (item: ScopeItem | undefined) => [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ') || undefined;
-const sourceText = (item: ScopeItem | undefined) => scopeBoundarySourceText(item?.source) || undefined;
+type Declared = Pick<ScopeItem, 'source' | 'responsibility'>;
+/** Der Risikorahmen trägt Quelle und Zuständigkeit je Abschnitt. */
+const declared = (items: readonly ScopeItem[]): readonly Declared[] => items.flatMap((item): readonly Declared[] =>
+  [item, ...(hasRiskFramework(item) ? Object.values(item.details.riskFramework).filter(slot => slot !== null) : [])]);
+const responsibilityText = (item: Declared | undefined) => [item?.responsibility?.role, item?.responsibility?.party].filter(Boolean).join(' · ') || undefined;
+const sourceText = (item: Declared) => scopeBoundarySourceText(item.source) || undefined;
 const unique = (values: readonly (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))].join('; ') || undefined;
 const EVIDENCE_STATES = { external: 'extern referenziert', stale: 'überholt', unresolved: 'nicht auflösbar', pending: 'Stand nicht gelesen', local: 'lokal geprüft' } as const;
 
@@ -105,7 +109,7 @@ function findingsOf(input: MethodikTaskInput, scope: WorkspaceScope, items: read
 
 /** Erfasste Quellen und zugeordnete Belege mit ihrem Stand. */
 function sourcesText(items: readonly ScopeItem[], findings: readonly EvidenceFinding[]): string | undefined {
-  return unique([...items.map(sourceText), ...findings.map(finding => finding.kind === 'orphan' ? 'Beleg ohne Indexeintrag' : [
+  return unique([...declared(items).map(sourceText), ...findings.map(finding => finding.kind === 'orphan' ? 'Beleg ohne Indexeintrag' : [
     evidenceText({ ...finding.evidence, title: `Beleg „${finding.evidence.title}“` }), EVIDENCE_STATES[finding.kind],
   ].join(' · '))]);
 }
@@ -175,7 +179,7 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
   let missing = result?.causes ?? ['Entscheidungsstand nicht lesbar'];
   if (state === 'missing') missing = ['Leitungsentscheidung'];
   return {
-    id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: unique(items.map(responsibilityText)), missing,
+    id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: unique(declared(items).map(responsibilityText)), missing,
     decision: result ? decisionFacts(result) : undefined,
     covers: coversText(scope, subject),
     bound: boundText(result?.withdrawnHash ?? (result?.latest?.decision === 'approved' ? result.latest.boundHash : undefined)),
@@ -230,7 +234,7 @@ function foundationTask(input: MethodikTaskInput, scope: WorkspaceScope, foundat
   const state = foundation.status === 'missing' ? 'missing' : itemLabel(input, scope, items, findings, fields.length);
   return {
     id: `foundation:${foundation.category}`, state, title: foundationTitle(label, state), subject: `Gemeinsame Grundlagen · ${scope.name}`,
-    source: sourcesText(items, findings), responsibility: unique(items.map(responsibilityText)),
+    source: sourcesText(items, findings), responsibility: unique(declared(items).map(responsibilityText)),
     missing: foundation.status === 'missing' ? [`Eintrag ${label}`] : foundationMissing(state, fields),
     target: { kind: 'foundations', label: 'Grundlage öffnen' },
   };
