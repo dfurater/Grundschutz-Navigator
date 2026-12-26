@@ -8,7 +8,7 @@ import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import {
   CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, day, decisionDay, decisionRoles, type DecisionTexts, type Mode, type Obstacle,
 } from '@/features/workspace/MethodikDecisionDialog';
-import { useReviewDay } from '@/features/workspace/ScopeEvidence';
+import { reviewDay, useReviewDay } from '@/features/workspace/ScopeEvidence';
 import { foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
 import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
@@ -62,8 +62,9 @@ export function useMethodikStands(subjects: readonly LocalSubject[]) {
     do {
       run = ++runs.current.started;
       started = currentPass.current;
-      const { target: requested, today: day } = started;
-      results = await Promise.all(requested.map(subject => readMethodikStand(subject, day)));
+      // Ohne Zeile erneuert niemand den Prüftag; der von der Seite gehaltene Dialog liest zum heutigen.
+      const day = mounted.current ? started.today : reviewDay();
+      results = await Promise.all(started.target.map(subject => readMethodikStand(subject, day)));
     } while (started !== currentPass.current);
     // Eine ältere Lesung überschreibt nie eine jüngere; der Dialog erhält dann ebenfalls die jüngere.
     // Auch nach dem Verlassen der Ansicht: Ein Dialog, den die Seite offen hält, liest über diese Zeile weiter.
@@ -232,9 +233,9 @@ interface DecisionProps {
 
 /**
  * Eine Seite mit Freigabezeilen hält deren offenen Dialog selbst. Entfernt ein anderer Tab den Gegenstand und damit seine Zeile,
- * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt.
+ * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt. `notice` bestätigt eine Entscheidung, deren Zeile entfallen ist.
  */
-export const DecisionDialogHost = createContext<((dialog: ReactNode) => void) | undefined>(undefined);
+export const DecisionDialogHost = createContext<((dialog?: ReactNode, notice?: string) => void) | undefined>(undefined);
 
 /** Zustand, Sperren und Dialoge eines Gegenstands für Freigabeblock und Freigabezeile. */
 function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<DecisionProps, 'title'> & Readonly<{ unsaved?: Obstacle; busy?: boolean }>) {
@@ -268,13 +269,15 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
     onClose={close}
     onDone={async savedAt => {
       await refresh();
+      // Ist die Zeile während des Speicherns entfallen, bestätigt die Seite die Entscheidung.
+      if (host && !heading.current) { host(undefined, `${texts.label}: ${MODES[mode].done}`); return; }
       close();
       setDone({ mode, savedAt });
     }} />;
   const start = (mode: Mode) => {
     if (!stand) return;
     setDone(undefined);
-    if (host) host(element(mode, stand, () => host(undefined)));
+    if (host) host(element(mode, stand, () => host()));
     else setDialog({ mode, stand });
   };
   return { stand, outdated, view, message, rows, actions, reason, disabled, start, heading, actionRow, dialog: dialog && element(dialog.mode, dialog.stand, () => setDialog(undefined)) };

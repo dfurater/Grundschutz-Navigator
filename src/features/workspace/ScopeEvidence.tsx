@@ -79,7 +79,7 @@ export function useReviewDay() {
   return useSyncExternalStore(subscribeDay, reviewDay);
 }
 
-function reviewDay() {
+export function reviewDay() {
   return new Date().toLocaleDateString('sv-SE');
 }
 

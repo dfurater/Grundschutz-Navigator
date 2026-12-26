@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { PageTitle } from '@/app/PageTitle';
 import { PAGE_TITLES } from '@/app/pageTitles';
@@ -71,7 +71,8 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
   useLayoutEffect(() => {
     if (state?.focusItem) document.getElementById(`edit-${state.focusItem}`)?.focus();
   }, [key, state]);
-  const [decision, setDecision] = useState<ReactNode>();
+  const [{ decision, notice }, setDecision] = useState<{ readonly decision?: ReactNode; readonly notice?: string }>({});
+  const hostDecision = useCallback((next?: ReactNode, confirmed?: string) => setDecision({ decision: next, notice: confirmed }), []);
   const hadDecision = useRef(false);
   useLayoutEffect(() => {
     // Ist die auslösende Zeile inzwischen entfallen, erhält die Überschrift den Fokus zurück.
@@ -105,7 +106,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
       !scope.items.some(row => uuidKey(row.itemId) === uuidKey(input.itemId)));
     setEdit({ ...edit, version: true, item: pending?.input ?? nextFoundationVersion(original, crypto.randomUUID()) });
   };
-  return <DecisionDialogHost value={setDecision}>
+  return <DecisionDialogHost value={hostDecision}>
     <PageTitle title={PAGE_TITLES.scopeFoundations} />
     <div className="mx-auto w-full max-w-screen-2xl space-y-4 p-4 desktop:px-7 desktop:py-6">
       {picked && <EvidencePickPage scope={scope} item={picked} label={FOUNDATION_LABELS[picked.category]} onClose={closePick} onSaved={closePick}
@@ -119,6 +120,7 @@ function Foundations({ scope }: Readonly<{ scope: WorkspaceScope }>) {
             <span aria-hidden="true">‹</span> {from ? <>Zurück zu <span className="wrap-anywhere">{from.name}</span></> : 'Zurück zum Anwendungsbereich'}
           </Link>
         </header>
+        <output className={notice ? 'block text-sm font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{notice}</output>
         {!edit && !picked && <WorkspaceNotices />}
         <section className={`${FOUNDATION_PANEL} space-y-3`} aria-labelledby="all-foundations">
           <FoundationSectionHead id="all-foundations" title="Alle Voraussetzungen" scope={scope} states={states} />

@@ -27,19 +27,22 @@ const activeItem = (scope: WorkspaceScope, itemId: string) => foundationIndex(sc
 /** Der Hash bindet jede Referenz über ihre ID; gleichnamige Belege, Einträge und Verbünde unterscheidet nur sie. */
 const withId = (name: string, id: string) => `${name} (ID ${id})`;
 
+/** Ein Wert, der selbst wie eine Trennstelle oder Lücke aussieht, steht in Anführungszeichen; so bleibt jede Folge eindeutig lesbar. */
+const quoted = (value: string) => /[·"\n]|^ohne /.test(value) ? JSON.stringify(value) : value;
 /** Angaben in fester Folge; vor einer erfassten steht jede fehlende als Lücke, damit kein Wert wie der eines anderen Felds aussieht. */
 function inOrder(parts: readonly (readonly [string | undefined, string])[]): string {
   const end = parts.findLastIndex(([value]) => value) + 1;
-  return parts.slice(0, end).map(([value, name]) => value || `ohne ${name}`).join(' · ');
+  return parts.slice(0, end).map(([value, name]) => value ? quoted(value) : `ohne ${name}`).join(' · ');
 }
 const sourceText = (source?: ScopeItem['source']) => inOrder([[source?.label, 'Bezeichnung'], [source?.version, 'Version'], [source?.issuedAt && day(source.issuedAt), 'Datum']]);
 
 /** Ein gebundener Beleg mit allem, was ihn von einem anderen unterscheidet; ein lokales Ziel bindet nur seine UUIDs. */
-function boundEvidenceLine(row: ScopeEvidence): string {
+function boundEvidenceLine(row: ScopeEvidence, resolution?: 'missing' | 'ambiguous'): string {
   const { target } = row;
-  const place = target.kind === 'external' ? [`Fundort ${target.locator}`] : [`Lokales Dokument ${target.localId}`, `Dokument ${target.stand.uuid}`, target.resourceUuid && `Ressource ${target.resourceUuid}`];
+  const place = target.kind === 'external' ? [`Fundort ${quoted(target.locator)}`] : [`Lokales Dokument ${target.localId}`, `Dokument ${target.stand.uuid}`, target.resourceUuid && `Ressource ${target.resourceUuid}`,
+    resolution && (resolution === 'missing' ? 'Ziel fehlt' : 'Ziel mehrdeutig')];
   const source = { label: withId(row.title, row.evidenceId), version: row.sourceVersion, issuedAt: row.issuedAt };
-  return [sourceText(source), ...place, row.unavailableReason && `Nicht verfügbar: ${row.unavailableReason}`].filter(Boolean).join(' · ');
+  return [sourceText(source), ...place, row.unavailableReason && `Nicht verfügbar: ${quoted(row.unavailableReason)}`].filter(Boolean).join(' · ');
 }
 
 /** Der Hash jeder Freigabe bindet auch die zugeordneten Verbünde (`methodikProjection()`). */
@@ -47,10 +50,11 @@ function boundContext(stand: MethodikStand, items: readonly ScopeItem[]): (reado
   const { evidence } = stand.scope;
   const ids = new Set(items.flatMap(item => item.evidenceIds.map(uuidKey)));
   const rows = evidence.filter(row => ids.has(uuidKey(row.evidenceId)));
+  const unresolved = stand.result.current?.unresolvedEvidence;
   const orphans = [...ids].filter(id => !rows.some(row => uuidKey(row.evidenceId) === id));
   return [
-    ['Belege', boundEvidenceText(rows, items, stand.result.current?.unresolvedEvidence)],
-    ...captured([['Zugeordnete Belege', [...rows.map(boundEvidenceLine), ...orphans.map(id => evidenceName(evidence, id))].join('\n')]]),
+    ['Belege', boundEvidenceText(rows, items, unresolved?.size)],
+    ...captured([['Zugeordnete Belege', [...rows.map(row => boundEvidenceLine(row, unresolved?.get(row.evidenceId))), ...orphans.map(id => evidenceName(evidence, id))].join('\n')]]),
     ['Informationsverbünde', stand.members.map(member => withId(member.name, member.verbundId)).join('\n') || 'keine'],
   ];
 }
@@ -71,14 +75,14 @@ function itemFacts(scope: WorkspaceScope, item?: ScopeContextItem) {
   ]);
 }
 
-/** Jede Angabe eines Eintrags oder Rahmenbereichs auf eigener Zeile unter ihrem Namen. */
-const lines = (rows: Parameters<typeof captured>[0]) => captured(rows).map(row => row.join(': '));
+/** Jede Angabe eines Eintrags oder Rahmenbereichs auf eigener Zeile unter ihrem Namen; Folgezeilen eines Werts sind eingerückt und so von Namen zu unterscheiden. */
+const lines = (rows: Parameters<typeof captured>[0]) => captured(rows).map(([name, value]) => `${name}: ${value.replaceAll('\n', '\n  ')}`).join('\n');
 
 function slotText(slot: RiskFrameworkSlot, evidence: WorkspaceScope['evidence']): string {
-  return [slot.content, ...lines([
-    ['Verankerung', slot.anchoring], ['Bezugszeitraum', slot.referencePeriod], ['Quelle', sourceText(slot.source)], ['Zuständigkeit', responsibilityText(slot)],
-    ['Belege', slot.evidenceIds.map(id => evidenceName(evidence, id)).join('; ') || 'keine'],
-  ])].filter(Boolean).join('\n');
+  return lines([
+    ['Inhalt', slot.content], ['Verankerung', slot.anchoring], ['Bezugszeitraum', slot.referencePeriod], ['Quelle', sourceText(slot.source)], ['Zuständigkeit', responsibilityText(slot)],
+    ['Belege', slot.evidenceIds.map(id => evidenceName(evidence, id)).join('\n') || 'keine'],
+  ]);
 }
 
 /** Name eines Eintrags ohne Zusammenfassung: Die Quelle an ihrer Stelle ist als solche benannt. */
@@ -120,8 +124,8 @@ export const RESOURCES: DecisionTexts = {
       item.itemId, entryTitle(item, `Eintrag ${index + 1}`), item.details.request || '–',
       lines([
         ['Rahmenbedingungen', item.details.constraints], ['Gültigkeit', item.details.validity], ['Quelle', sourceText(item.source)], ...itemFacts(stand.scope, item),
-        ['Belege', item.evidenceIds.map(id => evidenceName(stand.scope.evidence, id)).join('; ')], ['ID', item.itemId],
-      ]).join('\n'),
+        ['Belege', item.evidenceIds.map(id => evidenceName(stand.scope.evidence, id)).join('\n')], ['ID', item.itemId],
+      ]),
     ]),
   ],
   facts: stand => boundContext(stand, activeResources(stand)),

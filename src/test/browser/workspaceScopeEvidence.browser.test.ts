@@ -315,7 +315,7 @@ it.each(['Löschung', 'Root-UUID-Wechsel', 'Ressourcenverlust', 'mehrdeutige Res
   const subject = { scopeId: scope.scopeId, kind: 'scope' } as const;
   const read = async () => value(await store.readMethodikStand(subject, '2026-12-01')).result;
   const { hash, unresolvedEvidence } = (await read()).current!;
-  expect(unresolvedEvidence).toBe(0);
+  expect(unresolvedEvidence?.size).toBe(0);
   const input = {
     subject, decision: 'approved', boundHash: hash, roleItemId: role.itemId, party: 'Person A',
     decidedAt: '2026-11-30T12:00:00Z', reason: 'DECISION_REASON_LOCAL',
@@ -337,7 +337,7 @@ it.each(['Löschung', 'Root-UUID-Wechsel', 'Ressourcenverlust', 'mehrdeutige Res
     expect(replaced.localId).toBe(p1.localId);
   }
   expect((await read()).current?.hash).not.toBe(hash);
-  expect((await read()).current?.unresolvedEvidence).toBe(1);
+  expect((await read()).current?.unresolvedEvidence?.size).toBe(1);
   expect((await scopeOf(store, scope.scopeId)).savedAt).toBe(approval.recordedAt);
   expect(await read()).toMatchObject({ state: 'stale', causes: ['Freigabe überholt'] });
   expect(await store.appendMethodikDecision(input, { hash, lastSequence: 1, savedAt: approval.recordedAt })).toMatchObject(code('WORKSPACE_SAVE_CONFLICT'));

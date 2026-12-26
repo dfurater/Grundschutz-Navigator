@@ -705,7 +705,7 @@ it('zeigt die Belegauflösung aus derselben Lesung wie der gebundene Hash', asyn
     listScopes: () => ok([{ ...SCOPE, items: [LEAD, boundary], evidence: [evidence] }]), listMethodikDecisions: () => ok([]),
     // Der Bestandslauf kennt das Ziel noch; die Lesung der Entscheidung hat es bereits als fehlend gebunden.
     listScopeEvidence: () => ok([{ scopeId: SCOPE.scopeId, evidenceId: evidence.evidenceId, target, resolution: { kind: 'current' as const, expected: { savedAt: 'd', verbundSavedAt: 'v' } } }]),
-    methodikResult: () => ok({ state: 'none' as const, causes: [], current: { hash: 'neu', unresolvedEvidence: 1 } }),
+    methodikResult: () => ok({ state: 'none' as const, causes: [], current: { hash: 'neu', unresolvedEvidence: new Map([[evidence.evidenceId, 'missing' as const]]) } }),
   }), buildScopeUrl(SCOPE.scopeId));
   await openRendered(/Abgrenzung bearbeiten/);
   fireEvent.click(button('Freigabe dokumentieren…'));

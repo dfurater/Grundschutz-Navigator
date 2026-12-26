@@ -217,7 +217,7 @@ it('zeigt beim Freigeben des Risikorahmens jeden Bereich des gebundenen Stands, 
   await store(appetite.content);
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
   await startAction(RISK_FRAMEWORK_SUBJECT, /^Freigabe dokumentieren…/);
-  expect(dialog().getByText(/^Gering für Bürgerdaten\s+Quelle: Risikoleitfaden · v2\s+Zuständigkeit: ISB · Stabsstelle\s+Belege: keine$/)).toBeVisible();
+  expect(dialog().getByText(/^Inhalt: Gering für Bürgerdaten\s+Quelle: Risikoleitfaden · v2\s+Zuständigkeit: ISB · Stabsstelle\s+Belege: keine$/)).toBeVisible();
   // Nicht begonnene Bereiche bleiben als Lücke sichtbar; Felder, die der Rahmen nicht führt, behaupten keine.
   expect(dialog().getAllByText('nicht erfasst')).toHaveLength(6);
   expect(dialog().queryByText('ohne Quelle')).toBeNull();
@@ -226,7 +226,7 @@ it('zeigt beim Freigeben des Risikorahmens jeden Bereich des gebundenen Stands, 
   await store('Mittel für Bürgerdaten');
   confirm('Freigeben');
   fireEvent.click(await dialog().findByRole('button', { name: 'Stand neu laden' }));
-  expect(await dialog().findByText(/^Mittel für Bürgerdaten\s+Quelle/)).toBeVisible();
+  expect(await dialog().findByText(/^Inhalt: Mittel für Bürgerdaten\s+Quelle/)).toBeVisible();
 });
 
 it('legt im Dialog die erfassten Angaben eines Eintrags vor, auch eine geänderte Zusammenfassung', async () => {
@@ -483,4 +483,47 @@ it.each([
   otherTab();
   await startAction(title, /^Freigabe dokumentieren…/);
   expect(dialog().getByLabelText('Begründung')).toHaveValue('In der Runde bewilligt');
+});
+
+it('bewertet nach „Stand neu laden“ zum heutigen Tag, auch wenn die Zeile inzwischen entfallen ist', async () => {
+  vi.useFakeTimers({ now: new Date('2026-11-30T12:00:00'), toFake: ['Date'] });
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await approve('Ressourcen', '2026-11-30');
+  await save({ ...BUDGET, content: 'Geändertes Budget' } as ScopeContextItem);
+  otherTab();
+  await startAction('Ressourcen', /^Erneut freigeben…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Erneut bewilligt');
+  await save({ ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem);
+  confirm('Freigeben');
+  await dialog().findByText('Nicht gespeichert');
+  otherTab();
+  await lineGone('Ressourcen');
+  vi.setSystemTime(new Date('2026-12-01T12:00:00'));
+  await save(BUDGET);
+  fireEvent.click(dialog().getByRole('button', { name: 'Stand neu laden' }));
+  expect(await dialog().findByRole('cell', { name: 'IT-Sicherheitsbudget' })).toBeVisible();
+  expect(dialog().queryByText('Für diesen Stand liegt inzwischen eine Freigabe vor.')).toBeNull();
+});
+
+it('bestätigt eine gespeicherte Freigabe, deren Zeile vor dem Nachlesen entfallen ist', async () => {
+  const scope = await seed(LEAD, BUDGET);
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await startAction('Ressourcen', /^Freigabe dokumentieren…/);
+  fill('Partei', 'Leitung Nord');
+  fill('Begründung', 'Budget bewilligt');
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = WorkspaceStore.prototype.readMethodikStand;
+  vi.spyOn(WorkspaceStore.prototype, 'readMethodikStand').mockImplementation(async function (this: WorkspaceStore, ...args) { await gate; return read.apply(this, args); });
+  confirm('Freigeben');
+  await waitFor(async () => expect(await decisions()).toHaveLength(1));
+  await save({ ...BUDGET, details: { purpose: 'scope' } } as ScopeContextItem);
+  otherTab();
+  await lineGone('Ressourcen');
+  release();
+  await closed();
+  expect(main().getByText('Ressourcen: Freigabe dokumentiert')).toBeVisible();
+  expect(main().getByRole('heading', { level: 1 })).toHaveFocus();
 });

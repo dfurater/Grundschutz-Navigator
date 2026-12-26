@@ -208,8 +208,8 @@ export function decisionConflicts(subject: MethodikSubject, ordered: readonly Me
 export type DecisionStand = {
   hash: string;
   projection?: OrderProjection;
-  /** Lokale Belegziele, die der Hash als fehlend oder mehrdeutig bindet. */
-  unresolvedEvidence?: number;
+  /** Belege, deren lokales Ziel der Hash als fehlend oder mehrdeutig bindet, nach Beleg-ID. */
+  unresolvedEvidence?: ReadonlyMap<string, Exclude<EvidenceResolution, 'present'>>;
 };
 export interface MethodikResult {
   /** Stand der erklärten Entscheidung nach GSPP-753, unabhängig von den Rollenbefunden. */

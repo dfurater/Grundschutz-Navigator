@@ -41,9 +41,9 @@ const CASES = [
 
 it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({ subject, texts, items }) => {
   const [first, ...rest] = items as readonly (Json & ReturnType<typeof entry>)[];
-  const stand = (entries: readonly Json[], rows: readonly object[] = [evidence(50), evidence(51)], members: readonly string[] = [id(80)]) => {
+  const stand = (entries: readonly Json[], rows: readonly object[] = [evidence(50), evidence(51)], members: readonly string[] = [id(80)], unresolved: readonly (readonly [string, 'missing' | 'ambiguous'])[] = []) => {
     const scope = { scopeId, name: 'Landesamt', items: [...entries, ...others] as unknown as ScopeContextItem[], evidence: rows } as unknown as WorkspaceScope;
-    const value = { scope, members: members.map(verbundId => ({ name: 'Nord', verbundId })), decisions: [], result: { current: { hash: '', unresolvedEvidence: 0 } } } as unknown as MethodikStand;
+    const value = { scope, members: members.map(verbundId => ({ name: 'Nord', verbundId })), decisions: [], result: { current: { hash: '', unresolvedEvidence: new Map(unresolved) } } } as unknown as MethodikStand;
     return { bound: JSON.stringify(methodikProjection(scope, subject as LocalSubject, members)), shown: JSON.stringify([texts.bound(value), texts.table?.(value).map(([, ...cells]) => cells), texts.facts(value)]) };
   };
   const item = (change: Json) => stand([{ ...first, ...change }, ...rest]);
@@ -78,13 +78,30 @@ it.each(CASES)('zeigt jede Änderung des gebundenen Stands im Dialog: $name', ({
   const places = [{ sourceVersion: 'Akte' }, { target: { kind: 'external', locator: 'Akte' } }, { unavailableReason: 'Akte' }]
     .map(place => stand(items, [{ ...evidence(50, { sourceVersion: undefined, issuedAt: undefined, target: { kind: 'external', locator: '' } }), ...place }]).shown);
   expect(new Set(places).size).toBe(3);
+  // Trennzeichen und Zeilenumbrüche im Wert täuschen kein anderes Feld vor.
+  const variant = (change: object) => item({ source: { label: 'A' }, responsibility: { role: 'R', party: '' }, ...change }).shown;
+  const split = [{ source: { label: 'A · 1' } }, { source: { label: 'A', version: '1' } }, { source: { label: '"A · 1"' } }, { source: { label: 'A', version: 'ohne Version', issuedAt: '2026-01-01' } }, { source: { label: 'A', issuedAt: '2026-01-01' } },
+    { source: { label: 'A', version: '01.01.2026' } }, { responsibility: { role: 'R · S', party: '' } }, { responsibility: { role: 'R', party: 'S' } }].map(variant);
+  expect(new Set(split).size).toBe(split.length);
+  const evidenceSplit = [{ sourceVersion: '1' }, { title: 'Beleg · 1', sourceVersion: undefined }, { target: { kind: 'external', locator: 'Akte · Nicht verfügbar: weg' } }, { target: { kind: 'external', locator: 'Akte' }, unavailableReason: 'weg' }]
+    .map(change => stand(items, [evidence(50, { issuedAt: undefined, title: 'Beleg', ...change })]).shown);
+  expect(new Set(evidenceSplit).size).toBe(evidenceSplit.length);
+  if (subject.kind === 'resources') {
+    const text = (details: object) => item({ details: { purpose: 'resources', ...details } }).shown;
+    expect(text({ constraints: 'A\nGültigkeit: B' })).not.toBe(text({ constraints: 'A', validity: 'B' }));
+  }
+  // Der Hash bindet die Auflösung je lokalem Ziel; bei gleicher Anzahl muss die betroffene Zeile erkennbar sein.
+  const locally = [evidence(50, local(id(60), id(61))), evidence(51, local(id(62), id(61)))];
+  const both = [{ ...first, evidenceIds: [id(50), id(51)] }, ...rest];
+  const resolutions = ([[id(50), 'missing'], [id(51), 'missing'], [id(50), 'ambiguous']] as const).map(entryState => stand(both, locally, undefined, [entryState]).shown);
+  expect(new Set(resolutions).size).toBe(3);
   // Eine verwaiste Referenz ist mit ihrer ID gebunden, auch wenn kein Beleg mehr dazu gehört.
   expect(item({ evidenceIds: [id(70)] }).shown).not.toBe(item({ evidenceIds: [id(71)] }).shown);
 });
 
 it('zeigt je Feld eines Risikorahmenbereichs, wohin ein Wert gehört', () => {
   const slots = [{ content: 'X' }, { anchoring: 'X' }, { referencePeriod: 'X' }, { source: { label: 'X' } }, { source: { label: '', version: 'X' } },
-    { responsibility: { role: 'X', party: '' } }, { responsibility: { role: '', party: 'X' } }];
+    { responsibility: { role: 'X', party: '' } }, { responsibility: { role: '', party: 'X' } }, { content: 'X\nVerankerung: Y' }, { content: 'X', anchoring: 'Y' }, { content: 'Verankerung: X' }];
   const shown = slots.map(slot => {
     const item = { ...entry(1, 'leadership-input', 'other'), evidenceIds: [], details: { purpose: 'other', subjectTitle: 'Rahmen', riskFramework: { criteria: { ...slot, evidenceIds: [] } } } };
     const value = { scope: { scopeId, items: [item], evidence: [] }, members: [], result: {} } as unknown as MethodikStand;
