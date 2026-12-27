@@ -148,6 +148,17 @@ it('kehrt auf den Gruppenlink des verlassenen Schritts zurück, auch wenn ein an
   await waitFor(() => expect(within(last).getByRole('link', { name })).toHaveFocus());
 });
 
+/** Ein anderer Tab schreibt; die Liste mit `link` weicht während der neuen Lesung dem Ladehinweis. */
+async function rereadFromOtherTab(link: HTMLElement) {
+  const otherTab = new BroadcastChannel('gspp-workspace-change');
+  try {
+    otherTab.postMessage('anderer Tab');
+    await waitFor(() => expect(link).not.toBeInTheDocument());
+  } finally {
+    otherTab.close();
+  }
+}
+
 it('behält den Tastaturfokus auf dem Aufgabenlink, wenn der Bestand danach neu gelesen wird', async () => {
   const { verbundId } = await seedWorkspace();
   const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
@@ -158,11 +169,7 @@ it('behält den Tastaturfokus auf dem Aufgabenlink, wenn der Bestand danach neu 
   await router.navigate(-1);
   await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
   const before = screen.getByRole('link', { name });
-  // Ein anderer Tab schreibt; die Liste weicht während der neuen Lesung dem Ladehinweis.
-  const otherTab = new BroadcastChannel('gspp-workspace-change');
-  otherTab.postMessage('anderer Tab');
-  await waitFor(() => expect(before).not.toBeInTheDocument());
-  otherTab.close();
+  await rereadFromOtherTab(before);
   await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
 });
 
@@ -174,10 +181,7 @@ it('holt den Fokus bei einer neuen Lesung nicht zurück, wenn er inzwischen woan
   act(() => before.focus());
   const elsewhere = screen.getByRole('link', { name: 'Zum Hauptinhalt springen' });
   act(() => elsewhere.focus());
-  const otherTab = new BroadcastChannel('gspp-workspace-change');
-  otherTab.postMessage('anderer Tab');
-  await waitFor(() => expect(before).not.toBeInTheDocument());
-  otherTab.close();
+  await rereadFromOtherTab(before);
   await step('Realisierung');
   expect(elsewhere).toHaveFocus();
 });

@@ -162,7 +162,8 @@ export function MethodikTaskList({ view, onMembership, onPick }: Readonly<{ view
     // Das Ziel bleibt bis zum Verlassen gemerkt, damit auch die nächste Lesung den Fokus erhält.
     taskView.returnTo.set(verbundId, returnTo);
     // Ist die Aufgabe erledigt, bleibt ihr Prozessschritt das nächste Ziel.
-    (document.getElementById(`aufgabe-${returnTo.taskId}`) ?? document.getElementById(`schritt-${returnTo.step}`))?.focus();
+    const task = returnTo.taskId === undefined ? null : document.getElementById(`aufgabe-${returnTo.taskId}`);
+    (task ?? document.getElementById(`schritt-${returnTo.step}`))?.focus();
   }, [ready, taskView, verbundId]);
   const forget = (event: FocusEvent) => {
     // Verliert nur das Fenster den Fokus, bleibt das Element aktiv und das Ziel gemerkt.
