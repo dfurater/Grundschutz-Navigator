@@ -140,19 +140,27 @@ test('kein Fokus-Stehlen bei Wechsel zwischen Commit und Restore', async () => {
     .find((candidate) => candidate !== button && !candidate.disabled)!;
   // Bewusster Wechsel genau in der Pending-Phase: Button ist per Commit
   // wieder enabled, der Restore-Effekt aber noch nicht gelaufen.
+  let moved = false;
   const observer = new MutationObserver(() => {
     if (!button.disabled) {
       observer.disconnect();
       other.focus();
       other.blur();
+      moved = true;
     }
   });
   observer.observe(button, { attributes: true, attributeFilter: ['disabled'] });
   startImport(invalidProfileFile());
+  // Spy erst nach dem Start-Fokus: Ein Restore-Aufruf danach ist unabhängig
+  // von der Observer-/Effekt-Reihenfolge sichtbar, auch wenn der Observer
+  // das Endergebnis sonst wieder auf <body> zurücksetzen würde.
+  const focusSpy = vi.spyOn(button, 'focus');
   await alertShown();
   await expect.poll(() => button.disabled).toBe(false);
   await twoFrames();
   observer.disconnect();
+  expect(moved).toBe(true);
+  expect(focusSpy).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(document.body);
 });
 
