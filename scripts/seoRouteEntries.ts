@@ -9,7 +9,7 @@ import {
 import {
   GSPP_CATALOG_ENTRY, HOME_OG_TITLE, PAGE_TITLES, PRODUCT_TITLE, TITLE_ID_SEPARATOR, TITLE_PARENT_SEPARATOR,
 } from '../src/app/pageTitles.ts';
-import { extractSeoTitleFields } from './check-seo-titles.mjs';
+import { assertNoStructuredData, extractSeoTitleFields } from './check-seo-titles.mjs';
 import { injectStartPageMarkup } from './startPagePrerender.ts';
 
 // Die Vite-Konfiguration wird vor dem Vite-Aliashook gebündelt. Die bestehende
@@ -360,9 +360,7 @@ function readSeoTemplate(root: string): string {
   assertExistingPath(root, indexPath);
   const source = readFileSync(indexPath, 'utf8');
   const indexHtml = source.replace(/<script type="application\/ld\+json" data-seo-jsonld>[^<]*<\/script>/, '');
-  if (/<script\b[^>]*(?:application\/ld\+json|data-seo-jsonld)/i.test(indexHtml)) {
-    throw new Error('Unexpected or duplicate JSON-LD script');
-  }
+  assertNoStructuredData(indexHtml);
   // Das generierte statische <main> enthält kein <div>; bei Wiederholung wird es vollständig entfernt.
   const roots = indexHtml.match(/<div id="root">(?:<main>.*?<\/main>)?<\/div>/gs) ?? [];
   if (roots.length !== 1) throw new Error('Expected exactly one <div id="root">');

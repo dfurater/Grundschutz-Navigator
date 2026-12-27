@@ -70,6 +70,16 @@ function withHtmlParser(callback) {
   }
 }
 
+export function assertNoStructuredData(html) {
+  withHtmlParser(parse => {
+    for (const script of parse(html).scripts) {
+      if (script.dataset.seoJsonld !== undefined || script.type.trim().toLowerCase() === 'application/ld+json') {
+        throw new SeoTitleCheckError('Unexpected or duplicate JSON-LD script');
+      }
+    }
+  });
+}
+
 // Der Typselektor `title` trifft auch das `<title>` eines Inline-SVG. Als Seitentitel
 // gilt nur ein Element im HTML-Namespace, unabhängig davon, ob es im Head steht.
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';

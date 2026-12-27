@@ -2,6 +2,8 @@ export declare const EM_DASH: string;
 
 export declare class SeoTitleCheckError extends Error {}
 
+export declare function assertNoStructuredData(html: string): void;
+
 export declare function extractSeoTitleFields(html: string): {
   title: string;
   ogTitle: string;

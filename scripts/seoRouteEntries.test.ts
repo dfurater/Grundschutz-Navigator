@@ -334,8 +334,13 @@ describe('writeSeoRouteEntries', () => {
     }
   });
 
-  it.each(['', ' data-seo-jsonld data-seo-jsonld'])('rejects foreign or duplicate JSON-LD markers %s', marker => {
-    const directory = tempDir(HTML.replace('</head>', '<script type="application/ld+json"' + marker + '>{}</script></head>'));
+  it.each([
+    'type="application/ld+json"',
+    'type="application/ld&#43;json"',
+    'type="application/ld+json" data-seo-jsonld data-seo-jsonld',
+    'type="application/ld+json" data-seo-jsonld="unknown"',
+  ])('rejects foreign or duplicate JSON-LD markers %s', attributes => {
+    const directory = tempDir(HTML.replace('</head>', '<script ' + attributes + '>{}</script></head>'));
     expect(() => writeSeoRouteEntries(directory, listSeoRouteMetadata([]), BASE_URL)).toThrow(/JSON-LD/);
   });
 
