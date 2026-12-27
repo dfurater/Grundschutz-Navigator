@@ -124,7 +124,8 @@ export function activeRole(scope: WorkspaceScope, itemId: string) {
   return role?.category === 'roles' ? role : undefined;
 }
 
-function relevantItems(scope: WorkspaceScope, subject: LocalSubject) {
+/** Einträge, die eine Entscheidung zum Gegenstand bindet; Hash und Anzeige lesen dieselbe Auswahl. */
+export function relevantItems(scope: WorkspaceScope, subject: LocalSubject) {
   if (subject.kind === 'scope') return scope.items.filter(item => item.category !== 'roles');
   return foundationIndex(scope.items).active.filter(item => {
     if ('itemId' in subject && uuidKey(subject.itemId) !== uuidKey(item.itemId)) return false;

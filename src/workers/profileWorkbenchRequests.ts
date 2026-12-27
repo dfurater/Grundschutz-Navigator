@@ -1,5 +1,6 @@
 import { exportProfileDocument, type ProfileExportResult } from '@/domain/profileExport';
 import { exportSspDocument, type SspExportResult } from '@/domain/sspExport';
+import { readSspProcesses } from '@/domain/sspProcessStates';
 import { deriveProfileAnalysis, withProfileAnalysisInput, type ProfileAnalysisBasis, type ProfileAnalysisInput, type ProfileAnalysisSnapshot } from '@/state/workspaceProfileAnalysis';
 import { deriveVerbundView, type VerbundViewSnapshot } from '@/state/workspaceVerbundView';
 
@@ -20,9 +21,12 @@ export function createProfileAnalysisHandler() {
 
 /** Antwortrahmen je Anfrageart; `failure` für jede unbekannte Anfrage. */
 export async function handleProfileWorkbenchRequest(request: unknown): Promise<Record<string, unknown>> {
-  const candidate = request as { type?: unknown; snapshot?: unknown; document?: unknown } | null;
+  const candidate = request as { type?: unknown; snapshot?: unknown; source?: unknown; document?: unknown } | null;
   if (candidate?.type === 'view' && candidate.snapshot) {
     return { type: 'view', view: await deriveVerbundView(candidate.snapshot as VerbundViewSnapshot) };
+  }
+  if (candidate?.type === 'ssp-processes' && candidate.source) {
+    return { type: 'ssp-processes', processes: await readSspProcesses(candidate.source) };
   }
   if (candidate?.type === 'analyze' && candidate.snapshot) {
     return { type: 'analysis', analysis: await deriveProfileAnalysis(candidate.snapshot as ProfileAnalysisSnapshot) };
