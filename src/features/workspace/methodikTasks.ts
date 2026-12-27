@@ -10,6 +10,7 @@ import { evidenceLabel, itemEvidenceFindings, type EvidenceFinding, type Evidenc
 import { deriveScopeFoundations, foundationIndex, type FoundationState } from '@/domain/scopeFoundations';
 import { hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import { orderObstacle, type ProcessOrder } from '@/domain/sspProcessOrder';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { MeasureRoles } from '@/domain/verbundStationMetrics';
 import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
@@ -86,6 +87,8 @@ export interface MethodikTaskInput {
   readonly metricsComputedAt: string;
   /** Entscheidungsstand je `decisionKey()`; ein fehlender Stand ist nicht lesbar. */
   readonly decisions: ReadonlyMap<string, TaskDecision | null>;
+  /** Gesamtreihenfolge des Bereichs mit ihrer Freigabe; `null`, wenn sie nicht zum angezeigten Stand lesbar ist. */
+  readonly order: TaskOrder | null;
   readonly packageState: RequirementPackageState | null;
   readonly documents: readonly WorkspaceDocumentView[];
   readonly edges: VerbundView['edges'];
@@ -94,7 +97,8 @@ export interface MethodikTaskInput {
 }
 
 const NOT_IN_APP = 'In der App nicht verfügbar';
-const NO_DECISION_ENTRY = 'Entscheidung in der App nicht erfassbar';
+const UNREADABLE = ['Entscheidungsstand nicht lesbar'];
+const NO_LEAD = ['Als Institutionsleitung gekennzeichnete Rolle'];
 const MANAGEMENT = 'Institutionsleitung';
 
 export function decisionKey(subject: LocalSubject): string {
@@ -156,6 +160,8 @@ export function taskDecision({ result, decisions }: Pick<MethodikStand, 'result'
   return { ...result, withdrawnHash: approval?.decision === 'approved' ? approval.boundHash : undefined };
 }
 const boundText = (hash: string | undefined) => hash && shortHash(hash);
+const decisionBound = ({ withdrawnHash, latest }: TaskDecision) => boundText(withdrawnHash ?? (latest?.decision === 'approved' ? latest.boundHash : undefined));
+export interface TaskOrder extends TaskDecision { readonly order: ProcessOrder }
 
 function decisionFacts(result: MethodikResult): readonly string[] | undefined {
   const { latest } = result;
@@ -203,16 +209,40 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
   const unled = result?.state === 'approved' && result.roleFinding !== undefined;
   let state: TaskState = 'unresolved';
   if (result) state = unled ? 'open' : DECISION_STATES[result.state];
-  let missing = result?.causes ?? ['Entscheidungsstand nicht lesbar'];
+  let missing = result?.causes ?? UNREADABLE;
   if (state === 'missing') missing = ['Leitungsentscheidung'];
-  if (unled) missing = ['Als Institutionsleitung gekennzeichnete Rolle'];
+  if (unled) missing = NO_LEAD;
   return {
     id: `decision:${decisionKey(subject)}`, state, title, subject: scope.name, source: sourcesText(items, findingsOf(input, scope, items)), responsibility: unique(declared(items).map(responsibilityText)), missing,
     decision: result ? decisionFacts(result) : undefined,
     covers: coversText(scope, subject),
-    bound: boundText(result?.withdrawnHash ?? (result?.latest?.decision === 'approved' ? result.latest.boundHash : undefined)),
+    bound: result ? decisionBound(result) : undefined,
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen', focusItem: items[0]?.itemId },
     ...(subject.kind === 'scope' ? {} : { group: 'decisions' as const }),
+  };
+}
+
+const ORDER_STATES = { open: 'open', documented: 'missing', approved: 'complete', stale: 'stale', withdrawn: 'withdrawn', conflict: 'conflict' } as const;
+const ORDER_OBSTACLES = { conflict: 'Widerspruchsfreie Prozessreihenfolge', open: 'Vollständige Prozessreihenfolge' } as const;
+
+function orderMissing(result: TaskOrder): readonly string[] {
+  if (result.order.state === 'approved') return result.roleFinding ? NO_LEAD : [];
+  // Eine fehlerhafte Entscheidungskette ist kein Widerspruch der Reihenfolge selbst.
+  const obstacle = result.state === 'conflict' && result.current ? undefined : orderObstacle(result.order);
+  return [...(obstacle ? [ORDER_OBSTACLES[obstacle]] : []), ...(result.latest ? result.causes : ['Leitungsfreigabe'])];
+}
+
+function orderTask({ order: result }: MethodikTaskInput, scope: WorkspaceScope): MethodikTask {
+  const base = { subject: scope.name, responsibility: MANAGEMENT, target: { kind: 'order', label: 'Reihenfolge öffnen' } } as const;
+  const decision = { ...base, id: 'decision:process-order', title: 'Leitungsfreigabe der Gesamtreihenfolge' };
+  if (!result) return { ...decision, state: 'unresolved', missing: UNREADABLE };
+  const { state, processes } = result.order;
+  const missing = orderMissing(result);
+  // Vor der ersten Entscheidung ist eine lückenhafte Reihenfolge Bearbeitung, noch keine Vorlage an die Leitung.
+  if (state === 'open' && !result.latest) return { ...base, id: 'order', state, title: 'Prozessreihenfolge festlegen und freigeben', missing };
+  return {
+    ...decision, state: state === 'approved' && result.roleFinding ? 'open' : ORDER_STATES[state], missing,
+    decision: decisionFacts(result), covers: count(processes.length, 'Prozess', 'Prozesse'), bound: decisionBound(result),
   };
 }
 
@@ -275,8 +305,7 @@ function scopeTasks(input: MethodikTaskInput): readonly MethodikTask[] {
   if (scope === 'unreadable') {
     return [{ id: 'scope-unreadable', state: 'unresolved', title: 'Anwendungsbereich prüfen', subject: 'Zugeordneter Anwendungsbereich', missing: ['Anwendungsbereich nicht lesbar'], target: { kind: 'index', label: 'Arbeitsbereich öffnen' } }];
   }
-  // shortcut: Der Zustand steht nur in der Zielansicht, solange die App keine Freigabe der Reihenfolge erfasst; danach hier ableiten.
-  const order: MethodikTask = { id: 'gap:order', state: 'open', title: 'Prozessreihenfolge festlegen und freigeben', subject: scope.name, responsibility: MANAGEMENT, missing: ['Leitungsfreigabe'], target: { kind: 'order', label: 'Reihenfolge öffnen' }, gap: NO_DECISION_ENTRY };
+  const order = orderTask(input, scope);
   if (scope.items.length === 0) {
     return [boundaryTask(input, scope), {
       id: 'foundations', state: 'missing', title: 'Gemeinsame Grundlagen erfassen', subject: scope.name,
@@ -435,6 +464,12 @@ function improvementTasks({ documents, scope, metricsComputedAt }: MethodikTaskI
 export function displayedSsps(ssps: readonly ScopeProcessSsp[] | null, verbundId: VerbundId, documents: readonly WorkspaceDocumentView[]): readonly ScopeProcessSsp[] | null {
   const shown = new Map(documents.map(document => [document.localId, document.savedAt]));
   return ssps?.every(ssp => ssp.verbundId !== verbundId || shown.get(ssp.localId) === ssp.savedAt) ? ssps : null;
+}
+
+/** Ob die Reihenfolge jedes angezeigte SSP in seinem angezeigten Stand gelesen hat. */
+export function displaysOrder({ documents: read }: ProcessOrder, documents: readonly WorkspaceDocumentView[]): boolean {
+  const stamps = new Map(read.map(row => [row.localId, row.savedAt]));
+  return documents.every(({ rootType, localId, savedAt }) => rootType !== 'system-security-plan' || stamps.get(localId) === savedAt);
 }
 
 /** Leitungsentscheidungen, fehlende Umsetzungsaussagen, Überholtes und Widersprüche, Übriges, fehlende App-Fähigkeiten. */
