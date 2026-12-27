@@ -660,6 +660,8 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
   const listDocuments = useCallback<WorkspacePort['listDocuments']>((verbundId) => quiet(store => store.listDocuments(verbundId)), [quiet]);
   const listScopes = useCallback<WorkspacePort['listScopes']>(() => quiet(store => store.listScopes()), [quiet]);
   const listVerbuende = useCallback<WorkspacePort['listVerbuende']>(() => quiet(store => store.listVerbuende()), [quiet]);
+  const listEvidenceCandidates = useCallback<WorkspacePort['listEvidenceCandidates']>((scopeId) => quiet(store => store.listEvidenceCandidates(scopeId)), [quiet]);
+  const listScopeRiskLog = useCallback<WorkspacePort['listScopeRiskLog']>((scopeId) => quiet(store => store.listScopeRiskLog(scopeId)), [quiet]);
   const listScopeProcesses = useCallback<WorkspacePort['listScopeProcesses']>((scopeId) => quiet(store => store.listScopeProcesses(scopeId)), [quiet]);
   const readProcessOrder = useCallback<WorkspacePort['readProcessOrder']>((scopeId) => quiet(store => store.readProcessOrder(scopeId)), [quiet]);
 
@@ -832,7 +834,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     },
     setRequirementPackage: (...args) => writeMembership((store) => store.setRequirementPackage(...args)),
     clearRequirementPackage: (...args) => writeMembership((store) => store.clearRequirementPackage(...args)),
-    listEvidenceCandidates: (scopeId) => quiet((store) => store.listEvidenceCandidates(scopeId)),
+    listEvidenceCandidates,
     listScopeProcesses,
     readProcessOrder,
     // Belegwriter schreiben den Bereich fort; offene Grundlagenentwürfe auf genau diesem Stand behalten ihre Eingabe.
@@ -844,7 +846,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     // Prüfbelege und Änderungsanlässe ändern keine Einträge; offene Grundlagenentwürfe auf genau diesem Stand rücken mit.
     addRiskRecord: (scopeId, expected, record) => trackScopeWrite(writeMembership((store) => store.addRiskRecord(scopeId, expected, record)).then(written => keepScope(written, expected))),
     removeRiskRecord: (scopeId, expected, ...args) => trackScopeWrite(writeMembership((store) => store.removeRiskRecord(scopeId, expected, ...args)).then(written => keepScope(written, expected))),
-    listScopeRiskLog: (scopeId) => quiet((store) => store.listScopeRiskLog(scopeId)),
+    listScopeRiskLog,
     listMethodikDecisions: (scopeId) => quiet((store) => store.listMethodikDecisions(scopeId)),
     readMethodikStand,
     // Eine Entscheidung schreibt nur den Stempel des Bereichs fort, in derselben Transaktion auf ihr `recordedAt`; offene Grundlagenentwürfe auf genau diesem Stand rücken mit.
@@ -974,7 +976,7 @@ export function WorkspaceProvider({ open = openWorkspaceStore, session: provided
     methodikDecisionDrafts,
     pendingScopeWrite: (key) => pendingScopes.current.get(key)?.run,
     pendingVerbundWrite: (key) => pendingVerbuende.current.get(key)?.run,
-  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, methodikDecisionDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listScopes, listVerbuende, listScopeProcesses, readProcessOrder, readMethodikStand, taskView, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
+  }), [session, status, verbuende, scopes, scopesFailed, packages, evidenceStates, scopeDrafts, boundaryDrafts, foundationDrafts, evidencePickDrafts, riskRecordDrafts, methodikDecisionDrafts, keepScope, verbundExpectation, writable, delivery, notices, verbund, activate, openStore, checkSchema, write, writeTo, writeMembership, deletion, enterWorkspaceDeletion, leaveWorkspaceDeletion, deleteWorkspace, freeze, quiet, listDocuments, listScopes, listVerbuende, listEvidenceCandidates, listScopeRiskLog, listScopeProcesses, readProcessOrder, readMethodikStand, taskView, port, report, registerAutosave, flushAutosaves, documents, importTargets, invalidateAnalysis, trackScopeWrite, analysisRevision, renameDrafts, reread]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

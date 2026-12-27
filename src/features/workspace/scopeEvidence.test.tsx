@@ -191,6 +191,7 @@ it('meldet einen Lesefehler der Dokumente mit Wiederholen und behält die Eingab
   fireEvent.click(edit);
   const pick = await openPick('Abgrenzung: Beleg zuordnen…');
   expect(await pick.findByText('Dokumente nicht lesbar.')).toHaveAttribute('role', 'alert');
+  expect(listEvidenceCandidates).toHaveBeenCalledTimes(1);
   readable = true;
   fireEvent.click(pick.getByRole('button', { name: 'Erneut lesen' }));
   expect(await pick.findByText('Kein Dokument in den Informationsverbünden dieses Anwendungsbereichs')).toBeVisible();

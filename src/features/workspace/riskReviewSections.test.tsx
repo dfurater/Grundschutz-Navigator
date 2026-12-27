@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { act, fireEvent, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { fail } from '@/test/fakeWorkspacePort';
 import { installFakeLocks } from '@/test/fakeLocks';
 import { buildScopeFoundationsUrl, buildScopeUrl } from '@/app/routes';
 import { offsetDateTimeText } from '@/features/workspace/RiskReviewSections';
@@ -40,6 +41,15 @@ it('zeigt Zeitpunkte im dokumentierten Offset', () => {
   expect(offsetDateTimeText('2026-11-01T00:30:00+01:00')).toBe('01.11.2026, 00:30:00 (UTC+01:00)');
   expect(offsetDateTimeText('2026-11-01T00:30:00.5Z')).toBe('01.11.2026, 00:30:00,5 (UTC)');
   expect(offsetDateTimeText('kein Zeitpunkt')).toBe('kein Zeitpunkt');
+});
+
+it('liest das Risikoprotokoll bei dauerhaftem Lesefehler nur einmal pro Stand', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const read = vi.spyOn(WorkspaceStore.prototype, 'listScopeRiskLog').mockImplementation(() => fail('WORKSPACE_STORAGE_FAILED'));
+  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+  await openEditor();
+  expect(await main().findByText('Speicher nicht verfügbar')).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(1);
 });
 
 it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sperrt das Entfernen des abgedeckten Anlasses und hält Texte aus URL und Titel', async () => {
