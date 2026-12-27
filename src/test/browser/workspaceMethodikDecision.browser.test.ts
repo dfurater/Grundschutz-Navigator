@@ -163,7 +163,7 @@ it('bewahrt beim Teil-Restore aus zwei Verbünden die Historie und erkennt die f
   })).sort((a, b) => a.processUuid.localeCompare(b.processUuid));
   const projection = { subject: order, processes };
   const orderRow = { ...approval, subject: order, decisionId: crypto.randomUUID(), projection, boundHash: await methodikHash(projection) };
-  // Reihenfolgeentscheidungen kommen über das Bündel. Der lokale Writer erfasst nur seine vier Gegenstandsarten.
+  // Ohne SSPs im Bestand kommt die Reihenfolgeentscheidung über das Bündel.
   const full = JSON.parse(value(await store.exportBackup()));
   full.methodikDecisions.push(orderRow);
   value(await restoreWorkspaceBackup(store, bytes(JSON.stringify(full))));

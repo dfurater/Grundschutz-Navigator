@@ -5,6 +5,7 @@ import { emptyRiskFramework } from '@/domain/riskFramework';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import type { ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
+import type { ProcessOrder } from '@/domain/sspProcessOrder';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { decisionKey, decisionSubjects, deriveMethodikSteps, displayedSsps, summarize, taskDecision, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
@@ -32,9 +33,14 @@ function documentView(n: number, rootType: WorkspaceDocumentView['rootType'], me
   return { localId: id(n) as LocalId, rootType, oscalVersion: '1.2.2', documentState: 'export-ready', title: `Dokument ${n}`, version: 'v4',
     lastModified: '2026-10-24T08:00:00Z', savedAt: '2026-10-24T08:00:00.000Z', ...(metric ? { metric } : {}) };
 }
+/** Gesamtreihenfolge mit zwei Prozessen, soweit die Aufgabe sie liest. */
+const orderRead = (state: ProcessOrder['state'], decision: MethodikResult = { state: 'none', causes: ['Keine Entscheidung'], current: { hash: 'x' } }, causes: ProcessOrder['causes'] = []) => ({
+  ...decision, order: { state, causes, processes: [{}, {}] } as unknown as ProcessOrder,
+});
+const openOrder = orderRead('open', undefined, [{ kind: 'open', text: 'Kein Geschäftsprozess erfasst.' }]);
 function input(overrides: Partial<MethodikTaskInput> = {}): MethodikTaskInput {
   return {
-    verbundId: id(2) as VerbundId, scope: null, ssps: [], evidence: () => undefined, day: '2026-11-01', metricsComputedAt: '2026-11-01T09:30:00.000Z', decisions: new Map(),
+    verbundId: id(2) as VerbundId, scope: null, ssps: [], evidence: () => undefined, day: '2026-11-01', metricsComputedAt: '2026-11-01T09:30:00.000Z', decisions: new Map(), order: openOrder,
     packageState: { kind: 'missing' }, documents: [], edges: new Map(), processes: new Map(), ...overrides,
   };
 }
@@ -80,9 +86,33 @@ describe('deriveMethodikSteps', () => {
     ]);
   });
 
-  it('führt zur Reihenfolge der Prozesse und nennt die nicht erfassbare Freigabe', () => {
-    const order = step(input({ scope: scopeWith([boundary]) }), 1).tasks.find(task => task.id === 'gap:order');
-    expect(order).toMatchObject({ state: 'open', missing: ['Leitungsfreigabe'], target: { kind: 'order', label: 'Reihenfolge öffnen' }, gap: 'Entscheidung in der App nicht erfassbar' });
+  it('zeigt den Zustand der Gesamtreihenfolge und erledigt nur ihre aktuelle Freigabe', () => {
+    const read = (order: MethodikTaskInput['order']) => {
+      const { tasks, settled } = step(input({ scope: scopeWith([boundary]), order }), 1);
+      const own = (rows: typeof tasks) => rows.filter(task => task.target?.kind === 'order');
+      return { open: own(tasks), settled: own(settled) };
+    };
+    const target = { kind: 'order', label: 'Reihenfolge öffnen' };
+    const conflict = [{ kind: 'conflict', text: 'Gleiche Priorität 1: A und B.' }] as const;
+    const chain = [{ kind: 'conflict', text: 'Fehlerhafte Entscheidungskette: Sequenzlücke.' }] as const;
+    for (const [order, task] of [
+      [openOrder, { state: 'open', title: 'Prozessreihenfolge festlegen und freigeben', missing: ['Vollständige Prozessreihenfolge', 'Leitungsfreigabe'] }],
+      [orderRead('documented'), { state: 'missing', missing: ['Leitungsfreigabe'], covers: '2 Prozesse' }],
+      [orderRead('conflict', undefined, conflict), { state: 'conflict', missing: ['Widerspruchsfreie Prozessreihenfolge', 'Leitungsfreigabe'] }],
+      [orderRead('conflict', approvedBy('conflict', ['Sequenzlücke']), chain), { state: 'conflict', missing: ['Sequenzlücke'] }],
+      [orderRead('conflict', approvedBy('conflict', ['Sequenzlücke']), [...chain, ...conflict]), { state: 'conflict', missing: ['Widerspruchsfreie Prozessreihenfolge', 'Sequenzlücke'] }],
+      [orderRead('conflict', { ...approvedBy('conflict', ['Ungültiger Beleg']), latest: undefined }, [{ kind: 'conflict', text: 'Fehlerhafte Entscheidungskette: Ungültiger Beleg.' }]), { state: 'conflict', missing: ['Ungültiger Beleg'] }],
+      [orderRead('stale', approvedBy('stale', ['Freigabe überholt'])), { state: 'stale', missing: ['Freigabe überholt'], decision: ['Freigabe erklärt am 23.10.2026', 'Vorstand · Stadtwerke', 'Begründung: Beschluss'] }],
+      [orderRead('withdrawn', approvedBy('withdrawn', ['Freigabe zurückgenommen'])), { state: 'withdrawn', missing: ['Freigabe zurückgenommen'] }],
+      [orderRead('approved', { ...approvedBy('approved'), roleFinding: 'Rolle nicht vorhanden' }), { state: 'open', missing: ['Als Institutionsleitung gekennzeichnete Rolle'] }],
+      [null, { state: 'unresolved', missing: ['Entscheidungsstand nicht lesbar'] }],
+    ] as const) {
+      expect(read(order)).toMatchObject({ open: [{ title: 'Leitungsfreigabe der Gesamtreihenfolge', responsibility: 'Institutionsleitung', target, ...task }], settled: [] });
+      expect(read(order).open[0].gap).toBeUndefined();
+    }
+    expect(read(orderRead('approved', approvedBy('approved')))).toMatchObject({
+      open: [], settled: [{ state: 'complete', title: 'Leitungsfreigabe der Gesamtreihenfolge', missing: [], bound: 'methodik-subject/1:sha-256:aaaa…aaaa', target }],
+    });
   });
 
   it('fasst einen Bereich ohne Grundlagen zusammen und trennt unvollständige Angaben von der Leitungsentscheidung', () => {

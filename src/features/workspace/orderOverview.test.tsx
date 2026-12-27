@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import Dexie from 'dexie';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { WorkspaceStore } from '@/adapters/workspaceStore';
+import { WORKSPACE_DATABASE_NAME, WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/app/routes';
 import type { JsonObject } from '@/domain/jsonGuards';
 import { methodikHash } from '@/domain/methodikDecision';
@@ -53,10 +54,10 @@ it('zeigt alle Prozesse aller Verbünde nach Priorität mit Zustand, Ursachen un
   const table = await main().findByRole('table', { name: 'Geschäftsprozesse nach Priorität' }, WAIT);
   expect(main().getByRole('heading', { name: 'Reihenfolge der Prozesse', level: 1 })).toHaveFocus();
   expect(main().getByText('3 Prozesse · 2 Verbünde')).toBeInTheDocument();
-  expect(within(table).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent))).toEqual([
-    ['1', 'Kundenportal, Rechenzentrum Nord', 'C normal · I hoch · A normal', 'Freigabe aktuell'],
-    ['4', 'Rechenzentrum Nord', 'C normal · I hoch · A normal', 'Freigabe fehlt'],
-    ['—', 'Kundenportal', 'C normal · I hoch · A normal', 'Priorität fehltFreigabe aktuell'],
+  expect(within(table).getAllByRole('row').slice(2).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent))).toEqual([
+    ['1', 'Kundenportal, Rechenzentrum Nord', 'normal', 'hoch', 'normal', 'Freigabe aktuell'],
+    ['4', 'Rechenzentrum Nord', 'normal', 'hoch', 'normal', 'Freigabe fehlt'],
+    ['–', 'Kundenportal', 'normal', 'hoch', 'normal', 'Priorität fehltFreigabe aktuell'],
   ]);
   expect(within(table).getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['P-01 Antragsbearbeitung', 'P-02 Rechnungsstellung', 'P-03 Archivierung']);
   const state = within(main().getByRole('region', { name: 'Zustand und Ursachen' }));
@@ -132,18 +133,14 @@ it('hält Freigabe überholt, Datei geändert und Dokument fehlt getrennt und ze
     for (const prop of (component.props ?? []) as JsonObject[]) if (prop.name === 'process-priority') prop.value = '3';
   }
   await readStore(store => store.addDocument(seeded.verbundId, { source: nord, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
-  const read = WorkspaceStore.prototype.readProcessOrder;
-  vi.spyOn(WorkspaceStore.prototype, 'readProcessOrder').mockImplementation(async function (this: WorkspaceStore, id) {
-    const result = await read.call(this, id);
-    return result.ok ? { ok: true, value: { ...result.value, decisions: [decision] } } : result;
-  });
+  const db = await new Dexie(WORKSPACE_DATABASE_NAME).open();
+  try { await db.table('methodikDecisions').add(decision); } finally { db.close(); }
   open();
-  const stale = within(await main().findByRole('region', { name: 'Freigabe überholt' }, WAIT));
-  expect(stale.getByText('P-01 Antragsbearbeitung in Rechenzentrum Nord: Priorität 1 → 3.')).toBeInTheDocument();
-  expect(stale.getByText('Neue Leitungsentscheidung erforderlich.')).toBeInTheDocument();
+  const panel = within(await main().findByRole('region', { name: 'Leitungsfreigabe der Gesamtreihenfolge' }, WAIT));
+  expect(await panel.findByText('P-01 Antragsbearbeitung · Rechenzentrum Nord: Priorität 1 → 3.', undefined, WAIT)).toBeInTheDocument();
   const files = within(main().getByRole('region', { name: 'Datei geändert' }));
   expect(files.getByText('Das SSP in Rechenzentrum Nord wurde nach der Entscheidung neu gespeichert.')).toBeInTheDocument();
-  expect(files.queryByText('Neue Leitungsentscheidung erforderlich.')).not.toBeInTheDocument();
+  expect(files.queryByText(/Priorität 1 → 3/)).not.toBeInTheDocument();
   expect(within(main().getByRole('region', { name: 'Dokument fehlt' })).getByRole('listitem')).toHaveTextContent(P2.uuid);
   expect(main().getByText(RECOMMENDATION)).toBeInTheDocument();
 });
@@ -162,8 +159,8 @@ it('zeigt mobil eine Kartenliste statt der Tabelle', async () => {
   open();
   const list = await main().findByRole('list', { name: 'Geschäftsprozesse nach Priorität' }, WAIT);
   expect(within(list).getAllByRole('listitem').map(row => row.textContent)).toEqual([
-    '1 · P-01 AntragsbearbeitungRechenzentrum NordC normal · I hoch · A normalFreigabe aktuell',
-    '— · P-02 RechnungsstellungRechenzentrum NordC normal · I hoch · A normalPriorität fehltFreigabe aktuell',
+    'P-01 AntragsbearbeitungPriorität 1Rechenzentrum NordC Vertraulichkeit normalI Integrität hochA Verfügbarkeit normalFreigabe aktuell',
+    'P-02 RechnungsstellungRechenzentrum NordC Vertraulichkeit normalI Integrität hochA Verfügbarkeit normalPriorität fehltFreigabe aktuell',
   ]);
   expect(main().queryByRole('table')).not.toBeInTheDocument();
 });

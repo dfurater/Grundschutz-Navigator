@@ -358,7 +358,8 @@ describe('Prozess aus anderem Verbund übernehmen', () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     const list = WorkspaceStore.prototype.listVerbuende;
-    vi.spyOn(WorkspaceStore.prototype, 'listVerbuende').mockImplementationOnce(async function (this: WorkspaceStore) { await held; return list.apply(this); });
+    // Auch das Inventar liest die Verbünde neu; angehalten werden beide Lesungen, unabhängig von ihrer Reihenfolge.
+    vi.spyOn(WorkspaceStore.prototype, 'listVerbuende').mockImplementation(async function (this: WorkspaceStore) { await held; return list.apply(this); });
     announceFromOtherTab();
     expect(await within(main()).findByText('Identitätsprüfung im Anwendungsbereich wird aktualisiert…', undefined, WAIT)).toBeInTheDocument();
     expect(section.getByText(/Wird aktualisiert…/)).toBeInTheDocument();
