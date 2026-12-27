@@ -103,9 +103,9 @@ function ProcessCards({ order, label }: Readonly<{ order: ProcessOrder; label: s
   const changed = hasChanges(order);
   return <ul aria-label={label} className="space-y-3">
     {order.processes.map(process => <li key={process.uuid} className="space-y-1.5 rounded-md border border-[var(--color-border-default)] p-3 text-sm">
-      <p className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 font-semibold wrap-anywhere">{process.name}</span>
-        {process.priorities.length > 0 && <span className={`${MUTED} shrink-0 tabular-nums`}>Priorität {priorityText(process)}</span>}
+      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <span className="min-w-0 grow basis-32 font-semibold wrap-anywhere">{process.name}</span>
+        {process.priorities.length > 0 && <span className={`${MUTED} max-w-full tabular-nums`}>Priorität {priorityText(process)}</span>}
       </p>
       <p className={`${MUTED} wrap-anywhere`}>{verbundText(process)}</p>
       <GoalGrid process={process} />

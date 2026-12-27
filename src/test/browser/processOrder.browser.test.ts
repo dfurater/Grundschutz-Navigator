@@ -147,6 +147,13 @@ async function approveStored(scopeId: ScopeId) {
     { savedAt: stand.scope.savedAt, lastSequence: 0, hash, documents: stand.order!.documents }));
 }
 
+/** Rechter Rand des Texts; Überstehendes schneidet ein Rahmen ab oder liegt außerhalb der Karte, ohne die Seite zu verbreitern. */
+function textRight(element: Element): number {
+  const text = document.createRange();
+  text.selectNodeContents(element);
+  return text.getBoundingClientRect().right;
+}
+
 test('zeigt die geänderte Priorität bei 1024 px vollständig innerhalb der Tabelle', async () => {
   const { scopeId, localId } = await seed([{ ...P1, priority: 2000 }, { ...P2, priority: 1 }]);
   await approveStored(scopeId);
@@ -159,12 +166,30 @@ test('zeigt die geänderte Priorität bei 1024 px vollständig innerhalb der Tab
   await expect.element(chip).toBeInTheDocument();
   // Der Rahmen schneidet Überstehendes ab; die Seitenbreite zeigt das nicht.
   const frame = table.element().parentElement!.getBoundingClientRect().right;
-  for (const cell of table.element().querySelectorAll('td')) {
-    const text = document.createRange();
-    text.selectNodeContents(cell);
-    expect(text.getBoundingClientRect().right, cell.textContent).toBeLessThanOrEqual(frame);
-  }
+  for (const cell of table.element().querySelectorAll('td')) expect(textRight(cell), cell.textContent).toBeLessThanOrEqual(frame);
   expect(chip.element().getBoundingClientRect().right).toBeLessThanOrEqual(frame);
+});
+
+test.each([
+  [320, [2000, 2001, 2002, 2003, 2004]], [390, [2000, 2001, 2002, 2003, 2004]], [1024, [2000, 2001, 2002, 2003, 2004]],
+  [320, [9007199254740990, 9007199254740991]], [390, [9007199254740990, 9007199254740991]], [1024, [9007199254740990, 9007199254740991]],
+])('zeigt bei %i px abweichende Prioritäten %j neben einem lesbaren Prozessnamen', async (width, priorities) => {
+  const { scopeId, verbundId } = await seed([{ ...P2, priority: 1 }]);
+  for (const [index, priority] of priorities.entries()) {
+    const source = await orderSsp(`20000000-0000-4000-8000-00000000001${index}`, [{ ...P1, title: 'Archivierung', priority }]);
+    await readStore(store => store.addDocument(verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  }
+  await render(buildScopeOrderUrl(scopeId), width);
+  const list = page.getByRole(width < 1024 ? 'list' : 'table', { name: 'Geschäftsprozesse nach Priorität' });
+  const name = list.getByText('P-01 Archivierung');
+  await expect.element(name).toBeVisible();
+  // Ohne Platz steht der Name Buchstabe für Buchstabe untereinander.
+  expect(name.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(80);
+  const frame = (name.element().closest('li') ?? list.element().parentElement!).getBoundingClientRect().right;
+  for (const element of list.element().querySelectorAll('span, p, td, th')) {
+    if (!element.classList.contains('sr-only')) expect(textRight(element), element.textContent).toBeLessThanOrEqual(frame);
+  }
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 });
 
 test.each([320, 1440])('bestätigt bei %i px auch eine nachträglich erfasste, bereits abgelaufene Freigabe', async (width) => {
