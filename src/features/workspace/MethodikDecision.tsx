@@ -251,7 +251,7 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
   const { stand, outdated, refresh, today } = useMethodikStand(subject);
   const host = useContext(DecisionDialogHost);
   const [dialog, setDialog] = useState<{ readonly mode: Mode; readonly stand: MethodikStand }>();
-  const [done, setDone] = useState<{ readonly mode: Mode; readonly savedAt: string }>();
+  const [done, setDone] = useState<{ readonly mode: Mode; readonly savedAt: string; readonly hash?: string }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const actionRow = useRef<HTMLDivElement>(null);
   // Nach der Rückgabe des Fokus durch den Dialog: neue Hauptaktion, sonst die Überschrift, falls sie gesperrt ist.
@@ -259,8 +259,8 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
 
   const absent = obstacle(missing, stand);
   const view = stand && decisionView(stand, absent);
-  // Die Meldung gilt bis zur nächsten Änderung des Bereichs oder der Reihenfolge, auch wenn das Nachlesen scheitert. Einmal erledigt, erscheint sie nicht erneut.
-  if (done && stand && (stand.scope.savedAt > done.savedAt || (stand.order && stand.result.state !== done.mode))) setDone(undefined);
+  // Die Meldung gilt bis zur nächsten Änderung des Bereichs oder der Reihenfolge, auch wenn das Nachlesen scheitert oder die Freigabe schon abgelaufen ist. Einmal erledigt, erscheint sie nicht erneut.
+  if (done && stand && (stand.scope.savedAt > done.savedAt || (stand.order && stand.result.current?.hash !== done.hash))) setDone(undefined);
   const message = done && MODES[done.mode].done;
   const rows = stand?.decisions.filter(row => sameSubject(row.subject, subject)) ?? [];
   const differs = obstacle(unsaved, stand);
@@ -284,7 +284,7 @@ function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<De
       const boundHash = [saved, bound.result.latest].find(row => row?.decision === 'approved')?.boundHash;
       const shown = heading.current && read?.result.state === mode && read.result.latest?.decisionId === saved.decisionId;
       close({ text: `${texts.label(bound)}: ${MODES[mode].done}`, boundHash, visible: !shown });
-      setDone({ mode, savedAt: saved.recordedAt });
+      setDone({ mode, savedAt: saved.recordedAt, hash: bound.result.current?.hash });
     }} />;
   const start = (mode: Mode) => {
     if (!stand) return;

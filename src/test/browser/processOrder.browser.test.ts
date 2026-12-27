@@ -136,6 +136,55 @@ test.each([320, 1440])('gibt die Gesamtreihenfolge bei %i px per Tastatur frei, 
   await assertNoAxeViolations(host!.querySelector<HTMLElement>('main')!, `Freigegebene Reihenfolge bei ${width} px`);
 });
 
+/** Entscheidung über den gespeicherten Stand, ohne den Dialog. */
+async function approveStored(scopeId: ScopeId) {
+  const [scope] = await readStore(store => store.listScopes());
+  await readStore(store => store.saveScopeItem(scopeId, scope.savedAt, marked));
+  const subject = { kind: 'process-order', scopeId } as const;
+  const stand = await readStore(store => store.readMethodikStand(subject, '2026-12-01'));
+  const { hash } = stand.result.current!;
+  await readStore(store => store.appendMethodikDecision({ subject, decision: 'approved', boundHash: hash, roleItemId: marked.itemId, party: 'Leitung', reason: 'Begründete Wahl', decidedAt: '2026-12-01T12:00:00Z' },
+    { savedAt: stand.scope.savedAt, lastSequence: 0, hash, documents: stand.order!.documents }));
+}
+
+test('zeigt die geänderte Priorität bei 1024 px vollständig innerhalb der Tabelle', async () => {
+  const { scopeId, localId } = await seed([{ ...P1, priority: 2000 }, { ...P2, priority: 1 }]);
+  await approveStored(scopeId);
+  const stored = (await readStore(store => store.getDocument(localId)))!;
+  const source = await orderSsp('20000000-0000-4000-8000-000000000001', [{ ...P1, priority: 2001 }, { ...P2, priority: 1 }]);
+  await readStore(store => store.saveDocument(localId, stored.savedAt, null, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  await render(buildScopeOrderUrl(scopeId), 1024);
+  const table = page.getByRole('table', { name: 'Geschäftsprozesse nach Priorität' });
+  const chip = table.getByText('Priorität 2000 → 2001');
+  await expect.element(chip).toBeInTheDocument();
+  // Der Rahmen schneidet Überstehendes ab; die Seitenbreite zeigt das nicht.
+  const frame = table.element().parentElement!.getBoundingClientRect().right;
+  for (const cell of table.element().querySelectorAll('td')) {
+    const text = document.createRange();
+    text.selectNodeContents(cell);
+    expect(text.getBoundingClientRect().right, cell.textContent).toBeLessThanOrEqual(frame);
+  }
+  expect(chip.element().getBoundingClientRect().right).toBeLessThanOrEqual(frame);
+});
+
+test.each([320, 1440])('bestätigt bei %i px auch eine nachträglich erfasste, bereits abgelaufene Freigabe', async (width) => {
+  const { scopeId } = await seed([{ ...P1, priority: 1 }]);
+  const [scope] = await readStore(store => store.listScopes());
+  await readStore(store => store.saveScopeItem(scopeId, scope.savedAt, marked));
+  await render(buildScopeOrderUrl(scopeId), width);
+  await page.getByRole('button', { name: 'Freigabe dokumentieren…' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByLabelText('Partei').fill('Behördenleitung');
+  await dialog.getByLabelText('Freigegeben am').fill('2024-01-01');
+  await dialog.getByLabelText(/^Gilt bis/).fill('2024-12-31');
+  await dialog.getByLabelText('Begründung').fill('Nachträglich erfasst');
+  await dialog.getByRole('button', { name: width < 1024 ? 'Freigeben' : 'Freigabe dokumentieren' }).click();
+  const panel = page.getByRole('region', { name: 'Leitungsfreigabe der Gesamtreihenfolge' });
+  await expect.element(panel.getByText('Überholt', { exact: true })).toBeVisible();
+  await expect.element(panel.getByRole('status')).toHaveTextContent('Freigabe dokumentiert');
+  await expect.poll(() => document.activeElement?.textContent).toBe('Erneut freigeben…');
+});
+
 test('erfasst die Priorität per Tastatur; der gespeicherte Stand besteht Schemaprüfung und erneuten Import', async () => {
   const { verbundId, localId } = await seed([P1]);
   await render(buildWorkspaceDocumentUrl(verbundId, localId), 390);

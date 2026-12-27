@@ -11,7 +11,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 export type Tone = 'neutral' | 'warning' | 'error' | 'complete';
 const TONES: Readonly<Record<Tone, BadgeVariant>> = { neutral: 'outline', warning: 'soll', error: 'muss', complete: 'kann' };
 export function Chip({ text, tone }: Readonly<{ text: string; tone: Tone }>) {
-  return <Badge variant={TONES[tone]} className="shrink-0">{text}</Badge>;
+  return <Badge variant={TONES[tone]}>{text}</Badge>;
 }
 
 const APPROVALS = {

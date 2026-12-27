@@ -19,10 +19,11 @@ const TEXTS: DecisionTexts = {
   subject: 'Die Gesamtreihenfolge',
   conflict: 'Ein SSP im Anwendungsbereich oder die Entscheidungen zur Reihenfolge wurden inzwischen geändert.',
   bound: ({ scope }) => `Die Freigabe gilt für die Gesamtreihenfolge von „${scope.name}“ in diesem gespeicherten Stand:`,
-  outdated: 'Ändern sich Priorität, Prozessbeschreibung, deren Freigabe oder die Verbünde, wird sie „überholt“.',
+  outdated: 'Ändern sich die Prozesse, ihre Prioritäten, ihre Beschreibungen oder deren Freigaben, wird sie „überholt“.',
   content: ({ order }) => order && <PresentedOrder order={order} />,
   facts: () => [],
-  summary: ({ order, members }: MethodikStand) => `${counted(order?.processes.length ?? 0, 'Prozess', 'Prozesse')} · ${counted(members.length, 'Verbund', 'Verbünde')}`,
+  // Die Freigabe bindet keine Verbünde; ihre Zahl ist der heutige Bestand des Anwendungsbereichs.
+  summary: ({ order, members }: MethodikStand) => `${counted(order?.processes.length ?? 0, 'Prozess', 'Prozesse')} · heute ${counted(members.length, 'Verbund', 'Verbünde')}`,
 };
 
 /** Leitungsfreigabe der Gesamtreihenfolge eines Anwendungsbereichs (GSPP-754). */

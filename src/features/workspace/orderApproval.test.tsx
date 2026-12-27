@@ -63,7 +63,7 @@ it('dokumentiert die Freigabe der vorgelegten Reihenfolge und nimmt sie zurück'
   expect(await (await panel()).findByText('Freigabe fehlt', undefined, WAIT)).toBeInTheDocument();
   await press('Freigabe dokumentieren…');
   expect(screen.getByRole('alertdialog', { name: 'Freigabe dokumentieren · Reihenfolge der Prozesse' })).toBeInTheDocument();
-  expect(dialog().getByText(/Die Freigabe gilt für die Gesamtreihenfolge von „Landesamt Nord“ in diesem gespeicherten Stand:/)).toHaveTextContent('Ändern sich Priorität, Prozessbeschreibung, deren Freigabe oder die Verbünde, wird sie „überholt“.');
+  expect(dialog().getByText(/Die Freigabe gilt für die Gesamtreihenfolge von „Landesamt Nord“ in diesem gespeicherten Stand:/)).toHaveTextContent('Ändern sich die Prozesse, ihre Prioritäten, ihre Beschreibungen oder deren Freigaben, wird sie „überholt“.');
   expect(dialog().getByText('Empfehlung für die erstmalige ISMS-Implementierung')).toBeInTheDocument();
   expect(rows(dialog().getByRole('table', { name: 'Vorgelegte Reihenfolge' }))).toEqual([
     ['1', 'P-01 Antragsbearbeitung', 'Rechenzentrum Nord', 'normal', 'hoch', 'normal'],
@@ -73,7 +73,7 @@ it('dokumentiert die Freigabe der vorgelegten Reihenfolge und nimmt sie zurück'
   await approve();
   const block = await panel();
   expect(await block.findByText('Freigegeben', undefined, WAIT)).toBeInTheDocument();
-  for (const text of ['Direktion', 'Behördenleitung', 'Antragsverfahren zuerst', '30.06.2099', '2 Prozesse · 2 Verbünde']) expect(block.getByText(text)).toBeInTheDocument();
+  for (const text of ['Direktion', 'Behördenleitung', 'Antragsverfahren zuerst', '30.06.2099', '2 Prozesse · heute 2 Verbünde']) expect(block.getByText(text)).toBeInTheDocument();
   expect(await main().findByText('Gesamtreihenfolge', undefined, WAIT)).toBeInTheDocument();
   await waitFor(() => expect(main().getByText('Gesamtreihenfolge').parentElement).toHaveTextContent('Freigegeben'), WAIT);
 
@@ -179,6 +179,19 @@ it('behält bei einem zwischenzeitlich geänderten SSP die Eingaben und legt den
   await waitFor(async () => expect(await readStore(store => store.listMethodikDecisions(scopeId))).toHaveLength(1), WAIT);
 });
 
+it('nennt einen nach der Freigabe angelegten leeren Verbund nur als heutigen Bestand', async () => {
+  await add(nord, 1, [{ ...P1, priority: 1 }]);
+  const view = open();
+  await approve();
+  view.unmount();
+  const [scope] = await readStore(store => store.listScopes());
+  await readStore(store => store.createVerbund('Außenstelle', scope));
+  open();
+  const block = await panel();
+  expect(await block.findByText('Freigegeben', undefined, WAIT)).toBeInTheDocument();
+  expect(block.getByText('1 Prozess · heute 3 Verbünde')).toBeInTheDocument();
+});
+
 it('zeigt die Bestätigung nur bis zur nächsten Änderung eines SSP', async () => {
   const { localId } = await add(nord, 1, [{ ...P1, priority: 1 }]);
   open();
@@ -205,6 +218,29 @@ it('zeigt eine überholte Bestätigung nach dem Löschen des geänderten SSP nic
   await readStore(store => store.deleteDocument(localId));
   tab.postMessage('anderer-tab');
   expect(await (await panel()).findByText(/Dokument fehlt/, undefined, WAIT)).toBeInTheDocument();
+  tab.close();
+  expect((await panel()).queryByText('Freigabe dokumentiert')).not.toBeInTheDocument();
+});
+
+it('zeigt die Bestätigung einer abgelaufenen Freigabe bis zur nächsten Änderung und danach nicht erneut', async () => {
+  await add(nord, 1, [{ ...P1, priority: 1 }]);
+  open();
+  await press('Freigabe dokumentieren…');
+  fill('Partei', 'Behördenleitung');
+  fill('Begründung', 'Nachträglich erfasst');
+  fill('Freigegeben am', '2024-01-01');
+  fill('Gilt bis', '2024-12-31');
+  confirm('Freigabe dokumentieren');
+  expect(await (await panel()).findByText('Freigabe dokumentiert', undefined, WAIT)).toBeInTheDocument();
+  expect((await panel()).getByText('Überholt')).toBeInTheDocument();
+  const tab = new BroadcastChannel('gspp-workspace-change');
+  const { localId } = await add(portal, 2, [{ ...P2, priority: 2 }]);
+  tab.postMessage('anderer-tab');
+  expect(await (await panel()).findByText(/ist hinzugekommen/, undefined, WAIT)).toBeInTheDocument();
+  expect((await panel()).queryByText('Freigabe dokumentiert')).not.toBeInTheDocument();
+  await readStore(store => store.deleteDocument(localId));
+  tab.postMessage('anderer-tab');
+  await waitFor(async () => expect((await panel()).queryByText(/ist hinzugekommen/)).not.toBeInTheDocument(), WAIT);
   tab.close();
   expect((await panel()).queryByText('Freigabe dokumentiert')).not.toBeInTheDocument();
 });
