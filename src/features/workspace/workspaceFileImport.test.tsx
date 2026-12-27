@@ -111,3 +111,148 @@ describe.each([
     expect(router.state.location.pathname).toBe(buildStationUrl(seeded.verbundId, station));
   });
 });
+
+describe('Fehlende Profil-Pflichtangabe (GSPP-778)', () => {
+  it.each([
+    ['title', 'Titel fehlt.'],
+    ['version', 'Versionsangabe fehlt.'],
+    ['last-modified', 'Änderungsdatum fehlt.'],
+  ] as const)('benennt metadata.%s deutsch, legt nichts an und erlaubt die korrigierte Datei erneut', async (field, text) => {
+    const { router } = renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const profile = document.profile as Record<string, unknown>;
+    const metadata = { ...(profile.metadata as Record<string, unknown>) };
+    delete metadata[field];
+    const invalid = JSON.stringify({ profile: { ...profile, metadata } });
+
+    fireEvent.change(input, { target: { files: [new File([invalid], 'profil.json')] } });
+
+    const alert = await within(main()).findByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(alert).toHaveTextContent(`metadata.${field}`);
+    expect(alert).toHaveTextContent('json-schema · OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING');
+    const codeLine = within(alert).getByText('json-schema · OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING');
+    expect(codeLine.className).toContain('block');
+    expect(codeLine.className).toContain('break-all');
+    expect(alert.textContent!.indexOf('Eine gültige OSCAL-Profil-JSON-Datei auswählen.'))
+      .toBeLessThan(alert.textContent!.indexOf('json-schema ·'));
+    expect(button.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify(document)], 'profil.json')] } });
+    await waitFor(() => expect(router.state.location.pathname).toContain('/dokument/'));
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
+  });
+
+  it.each([
+    ['WORKSPACE_STORAGE_FAILED', 'Speicher nicht verfügbar'],
+    ['WORKSPACE_VERBUND_NOT_FOUND', 'Speicher nicht verfügbar'],
+    ['WORKSPACE_SCHEMA_NEWER', 'Schreibsperre'],
+    ['WORKSPACE_QUOTA_EXCEEDED', 'Speicher voll'],
+  ] as const)('zeigt bei Speicherfehler %s nur die zentrale Meldung, legt nichts an und erlaubt die Datei erneut', async (code, title) => {
+    const { router } = renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    vi.spyOn(WorkspaceStore.prototype, 'addDocument')
+      .mockResolvedValueOnce(failure(new StorageFailure(code)));
+    const document = JSON.stringify(makeSchemaValidOscalDocument('profile', '1.2.2'));
+
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+
+    const alert = await within(main()).findByText(title);
+    expect(within(main()).getAllByRole('alert')).toHaveLength(1);
+    expect(alert.closest('[role="alert"]')).not.toHaveTextContent('Nicht aufgenommen');
+    expect(main()).not.toHaveTextContent(code);
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+    // Schreibsperre (neueres Schema) deaktiviert die Aufnahme zentral bis zum Neuladen.
+    if (code === 'WORKSPACE_SCHEMA_NEWER') { expect(button).toBeDisabled(); return; }
+    expect(button).toBeEnabled();
+
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+    await waitFor(() => expect(router.state.location.pathname).toContain('/dokument/'));
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(6);
+  });
+
+  it('kündigt zwei gleichartige Speicherablehnungen beim Dateiimport erneut an, ohne Duplikat, Button stabil', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    vi.spyOn(WorkspaceStore.prototype, 'addDocument')
+      .mockResolvedValue(failure(new StorageFailure('WORKSPACE_QUOTA_EXCEEDED')));
+    const document = JSON.stringify(makeSchemaValidOscalDocument('profile', '1.2.2'));
+
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+    const firstTitle = await within(main()).findByText('Speicher voll');
+    const firstAlert = firstTitle.closest('[role="alert"]');
+    const exportButton = within(main()).getByRole('button', { name: 'Sicherung exportieren' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(input, { target: { files: [new File([document], 'profil.json')] } });
+    await waitFor(() => expect(within(main()).getByText('Speicher voll').closest('[role="alert"]')).not.toBe(firstAlert));
+    expect(within(main()).getAllByText('Speicher voll')).toHaveLength(1);
+    expect(within(main()).getByRole('button', { name: 'Sicherung exportieren' })).toBe(exportButton);
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+  });
+
+  it('bleibt bei einer unbekannten Pflichtangabe generisch und erreicht den Required-Code', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const profile = { ...(document.profile as Record<string, unknown>) };
+    delete profile.imports;
+
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify({ profile })], 'profil.json')] } });
+
+    const alert = await within(main()).findByRole('alert');
+    expect(alert).toHaveTextContent('Nicht aufgenommen:');
+    expect(alert).toHaveTextContent('json-schema · OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING');
+    expect(alert).not.toHaveTextContent('fehlt.');
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+  });
+
+  it('benennt die fehlende Profil-Pflichtangabe an einer fremden Zielstation nicht', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'ssp'));
+    await within(main()).findByRole('button', { name: 'SSP-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const profile = document.profile as Record<string, unknown>;
+    const metadata = { ...(profile.metadata as Record<string, unknown>) };
+    delete metadata.title;
+
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify({ profile: { ...profile, metadata } })], 'profil.json')] } });
+
+    const alert = await within(main()).findByRole('alert');
+    expect(alert).toHaveTextContent('Nicht aufgenommen:');
+    expect(alert).not.toHaveTextContent('Titel fehlt.');
+    expect(await readStore(store => store.listDocuments(seeded.verbundId))).toHaveLength(5);
+  });
+
+  it('holt den Fokus nach Ablehnung zum Dateiauslöser zurück, aber nicht nach bewusstem Wechsel', async () => {
+    renderWorkspaceArea(buildStationUrl(seeded.verbundId, 'profile'));
+    const button = await within(main()).findByRole('button', { name: 'Profil-Datei einlesen' });
+    const input = main().querySelector<HTMLInputElement>('input[type="file"]')!;
+    const document = makeSchemaValidOscalDocument('profile', '1.2.2');
+    const profile = document.profile as Record<string, unknown>;
+    const metadata = { ...(profile.metadata as Record<string, unknown>) };
+    delete metadata.title;
+    const invalid = JSON.stringify({ profile: { ...profile, metadata } });
+
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.change(input, { target: { files: [new File([invalid], 'profil.json')] } });
+    button.blur(); // jsdom deaktiviert ohne Fokusverlust; Browser gibt ihn an <body>.
+    await within(main()).findByRole('alert');
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(button));
+
+    // Bewusster Wechsel während der Prüfung: kein Zurückholen, auch nach Blur.
+    const other = within(main()).getAllByRole('button').find(candidate => candidate !== button)!;
+    fireEvent.click(button);
+    fireEvent.change(input, { target: { files: [new File([invalid], 'profil.json')] } });
+    other.focus();
+    other.blur();
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(globalThis.document.activeElement).not.toBe(button);
+  });
+});

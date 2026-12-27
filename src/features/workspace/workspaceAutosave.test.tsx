@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppShell } from '@/app/AppShell';
 import { areaForPath, buildVerbundUrl, buildWorkspaceDocumentUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import { StorageFailure, failure } from '@/adapters/workspaceStorageFailure';
-import type { WorkspaceResult } from '@/domain/workspaceModel';
+import type { LocalId, WorkspaceResult } from '@/domain/workspaceModel';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { CatalogContext } from '@/state/CatalogContext';
 import { WorkspaceProvider, type AutosaveFlush } from '@/state/WorkspaceContext';
@@ -160,5 +160,47 @@ describe('Autosave bei überlappenden Navigationen', () => {
     // Ein veralteter `proceed()` würde hier als unbehandelte Ablehnung „unblocked -> proceeding“ scheitern.
     await act(async () => { settle[0](saved); });
     expect(router.state.location.pathname).toBe(verbundUrl);
+  });
+});
+
+/** Registriert einen Autosave über den Dokumentenpfad (`quiet`) und löst den Flush per Knopf aus. */
+function DocumentAutosaveProbe() {
+  const { documents, registerAutosave, flushAutosaves } = useWorkspace();
+  useEffect(() => registerAutosave(
+    () => documents.autosaveDraft('entwurf' as LocalId, '2026-10-19T00:00:00.000Z', null, {}),
+  ), [documents, registerAutosave]);
+  return <button type="button" onClick={() => void flushAutosaves()}>Entwürfe sichern</button>;
+}
+
+describe('Autosave-Fehlermeldung beim Flush', () => {
+  it('meldet denselben fehlgeschlagenen Autosave nur einmal und kündigt erst die Wiederholung erneut an', async () => {
+    renderAppShell([buildWorkspaceIndexUrl()], {
+      shell: () => (
+        <CatalogContext.Provider value={catalogState}>
+          <WorkspaceProvider open={() => ok(fakePort({ autosaveDraft: () => fail('WORKSPACE_QUOTA_EXCEEDED') }))}>
+            <DocumentAutosaveProbe />
+            <AppShell />
+          </WorkspaceProvider>
+        </CatalogContext.Provider>
+      ),
+    });
+    await screen.findByRole('link', { name: 'Lesbarer Verbund' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Entwürfe sichern' }));
+    const first = await notice('Speicher voll');
+    const firstAlert = first.querySelector('[role="alert"]');
+    // Versuch 1 rendert als div, Versuch 2 als section: Die Doppelmeldung
+    // aus quiet() und flushAutosaves() darf den Zähler nicht auf 2 treiben.
+    expect(firstAlert?.tagName).toBe('DIV');
+    expect(screen.getAllByText('Speicher voll')).toHaveLength(1);
+    const exportButton = within(first).getByRole('button', { name: 'Sicherung exportieren' });
+    exportButton.focus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Entwürfe sichern' }));
+    await waitFor(() => expect(screen.getByText('Speicher voll').closest('[role="alert"]')).not.toBe(firstAlert));
+    expect(screen.getByText('Speicher voll').closest('[role="alert"]')?.tagName).toBe('SECTION');
+    expect(screen.getAllByText('Speicher voll')).toHaveLength(1);
+    expect(within(await notice('Speicher voll')).getByRole('button', { name: 'Sicherung exportieren' })).toBe(exportButton);
+    expect(document.activeElement).toBe(exportButton);
   });
 });
