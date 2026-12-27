@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { PINNED_OSCAL_VERSIONS } from '@/domain/oscalVersionMatrix';
 import { readSspValue } from '@/domain/sspAuthoring';
@@ -37,6 +37,16 @@ describe('Prozessbindung process-cia/3', () => {
     const approval = await deriveProcessApproval(source, processUuid);
     expect(approval).toMatchObject({ state: 'current', sequence: 1 });
     expect(processHandoff(source, processUuid, approval)).toMatchObject({ status: 'approved', sspUuid: 'aaaaaaaa-0000-4000-8000-000000000001', processUuid, id: 'P-01', riskConsideration: 'required', gaps: [] });
+  });
+
+  it('kopiert für den Freigabestand eines Prozesses nicht das ganze SSP', async () => {
+    const { source } = fixture();
+    const before = JSON.stringify(source);
+    const clone = vi.spyOn(globalThis, 'structuredClone');
+    expect(await deriveProcessApproval(source, processUuid)).toMatchObject({ state: 'current' });
+    expect(clone.mock.calls.map(([value]) => value)).not.toContain(source);
+    clone.mockRestore();
+    expect(JSON.stringify(source)).toBe(before);
   });
 
   it.each(['priority', 'excluded-process', 'excluded-application', 'excluded-info', 'other-process', 'other-party', 'document-action', 'reserialization', 'catalog'])(`behält current bei %s`, async kind => {

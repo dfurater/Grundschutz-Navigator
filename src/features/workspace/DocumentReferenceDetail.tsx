@@ -11,11 +11,13 @@ import { CatalogPinNotice } from '@/features/workspace/CatalogPinNotice';
 import { reviewLocked } from '@/domain/workspaceCatalogPin';
 import { WorkspaceStatePage, useRoutedVerbund } from '@/features/workspace/WorkspaceStatePage';
 import { ProfileEditorPage } from '@/features/workspace/profile/ProfileEditorPage';
+import { useTaskArrival } from '@/features/workspace/useTaskArrival';
 import { ReviewSection } from '@/features/workspace/review/ReviewSection';
 import { SspEditorPage } from '@/features/workspace/ssp/SspEditorPage';
 import { AssessmentResultsPage } from '@/features/workspace/assessment/AssessmentResultsPage';
 
 function DocumentDetail({ view, document }: Readonly<{ view: VerbundView; document: WorkspaceDocumentView }>) {
+  const heading = useTaskArrival();
   return (
     <div className="space-y-4 p-4">
       <header className="space-y-1">
@@ -26,7 +28,7 @@ function DocumentDetail({ view, document }: Readonly<{ view: VerbundView; docume
           ‹ {view.verbund.name}
         </Link>
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{ROOT_TYPE_LABELS[document.rootType]}</p>
-        <h1 className="type-page-title break-words">{document.title ?? ROOT_TYPE_LABELS[document.rootType]}</h1>
+        <h1 ref={heading} tabIndex={-1} className="type-page-title break-words focus:outline-none">{document.title ?? ROOT_TYPE_LABELS[document.rootType]}</h1>
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <span className="font-mono text-xs text-[var(--color-text-secondary)]">{document.oscalVersion}</span>
           <OriginLabel />

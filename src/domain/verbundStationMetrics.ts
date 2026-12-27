@@ -9,13 +9,16 @@
 
 import { parsePoamDocument } from '@/adapters/oscalPoamDocument';
 import { isJsonObject, readArray, readString } from '@/domain/jsonGuards';
-import { derivePoamProgress } from '@/domain/poamProgress';
+import { derivePoamProgress, readRoleTitles, type PoamProgressRow } from '@/domain/poamProgress';
 import { SUPPORTED_CATALOGS, type CatalogKey } from '@/domain/sourceRegistry';
 import { buildWorkspaceCatalog } from '@/domain/workspaceCatalog';
 import {
   workspaceDocumentToken, type WorkspaceClass1Artifact, type WorkspaceGraph, type WorkspaceGraphEdge,
 } from '@/domain/workspaceGraphModel';
 import type { LocalId, WorkspaceEnvelope } from '@/domain/workspaceModel';
+
+/** Rollen der Aufgaben mehrerer Maßnahmen; `unnamed` zählt die Maßnahmen ohne Rollenangabe. */
+export interface MeasureRoles { readonly names: readonly string[]; readonly unnamed: number }
 
 export type DocumentMetric =
   /** Aufgenommene Controls der Profilauflösung von verfügbaren Controls der Importziele. */
@@ -25,7 +28,8 @@ export type DocumentMetric =
   /** Findings mit `target.status.state` `satisfied` oder `not-satisfied`; `unknown` zählt Findings ohne einen dieser Werte. */
   | { readonly kind: 'assessment-results'; readonly assessed: number; readonly notSatisfied: number; readonly unknown: number }
   /** `poam-items` ohne erklärte Umsetzung, davon die mit überschrittener und die mit unbekannter Fristlage. */
-  | { readonly kind: 'poam'; readonly open: number; readonly overdue: number; readonly unknownDeadline: number };
+  | { readonly kind: 'poam'; readonly open: number; readonly overdue: number; readonly unknownDeadline: number;
+    readonly openRoles: MeasureRoles; readonly overdueRoles: MeasureRoles };
 
 export interface StationMetrics {
   /** Controls des gebundenen BSI-Katalogs, nur bei genau einem gebundenen Katalog. */
@@ -70,16 +74,23 @@ function assessmentMetric(source: unknown): DocumentMetric | undefined {
   };
 }
 
+function measureRoles(rows: readonly PoamProgressRow[]): MeasureRoles {
+  return { names: [...new Set(rows.flatMap((row) => row.responsible))], unnamed: rows.filter((row) => row.responsible.length === 0).length };
+}
+
 function poamMetric(member: WorkspaceEnvelope, now: Date): DocumentMetric | undefined {
   // Der Parser übergeht unlesbare `poam-items`; „0 Maßnahmen · Umsetzung nicht erklärt“ setzt eine lesbare Liste voraus.
   const body = isJsonObject(member.source) ? member.source['plan-of-action-and-milestones'] : undefined;
   const items = readArray(isJsonObject(body) ? body['poam-items'] : undefined);
   if (items.length === 0 || !items.every(isJsonObject)) return undefined;
   try {
-    const rows = derivePoamProgress(parsePoamDocument(member.source, { trustClass: member.trustClass }).view, now)
+    const rows = derivePoamProgress(parsePoamDocument(member.source, { trustClass: member.trustClass }).view, now, readRoleTitles(member.source))
       .filter((row) => !row.completed);
-    const count = (state: string) => rows.filter((row) => row.deadlineState === state).length;
-    return { kind: 'poam', open: rows.length, overdue: count('überschritten'), unknownDeadline: count('Fristlage unbekannt') };
+    const overdue = rows.filter((row) => row.deadlineState === 'überschritten');
+    return {
+      kind: 'poam', open: rows.length, overdue: overdue.length, unknownDeadline: rows.filter((row) => row.deadlineState === 'Fristlage unbekannt').length,
+      openRoles: measureRoles(rows), overdueRoles: measureRoles(overdue),
+    };
   } catch {
     // Ein Entwurf ohne lesbaren Root hat keine Maßnahmenzahl.
     return undefined;
