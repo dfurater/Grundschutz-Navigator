@@ -7,6 +7,7 @@ import { buildScopeFoundationsUrl, buildStationUrl, buildVerbundUrl, buildWorksp
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { deriveMethodikSteps } from '@/features/workspace/methodikTasks';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
+import { makeFullPoam } from '@/test/fixtures/poams';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
 
@@ -125,6 +126,26 @@ it('kehrt zum Prozessschritt zurück, wenn die Ausgangsaufgabe inzwischen in der
   await router.navigate(-1);
   const first = await step('Erhebung und Planung');
   await waitFor(() => expect(first.querySelector('summary')).toHaveFocus());
+});
+
+it('kehrt auf den Gruppenlink des verlassenen Schritts zurück, auch wenn ein anderer Schritt dieselbe Gruppe zeigt', async () => {
+  const verbund = await readStore(store => store.createVerbund('Leitstelle'));
+  for (let index = 0; index < 4; index += 1) {
+    // Der Speicher nimmt keine mehrfach referenzierten Objekte an.
+    const source = JSON.parse(JSON.stringify(makeFullPoam())) as ReturnType<typeof makeFullPoam>;
+    source['plan-of-action-and-milestones'].uuid = crypto.randomUUID();
+    Object.assign(source['plan-of-action-and-milestones'].risks[0], { deadline: '2020-01-01T00:00:00Z' });
+    await readStore(store => store.addDocument(verbund.verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'plan-of-action-and-milestones', oscalVersion: '1.2.2' }, 'draft'));
+  }
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  const name = /^Alle 4 offenen Aufgaben zu Maßnahmen anzeigen/;
+  expect(within(await step('Realisierung')).getByRole('link', { name, hidden: true })).toBeInTheDocument();
+  toggle(await step('Kontinuierliche Verbesserung'));
+  fireEvent.click(within(await step('Kontinuierliche Verbesserung')).getByRole('link', { name }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(buildStationUrl(verbund.verbundId, 'poam')));
+  await router.navigate(-1);
+  const last = await step('Kontinuierliche Verbesserung');
+  await waitFor(() => expect(within(last).getByRole('link', { name })).toHaveFocus());
 });
 
 async function seedTwoSsps() {
