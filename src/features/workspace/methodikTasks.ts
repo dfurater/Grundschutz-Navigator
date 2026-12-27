@@ -10,7 +10,7 @@ import { evidenceLabel, itemEvidenceFindings, type EvidenceFinding, type Evidenc
 import { deriveScopeFoundations, foundationIndex, type FoundationState } from '@/domain/scopeFoundations';
 import { hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
-import { orderObstacle, type ProcessOrder } from '@/domain/sspProcessOrder';
+import { decisionCauses, orderObstacle, type ProcessOrder } from '@/domain/sspProcessOrder';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { MeasureRoles } from '@/domain/verbundStationMetrics';
 import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
@@ -228,8 +228,10 @@ const ORDER_OBSTACLES = { conflict: 'Widerspruchsfreie Prozessreihenfolge', open
 function orderMissing(result: TaskOrder): readonly string[] {
   if (result.order.state === 'approved') return result.roleFinding ? NO_LEAD : [];
   // Eine fehlerhafte Entscheidungskette ist kein Widerspruch der Reihenfolge selbst.
-  const obstacle = result.state === 'conflict' && result.current ? undefined : orderObstacle(result.order);
-  return [...(obstacle ? [ORDER_OBSTACLES[obstacle]] : []), ...(result.latest ? result.causes : ['Leitungsfreigabe'])];
+  const chain = new Set(decisionCauses(result).map(cause => cause.text));
+  const obstacle = orderObstacle({ causes: result.order.causes.filter(cause => !chain.has(cause.text)) });
+  const undecided = !result.latest && !chain.size;
+  return [...(obstacle ? [ORDER_OBSTACLES[obstacle]] : []), ...(undecided ? ['Leitungsfreigabe'] : result.causes)];
 }
 
 function orderTask({ order: result }: MethodikTaskInput, scope: WorkspaceScope): MethodikTask {

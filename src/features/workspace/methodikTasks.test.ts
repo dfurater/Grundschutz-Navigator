@@ -94,11 +94,14 @@ describe('deriveMethodikSteps', () => {
     };
     const target = { kind: 'order', label: 'Reihenfolge öffnen' };
     const conflict = [{ kind: 'conflict', text: 'Gleiche Priorität 1: A und B.' }] as const;
+    const chain = [{ kind: 'conflict', text: 'Fehlerhafte Entscheidungskette: Sequenzlücke.' }] as const;
     for (const [order, task] of [
       [openOrder, { state: 'open', title: 'Prozessreihenfolge festlegen und freigeben', missing: ['Vollständige Prozessreihenfolge', 'Leitungsfreigabe'] }],
       [orderRead('documented'), { state: 'missing', missing: ['Leitungsfreigabe'], covers: '2 Prozesse' }],
       [orderRead('conflict', undefined, conflict), { state: 'conflict', missing: ['Widerspruchsfreie Prozessreihenfolge', 'Leitungsfreigabe'] }],
-      [orderRead('conflict', approvedBy('conflict', ['Sequenzlücke']), [{ kind: 'conflict', text: 'Sequenzlücke' }]), { state: 'conflict', missing: ['Sequenzlücke'] }],
+      [orderRead('conflict', approvedBy('conflict', ['Sequenzlücke']), chain), { state: 'conflict', missing: ['Sequenzlücke'] }],
+      [orderRead('conflict', approvedBy('conflict', ['Sequenzlücke']), [...chain, ...conflict]), { state: 'conflict', missing: ['Widerspruchsfreie Prozessreihenfolge', 'Sequenzlücke'] }],
+      [orderRead('conflict', { ...approvedBy('conflict', ['Ungültiger Beleg']), latest: undefined }, [{ kind: 'conflict', text: 'Fehlerhafte Entscheidungskette: Ungültiger Beleg.' }]), { state: 'conflict', missing: ['Ungültiger Beleg'] }],
       [orderRead('stale', approvedBy('stale', ['Freigabe überholt'])), { state: 'stale', missing: ['Freigabe überholt'], decision: ['Freigabe erklärt am 23.10.2026', 'Vorstand · Stadtwerke', 'Begründung: Beschluss'] }],
       [orderRead('withdrawn', approvedBy('withdrawn', ['Freigabe zurückgenommen'])), { state: 'withdrawn', missing: ['Freigabe zurückgenommen'] }],
       [orderRead('approved', { ...approvedBy('approved'), roleFinding: 'Rolle nicht vorhanden' }), { state: 'open', missing: ['Als Institutionsleitung gekennzeichnete Rolle'] }],

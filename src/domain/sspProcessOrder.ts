@@ -242,7 +242,8 @@ function changedFiles(stored: OrderProjection, recordedAt: string, ssps: readonl
     : `Das SSP in ${ssp.place} wurde nach der Entscheidung neu gespeichert.`))].map(text => ({ kind: 'file-changed', text }));
 }
 
-function decisionCauses({ causes, current }: MethodikResult): OrderCause[] {
+/** Ursachen aus der Entscheidung selbst; alle übrigen in `ProcessOrder.causes` stammen aus Reihenfolge und Standvergleich. */
+export function decisionCauses({ causes, current }: MethodikResult): OrderCause[] {
   return causes.flatMap((cause): OrderCause[] => {
     if (cause === 'Freigabe zurückgenommen') return [{ kind: 'withdrawn', text: 'Die Entscheidung zur Gesamtreihenfolge wurde zurückgenommen.' }];
     if (cause === 'Geltung abgelaufen') return [{ kind: 'stale', text: 'Die Geltung der Entscheidung ist abgelaufen.' }];
