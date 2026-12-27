@@ -168,6 +168,11 @@ describe('collectBuiltHtmlFiles', () => {
 });
 
 describe('checkBuiltSeoTitles', () => {
+  it('rejects a product-only home fallback in the built site', () => {
+    const html = page({ title: 'Grundschutz++ Navigator' }).replace('<title>', '<title data-page-title-fallback>');
+    expect(() => checkBuiltSeoTitles(scratchTree({ 'index.html': html }))).toThrow(/Startseitentitel/);
+  });
+
   it('passes a clean delivery and reports file and field counts', () => {
     const dir = scratchTree({ 'index.html': page(), 'suche/index.html': page() });
     expect(checkBuiltSeoTitles(dir)).toEqual({ fileCount: 2, fieldCount: 8 });

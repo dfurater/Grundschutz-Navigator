@@ -25,6 +25,7 @@
  * Ausgabeverzeichnis von Hand.
  */
 
+import { PAGE_TITLES, PRODUCT_TITLE, TITLE_PARENT_SEPARATOR } from '../src/app/pageTitles.ts';
 import { compareStringsByCodeUnit } from '../src/domain/codeUnitOrder.mjs';
 import { UPLOADER_EXCLUDED_NAMES } from './deployChecksums.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -159,6 +160,10 @@ export function checkBuiltSeoTitles(distDir) {
       return [`${file}: ${error instanceof Error ? error.message : error}`];
     }
     const document = parse(html);
+    const fallback = document.head.querySelector('title[data-page-title-fallback]');
+    if (file === 'index.html' && fallback && fallback.textContent !== PAGE_TITLES.home + TITLE_PARENT_SEPARATOR + PRODUCT_TITLE) {
+      return [file + ': Ungültiger Startseitentitel'];
+    }
     return FIELDS.flatMap((definition) => {
       const { value, error } = inspectField(document, definition);
       if (error !== undefined) return [`${file}: ${error}`];

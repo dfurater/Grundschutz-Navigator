@@ -123,6 +123,10 @@ function AppShellLayout() {
   });
   const navigate = useNavigate();
   const location = useLocation();
+  const entryPath = useRef(location.pathname);
+  useLayoutEffect(() => {
+    if (location.pathname !== entryPath.current) document.head.querySelector('script[data-seo-jsonld]')?.remove();
+  }, [location.pathname]);
   const navigationType = useNavigationType();
   const switcher = useCatalogSwitcherState(location.key);
   useRoutePrefetch();

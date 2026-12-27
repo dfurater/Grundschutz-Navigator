@@ -139,6 +139,6 @@ describe('AppShell: nachgeladene Nebenrouten', () => {
 
     expect(screen.getByText('Startseite')).toBeInTheDocument();
     expect(inMain().queryByRole('status')).not.toBeInTheDocument();
-    expectSingleDocumentTitle(PRODUCT_TITLE);
+    expectSingleDocumentTitle(`${PAGE_TITLES.home} | ${PRODUCT_TITLE}`);
   });
 });

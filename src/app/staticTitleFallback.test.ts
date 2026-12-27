@@ -41,12 +41,12 @@ function pageTitles(targetDocument: Document) {
 }
 
 describe('static title fallback deployment contract', () => {
-  it('ships a marked product-title fallback that the selector matches', () => {
+  it('ships a marked home-title fallback that the selector matches', () => {
     const targetDocument = new DOMParser().parseFromString(indexHtml, 'text/html');
 
     const fallback = targetDocument.querySelector('head > title[data-page-title-fallback]');
 
-    expect(fallback?.textContent).toBe('Grundschutz++ Navigator');
+    expect(fallback?.textContent).toBe('BSI-Anwenderkatalog durchsuchen, filtern, exportieren | Grundschutz++ Navigator');
     expect(pageTitles(targetDocument)).toHaveLength(1);
   });
 

@@ -52,7 +52,7 @@ export interface StaticPageRoute {
 }
 
 export const STATIC_PAGE_ROUTES: readonly StaticPageRoute[] = [
-  { path: '/', element: <HomePage /> },
+  { path: '/', title: PAGE_TITLES.home, element: <HomePage /> },
   { path: '/suche', title: PAGE_TITLES.search, page: SearchPage, scroll: false },
   { path: '/vokabular', title: PAGE_TITLES.vocabularies, page: VocabularyOverviewPage },
   { path: '/about', title: PAGE_TITLES.about, page: AboutPage },

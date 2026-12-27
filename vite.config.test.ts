@@ -12,7 +12,6 @@ import { listSeoRouteMetadata, loadPublicSeoCatalogs } from './scripts/seoRouteE
 import { tmpdir } from 'os';
 import { afterEach, afterAll, describe, expect, it } from 'vitest';
 import {
-  listCanonicalEntryRoutes,
   buildSecurityTxt,
   buildSitemapXml,
   resolveDeploymentBase,
@@ -127,12 +126,15 @@ afterEach(() => {
   }
 });
 
+const landingPaths = [...CONTENT_ROUTES, ...SUPPORTED_CATALOG_KEYS.map(key => '/katalog/' + key)];
+
 describe('writeSitemapFile / buildSitemapXml', () => {
+  const routes = ['/', ...landingPaths];
   const EXPECTED_SITEMAP = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     '  <url><loc>https://gspp-navigator.furater.com/</loc></url>',
-    ...listCanonicalEntryRoutes().map(
+    ...landingPaths.map(
       (route) =>
         `  <url><loc>https://gspp-navigator.furater.com${route}/</loc></url>`,
     ),
@@ -141,38 +143,46 @@ describe('writeSitemapFile / buildSitemapXml', () => {
   ].join('\n');
 
   it('emits a deterministic UTF-8 document with XML declaration and urlset namespace', () => {
-    expect(buildSitemapXml()).toBe(EXPECTED_SITEMAP);
-    expect(Buffer.from(buildSitemapXml(), 'utf8')).toEqual(
+    expect(buildSitemapXml({ routes })).toBe(EXPECTED_SITEMAP);
+    expect(Buffer.from(buildSitemapXml({ routes }), 'utf8')).toEqual(
       Buffer.from(EXPECTED_SITEMAP, 'utf8'),
     );
   });
 
-  it('lists the start page, all fixed content routes, and every supported catalog entry exactly once', () => {
-    const xml = buildSitemapXml();
-    const locs = [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1]);
-
-    expect(new Set(locs).size).toBe(locs.length);
-    expect(locs).toContain('https://gspp-navigator.furater.com/');
-    for (const route of listCanonicalEntryRoutes()) {
-      expect(locs).toContain(`https://gspp-navigator.furater.com${route}/`);
-    }
-    expect(locs).toHaveLength(1 + listCanonicalEntryRoutes().length);
+  it('enforces both sitemap limits on serialized UTF-8', () => {
+    const routes = Array.from({ length: 50_000 }, (_, i) => '/' + i);
+    expect(buildSitemapXml({ routes })).toContain('/49999/');
+    expect(() => buildSitemapXml({ routes: [...routes, '/extra'] })).toThrow(/50000/);
+    const suffix = 'ü'.repeat(530);
+    expect(() => buildSitemapXml({ routes: routes.map(path => path + suffix) })).toThrow(/52428800/);
   });
 
-  it('excludes /katalog, /mehr, detail routes, query URLs, and unsupported catalogs from the sitemap', () => {
-    const locs = buildSitemapXml().match(/<loc>[^<]*<\/loc>/g) ?? [];
-
-    for (const loc of locs) {
-      expect(loc).not.toMatch(/^<loc>https:\/\/gspp-navigator\.furater\.com\/katalog\/<\/loc>$/);
-      expect(loc).not.toContain('/mehr');
-      expect(loc).not.toContain('/kontrolle/');
-      expect(loc).not.toContain('?');
-      expect(loc).toMatch(/^<loc>https:\/\/gspp-navigator\.furater\.com/);
+  it('matches every static canonical once, including topics and controls per catalog', { timeout: 30_000 }, () => {
+    const outDir = createTempDistWithIndex();
+    process.env.BUILD_BASE = '/preview';
+    try {
+      spaFallbackPlugin({ outDir, modulePreloads: MODULE_PRELOADS }).closeBundle();
+      const files = listFilesRecursive(outDir).filter(file => file.endsWith('index.html'));
+      const urls = files.map(file => readFileSync(join(outDir, file), 'utf8').match(/<link rel="canonical" href="([^"]+)"/)?.[1]);
+      const xml = readFileSync(join(outDir, 'sitemap.xml'), 'utf8');
+      const { window } = new JSDOM(xml, { contentType: 'application/xml' });
+      const locs = [...window.document.querySelectorAll('loc')].map(node => node.textContent);
+      expect(locs).toHaveLength(files.length);
+      expect(new Set(locs).size).toBe(files.length);
+      expect(new Set(locs)).toEqual(new Set(urls));
+      for (const key of SUPPORTED_CATALOG_KEYS) {
+        expect(locs.some(url => url?.includes('/katalog/' + key + '/kontrolle/'))).toBe(true);
+        expect(locs.some(url => url?.includes('/katalog/' + key + '/') && url.split('/').length === 8)).toBe(true);
+      }
+      expect(locs.every(url => url?.startsWith('https://gspp-navigator.furater.com/preview/')
+        && url.endsWith('/') && !/[?#]|informationsverbuende|404.html/.test(url))).toBe(true);
+    } finally {
+      delete process.env.BUILD_BASE;
     }
   });
 
   it('never emits optional sitemap fields and keeps every loc inside the canonical origin and base path', () => {
-    const xml = buildSitemapXml();
+    const xml = buildSitemapXml({ routes });
 
     expect(xml).not.toContain('<lastmod>');
     expect(xml).not.toContain('<changefreq>');
@@ -197,13 +207,13 @@ describe('writeSitemapFile / buildSitemapXml', () => {
   it('writes byte-deterministically to dist/sitemap.xml', () => {
     const distDir = createTempDistWithIndex();
 
-    writeSitemapFile(distDir);
+    writeSitemapFile(distDir, routes);
 
     expect(readFileSync(join(distDir, 'sitemap.xml'), 'utf8')).toBe(EXPECTED_SITEMAP);
   });
 
   it('parses as valid XML with the sitemap namespace and one loc per canonical URL', () => {
-    const { window } = new JSDOM(buildSitemapXml(), { contentType: 'application/xml' });
+    const { window } = new JSDOM(buildSitemapXml({ routes }), { contentType: 'application/xml' });
     const { document } = window;
 
     expect(document.documentElement.namespaceURI).toBe(
@@ -212,7 +222,7 @@ describe('writeSitemapFile / buildSitemapXml', () => {
     const locs = [...document.querySelectorAll('loc')].map(
       (node) => node.textContent ?? '',
     );
-    expect(locs).toHaveLength(1 + listCanonicalEntryRoutes().length);
+    expect(locs).toHaveLength(1 + landingPaths.length);
     expect(locs[0]).toBe('https://gspp-navigator.furater.com/');
   });
 
@@ -221,7 +231,7 @@ describe('writeSitemapFile / buildSitemapXml', () => {
 
     try {
       expect(resolveDeploymentBase()).toBe('/preview/');
-      expect(buildSitemapXml()).toContain(
+      expect(buildSitemapXml({ routes })).toContain(
         '<loc>https://gspp-navigator.furater.com/preview/suche/</loc>',
       );
     } finally {
@@ -234,59 +244,13 @@ describe('writeSitemapFile / buildSitemapXml', () => {
 
     try {
       expect(resolveDeploymentBase()).toBe('/preview/');
-      expect(buildSitemapXml()).toContain(
+      expect(buildSitemapXml({ routes })).toContain(
         '<loc>https://gspp-navigator.furater.com/preview/suche/</loc>',
       );
-      expect(buildSitemapXml()).not.toContain('previewsuche');
+      expect(buildSitemapXml({ routes })).not.toContain('previewsuche');
     } finally {
       delete process.env.BUILD_BASE;
     }
-  });
-});
-
-describe('listCanonicalEntryRoutes', () => {
-  it('derives the canonical contract from the fixed content routes plus the supported catalogs of the source registry', () => {
-    expect(listCanonicalEntryRoutes()).toEqual([
-      ...CONTENT_ROUTES,
-      ...SUPPORTED_CATALOG_KEYS.map(
-        (catalogKey) => `/katalog/${catalogKey}`,
-      ),
-    ]);
-  });
-
-  it('contains every currently shipped catalog entry and never preview, draft, or blocked catalogs', () => {
-    const routes = listCanonicalEntryRoutes();
-
-    for (const catalogKey of SUPPORTED_CATALOG_KEYS) {
-      expect(routes).toContain(`/katalog/${catalogKey}`);
-    }
-    // Die Registry-Ableitung ist die einzige Quelle: Der Vertrag darf keine
-    // Katalogeinstiege führen, die `listSupportedCatalogs()` nicht liefert.
-    for (const route of routes) {
-      if (route.startsWith('/katalog/')) {
-        expect(SUPPORTED_CATALOG_KEYS).toContain(route.slice('/katalog/'.length));
-      }
-    }
-  });
-
-  it('excludes /katalog, /mehr, parameterized detail routes, and query/filter URLs', () => {
-    const routes = listCanonicalEntryRoutes();
-
-    expect(routes).not.toContain('/katalog');
-    expect(routes).not.toContain('/mehr');
-    expect(routes.some((route) => route.endsWith('/'))).toBe(false);
-    expect(routes.some((route) => route.includes('/kontrolle/'))).toBe(false);
-    expect(routes.some((route) => route.includes('?'))).toBe(false);
-    expect(routes.filter((route) => route.startsWith('/katalog')).every(
-      (route) => route.split('/').length === 3,
-    )).toBe(true);
-  });
-
-  it('accepts an injected catalog key list so callers can pin the derivation', () => {
-    expect(listCanonicalEntryRoutes(['wlan'])).toEqual([
-      ...CONTENT_ROUTES,
-      '/katalog/wlan',
-    ]);
   });
 });
 
@@ -294,7 +258,7 @@ describe('writeStaticRouteEntries', () => {
   it('delivers route-specific OG metadata for every canonical entry', () => {
     const distDir = createTempDistWithIndex();
     writeStaticRouteEntries(distDir);
-    for (const route of listCanonicalEntryRoutes()) {
+    for (const route of landingPaths) {
       const html = readFileSync(join(distDir, route.slice(1), 'index.html'), 'utf8');
       expect(html).toContain(`<meta property="og:url" content="https://gspp-navigator.furater.com${route}/" />`);
       expect(html.match(/property="og:title"/g)).toHaveLength(1);
@@ -345,7 +309,8 @@ describe('writeStaticRouteEntries', () => {
       expect(fallback).toContain('<div id="root"></div>');
       expect(fallback).not.toContain('data-sitemap-links');
       expect(fallback).toContain('name="twitter:image" content="https://gspp-navigator.furater.com/preview/og-image.png"');
-      expect(fallback.split('</head>')[0]).toBe(home.split('</head>')[0]);
+      expect(fallback).toContain('<title>Grundschutz++ Navigator</title>');
+      expect(fallback).not.toContain('application/ld+json');
       expect(readFileSync(join(distDir, 'suche/index.html'), 'utf8')).toContain('content="https://gspp-navigator.furater.com/preview/suche/"');
       expect(existsSync(join(distDir, 'katalog/unknown/index.html'))).toBe(false);
     } finally {
@@ -515,7 +480,10 @@ describe('spaFallbackPlugin closeBundle', () => {
     expect(homeHtml).toContain('<main>Start</main>');
     expect(homeHtml).toContain('<a href="/suche/">Suche</a>');
     const fallback = readFileSync(join(distDir, '404.html'), 'utf8');
-    expect(fallback.split('</head>')[0]).toBe(homeHtml.split('</head>')[0]);
+    const homeHead = homeHtml.split('</head>')[0]
+      .replace(/<script type="application\/ld\+json" data-seo-jsonld>[^<]*<\/script>/, '')
+      .replace(/<title>[^<]*<\/title>/, '<title>Grundschutz++ Navigator</title>');
+    expect(fallback.split('</head>')[0]).toBe(homeHead);
     expect(fallback).toContain('<div id="root"></div>');
     expect(fallback).not.toContain('<main>Start</main>');
     expect(fallback).not.toContain('data-sitemap-links');

@@ -306,10 +306,35 @@ function routeUrl(path: string, base: URL): string {
   return new URL(path === '/' ? '' : path.slice(1) + '/', base).href;
 }
 
+const JSON_LD_OPEN = '<script type="application/ld+json" data-seo-jsonld>';
+const CATALOG_ROOTS = new Set(listSupportedCatalogs().flatMap(
+  entry => entry.catalogKey ? [buildCatalogUrl(entry.catalogKey)] : [],
+));
+
+function addStructuredData(html: string, entry: SeoRouteMetadata, base: URL, url: string): string {
+  if (entry.path !== '/' && !CATALOG_ROOTS.has(entry.path)) return html;
+  const website = { '@id': base.href + '#website' };
+  const context = { '@context': 'https://schema.org' };
+  const data = entry.path === '/' ? {
+    ...context,
+    '@graph': [
+      { '@type': 'WebSite', ...website, name: PRODUCT_TITLE, url },
+      {
+        '@type': 'WebApplication', '@id': base.href + '#application', name: PRODUCT_TITLE, url,
+        description: 'BSI-Anwenderkatalog durchsuchen, filtern und exportieren. Kein Angebot des BSI.',
+        applicationCategory: 'SecurityApplication',
+      },
+    ],
+  } : {
+    ...context, '@type': 'WebPage', '@id': url, url, name: entry.title, description: entry.description, isPartOf: website,
+  };
+  const json = JSON.stringify(data).replaceAll('<', String.raw`\u003c`);
+  return html.replace(/<\/head>/i, () => JSON_LD_OPEN + json + '</script></head>');
+}
+
 /** Gemeinsamer HTML-Kopf für Routeneinstieg und Startseiten-Fallback. */
-function renderRouteHead(template: string, entry: SeoRouteMetadata, base: URL): string {
+function renderRouteHead(template: string, entry: SeoRouteMetadata, base: URL, url: string): string {
   if (!entry.title.trim()) throw new Error('SEO title must not be empty');
-  const url = routeUrl(entry.path, base);
   const image = new URL(OG_IMAGE_FILE, base).href;
   const isHome = entry.path === '/';
   const routeTemplate = template.replaceAll(
@@ -318,7 +343,7 @@ function renderRouteHead(template: string, entry: SeoRouteMetadata, base: URL): 
   );
   let html = replaceMetaTag(replaceMetaTag(routeTemplate, 'og:title', entry.title), 'og:url', url);
   html = replaceMetaTag(replaceMetaTag(html, 'og:image', image), 'twitter:image', image);
-  html = replaceTitle(html, isHome ? PRODUCT_TITLE : entry.title + TITLE_PARENT_SEPARATOR + PRODUCT_TITLE);
+  html = replaceTitle(html, (isHome ? PAGE_TITLES.home : entry.title) + TITLE_PARENT_SEPARATOR + PRODUCT_TITLE);
   if (!isHome && entry.description !== undefined) html = replaceMetaTag(html, 'description', entry.description);
   html = setCanonical(html, url);
   if (entry.modulePreload === undefined) return html;
@@ -333,7 +358,11 @@ function readSeoTemplate(root: string): string {
     throw new Error('Cannot create static route entries without build output at ' + indexPath);
   }
   assertExistingPath(root, indexPath);
-  const indexHtml = readFileSync(indexPath, 'utf8');
+  const source = readFileSync(indexPath, 'utf8');
+  const indexHtml = source.replace(/<script type="application\/ld\+json" data-seo-jsonld>[^<]*<\/script>/, '');
+  if (/<script\b[^>]*(?:application\/ld\+json|data-seo-jsonld)/i.test(indexHtml)) {
+    throw new Error('Unexpected or duplicate JSON-LD script');
+  }
   // Das generierte statische <main> enthält kein <div>; bei Wiederholung wird es vollständig entfernt.
   const roots = indexHtml.match(/<div id="root">(?:<main>.*?<\/main>)?<\/div>/gs) ?? [];
   if (roots.length !== 1) throw new Error('Expected exactly one <div id="root">');
@@ -355,12 +384,15 @@ export function writeSeoRouteEntries(
     const path = outputPath(root, entry.path);
     const key = pathKey(path);
     if (files.has(key)) throw new Error('SEO output path collision');
-    const html = renderRouteHead(template, entry, base);
+    const url = routeUrl(entry.path, base);
+    let html = renderRouteHead(template, entry, base, url);
     const isHome = entry.path === '/';
     if (isHome) {
       const fallbackPath = resolve(root, '404.html');
-      files.set(pathKey(fallbackPath), { path: fallbackPath, html });
+      const fallback = replaceTitle(html, PRODUCT_TITLE);
+      files.set(pathKey(fallbackPath), { path: fallbackPath, html: fallback });
     }
+    html = addStructuredData(html, entry, base, url);
     files.set(key, { path, html: renderStaticContent(html, entry, base, isHome ? startPageMarkup : undefined) });
   }
   for (const { path } of files.values()) {

@@ -220,6 +220,7 @@ describe('writeSeoRouteEntries', () => {
     const withoutRouteParts = (value: string) => value
       .replace(/<meta property="og:(title|url)"[^>]*>/g, '')
       .replace(/<meta name="description"[^>]*>/, '')
+      .replace(/<script type="application\/ld\+json" data-seo-jsonld>[^<]*<\/script>/, '')
       .replace(/<title\b[^>]*>[^<]*<\/title>/, '')
       .replace(/\s*<link rel="canonical"[^>]*>\n {2}/, '')
       .replace(/<div id="root">.*?<\/div>/s, '');
@@ -233,7 +234,7 @@ describe('writeSeoRouteEntries', () => {
       try {
         const head = window.document.head;
         expect([...head.querySelectorAll('link[rel="canonical"]')].map(link => link.getAttribute('href'))).toEqual([url]);
-        expect(head.querySelector('title')?.textContent).toBe(entry.path === '/' ? 'Grundschutz++ Navigator' : entry.title + ' | Grundschutz++ Navigator');
+        expect(head.querySelector('title')?.textContent).toBe(entry.path === '/' ? 'BSI-Anwenderkatalog durchsuchen, filtern, exportieren | Grundschutz++ Navigator' : entry.title + ' | Grundschutz++ Navigator');
         expect(head.querySelector('title')?.hasAttribute('data-page-title-fallback')).toBe(true);
         expect(head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe((entry.path === '/' ? 'Template description' : entry.description));
         expect(window.document.querySelector('#root h1')?.textContent).toBe(entry.path === '/' ? 'Grundschutz++ Navigator' : entry.title);
@@ -304,14 +305,49 @@ describe('writeSeoRouteEntries', () => {
     }
   });
 
+  it('writes one linked graph on home and one WebPage per catalog root only', () => {
+    const directory = tempDir();
+    const entries = listSeoRouteMetadata([catalog(), catalog(SECOND_CATALOG_KEY)]);
+    const base = BASE_URL + 'preview/';
+    writeSeoRouteEntries(directory, entries, base);
+    for (const entry of entries) {
+      const html = readFileSync(join(directory, routeHtmlFile(entry.path)), 'utf8');
+      const blocks = html.match(/<script type="application\/ld\+json" data-seo-jsonld>[^<]*<\/script>/g) ?? [];
+      const home = entry.path === '/';
+      const root = /^\/katalog\/[^/]+$/.test(entry.path);
+      expect(blocks).toHaveLength(home || root ? 1 : 0);
+      if (!blocks.length) continue;
+      const data = JSON.parse(blocks[0].split('>')[1].split('<')[0]);
+      const website = base + '#website';
+      const url = base + entry.path.slice(1) + '/';
+      expect(data).toEqual(home ? {
+        '@context': 'https://schema.org',
+        '@graph': [
+          { '@type': 'WebSite', '@id': website, name: 'Grundschutz++ Navigator', url: base },
+          { '@type': 'WebApplication', '@id': base + '#application', name: 'Grundschutz++ Navigator', url: base,
+            description: expect.stringContaining('Kein Angebot des BSI'), applicationCategory: 'SecurityApplication' },
+        ],
+      } : {
+        '@context': 'https://schema.org', '@type': 'WebPage', '@id': url, url,
+        name: entry.title, description: entry.description, isPartOf: { '@id': website },
+      });
+    }
+  });
+
+  it.each(['', ' data-seo-jsonld data-seo-jsonld'])('rejects foreign or duplicate JSON-LD markers %s', marker => {
+    const directory = tempDir(HTML.replace('</head>', '<script type="application/ld+json"' + marker + '>{}</script></head>'));
+    expect(() => writeSeoRouteEntries(directory, listSeoRouteMetadata([]), BASE_URL)).toThrow(/JSON-LD/);
+  });
+
   it('escapes all attribute delimiters and preserves literal replacement-pattern characters', () => {
-    const title = `&<>"' $& $1 </head><script>bad()</script>`;
+    const title = `&<>"' $& $1 </head><script>Ü bad()</script>`;
     const directory = tempDir();
     writeSeoRouteEntries(directory, listSeoRouteMetadata([catalog(SECOND_CATALOG_KEY, title)]), BASE_URL);
     const html = readFileSync(join(directory, 'katalog', SECOND_CATALOG_KEY, 'index.html'), 'utf8');
     expect(metadata(html).title).toBe(title);
     const { window } = new JSDOM(html);
-    expect(window.document.querySelectorAll('script')).toHaveLength(1);
+    expect(window.document.querySelectorAll('script')).toHaveLength(2);
+    expect(JSON.parse(window.document.querySelector('script[data-seo-jsonld]')!.textContent!).name).toBe(title);
     expect(window.document.querySelector('meta[property="og:title"]')?.attributes).toHaveLength(2);
     window.close();
   });

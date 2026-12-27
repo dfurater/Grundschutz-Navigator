@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { afterEach, expect, it } from 'vitest';
-import { listCanonicalEntryRoutes, writeStaticRouteEntries } from './vite.config';
+import { writeStaticRouteEntries } from './vite.config';
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
   JSDOM: new (html: string) => { window: { document: Document; close(): void } };
@@ -28,7 +28,7 @@ it('delivers the search OG title and canonical URL in HTML without running JavaS
 });
 
 // Realer `index.html` und die ausgelieferten Kataloge; jsdom führt ohne `runScripts` kein Skript aus.
-it('gives every sitemap entry its own title, description, canonical and readable content without JavaScript', { timeout: 30_000 }, () => {
+it('gives every fixed page and catalog root its own title, description, canonical and readable content without JavaScript', { timeout: 30_000 }, () => {
   const directory = mkdtempSync(join(tmpdir(), 'gspp-og-integration-'));
   directories.push(directory);
   writeFileSync(join(directory, 'index.html'), readFileSync(new URL('./index.html', import.meta.url)));
@@ -37,10 +37,7 @@ it('gives every sitemap entry its own title, description, canonical and readable
   const originalDescription = original.document.querySelector('meta[name="description"]')?.getAttribute('content');
   original.close();
 
-  writeStaticRouteEntries(directory);
-
-  const routes = ['/', ...listCanonicalEntryRoutes()];
-  expect(routes).toHaveLength(11);
+  const routes = writeStaticRouteEntries(directory).filter(path => path.split('/').length <= 3);
   const seen = { title: new Set<string>(), description: new Set<string>(), canonical: new Set<string>() };
   for (const route of routes) {
     const file = route === '/' ? 'index.html' : join(route.slice(1), 'index.html');
