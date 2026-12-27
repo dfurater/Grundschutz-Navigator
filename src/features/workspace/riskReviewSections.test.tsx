@@ -43,13 +43,39 @@ it('zeigt Zeitpunkte im dokumentierten Offset', () => {
   expect(offsetDateTimeText('kein Zeitpunkt')).toBe('kein Zeitpunkt');
 });
 
-it('liest das Risikoprotokoll bei dauerhaftem Lesefehler nur einmal pro Stand', async () => {
+it.each([
+  { stand: 'verzögert', reads: 2 },
+  { stand: 'bereits geladen', reads: 1 },
+])('liest das Risikoprotokoll bei dauerhaftem Lesefehler nur einmal pro Stand (Verbundliste $stand)', async ({ reads }) => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const read = vi.spyOn(WorkspaceStore.prototype, 'listScopeRiskLog').mockImplementation(() => fail('WORKSPACE_STORAGE_FAILED'));
-  renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
-  await openEditor();
-  expect(await main().findByText('Speicher nicht verfügbar')).toBeVisible();
-  expect(read).toHaveBeenCalledTimes(1);
+  // Erst nach der Belegabfrage veröffentlicht der Workspace die leere Verbundliste.
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const response = gate.then(() => ({ ok: true as const, value: [] }));
+  const evidence = vi.spyOn(WorkspaceStore.prototype, 'listScopeEvidence').mockReturnValueOnce(response);
+  const expectFailure = async (count: number) => {
+    await waitFor(() => {
+      expect(read).toHaveBeenCalledTimes(count);
+      expect(main().getByText('Speicher nicht verfügbar')).toBeVisible();
+    });
+  };
+  try {
+    renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
+    await waitFor(() => expect(evidence).toHaveBeenCalledTimes(1));
+    if (reads === 2) {
+      await openEditor();
+      await expectFailure(1);
+    }
+    await act(async () => { release(); await response; });
+    if (reads === 1) await openEditor();
+    await expectFailure(reads);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(main().getByText('Speicher nicht verfügbar')).toBeVisible();
+  } finally {
+    release();
+  }
 });
 
 it('erfasst Änderungsanlass und abdeckenden Prüfbeleg per Tastaturablauf, sperrt das Entfernen des abgedeckten Anlasses und hält Texte aus URL und Titel', async () => {

@@ -16,7 +16,7 @@ vi.mock('@/adapters/reviewTrailWork', async () => (await import('@/test/reviewTr
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 
 beforeEach(installFakeLocks);
-afterEach(async () => { await resetWorkspace(); });
+afterEach(async () => { vi.restoreAllMocks(); await resetWorkspace(); });
 
 const LOCATOR = 'DMS / ISMS / Leitlinie / v1.3';
 const ids = (n: number) => `01234567-${String(n).padStart(4, '0')}-4000-8000-0123456789ab`;
@@ -77,15 +77,15 @@ it('erfasst die Leitlinie mit externem Fundort, zeigt sie in der Kategoriezeile 
   await waitFor(() => expect(main().getByRole('button', { name: 'Leitlinie: Beleg zuordnen…' })).toHaveFocus());
   fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
 
-  const expectPanel = async () => {
-    const policy = within(await main().findByRole('region', { name: 'Leitlinie' }));
-    expect(await policy.findByText('Extern referenziert')).toBeVisible();
+  const expectPanel = () => waitFor(() => {
+    const policy = panel('Leitlinie');
+    expect(policy.getByText('Extern referenziert')).toBeVisible();
     expect(policy.getByText('Informationssicherheitsleitlinie v1.3 · 15.09.2026')).toBeVisible();
     expect(policy.getByText('ISB · Sicherheitsorganisation')).toBeVisible();
     expect(policy.getByText(LOCATOR).closest('a')).toBeNull();
-    expect(await policy.findByText('Freigabe nicht möglich')).toBeVisible();
+    expect(policy.getByText('Freigabe nicht möglich')).toBeVisible();
     expect(main().queryByText('Freigegeben')).toBeNull();
-  };
+  });
   await expectPanel();
   first.unmount();
   renderWorkspaceArea(buildScopeFoundationsUrl(scope.scopeId));
