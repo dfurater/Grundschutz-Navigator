@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { Link } from 'react-router';
 import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildStationUrl, buildWorkspaceDocumentUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import { summarize, type MethodikStep, type MethodikTask, type TaskState, type TaskTarget } from '@/features/workspace/methodikTasks';
@@ -45,9 +45,9 @@ function targetUrl(target: TaskTarget, verbundId: string, scopeId: string | unde
   }
 }
 
-function TaskAction({ id, name, target, verbundId, scopeId, onLeave, onMembership, onPick }: Readonly<{
+function TaskAction({ id, name, target, verbundId, scopeId, onRemember, onMembership, onPick }: Readonly<{
   id: string; name?: string; target: TaskTarget; verbundId: string; scopeId: string | undefined;
-  onLeave: () => void; onMembership: Trigger; onPick: Trigger;
+  onRemember: () => void; onMembership: Trigger; onPick: Trigger;
 }>) {
   const { writable, scopes, scopesFailed, verbuende } = useWorkspace();
   const label = name ? `${target.label}, ${name}` : target.label;
@@ -60,9 +60,9 @@ function TaskAction({ id, name, target, verbundId, scopeId, onLeave, onMembershi
   const leave = (event: MouseEvent) => {
     // Ein neuer Tab oder ein neues Fenster verlässt diese Ansicht nicht.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    onLeave();
+    onRemember();
   };
-  return <Link id={id} to={targetUrl(target, verbundId, scopeId)} state={target.kind === 'foundations' ? { fromVerbund: verbundId, focusItem: target.focusItem } : TASK_ARRIVAL_STATE}
+  return <Link id={id} onFocus={onRemember} to={targetUrl(target, verbundId, scopeId)} state={target.kind === 'foundations' ? { fromVerbund: verbundId, focusItem: target.focusItem } : TASK_ARRIVAL_STATE}
     aria-label={label} onClick={leave} className={ACTION}>
     <span>{target.label}<span aria-hidden="true">&nbsp;→</span></span>
   </Link>;
@@ -93,12 +93,13 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
   const { shown, more } = summarize([...step.tasks, ...step.settled], VISIBLE_TASKS);
   const { empty } = step;
   const lead = empty ? empty.text : step.tasks.slice(0, 2).map(task => task.title).join(' · ') || 'Keine offene Aufgabe erkannt';
+  const remember = (taskId?: string) => { taskView.returnTo.set(verbundId, { taskId, step: index }); };
   const action = (id: string, name: string | undefined, target: TaskTarget) => <TaskAction id={`aufgabe-${id}`} name={name} target={target} verbundId={verbundId} scopeId={scopeId}
-    onLeave={() => { taskView.returnTo.set(verbundId, { taskId: id, step: index }); }} onMembership={onMembership} onPick={onPick} />;
+    onRemember={() => remember(id)} onMembership={onMembership} onPick={onPick} />;
   return (
     <li>
       <details open={open} onToggle={event => onToggle(event.currentTarget.open)} className="group">
-        <summary id={`schritt-${index}`} className={`grid min-h-touch cursor-pointer list-none grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-4 py-3 hover:bg-[var(--color-surface-subtle)] [&::-webkit-details-marker]:hidden ${FOCUS_RING} focus-visible:ring-inset focus-visible:ring-offset-0`}>
+        <summary id={`schritt-${index}`} onFocus={() => remember()} className={`grid min-h-touch cursor-pointer list-none grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-4 py-3 hover:bg-[var(--color-surface-subtle)] [&::-webkit-details-marker]:hidden ${FOCUS_RING} focus-visible:ring-inset focus-visible:ring-offset-0`}>
           <span aria-hidden="true" className="text-[var(--color-text-muted)] transition-[rotate] group-open:rotate-90">›</span>
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{index + 1} · {step.title}</h3>
           {empty ? <EmptyChip /> : <span className="text-xs font-semibold tabular-nums">{step.tasks.length} offen</span>}
@@ -147,19 +148,26 @@ export function MethodikTaskList({ view, onMembership, onPick }: Readonly<{ view
   const steps = useMethodikSteps(view);
   const scopeId = (verbuende?.find(row => row.verbundId === verbundId) ?? view.verbund).scopeId;
   const [open, setOpen] = useState<ReadonlySet<number>>(() => taskView.open.get(verbundId) ?? FIRST_STEP);
-  // Nur der erste Aufbau löst das Rückkehrziel ein; danach gesetzte Ziele gelten der nächsten Rückkehr.
   const ready = steps !== null;
   const arrived = useRef(false);
   useEffect(() => {
-    if (!ready || arrived.current) return;
-    arrived.current = true;
+    if (!ready) return;
     const returnTo = taskView.returnTo.get(verbundId);
-    // Wer zwischendurch einen anderen Verbund öffnet, kehrt nicht mehr zurück; alle Ziele verfallen.
+    // Wer zwischendurch einen anderen Verbund öffnet, kehrt nicht mehr zurück; dessen Ziele verfallen.
     taskView.returnTo.clear();
-    if (!returnTo) return;
+    const first = !arrived.current;
+    arrived.current = true;
+    // Eine neue Lesung baut die Liste neu auf; ihr Fokus kehrt nur zurück, wenn er nicht inzwischen woanders steht.
+    if (!returnTo || (!first && document.activeElement?.tagName !== 'BODY')) return;
+    // Das Ziel bleibt bis zum Verlassen gemerkt, damit auch die nächste Lesung den Fokus erhält.
+    taskView.returnTo.set(verbundId, returnTo);
     // Ist die Aufgabe erledigt, bleibt ihr Prozessschritt das nächste Ziel.
     (document.getElementById(`aufgabe-${returnTo.taskId}`) ?? document.getElementById(`schritt-${returnTo.step}`))?.focus();
   }, [ready, taskView, verbundId]);
+  const forget = (event: FocusEvent) => {
+    // Verliert nur das Fenster den Fokus, bleibt das Element aktiv und das Ziel gemerkt.
+    if (document.activeElement !== event.target) taskView.returnTo.delete(verbundId);
+  };
   const toggle = (index: number, next: boolean) => {
     const value = new Set(open);
     if (next) value.add(index);
@@ -169,7 +177,7 @@ export function MethodikTaskList({ view, onMembership, onPick }: Readonly<{ view
   };
   const total = steps?.reduce((sum, step) => sum + (step.empty ? 0 : step.tasks.length), 0);
   return (
-    <section aria-labelledby="verbund-aufgaben" className="space-y-3">
+    <section aria-labelledby="verbund-aufgaben" onBlur={forget} className="space-y-3">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="verbund-aufgaben" className="text-base font-semibold leading-snug">Aufgaben</h2>
         {total !== undefined && <span className="text-xs tabular-nums text-[var(--color-text-secondary)]">{total} offen</span>}

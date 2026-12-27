@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readSspProcessesInWorker } from '@/adapters/profileWorkbench';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
@@ -146,6 +146,40 @@ it('kehrt auf den Gruppenlink des verlassenen Schritts zurück, auch wenn ein an
   await router.navigate(-1);
   const last = await step('Kontinuierliche Verbesserung');
   await waitFor(() => expect(within(last).getByRole('link', { name })).toHaveFocus());
+});
+
+it('behält den Tastaturfokus auf dem Aufgabenlink, wenn der Bestand danach neu gelesen wird', async () => {
+  const { verbundId } = await seedWorkspace();
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
+  toggle(await step('Realisierung'));
+  const name = /^SSP öffnen, Umsetzungsstand prüfen/;
+  fireEvent.click(within(await step('Realisierung')).getByRole('link', { name }));
+  await waitFor(() => expect(main().getByRole('heading', { level: 1 })).toHaveFocus());
+  await router.navigate(-1);
+  await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
+  const before = screen.getByRole('link', { name });
+  // Ein anderer Tab schreibt; die Liste weicht während der neuen Lesung dem Ladehinweis.
+  const otherTab = new BroadcastChannel('gspp-workspace-change');
+  otherTab.postMessage('anderer Tab');
+  await waitFor(() => expect(before).not.toBeInTheDocument());
+  otherTab.close();
+  await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
+});
+
+it('holt den Fokus bei einer neuen Lesung nicht zurück, wenn er inzwischen woanders steht', async () => {
+  const { verbundId } = await seedWorkspace();
+  renderWorkspaceArea(buildVerbundUrl(verbundId));
+  toggle(await step('Realisierung'));
+  const before = within(await step('Realisierung')).getByRole('link', { name: /^SSP öffnen, Umsetzungsstand prüfen/ });
+  act(() => before.focus());
+  const elsewhere = screen.getByRole('link', { name: 'Zum Hauptinhalt springen' });
+  act(() => elsewhere.focus());
+  const otherTab = new BroadcastChannel('gspp-workspace-change');
+  otherTab.postMessage('anderer Tab');
+  await waitFor(() => expect(before).not.toBeInTheDocument());
+  otherTab.close();
+  await step('Realisierung');
+  expect(elsewhere).toHaveFocus();
 });
 
 async function seedTwoSsps() {
