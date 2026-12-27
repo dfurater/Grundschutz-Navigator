@@ -59,6 +59,33 @@ export interface OscalDiagnosticArtifact {
 /** Freigegebene strukturelle Parameter — niemals Dokumentwerte. */
 export type OscalDiagnosticParams = Readonly<Record<string, string | number>>;
 
+/**
+ * Die einzigen Profil-Metadaten-Pflichtfelder, deren Kennung eine Diagnose
+ * als `params.missingField` tragen darf (GSPP-778). Die Liste ist die
+ * Positivliste: Jeder andere Wert — fremder Schlüssel, fremder Pfad, anderer
+ * Root-Typ — wird nicht auf einen feldspezifischen Text abgebildet.
+ */
+export const PROFILE_METADATA_REQUIRED_FIELDS = ['title', 'version', 'last-modified'] as const;
+
+export type ProfileMetadataRequiredField = (typeof PROFILE_METADATA_REQUIRED_FIELDS)[number];
+
+/**
+ * Liest die freigegebene Feldkennung aus einer Diagnose und prüft sie an der
+ * UI-Grenze erneut gegen Diagnosekontext und Positivliste. Eine unbekannte
+ * Kennung liefert `undefined` (generischer Text), verwirft aber keine
+ * ansonsten gültige Diagnose und ändert die Importzulassung nicht.
+ */
+export function toProfileMetadataRequiredField(
+  diagnostic: Pick<OscalDiagnostic, 'code' | 'stage' | 'path' | 'artifact' | 'params'>,
+): ProfileMetadataRequiredField | undefined {
+  if (diagnostic.stage !== 'json-schema'
+    || diagnostic.code !== 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING'
+    || diagnostic.path !== '/profile/metadata'
+    || diagnostic.artifact.rootType !== 'profile') return undefined;
+  const field = diagnostic.params.missingField;
+  return PROFILE_METADATA_REQUIRED_FIELDS.find((candidate) => candidate === field);
+}
+
 export interface OscalDiagnostic {
   /** Stabiler Code, z. B. `OSCAL_ROOT_KEY_AMBIGUOUS`. */
   readonly code: string;

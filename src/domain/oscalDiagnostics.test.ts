@@ -4,6 +4,7 @@ import {
   OSCAL_DIAGNOSTIC_STAGES,
   toDiagnosticMessageKey,
   toDiagnosticSignature,
+  toProfileMetadataRequiredField,
 } from './oscalDiagnostics';
 
 const validator = { name: 'test-validator', version: '9' };
@@ -69,5 +70,32 @@ describe('Diagnosemodell', () => {
     expect(Object.isFrozen(diagnostic)).toBe(true);
     expect(Object.isFrozen(diagnostic.artifact)).toBe(true);
     expect(Object.isFrozen(diagnostic.params)).toBe(true);
+  });
+
+  // UI-Grenze (GSPP-778): Jede Negativdiagnose weicht in genau einer
+  // Bedingung vom gültigen Fall ab, damit jede Prüfung einzeln trägt.
+  const profileDiagnostic = {
+    code: 'OSCAL_SCHEMA_REQUIRED_PROPERTY_MISSING',
+    stage: 'json-schema',
+    path: '/profile/metadata',
+    artifact: { key: null, rootType: 'profile', oscalVersion: '1.2.2' },
+    params: { missingField: 'title' },
+  } as const;
+
+  it('gibt die Feldkennung nur im exakten Diagnosekontext frei (GSPP-778)', () => {
+    expect(toProfileMetadataRequiredField(profileDiagnostic)).toBe('title');
+  });
+
+  it.each([
+    ['abweichender Stufe', { ...profileDiagnostic, stage: 'domain' }],
+    ['abweichender Code', { ...profileDiagnostic, code: 'OSCAL_SCHEMA_ADDITIONAL_PROPERTY' }],
+    ['abweichender Pfad', { ...profileDiagnostic, path: '/profile/metadata/roles/0' }],
+    ['abweichender Root-Typ', {
+      ...profileDiagnostic,
+      artifact: { ...profileDiagnostic.artifact, rootType: 'catalog' },
+    }],
+    ['unbekannter Feldkennung', { ...profileDiagnostic, params: { missingField: 'imports' } }],
+  ] as const)('verwirft die Feldkennung bei %s (GSPP-778)', (_name, diagnostic) => {
+    expect(toProfileMetadataRequiredField(diagnostic)).toBeUndefined();
   });
 });
