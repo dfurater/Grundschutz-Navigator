@@ -186,10 +186,12 @@ export function setImportMode(source: unknown, index: number, mode: 'all' | 'con
 
 /**
  * Setzt oder entfernt Anforderungen auf einer einzigen Kopie; entfernt wird
- * eine Anforderung aus jedem Selektor des Bereichs.
+ * eine Anforderung aus jedem Selektor des Bereichs. Eine leere Liste gibt die
+ * Quelle selbst zurück.
  */
 export function setSelectedControls(source: unknown, index: number, scope: ProfileSelectionScope, controlIds: readonly string[], selected: boolean): unknown {
   if (controlIds.includes('')) throw new ProfilePatchError('PROFILE_CONTROL_ID_INVALID');
+  if (controlIds.length === 0) return source;
   return patchImport(source, index, (entry) => {
     // Einmal über die Selektoren und die IDs: lineare statt quadratische Arbeit bei großen Gruppen.
     const selectors = readArray(entry[selectorKey(scope)]).filter(isJsonObject);

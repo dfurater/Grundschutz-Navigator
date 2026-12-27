@@ -236,7 +236,9 @@ it('hält begonnene Eingaben über den Weg zu den Rollen und verwirft sie beim A
   fireEvent.click(button('Freigabe dokumentieren…'));
   fill('Partei', 'Leitung Nord');
   fireEvent.click(dialog().getByRole('link', { name: /^Rollen bearbeiten/ }));
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  // Die Adresse wechselt vor der Ansicht; erst die gezeichnete Grundlagenseite hat den Editor verlassen.
+  expect(await main().findByRole('heading', { name: 'Gemeinsame Grundlagen', level: 1 })).toBeVisible();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   await act(async () => { await router.navigate(-1); });
   await waitFor(() => expect(card().getByRole('button', { name: /Abgrenzung bearbeiten/ })).toBeEnabled());
   fireEvent.click(card().getByRole('button', { name: /Abgrenzung bearbeiten/ }));
@@ -703,7 +705,7 @@ it('zeigt die Belegauflösung aus derselben Lesung wie der gebundene Hash', asyn
     listScopes: () => ok([{ ...SCOPE, items: [LEAD, boundary], evidence: [evidence] }]), listMethodikDecisions: () => ok([]),
     // Der Bestandslauf kennt das Ziel noch; die Lesung der Entscheidung hat es bereits als fehlend gebunden.
     listScopeEvidence: () => ok([{ scopeId: SCOPE.scopeId, evidenceId: evidence.evidenceId, target, resolution: { kind: 'current' as const, expected: { savedAt: 'd', verbundSavedAt: 'v' } } }]),
-    methodikResult: () => ok({ state: 'none' as const, causes: [], current: { hash: 'neu', unresolvedEvidence: 1 } }),
+    methodikResult: () => ok({ state: 'none' as const, causes: [], current: { hash: 'neu', unresolvedEvidence: new Map([[evidence.evidenceId, 'missing' as const]]) } }),
   }), buildScopeUrl(SCOPE.scopeId));
   await openRendered(/Abgrenzung bearbeiten/);
   fireEvent.click(button('Freigabe dokumentieren…'));

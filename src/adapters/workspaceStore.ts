@@ -414,7 +414,8 @@ export class WorkspaceStore {
       if (!document || !memberIds.has(document.verbundId)) continue;
       resolveDecisionTargets(document, group);
     }
-    const unresolvedEvidence = projection.evidenceTargets.filter(({ target }) => target.kind === 'local-document' && target.resolution !== 'present').length;
+    const unresolvedEvidence = new Map(projection.evidenceTargets.flatMap(({ evidenceId, target }) =>
+      target.kind === 'local-document' && target.resolution !== 'present' ? [[evidenceId, target.resolution] as const] : []));
     // Web Crypto läuft außerhalb von IndexedDB. Die Transaktion muss während des Hashens offen bleiben.
     return { hash: await Dexie.waitFor(methodikHash(projection)), unresolvedEvidence };
   }

@@ -1,6 +1,6 @@
 import { RISK_FRAMEWORK_SLOTS, type RiskFramework } from '@/domain/riskFramework';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
-import { RISK_FRAMEWORK_SLOT_LABELS, evidenceName } from '@/features/workspace/ScopeFoundationsSummary';
+import { RISK_FRAMEWORK_SLOT_LABELS, evidenceName } from '@/features/workspace/riskFrameworkText';
 
 /** Der gespeicherte Rahmen im aktuellen Stand des Bereichs, ohne Eingabefelder; Slotbelege mit Titel. */
 export function CurrentFramework({ framework, evidence }: Readonly<{ framework: RiskFramework; evidence: WorkspaceScope['evidence'] }>) {

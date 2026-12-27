@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { Link, useLocation } from 'react-router';
 import { buildScopeFoundationsUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { IconChevronDown, IconChevronRight } from '@/components/icons';
@@ -8,8 +8,8 @@ import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import {
   CONFLICT, DecisionDialog, FACTS, LINK, MODES, NOTE, Row, TERM, day, decisionDay, decisionRoles, type DecisionTexts, type Mode, type Obstacle,
 } from '@/features/workspace/MethodikDecisionDialog';
-import { useReviewDay } from '@/features/workspace/ScopeEvidence';
-import { foundationOptionLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { reviewDay, useReviewDay } from '@/features/workspace/ScopeEvidence';
+import { foundationOptionLabel } from '@/features/workspace/foundationOptionLabel';
 import { shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import { ROW_BUTTON } from '@/features/workspace/WorkspaceForms';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -31,7 +31,8 @@ const STATES = {
   conflict: ['Konflikt', 'error'],
   blocked: ['Freigabe nicht möglich', 'muted'],
 } as const;
-const READING = 'Freigabestand wird gelesen…';
+export const READING = 'Freigabestand wird gelesen…';
+export const UNREADABLE = 'Freigabestand nicht lesbar';
 const NO_ROLE = 'Keine Rolle in den Gemeinsamen Grundlagen erfasst.';
 const LOCKED = 'Schreibsperre: Änderungen sind gesperrt; Lesen und Sichern bleiben möglich.';
 
@@ -39,39 +40,55 @@ function Chip({ text, tone }: Readonly<{ text: string; tone: keyof typeof TONES 
   return <span className={`inline-flex items-center whitespace-nowrap rounded border px-2 py-0.5 text-xs font-medium leading-4 ${TONES[tone]}`}>{text}</span>;
 }
 
-/** Freigabestand eines Gegenstands; liest nach jedem Bestandslauf, auch aus einem anderen Tab, und zum Tageswechsel neu. */
-function useMethodikStand(subject: LocalSubject) {
+/** Freigabestand von Gegenständen; liest nach jedem Bestandslauf, auch aus einem anderen Tab, und zum Tageswechsel neu. */
+export function useMethodikStands(subjects: readonly LocalSubject[]) {
   const { scopes, verbuende, analysisRevision, readMethodikStand } = useWorkspace();
   const today = useReviewDay();
-  const identity = JSON.stringify(subject);
-  const target = useMemo(() => JSON.parse(identity) as LocalSubject, [identity]);
+  const identity = JSON.stringify(subjects);
+  const target = useMemo(() => JSON.parse(identity) as readonly LocalSubject[], [identity]);
   // Wozu eine Lesung gehört: Gegenstand, Prüftag (eine gestern gültige Freigabe erscheint nach Mitternacht erst nach neuer Bewertung)
   // und Bestandslauf (auch ein gelöschtes Belegziel ändert die Bewertung, schreibt aber `savedAt` nicht fort).
   const pass = useMemo(() => ({ target, today, scopes, verbuende, analysisRevision }), [target, today, scopes, verbuende, analysisRevision]);
   const currentPass = useRef(pass);
   useLayoutEffect(() => { currentPass.current = pass; }, [pass]);
-  const [read, setRead] = useState<{ pass: typeof pass; stand: MethodikStand | null }>();
-  const runs = useRef<{ started: number; applied: number; stand?: MethodikStand }>({ started: 0, applied: 0 });
+  const [read, setRead] = useState<{ pass: typeof pass; stands: readonly MethodikStand[] | null }>();
+  const runs = useRef<{ started: number; applied: number; stands?: readonly MethodikStand[] }>({ started: 0, applied: 0 });
+  const mounted = useRef(false);
   const refresh = useCallback(async () => {
     let run: number;
     let started: typeof pass;
-    let result: Awaited<ReturnType<typeof readMethodikStand>>;
+    let results: Awaited<ReturnType<typeof readMethodikStand>>[];
     // Wechselt während der Lesung, wozu sie gehört, zählt erst die passende Lesung, ohne Zwischenanzeige; Ansicht und Dialog erhalten nie eine frühere.
     do {
       run = ++runs.current.started;
       started = currentPass.current;
-      result = await readMethodikStand(started.target, started.today);
+      // Ohne Zeile erneuert niemand den Prüftag; der von der Seite gehaltene Dialog liest zum heutigen.
+      const day = mounted.current ? started.today : reviewDay();
+      results = await Promise.all(started.target.map(subject => readMethodikStand(subject, day)));
     } while (started !== currentPass.current);
     // Eine ältere Lesung überschreibt nie eine jüngere; der Dialog erhält dann ebenfalls die jüngere.
+    // Auch nach dem Verlassen der Ansicht: Ein Dialog, den die Seite offen hält, liest über diese Zeile weiter.
     if (run > runs.current.applied) {
-      runs.current = { ...runs.current, applied: run, stand: result.ok ? result.value : undefined };
-      setRead({ pass: started, stand: result.ok ? result.value : null });
+      const stands = results.flatMap(result => result.ok ? [result.value] : []);
+      const complete = stands.length === results.length;
+      runs.current = { ...runs.current, applied: run, stands: complete ? stands : undefined };
+      if (mounted.current) setRead({ pass: started, stands: complete ? stands : null });
     }
-    return runs.current.stand;
+    return runs.current.stands;
   }, [readMethodikStand]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useEffect(() => { void refresh(); }, [refresh, pass]);
-  const stand = read?.pass.target === target && read.pass.today === today ? read.stand : undefined;
-  return { stand, outdated: Boolean(stand) && read?.pass !== pass, refresh, today };
+  const stands = read?.pass.target === target && read.pass.today === today ? read.stands : undefined;
+  return { stands, outdated: Boolean(stands) && read?.pass !== pass, refresh, today };
+}
+
+function useMethodikStand(subject: LocalSubject) {
+  const { stands, refresh: refreshAll, ...rest } = useMethodikStands([subject]);
+  const refresh = useCallback(async () => (await refreshAll())?.[0], [refreshAll]);
+  return { ...rest, stand: stands === null ? null : stands?.[0], refresh };
 }
 
 /** Ursachen in Anzeigeform; `missing` nennt eine fehlende Vorbedingung des Gegenstands. */
@@ -81,25 +98,29 @@ function decisionView({ result, scope }: MethodikStand, missing: string | undefi
     const blocked = missing ?? (decisionRoles(scope).length ? undefined : NO_ROLE);
     return { chip: blocked ? 'blocked' : 'none', causes: blocked ? [blocked] : [] } as const;
   }
+  // Ohne Vorbedingung ist der Gegenstand nicht auflösbar; genannt wird, was fehlt, nicht ein Konflikt der Entscheidungen.
+  if (missing && !result.current) return { chip: 'blocked', causes: [missing] } as const;
   if (state === 'conflict') return { chip: state, causes: result.causes.map(cause => `${cause}.`) } as const;
   if (state !== 'stale') return { chip: state, causes: [] } as const;
   return { chip: state, causes: result.causes.map(cause => cause === 'Geltung abgelaufen' && latest?.validUntil
     ? `Geltung abgelaufen am ${day(latest.validUntil)}.` : 'Gebundener Stand weicht vom gespeicherten Stand ab.') } as const;
 }
 
+export const roleFindingText = (finding: string) => finding === 'Rolle nicht mehr in den Grundlagen' ? finding : 'Rolle nicht Institutionsleitung';
+
 function StateChips({ stand, chip }: Readonly<{ stand: MethodikStand; chip: keyof typeof STATES }>) {
   const { state, roleFinding } = stand.result;
   const [text, tone] = STATES[chip];
   return <>
     <Chip text={text} tone={tone} />
-    {roleFinding && state !== 'conflict' && <Chip text={roleFinding === 'Rolle nicht mehr in den Grundlagen' ? roleFinding : 'Rolle nicht Institutionsleitung'} tone="open" />}
+    {roleFinding && state !== 'conflict' && <Chip text={roleFindingText(roleFinding)} tone="open" />}
   </>;
 }
 
 /** Kompakte Zeile für Karten und Listen: Zustand, Ursache, Datum, Rolle und Partei der letzten Entscheidung. */
 export function MethodikDecisionLine({ subject, missing }: Readonly<{ subject: LocalSubject; missing?: Obstacle }>) {
   const { stand, outdated } = useMethodikStand(subject);
-  if (!stand || outdated) return <span className={TERM}>{stand === null ? 'Freigabestand nicht lesbar' : READING}</span>;
+  if (!stand || outdated) return <span className={TERM}>{stand === null ? UNREADABLE : READING}</span>;
   const { chip, causes } = decisionView(stand, missing?.(stand.scope));
   const { state, latest } = stand.result;
   const short = state === 'stale' ? causes.map(cause => cause.startsWith('Geltung') ? 'Geltung abgelaufen' : 'weicht ab') : causes;
@@ -130,7 +151,8 @@ function DecisionRows({ result, summary }: Readonly<{ result: MethodikResult; su
 function binding(row: MethodikDecision, current: MethodikResult['current'] | undefined): string {
   if (row.decision === 'withdrawn') return '–';
   if (current === undefined) return '…';
-  return row.boundHash === current?.hash ? 'stimmt überein' : 'weicht ab';
+  if (current === null) return '–';
+  return row.boundHash === current.hash ? 'stimmt überein' : 'weicht ab';
 }
 
 /** Ein Rahmen ist nur dann ein Tabstopp, wenn er scrollt; am Desktop passt die Tabelle meist ganz hinein. */
@@ -149,8 +171,8 @@ function focusIfScrolling(frame: HTMLElement | null) {
 }
 
 /** Unveränderliche Ereignisfolge des Gegenstands, neueste zuerst. */
-function History({ rows, current }: Readonly<{ rows: readonly MethodikDecision[]; current: MethodikResult['current'] | undefined }>) {
-  const [open, setOpen] = useState(false);
+export function History({ rows, current, initiallyOpen = false }: Readonly<{ rows: readonly MethodikDecision[]; current: MethodikResult['current'] | undefined; initiallyOpen?: boolean }>) {
+  const [open, setOpen] = useState(initiallyOpen);
   const id = useId();
   const Icon = open ? IconChevronDown : IconChevronRight;
   return <div className="space-y-2">
@@ -201,24 +223,31 @@ function decisionActions(state: MethodikResult['state']): readonly Action[] {
   return [{ mode: 'approved', label: 'Freigabe dokumentieren', variant: 'primary' }];
 }
 
-/**
- * Freigabeblock genau eines lokalen Gegenstands mit Verlauf und den Dialogen für Freigabe und Rücknahme (GSPP-750).
- * Er schreibt ausschließlich über `appendMethodikDecision()`; Zustand und Ursachen stammen aus `evaluateMethodikDecision()`.
- */
-export function MethodikDecisionPanel({ subject, title, texts, missing, unsaved, busy = false }: Readonly<{
-  subject: LocalSubject;
-  title: string;
-  texts: DecisionTexts;
+interface DecisionProps {
+  readonly subject: LocalSubject;
+  readonly title: string;
+  readonly texts: DecisionTexts;
   /** Fehlende Vorbedingung des Gegenstands, etwa „Abgrenzung nicht erfasst.“; sperrt nur die Freigabe. */
-  missing?: Obstacle;
-  /** Warum die Ansicht den Gegenstand anders zeigt als gespeichert; eine Freigabe bindet nur den gespeicherten Stand. */
-  unsaved?: Obstacle;
-  /** Ein anderer Schreibvorgang derselben Ansicht läuft. */
-  busy?: boolean;
-}>) {
+  readonly missing?: Obstacle;
+}
+
+/**
+ * Eine Seite mit Freigabezeilen hält deren offenen Dialog selbst. Entfernt ein anderer Tab den Gegenstand und damit seine Zeile,
+ * bleiben Meldung und Eingaben stehen, bis die Person den Dialog schließt. Auch die Bestätigung gehört der Seite, nicht der Zeile. `visible`
+ * steht beim Abschluss fest: nur wenn dieselbe Zeile genau diese Entscheidung schon zeigt, geht sie allein an assistive Technik.
+ */
+export interface HostedDecision {
+  readonly dialog?: ReactNode;
+  readonly notice?: { readonly text: string; readonly boundHash?: string; readonly visible: boolean };
+}
+export const DecisionDialogHost = createContext<Dispatch<SetStateAction<HostedDecision>> | undefined>(undefined);
+
+/** Zustand, Sperren und Dialoge eines Gegenstands für Freigabeblock und Freigabezeile. */
+function useDecision({ subject, texts, missing, unsaved, busy = false }: Omit<DecisionProps, 'title'> & Readonly<{ unsaved?: Obstacle; busy?: boolean }>) {
   const { writable } = useWorkspace();
+  const location = useLocation();
   const { stand, outdated, refresh, today } = useMethodikStand(subject);
-  const id = useId();
+  const host = useContext(DecisionDialogHost);
   const [dialog, setDialog] = useState<{ readonly mode: Mode; readonly stand: MethodikStand }>();
   const [done, setDone] = useState<{ readonly mode: Mode; readonly savedAt: string }>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -235,39 +264,122 @@ export function MethodikDecisionPanel({ subject, title, texts, missing, unsaved,
   const actions = stand ? decisionActions(stand.result.state) : [];
   let lock: ReactNode;
   if (!writable) lock = LOCKED;
-  else if (stand?.result.state === 'conflict') lock = CONFLICT;
-  else if (stand && !decisionRoles(stand.scope).length) lock = <><span className="block desktop:inline">Die Rolle der entscheidenden Stelle wird aus den erfassten Rollen gewählt.</span> <Link to={buildScopeFoundationsUrl(subject.scopeId)} className={LINK}>Rollen erfassen<span aria-hidden="true">&nbsp;→</span></Link></>;
+  else if (view?.chip === 'conflict') lock = CONFLICT;
+  else if (stand && !decisionRoles(stand.scope).length) lock = <><span className="block desktop:inline">Die Rolle der entscheidenden Stelle wird aus den erfassten Rollen gewählt.</span> <Link to={buildScopeFoundationsUrl(subject.scopeId)} state={{ ...location.state, focusItem: 'roles' }} className={LINK}>Rollen erfassen<span aria-hidden="true">&nbsp;→</span></Link></>;
   const approval = actions.find(action => action.mode === 'approved');
   const reason = lock ?? (approval && !absent && differs ? `${approval.label}: ${differs}` : undefined);
   const disabled = (action: Action) => busy || lock !== undefined || (action.mode === 'approved' && (absent !== undefined || differs !== undefined));
+  const element = (mode: Mode, opened: MethodikStand, close: (notice?: HostedDecision['notice']) => void) => <DecisionDialog mode={mode} subject={subject} texts={texts} opened={opened} missing={missing} unsaved={unsaved}
+    today={today} refresh={refresh}
+    onClose={() => close()}
+    onDone={async (saved, bound) => {
+      const read = await refresh();
+      const boundHash = [saved, bound.result.latest].find(row => row?.decision === 'approved')?.boundHash;
+      const shown = heading.current && read?.result.state === mode && read.result.latest?.decisionId === saved.decisionId;
+      close({ text: `${texts.label(bound)}: ${MODES[mode].done}`, boundHash, visible: !shown });
+      setDone({ mode, savedAt: saved.recordedAt });
+    }} />;
+  const start = (mode: Mode) => {
+    if (!stand) return;
+    setDone(undefined);
+    if (!host) { setDialog({ mode, stand }); return; }
+    // Ein später Abschluss schließt nur den eigenen Dialog.
+    const own: ReactNode = element(mode, stand, notice => host(current => ({ dialog: current.dialog === own ? undefined : current.dialog, notice: notice ?? current.notice })));
+    host({ dialog: own });
+  };
+  return { stand, outdated, view, message, rows, actions, reason, disabled, start, heading, actionRow, dialog: dialog && element(dialog.mode, dialog.stand, () => setDialog(undefined)) };
+}
+
+/**
+ * Freigabeblock genau eines lokalen Gegenstands mit Verlauf und den Dialogen für Freigabe und Rücknahme (GSPP-750).
+ * Er schreibt ausschließlich über `appendMethodikDecision()`; Zustand und Ursachen stammen aus `evaluateMethodikDecision()`.
+ */
+export function MethodikDecisionPanel({ title, ...props }: DecisionProps & Readonly<{
+  /** Warum die Ansicht den Gegenstand anders zeigt als gespeichert; eine Freigabe bindet nur den gespeicherten Stand. */
+  unsaved?: Obstacle;
+  /** Ein anderer Schreibvorgang derselben Ansicht läuft. */
+  busy?: boolean;
+}>) {
+  const id = useId();
+  const { stand, outdated, view, message, rows, actions, reason, disabled, start, heading, actionRow, dialog } = useDecision(props);
 
   return <section aria-labelledby={`${id}-title`} className="space-y-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-4 text-sm">
     <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className="text-base font-semibold leading-snug focus:outline-none">{title}</h2>
     <output className={message ? 'block font-semibold text-[var(--color-success-text)]' : 'sr-only'}>{message}</output>
-    {!stand && <p className={TERM}>{stand === null ? 'Freigabestand nicht lesbar' : READING}</p>}
+    {!stand && <p className={TERM}>{stand === null ? UNREADABLE : READING}</p>}
     {stand && view && <>
       {/* Während der neuen Lesung bleiben die Schaltflächen und damit der Fokus stehen; Schreiben vergleicht den Stand selbst. */}
       {outdated ? <p className={TERM}>{READING}</p> : <dl className={FACTS}>
         <Row term="Stand"><StateChips stand={stand} chip={view.chip} />{view.causes.length === 1 && <span>{view.causes[0]}</span>}</Row>
         {view.causes.length > 1 && <Row term="Ursachen"><ul className="list-disc pl-4">{view.causes.map(cause => <li key={cause}>{cause}</li>)}</ul></Row>}
-        <DecisionRows result={stand.result} summary={texts.summary(stand)} />
+        <DecisionRows result={stand.result} summary={props.texts.summary(stand)} />
       </dl>}
       <div ref={actionRow} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         {actions.map(action => <Button key={action.mode} variant={action.variant} className={ROW_BUTTON} disabled={disabled(action)}
           aria-describedby={reason && disabled(action) ? `${id}-lock` : undefined}
-          onClick={() => { setDone(undefined); setDialog({ mode: action.mode, stand }); }}>{action.label}…</Button>)}
+          onClick={() => start(action.mode)}>{action.label}…</Button>)}
       </div>
       {reason && <p id={`${id}-lock`} className={NOTE}>{reason}</p>}
       {rows.length > 0 && <History rows={rows} current={outdated ? undefined : stand.result.current} />}
     </>}
     <p className={NOTE}>Die Anwendung dokumentiert die erklärte Entscheidung der Institutionsleitung. Identität und Befugnis werden nicht geprüft.</p>
-    {dialog && <DecisionDialog mode={dialog.mode} subject={subject} texts={texts} opened={dialog.stand} missing={missing} unsaved={unsaved}
-      today={today} refresh={refresh}
-      onClose={() => setDialog(undefined)}
-      onDone={async savedAt => {
-        await refresh();
-        setDialog(undefined);
-        setDone({ mode: dialog.mode, savedAt });
-      }} />}
+    {dialog}
+  </section>;
+}
+
+/** Text hinter den Zustandschips einer Freigabezeile. */
+function barText({ result }: MethodikStand, { chip, causes }: ReturnType<typeof decisionView>): string {
+  const { latest, roleFinding } = result;
+  if (!latest || chip === 'blocked' || chip === 'conflict') return causes.join(' ');
+  const date = decisionDay(latest.decidedAt);
+  if (chip === 'stale') return [...causes.map(cause => cause.startsWith('Geltung') ? cause.slice(0, -1) : 'Gebundener Stand weicht ab'), `freigegeben ${date}`].join(' · ');
+  if (roleFinding) return `${date} · Rolle ${latest.role.title}`;
+  if (latest.decision === 'withdrawn') return `${date} · ${latest.party}`;
+  return [date, latest.party, latest.validUntil ? `gilt bis ${day(latest.validUntil)}` : 'unbefristet'].join(' · ');
+}
+
+export const BAR = 'flex flex-col gap-x-3 gap-y-2 border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] px-3 py-2 text-sm sm:flex-row sm:flex-wrap sm:items-center';
+export const BAR_TITLE = 'text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)] focus:outline-none';
+const BAR_LABELS: Partial<Record<Mode, string>> = { withdrawn: 'Zurücknehmen' };
+
+/** Freigabezeile unter einem Eintrag der Gemeinsamen Grundlagen; „Details“ öffnet Angaben und Verlauf (GSPP-755). */
+export function MethodikDecisionBar({ title, ...props }: DecisionProps) {
+  const { writable } = useWorkspace();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const { stand, outdated, view, rows, actions, reason, disabled, start, heading, actionRow, dialog } = useDecision(props);
+  const expandable = stand && (rows.length > 0 || view?.chip === 'none');
+  const Chevron = open ? IconChevronDown : IconChevronRight;
+  const pending = stand === null ? UNREADABLE : READING;
+  const causeId = `${id}-${reason ? 'lock' : 'text'}`;
+  return <section aria-label={`Leitungsfreigabe · ${title}`} className="w-full min-w-0">
+    <div className={`${BAR} ${expandable && open ? 'rounded-t-md' : 'rounded-md'}`}>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <span ref={heading} tabIndex={-1} className={BAR_TITLE}>Leitungsfreigabe</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-2 compact:contents">
+          {stand && view && !outdated
+            ? <><StateChips stand={stand} chip={view.chip} /><span id={`${id}-text`} className="min-w-0 tabular-nums wrap-anywhere">{barText(stand, view)}</span></>
+            : <span className={TERM}>{pending}</span>}
+        </span>
+      </div>
+      {/* Ohne Schreibrecht nennt die Seite die Sperre einmal; die Zeilen bleiben lesbar. */}
+      {writable && actions.length > 0 && <div ref={actionRow} className="grid auto-cols-fr grid-flow-col gap-2 sm:flex">
+        {actions.map(action => <Button key={action.mode} variant="secondary" size="sm" className={`${ROW_BUTTON} compact:px-2 compact:text-sm`} disabled={disabled(action)}
+          aria-label={`${BAR_LABELS[action.mode] ?? action.label}… · ${title}`} aria-describedby={disabled(action) ? causeId : undefined}
+          onClick={() => start(action.mode)}>{BAR_LABELS[action.mode] ?? action.label}…</Button>)}
+      </div>}
+      {expandable && <Button variant="ghost" size="sm" icon={Chevron} className={`${ROW_BUTTON} justify-start compact:text-sm`} aria-label={`Details · ${title}`}
+        aria-expanded={open} aria-controls={open ? `${id}-details` : undefined} onClick={() => setOpen(!open)}>Details</Button>}
+    </div>
+    {expandable && open && <div id={`${id}-details`} className="space-y-3 rounded-b-md border border-t-0 border-[var(--color-border-default)] p-3">
+      {!outdated && view?.chip !== 'blocked' && view?.chip !== 'conflict' && <dl className={FACTS}>
+        {stand.result.latest ? <DecisionRows result={stand.result} summary={props.texts.summary(stand)} /> : <Row term="Gespeicherter Stand">
+          <span className="font-mono text-xs">{shortHash(stand.result.current?.hash)}</span><span className={NOTE}>{props.texts.summary(stand)}</span>
+        </Row>}
+      </dl>}
+      {rows.length > 0 && <History rows={rows} current={outdated ? undefined : stand.result.current} initiallyOpen />}
+    </div>}
+    {writable && reason && <p id={`${id}-lock`} className={`${NOTE} mt-1`}>{reason}</p>}
+    {dialog}
   </section>;
 }

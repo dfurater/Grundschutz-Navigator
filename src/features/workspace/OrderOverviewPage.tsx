@@ -7,7 +7,7 @@ import { Badge, type BadgeVariant } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import type { OrderCause, OrderNotice, OrderProcess, ProcessOrder, ProcessOrderState } from '@/domain/sspProcessOrder';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
-import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
+import { FOCUS_RING, UuidText } from '@/features/workspace/DocumentMarks';
 import { plural } from '@/features/workspace/RestoreSheetParts';
 import { objectivesLabel } from '@/features/workspace/ssp/SspProcessAdoptDialog';
 import { StartRecommendation } from '@/features/workspace/StartRecommendation';
@@ -46,13 +46,11 @@ const DATE = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
 const TH = 'px-3 py-2 text-left text-xs font-medium text-[var(--color-text-secondary)]';
 const TD = 'px-3 py-2.5 align-top';
 
-const UUID = /([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/;
-
 function FindingGroup({ title, hidden = false, texts, children }: Readonly<{ title: string; hidden?: boolean; texts: readonly string[]; children?: ReactNode }>) {
   const id = useId();
   return <section aria-labelledby={id} className="space-y-1">
     <p id={id} className={hidden ? 'sr-only' : 'font-semibold'}>{title}</p>
-    <ul className="list-disc space-y-0.5 pl-5 wrap-anywhere">{texts.map(text => <li key={text}>{text.split(UUID).map((part, index) => index % 2 ? <span key={part} className="font-mono text-xs">{part}</span> : part)}</li>)}</ul>
+    <ul className="list-disc space-y-0.5 pl-5 wrap-anywhere">{texts.map(text => <li key={text}><UuidText text={text} /></li>)}</ul>
     {children}
   </section>;
 }
