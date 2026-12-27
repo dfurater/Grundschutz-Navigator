@@ -30,19 +30,19 @@ export type TaskTarget = { readonly label: string } & (
   | { readonly kind: 'station'; readonly station: WorkspaceStation }
   | { readonly kind: 'document'; readonly localId: LocalId });
 
-const station = (name: string, target: WorkspaceStation) => ({ name, target: { kind: 'station', station: target } }) as const;
-/** Gleichartige Aufgaben mit dem Ziel, das alle ihre Aufgaben zeigt. */
-const GROUPS = {
+type TaskGroup = 'decisions' | 'foundations' | 'approvals' | 'protection' | 'processes' | 'requirements' | 'measures' | 'plans' | 'findings';
+/** Gleichartige Aufgaben; `target` nur, wenn diese Ansicht alle Aufgaben der Gruppe mit ihrem Stand zeigt. */
+const GROUPS: Readonly<Record<TaskGroup, { readonly name: string; readonly target?: { readonly kind: 'foundations' } | { readonly kind: 'station'; readonly station: WorkspaceStation } }>> = {
   decisions: { name: 'Leitungsentscheidungen', target: { kind: 'foundations' } },
   foundations: { name: 'Grundlagen', target: { kind: 'foundations' } },
-  approvals: station('Prozessfreigaben', 'ssp'),
-  protection: station('Aufgaben zum Schutzbedarf', 'ssp'),
-  processes: station('Aufgaben zu Geschäftsprozessen', 'ssp'),
-  requirements: station('Aufgaben zu Umsetzungsaussagen', 'ssp'),
-  measures: station('Aufgaben zu Maßnahmen', 'poam'),
-  plans: station('Aufgaben zu Prüfplänen', 'assessment'),
-  findings: station('Aufgaben zu Findings', 'assessment'),
-} as const;
+  approvals: { name: 'Prozessfreigaben' },
+  protection: { name: 'Aufgaben zum Schutzbedarf' },
+  processes: { name: 'Aufgaben zu Geschäftsprozessen' },
+  requirements: { name: 'Aufgaben zu Umsetzungsaussagen' },
+  measures: { name: 'Aufgaben zu Maßnahmen', target: { kind: 'station', station: 'poam' } },
+  plans: { name: 'Aufgaben zu Prüfplänen' },
+  findings: { name: 'Aufgaben zu Findings' },
+};
 
 export interface MethodikTask {
   readonly id: string;
@@ -63,7 +63,7 @@ export interface MethodikTask {
   /** Fachliche Arbeit, für die die App keine Bearbeitung anbietet. */
   readonly gap?: string;
   /** Ohne Gruppe bleibt die Aufgabe auch hinter den Einzelzeilen einzeln benannt. */
-  readonly group?: keyof typeof GROUPS;
+  readonly group?: TaskGroup;
 }
 
 export interface MethodikStep {
@@ -444,8 +444,8 @@ function rank(task: MethodikTask): number {
   return task.target ? 3 : 4;
 }
 
-/** Zeile hinter den Einzelzeilen: eine Gruppe mit Anzahl und Ziel oder eine Aufgabe ohne gleichartige. */
-export type TaskSummary = { readonly task: MethodikTask } | { readonly id: string; readonly target: TaskTarget };
+/** Zeile hinter den Einzelzeilen: eine Gruppe mit Anzahl oder eine Aufgabe ohne gleichartige. Ohne Ansicht, die die ganze Gruppe zeigt, fehlt `target`. */
+export type TaskSummary = { readonly task: MethodikTask } | { readonly id: string; readonly text: string; readonly target?: TaskTarget };
 
 /** Höchstens `limit` Einzelzeilen; weitere gleichartige Aufgaben stehen je Gruppe in einer Zeile. Ihre Anzahl umfasst auch die einzeln gezeigten. */
 export function summarize(rows: readonly MethodikTask[], limit: number): { readonly shown: readonly MethodikTask[]; readonly more: readonly TaskSummary[] } {
@@ -464,7 +464,11 @@ export function summarize(rows: readonly MethodikTask[], limit: number): { reado
     const [first] = members;
     const document = first.target?.kind === 'document' ? first.target : undefined;
     const shared = document && members.every(member => member.target?.kind === 'document' && member.target.localId === document.localId);
-    return { id: `gruppe-${key}`, target: { ...(shared ? document : target), label: `Alle ${members.length} ${status(task)}en ${name} anzeigen` } };
+    // Die Maßnahmenliste der Station enthält keine Maßnahmen eines nicht lesbaren POA&M.
+    const listed = task.group === 'measures' && members.some(member => member.state === 'unresolved') ? undefined : target;
+    const all = shared ? document : listed;
+    return { id: `gruppe-${key}`, text: `Insgesamt ${members.length} ${status(task)}e ${name}`,
+      target: all && { ...all, label: `Alle ${members.length} ${status(task)}en ${name} anzeigen` } };
   });
   return { shown: rows.slice(0, limit), more };
 }

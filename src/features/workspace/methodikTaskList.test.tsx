@@ -8,6 +8,7 @@ import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import { deriveMethodikSteps } from '@/features/workspace/methodikTasks';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { makeFullPoam } from '@/test/fixtures/poams';
+import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
 
@@ -114,6 +115,20 @@ it('hält die Liste auch bei sehr vielen Prozessen kurz und führt zu ihrem SSP'
   expect(within(first).getAllByText(/^Zuständig: /)).toHaveLength(3);
   expect(within(first).getAllByRole('listitem').length).toBeLessThan(8);
   expect(within(first).getByRole('link', { name: /^Alle 250 offenen Prozessfreigaben anzeigen/ }).getAttribute('href')).toContain(ssp.localId);
+});
+
+it('nennt die Anzahl ohne Link, wenn die Prozessfreigaben in mehreren SSPs liegen', async () => {
+  const verbund = await readStore(store => store.createVerbund('Leitstelle'));
+  for (const name of ['A', 'B', 'C', 'D']) {
+    const source = makeProcessCiaSsp('1.2.2') as { 'system-security-plan': { uuid: string } };
+    source['system-security-plan'].uuid = crypto.randomUUID();
+    await readStore(store => store.addDocument(verbund.verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }, 'draft'));
+    vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce([process(name)]);
+  }
+  renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  const first = await step('Erhebung und Planung');
+  expect(within(first).getByText('Insgesamt 4 offene Prozessfreigaben')).toBeVisible();
+  expect(within(first).queryByRole('link', { name: /Prozessfreigaben/ })).toBeNull();
 });
 
 it('kehrt zum Prozessschritt zurück, wenn die Ausgangsaufgabe inzwischen in der Zusammenfassung steht', async () => {

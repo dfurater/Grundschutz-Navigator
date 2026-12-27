@@ -224,7 +224,7 @@ describe('deriveMethodikSteps', () => {
     };
     expect(open([doc(30), doc(31), doc(32)]).shown).toHaveLength(1);
     expect(open([doc(30), doc(31), doc(32)]).more).toMatchObject([
-      { target: { kind: 'station', station: 'ssp', label: 'Alle 3 offenen Aufgaben zu Umsetzungsaussagen anzeigen' } },
+      { text: 'Insgesamt 3 offene Aufgaben zu Umsetzungsaussagen', target: undefined },
       { task: { title: 'Umsetzung und Risiko je Anforderung entscheiden' } },
     ]);
     const process = (n: number, state: 'missing' | 'current') => ({ uuid: id(n), title: `P${n}`, context: 'context-complete', cia: 'complete', approval: { state } }) as SspProcessState;
@@ -233,15 +233,29 @@ describe('deriveMethodikSteps', () => {
         processes: new Map(ssps.map(n => [id(n), [process(60, 'missing'), process(61, 'missing'), process(62, 'current'), process(63, 'current')]])) }), 1);
       return summarize([...tasks, ...settled], 1).more.filter(row => 'id' in row);
     };
-    // Liegt die Gruppe in einem Dokument, führt die Zeile dorthin, sonst zur Station.
+    // Ein SSP zeigt seine Prozesse mit Freigabestand; über mehrere SSPs zeigt sie keine Ansicht gemeinsam.
     expect(read(30)).toMatchObject([
       { target: { kind: 'document', localId: id(30), label: 'Alle 2 offenen Prozessfreigaben anzeigen' } },
       { target: { kind: 'document', localId: id(30), label: 'Alle 2 erfassten Prozessfreigaben anzeigen' } },
     ]);
     expect(read(30, 31)).toMatchObject([
-      { target: { kind: 'station', station: 'ssp', label: 'Alle 4 offenen Prozessfreigaben anzeigen' } },
-      { target: { kind: 'station', station: 'ssp', label: 'Alle 4 erfassten Prozessfreigaben anzeigen' } },
+      { text: 'Insgesamt 4 offene Prozessfreigaben', target: undefined },
+      { text: 'Insgesamt 4 erfasste Prozessfreigaben', target: undefined },
     ]);
+  });
+
+  it('führt nur zu einer Station, die alle Aufgaben der Gruppe zeigt', () => {
+    const groups = (documents: readonly WorkspaceDocumentView[], index: number) =>
+      summarize(step(input({ documents }), index).tasks, 1).more.filter(row => 'id' in row);
+    const roles = { names: [], unnamed: 1 };
+    const poam = (n: number) => documentView(n, 'plan-of-action-and-milestones', { kind: 'poam', open: 1, overdue: 1, unknownDeadline: 0, openRoles: roles, overdueRoles: roles });
+    for (const index of [3, 5]) {
+      expect(groups([poam(40), poam(41)], index)).toMatchObject([{ target: { kind: 'station', station: 'poam', label: 'Alle 2 offenen Aufgaben zu Maßnahmen anzeigen' } }]);
+      // Die Maßnahmenliste der Station enthält kein POA&M ohne lesbare Maßnahmen.
+      expect(groups([poam(40), documentView(41, 'plan-of-action-and-milestones')], index)).toMatchObject([{ text: 'Insgesamt 2 offene Aufgaben zu Maßnahmen', target: undefined }]);
+    }
+    expect(groups([documentView(50, 'assessment-plan'), documentView(51, 'assessment-plan')], 4)).toMatchObject([{ text: 'Insgesamt 2 offene Aufgaben zu Prüfplänen', target: undefined }]);
+    expect(groups([documentView(52, 'assessment-results'), documentView(53, 'assessment-results')], 4)).toMatchObject([{ text: 'Insgesamt 2 offene Aufgaben zu Findings', target: undefined }]);
   });
 
   it('führt jede Entscheidung zu Leitlinie, Ressourcen und weiterer Vorlage zu ihrem Eintrag', () => {

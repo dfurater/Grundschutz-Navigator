@@ -125,7 +125,7 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
             </li>
           ))}
           {more.map(row => 'id' in row ? (
-            <li key={row.id} className={MORE}>{action(`${index}-${row.id}`, undefined, row.target)}</li>
+            <li key={row.id} className={MORE}>{row.target ? action(`${index}-${row.id}`, undefined, row.target) : <p className="text-sm tabular-nums text-[var(--color-text-primary)] wrap-anywhere">{row.text}</p>}</li>
           ) : (
             <li key={row.task.id} className={MORE}>
               <div className="min-w-0">
