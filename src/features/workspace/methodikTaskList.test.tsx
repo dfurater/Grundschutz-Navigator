@@ -173,6 +173,23 @@ it('behält den Tastaturfokus auf dem Aufgabenlink, wenn der Bestand danach neu 
   await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
 });
 
+it('lässt den Fokus auf einem Stationslink, der noch während der Lesung nach der Rückkehr gewählt wird', async () => {
+  const { verbundId } = await seedWorkspace();
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
+  toggle(await step('Realisierung'));
+  fireEvent.click(within(await step('Realisierung')).getByRole('link', { name: /^SSP öffnen, Umsetzungsstand prüfen/ }));
+  await waitFor(() => expect(main().getByRole('heading', { level: 1 })).toHaveFocus());
+  let finish = () => {};
+  vi.mocked(readSspProcessesInWorker).mockReturnValueOnce(new Promise(resolve => { finish = () => resolve([]); }));
+  await router.navigate(-1);
+  await main().findByText('Aufgaben werden gelesen…');
+  const station = await main().findByRole('link', { name: /Umsetzungsplanung öffnen/ });
+  act(() => station.focus());
+  finish();
+  await step('Realisierung');
+  expect(station).toHaveFocus();
+});
+
 it('holt den Fokus bei einer neuen Lesung nicht zurück, wenn er inzwischen woanders steht', async () => {
   const { verbundId } = await seedWorkspace();
   renderWorkspaceArea(buildVerbundUrl(verbundId));

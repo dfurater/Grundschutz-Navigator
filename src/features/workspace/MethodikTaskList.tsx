@@ -149,16 +149,19 @@ export function MethodikTaskList({ view, onMembership, onPick }: Readonly<{ view
   const scopeId = (verbuende?.find(row => row.verbundId === verbundId) ?? view.verbund).scopeId;
   const [open, setOpen] = useState<ReadonlySet<number>>(() => taskView.open.get(verbundId) ?? FIRST_STEP);
   const ready = steps !== null;
-  const arrived = useRef(false);
+  // Element, das beim ersten Aufbau den Fokus hat, etwa der Link, der hierher zurückführt.
+  const origin = useRef<Element | null>(null);
+  useEffect(() => { origin.current = document.activeElement; }, []);
   useEffect(() => {
     if (!ready) return;
     const returnTo = taskView.returnTo.get(verbundId);
     // Wer zwischendurch einen anderen Verbund öffnet, kehrt nicht mehr zurück; dessen Ziele verfallen.
     taskView.returnTo.clear();
-    const first = !arrived.current;
-    arrived.current = true;
-    // Eine neue Lesung baut die Liste neu auf; ihr Fokus kehrt nur zurück, wenn er nicht inzwischen woanders steht.
-    if (!returnTo || (!first && document.activeElement?.tagName !== 'BODY')) return;
+    const { activeElement } = document;
+    const free = activeElement?.tagName === 'BODY' || activeElement === origin.current;
+    origin.current = null;
+    // Ein inzwischen gewähltes Element behält den Fokus, bei der Rückkehr wie bei jeder neuen Lesung.
+    if (!returnTo || !free) return;
     // Das Ziel bleibt bis zum Verlassen gemerkt, damit auch die nächste Lesung den Fokus erhält.
     taskView.returnTo.set(verbundId, returnTo);
     // Ist die Aufgabe erledigt, bleibt ihr Prozessschritt das nächste Ziel.
