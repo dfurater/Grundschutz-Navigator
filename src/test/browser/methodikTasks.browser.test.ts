@@ -74,14 +74,15 @@ test.each([
   const { first, second } = await seed();
   await render(buildVerbundUrl(first.verbundId), width, height, touch);
   await page.screenshot({ path: `../../../.vitest/attachments/gspp-673-start-${name}.png`, fullPage: true });
-  await page.getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ }).click();
   for (const details of [...section().querySelectorAll('details')].slice(1)) details.querySelector('summary')!.click();
   await expect.poll(() => section().querySelectorAll('details[open]').length).toBe(5);
 
   expect(row('Leitungsfreigabe der Leitlinie')).toContain('Fehlt: Leitungsentscheidung');
-  expect(row('Leitlinie vervollständigen')).toContain('Beleg „Leitlinie“ · v3 · 22.10.2026 · extern referenziert');
+  expect(row('Leitungsfreigabe der Leitlinie')).toContain('Beleg „Leitlinie“ · v3 · 22.10.2026 · extern referenziert');
+  expect(row('Abgrenzung: Beleg oder Stand überholt')).toContain('Beleg „Prüfplan“');
   expect(row('Abgrenzung: Beleg oder Stand überholt')).toContain('Zuständig: ISB · Stabsstelle');
-  expect(row('Interessierte Parteien erfassen')).toContain('Zuständig: nicht erfasst');
+  expect(section().textContent).toContain('Alle 8 offenen Grundlagen anzeigen');
+  expect(row('Leitungsentscheidung zu Ressourcen')).toContain('Zuständig: nicht erfasst');
   expect(row('Internes Audit durchführen und bewerten')).toContain('In der App nicht verfügbar');
   expect(section().textContent).not.toContain(SECRET);
 

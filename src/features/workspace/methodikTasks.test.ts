@@ -7,7 +7,7 @@ import type { ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessState } from '@/domain/sspProcessStates';
 import type { LocalId, ScopeId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
-import { decisionKey, decisionSubjects, deriveMethodikSteps, displayedSsps, taskDecision, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
+import { decisionKey, decisionSubjects, deriveMethodikSteps, displayedSsps, summarize, taskDecision, type MethodikTaskInput } from '@/features/workspace/methodikTasks';
 import type { WorkspaceDocumentView, WorkspaceEdgeView } from '@/state/workspaceVerbundView';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -87,8 +87,11 @@ describe('deriveMethodikSteps', () => {
 
   it('fasst einen Bereich ohne Grundlagen zusammen und trennt unvollständige Angaben von der Leitungsentscheidung', () => {
     expect(titles(input({ scope: scopeWith([]) }), 1)).toEqual([
-      'missing: Gemeinsame Grundlagen erfassen', 'open: Prozessreihenfolge festlegen und freigeben',
+      'missing: Abgrenzung erfassen', 'missing: Gemeinsame Grundlagen erfassen', 'open: Prozessreihenfolge festlegen und freigeben',
     ]);
+    const [first, foundations] = step(input({ scope: scopeWith([]) }), 1).tasks;
+    expect(first).toMatchObject({ target: { kind: 'scope', label: 'Abgrenzung öffnen' }, missing: ['Abgrenzung', 'Quelle', 'Zuständigkeit', 'Leitungsentscheidung'] });
+    expect(foundations.target).toMatchObject({ kind: 'foundations' });
     const open = { ...boundary, responsibility: undefined } as unknown as ScopeItem;
     const tasks = step(input({ scope: scopeWith([open]), decisions: new Map([[scopeKey, { state: 'none', causes: [], current: { hash: 'x' } }]]) }), 1).tasks;
     expect(tasks[0]).toMatchObject({ state: 'missing', title: 'Leitungsentscheidung zur Abgrenzung', missing: ['Leitungsentscheidung'] });
@@ -196,6 +199,51 @@ describe('deriveMethodikSteps', () => {
     expect(read(null).tasks[0].gap).toBeUndefined();
   });
 
+  it('nennt den erklärten Tag einer Freigabe und einer Rücknahme in jeder Zeitzone wie der Verlauf', async () => {
+    vi.stubEnv('TZ', 'Pacific/Auckland');
+    vi.resetModules();
+    try {
+      const { deriveMethodikSteps: derive } = await import('@/features/workspace/methodikTasks');
+      for (const [state, text] of [['approved', 'Freigabe'], ['withdrawn', 'Rücknahme']] as const) {
+        const result = approvedBy(state);
+        const latest = { ...result.latest, decision: state, decidedAt: '2026-10-23T12:00:00Z' } as MethodikDecision;
+        const { tasks, settled } = derive(input({ scope: scopeWith([boundary]), decisions: new Map([[scopeKey, { ...result, latest }]]) }))[0];
+        expect([...settled, ...tasks][0].decision?.[0]).toBe(`${text} erklärt am 23.10.2026`);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('fasst nur gleichartige Aufgaben zusammen und zählt die ganze Gruppe', () => {
+    const doc = (n: number) => documentView(n, 'system-security-plan', { kind: 'ssp', documented: 2, baseline: 5 });
+    const open = (documents: readonly WorkspaceDocumentView[]) => {
+      const { tasks, settled } = step(input({ documents }), 3);
+      return summarize([...tasks, ...settled], 1);
+    };
+    expect(open([doc(30), doc(31), doc(32)]).shown).toHaveLength(1);
+    expect(open([doc(30), doc(31), doc(32)]).more).toMatchObject([
+      { target: { kind: 'station', station: 'ssp', label: 'Alle 3 offenen Aufgaben zu Umsetzungsaussagen anzeigen' } },
+      { task: { title: 'Umsetzung und Risiko je Anforderung entscheiden' } },
+    ]);
+    const process = (n: number, state: 'missing' | 'current') => ({ uuid: id(n), title: `P${n}`, context: 'context-complete', cia: 'complete', approval: { state } }) as SspProcessState;
+    const read = (...ssps: number[]) => {
+      const { tasks, settled } = step(input({ documents: ssps.map(n => documentView(n, 'system-security-plan')),
+        processes: new Map(ssps.map(n => [id(n), [process(60, 'missing'), process(61, 'missing'), process(62, 'current'), process(63, 'current')]])) }), 1);
+      return summarize([...tasks, ...settled], 1).more.filter(row => 'id' in row);
+    };
+    // Liegt die Gruppe in einem Dokument, führt die Zeile dorthin, sonst zur Station.
+    expect(read(30)).toMatchObject([
+      { target: { kind: 'document', localId: id(30), label: 'Alle 2 offenen Prozessfreigaben anzeigen' } },
+      { target: { kind: 'document', localId: id(30), label: 'Alle 2 erfassten Prozessfreigaben anzeigen' } },
+    ]);
+    expect(read(30, 31)).toMatchObject([
+      { target: { kind: 'station', station: 'ssp', label: 'Alle 4 offenen Prozessfreigaben anzeigen' } },
+      { target: { kind: 'station', station: 'ssp', label: 'Alle 4 erfassten Prozessfreigaben anzeigen' } },
+    ]);
+  });
+
   it('führt jede Entscheidung zu Leitlinie, Ressourcen und weiterer Vorlage zu ihrem Eintrag', () => {
     const other = { ...resources, itemId: id(14), details: { purpose: 'other', subjectTitle: 'Risikorahmen' } } as const satisfies ScopeItem;
     const targets = (items: readonly ScopeItem[]) => Object.fromEntries(step(input({ scope: scopeWith(items) }), 1).tasks
@@ -264,7 +312,7 @@ describe('deriveMethodikSteps', () => {
     const value = input({ documents: [
       documentView(30, 'system-security-plan', { kind: 'ssp', documented: 5, baseline: 5 }),
       documentView(31, 'assessment-results', { kind: 'assessment-results', assessed: 4, notSatisfied: 2, unknown: 1 }),
-      documentView(32, 'plan-of-action-and-milestones', { kind: 'poam', open: 3, overdue: 1, unknownDeadline: 0 }),
+      documentView(32, 'plan-of-action-and-milestones', { kind: 'poam', open: 3, overdue: 1, unknownDeadline: 0, openRoles: { names: ['ISB', 'IT-Betrieb'], unnamed: 1 }, overdueRoles: { names: ['ISB'], unnamed: 0 } }),
     ] });
     expect(titles(value, 3)).toEqual(['open: 3 Maßnahmen ohne erklärte Umsetzung', 'open: Umsetzung und Risiko je Anforderung entscheiden']);
     expect(titles(value, 4)).toEqual(['open: 1 Finding ohne Prüfaussage klären', 'open: Internes Audit durchführen und bewerten', 'missing: Managementbewertung durchführen']);
@@ -272,6 +320,7 @@ describe('deriveMethodikSteps', () => {
       'open: Ursache zu 2 nicht erfüllten Findings untersuchen', 'open: 1 Maßnahme mit überschrittener Frist nachsteuern',
       'open: Erkenntnisse in die erneute Planung übernehmen', 'open: Wirksamkeit der Maßnahmen evaluieren',
     ]);
+    expect([step(value, 3).tasks[0].responsibility, step(value, 5).tasks[1].responsibility]).toEqual(['ISB, IT-Betrieb; bei 1 Maßnahme nicht erfasst', 'ISB']);
     // Maßnahmen zeigt nur die Station, Findings das Dokument selbst.
     const measures = { kind: 'station', station: 'poam', label: 'Umsetzungsplanung öffnen' };
     expect([step(value, 3).tasks[0].target, step(value, 5).tasks[1].target]).toEqual([measures, measures]);

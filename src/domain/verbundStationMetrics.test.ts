@@ -84,16 +84,29 @@ describe('deriveStationMetrics', () => {
     members[0] = { ...members[0], source: makeFullPoam() };
     const broken = member('kaputt', 'plan-of-action-and-milestones', 'kein Objekt');
     const graph = { edges: [], resolutions: [] };
-    expect(deriveStationMetrics(members, graph, [], NOW).documents.get('poam' as LocalId)).toEqual({ kind: 'poam', open: 1, overdue: 0, unknownDeadline: 0 });
-    expect(deriveStationMetrics(members, graph, [], new Date('2026-12-01T00:00:00Z')).documents.get('poam' as LocalId)).toEqual({ kind: 'poam', open: 1, overdue: 1, unknownDeadline: 0 });
+    const none = { names: [], unnamed: 0 };
+    const named = { names: [], unnamed: 1 };
+    expect(deriveStationMetrics(members, graph, [], NOW).documents.get('poam' as LocalId)).toEqual({ kind: 'poam', open: 1, overdue: 0, unknownDeadline: 0, openRoles: named, overdueRoles: none });
+    expect(deriveStationMetrics(members, graph, [], new Date('2026-12-01T00:00:00Z')).documents.get('poam' as LocalId)).toEqual({ kind: 'poam', open: 1, overdue: 1, unknownDeadline: 0, openRoles: named, overdueRoles: named });
     const declared = makeFullPoam();
     (declared['plan-of-action-and-milestones'].risks[0].remediations[0] as Record<string, unknown>).lifecycle = 'completed';
     expect(deriveStationMetrics([{ ...members[0], source: declared }], graph, [], new Date('2027-01-01T00:00:00Z')).documents.get('poam' as LocalId))
-      .toEqual({ kind: 'poam', open: 0, overdue: 0, unknownDeadline: 0 });
+      .toEqual({ kind: 'poam', open: 0, overdue: 0, unknownDeadline: 0, openRoles: none, overdueRoles: none });
     const undated = makeFullPoam();
     delete (undated['plan-of-action-and-milestones'].risks[0] as Record<string, unknown>).deadline;
     expect(deriveStationMetrics([{ ...members[0], source: undated }], graph, [], NOW).documents.get('poam' as LocalId))
-      .toEqual({ kind: 'poam', open: 1, overdue: 0, unknownDeadline: 1 });
+      .toEqual({ kind: 'poam', open: 1, overdue: 0, unknownDeadline: 1, openRoles: named, overdueRoles: none });
     expect(deriveStationMetrics([broken], graph, [], NOW).documents.size).toBe(0);
+  });
+
+  it('nennt die Zuständigkeiten offener und überschrittener Maßnahmen und zählt die ohne Angabe', () => {
+    const source = makeFullPoam();
+    const root = source['plan-of-action-and-milestones'] as unknown as { metadata: Record<string, unknown>; risks: { remediations: { tasks: object[] }[] }[]; 'poam-items': unknown[] };
+    root.metadata = { ...root.metadata, roles: [{ id: 'isb', title: 'ISB' }] };
+    Object.assign(root.risks[0].remediations[0].tasks[0], { 'responsible-roles': [{ 'role-id': 'isb' }, { 'role-id': 'betrieb' }] });
+    root['poam-items'].push({ title: 'Ohne Risiko', description: 'x' });
+    const members = [{ ...member('poam', 'plan-of-action-and-milestones', {}), source }];
+    expect(deriveStationMetrics(members, { edges: [], resolutions: [] }, [], new Date('2026-12-02T00:00:00Z')).documents.get('poam' as LocalId))
+      .toMatchObject({ open: 2, overdue: 1, openRoles: { names: ['ISB', 'betrieb'], unnamed: 1 }, overdueRoles: { names: ['ISB', 'betrieb'], unnamed: 0 } });
   });
 });

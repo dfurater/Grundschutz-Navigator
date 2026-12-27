@@ -50,7 +50,7 @@ describe('StationCards', () => {
       doc('p', 'profile', { kind: 'profile', included: 12, available: 40 }),
       doc('s', 'system-security-plan', { kind: 'ssp', documented: 7, baseline: 12 }),
       doc('r', 'assessment-results', { kind: 'assessment-results', assessed: 5, notSatisfied: 2, unknown: 1 }),
-      doc('m', 'plan-of-action-and-milestones', { kind: 'poam', open: 3, overdue: 1, unknownDeadline: 2 }),
+      doc('m', 'plan-of-action-and-milestones', { kind: 'poam', open: 3, overdue: 1, unknownDeadline: 2, openRoles: { names: [], unnamed: 0 }, overdueRoles: { names: [], unnamed: 0 } }),
     ]);
     expect(catalog).toHaveTextContent('1.234 Anforderungen');
     expect(within(profile).getByRole('link')).toHaveAccessibleName('Anforderungspaket bearbeiten, Profile, Gültig · Schema, 12 von 40 aufgenommen');
@@ -76,7 +76,7 @@ describe('StationCards', () => {
       doc('p2', 'profile'),
       doc('r1', 'assessment-results'),
       doc('r2', 'assessment-results'),
-      doc('m', 'plan-of-action-and-milestones', { kind: 'poam', open: 1, overdue: 0, unknownDeadline: 0 }),
+      doc('m', 'plan-of-action-and-milestones', { kind: 'poam', open: 1, overdue: 0, unknownDeadline: 0, openRoles: { names: [], unnamed: 0 }, overdueRoles: { names: [], unnamed: 0 } }),
     ]);
     expect(profile).toHaveTextContent('2 Dokumente');
     expect(profile).not.toHaveTextContent('aufgenommen');

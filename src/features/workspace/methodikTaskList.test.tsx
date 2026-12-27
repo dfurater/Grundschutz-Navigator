@@ -3,8 +3,9 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readSspProcessesInWorker } from '@/adapters/profileWorkbench';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
-import { buildStationUrl, buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/routes';
+import { buildScopeFoundationsUrl, buildStationUrl, buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
+import { deriveMethodikSteps } from '@/features/workspace/methodikTasks';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
@@ -14,6 +15,7 @@ vi.mock('@/adapters/oscalImportGate', async () => {
   return { importClass2OscalDocument: processClass2OscalBytes };
 });
 vi.mock('@/adapters/profileWorkbench', { spy: true });
+vi.mock('@/features/workspace/methodikTasks', { spy: true });
 vi.mock('@/features/catalog/CatalogBrowser', () => ({ CatalogBrowser: () => <h1>Katalogansicht</h1> }));
 
 const main = () => within(mainLandmark());
@@ -67,7 +69,7 @@ it('führt zur Station, setzt dort den Fokus auf die Überschrift und kehrt auf 
   expect((await step('Kontinuierliche Verbesserung')).open).toBe(true);
 });
 
-it('zeigt höchstens drei Aufgaben je Schritt und klappt die übrigen an Ort und Stelle auf', async () => {
+it('zeigt höchstens drei Aufgaben je Schritt und fasst weitere gleichartige mit Anzahl und Ziel zusammen', async () => {
   const scope = await readStore(store => store.createScope('Netzbetrieb'));
   const verbund = await readStore(store => store.createVerbund('Leitstelle'));
   await readStore(store => store.assignVerbuende(scope.scopeId, { scopeSavedAt: scope.savedAt, verbuende: [{ verbundId: verbund.verbundId, savedAt: verbund.savedAt }] }));
@@ -75,61 +77,54 @@ it('zeigt höchstens drei Aufgaben je Schritt und klappt die übrigen an Ort und
     const current = value(await store.listScopes())[0];
     return store.saveScopeBoundary(scope.scopeId, current.savedAt, { ...scopeBoundaryInput(undefined), organization: 'Betrieb' });
   });
-  renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  const { router } = renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
   const first = await step('Erhebung und Planung');
   expect(first.open).toBe(true);
-  expect(within(first).getAllByRole('listitem')).toHaveLength(4);
+  expect(within(first).getAllByText(/^Zuständig: /)).toHaveLength(3);
   expect(within(first).getByText('Leitungsentscheidung zur Abgrenzung')).toBeVisible();
   expect(within(first).getAllByText(/^Aktueller Umfang: 1 Grundlage \(Abgrenzung\)/)).toHaveLength(1);
-  const more = within(first).getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ });
-  fireEvent.click(more);
-  expect(within(first).getByText('Interessierte Parteien erfassen')).toBeVisible();
-  // Der erste neu gezeigte Eintrag erhält den Fokus, weil der Knopf entfällt.
-  expect(within(first).getAllByRole('listitem')[3]).toHaveFocus();
+  // Eine einzelne weitere Aufgabe bleibt mit Zustand, Fehlendem und Ziel benannt.
+  expect(within(first).getByText('Prozessreihenfolge festlegen und freigeben').closest('li')).toHaveTextContent('Offen · Netzbetrieb · Zuständig: Institutionsleitung · Fehlt: Leitungsfreigabe');
+  const name = /^Alle 8 offenen Grundlagen anzeigen/;
+  fireEvent.click(within(first).getByRole('link', { name }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(buildScopeFoundationsUrl(scope.scopeId)));
+  await router.navigate(-1);
+  await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
   // Die fehlende Ressourcenentscheidung führt auf der Grundlagenseite direkt zu den Leitungsvorgaben.
-  fireEvent.click(within(first).getByRole('link', { name: /^Grundlagen öffnen, Leitungsentscheidung zu Ressourcen/ }));
+  fireEvent.click(screen.getByRole('link', { name: /^Grundlagen öffnen, Leitungsentscheidung zu Ressourcen/ }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Leitungsvorgaben: Eintrag hinzufügen' })).toHaveFocus());
 });
 
-it('zeigt sehr viele Aufgaben in Abschnitten statt auf einmal', async () => {
-  const { verbundId } = await seedWorkspace();
-  const process = (index: number) => ({ uuid: `prozess-${index}`, title: `Prozess ${index}`, context: 'context-complete', cia: 'complete', approval: { state: 'missing' } }) as const;
-  vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(Array.from({ length: 250 }, (_, index) => process(index)));
-  renderWorkspaceArea(buildVerbundUrl(verbundId));
-  const first = await step('Erhebung und Planung');
-  const rows = () => within(first).getAllByText(/^Zuständig: /).length;
-  expect(rows()).toBe(3);
-  fireEvent.click(within(first).getByRole('button', { name: /^100 weitere Aufgaben anzeigen/ }));
-  expect(rows()).toBe(103);
-  expect(within(first).getAllByRole('listitem')[3]).toHaveFocus();
-  fireEvent.click(within(first).getByRole('button', { name: /^100 weitere Aufgaben anzeigen/ }));
-  expect(rows()).toBe(203);
-  expect(within(first).getAllByRole('listitem')[103]).toHaveFocus();
-  fireEvent.click(within(first).getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ }));
-  expect(rows()).toBeGreaterThanOrEqual(250);
-  expect(within(first).queryByRole('button', { name: /anzeigen/ })).toBeNull();
+it('führt bei leerem Bereich direkt zur Abgrenzung', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const verbund = await readStore(store => store.createVerbund('Leitstelle', scope));
+  renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  fireEvent.click(within(await step('Erhebung und Planung')).getByRole('link', { name: 'Abgrenzung öffnen, Abgrenzung erfassen' }));
+  expect(await main().findByRole('button', { name: /Abgrenzung erfassen/ })).toBeVisible();
 });
 
-it('findet die Ausgangsaufgabe auch, wenn vor ihr neue Aufgaben entstanden sind', async () => {
+const process = (name: string) => ({ uuid: name, title: name, context: 'context-complete', cia: 'complete', approval: { state: 'missing' } }) as const;
+
+it('hält die Liste auch bei sehr vielen Prozessen kurz und führt zu ihrem SSP', async () => {
+  const { verbundId, ssp } = await seedWorkspace();
+  vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(Array.from({ length: 250 }, (_, index) => process(`P${index}`)));
+  renderWorkspaceArea(buildVerbundUrl(verbundId));
+  const first = await step('Erhebung und Planung');
+  expect(within(first).getAllByText(/^Zuständig: /)).toHaveLength(3);
+  expect(within(first).getAllByRole('listitem').length).toBeLessThan(8);
+  expect(within(first).getByRole('link', { name: /^Alle 250 offenen Prozessfreigaben anzeigen/ }).getAttribute('href')).toContain(ssp.localId);
+});
+
+it('kehrt zum Prozessschritt zurück, wenn die Ausgangsaufgabe inzwischen in der Zusammenfassung steht', async () => {
   const { verbundId } = await seedWorkspace();
-  const process = (name: string) => ({ uuid: name, title: name, context: 'context-complete', cia: 'complete', approval: { state: 'missing' } }) as const;
   vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(['A', 'B', 'C'].map(process));
   const { router } = renderWorkspaceArea(buildVerbundUrl(verbundId));
-  const name = /^SSP öffnen, Leitungsfreigabe Schutzbedarf „C“/;
-  fireEvent.click(within(await step('Erhebung und Planung')).getByRole('link', { name }));
+  fireEvent.click(within(await step('Erhebung und Planung')).getByRole('link', { name: /^SSP öffnen, Leitungsfreigabe Schutzbedarf „C“/ }));
   await waitFor(() => expect(router.state.location.pathname).not.toBe(buildVerbundUrl(verbundId)));
   vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce(['X', 'Y', 'A', 'B', 'C'].map(process));
   await router.navigate(-1);
-  await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
-
-  // Liegt sie weiter hinten als ein Aufklappschritt, bleibt die Liste kurz und der Prozessschritt erhält den Fokus.
-  fireEvent.click(screen.getByRole('link', { name }));
-  await waitFor(() => expect(router.state.location.pathname).not.toBe(buildVerbundUrl(verbundId)));
-  vi.mocked(readSspProcessesInWorker).mockResolvedValueOnce([...Array.from({ length: 200 }, (_, index) => `N${index}`), 'C'].map(process));
-  await router.navigate(-1);
   const first = await step('Erhebung und Planung');
   await waitFor(() => expect(first.querySelector('summary')).toHaveFocus());
-  expect(within(first).getAllByText(/^Zuständig: /).length).toBeLessThan(10);
 });
 
 async function seedTwoSsps() {
@@ -235,10 +230,9 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
   try {
     renderWorkspaceWithPort(port, buildVerbundUrl(verbundId));
     const details = await step('Erhebung und Planung');
-    fireEvent.click(within(details).getByRole('button', { name: /^Alle \d+ Aufgaben anzeigen/ }));
     expect(await within(details).findByText('Geschäftsprozesse prüfen')).toBeVisible();
     // Der Bezug auf dieses SSP gilt ebenso als ungeprüft, obwohl die Bereichsliste noch den angezeigten Stand trug.
-    expect(within(details).getByText(/Prozessbezug ungeprüft/)).toBeVisible();
+    expect(vi.mocked(deriveMethodikSteps).mock.lastCall?.[0].ssps).toBeNull();
   } finally {
     real.close();
   }

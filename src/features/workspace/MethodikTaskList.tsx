@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router';
 import { buildScopeFoundationsUrl, buildScopeOrderUrl, buildScopeUrl, buildStationUrl, buildWorkspaceDocumentUrl, buildWorkspaceIndexUrl } from '@/app/routes';
-import type { MethodikStep, MethodikTask, TaskState, TaskTarget } from '@/features/workspace/methodikTasks';
+import { summarize, type MethodikStep, type MethodikTask, type TaskState, type TaskTarget } from '@/features/workspace/methodikTasks';
 import { FOCUS_RING } from '@/features/workspace/DocumentMarks';
 import { PackageChip } from '@/features/workspace/RequirementPackageState';
 import { EvidenceStateChip, ScopeStatusChip } from '@/features/workspace/ScopeEvidence';
@@ -11,13 +11,17 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 import type { VerbundView } from '@/state/workspaceVerbundView';
 
 const VISIBLE_TASKS = 3;
-/** Obergrenze je Aufklappen: Ein importiertes SSP kann sehr viele Prozesse tragen, und jede Zeile kostet DOM-Aufbau. */
-const REVEAL_TASKS = 100;
 const FIRST_STEP: ReadonlySet<number> = new Set([0]);
 const META = 'text-xs tabular-nums leading-5 text-[var(--color-text-secondary)] wrap-anywhere';
 const ACTION = `inline-flex min-h-touch items-center rounded text-left text-sm font-semibold text-[var(--color-accent-default)] hover:underline disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:no-underline desktop:min-h-0 ${FOCUS_RING}`;
 const ROW = 'grid gap-x-4 gap-y-1 border-t border-[var(--color-border-subtle)] py-2.5 md:grid-cols-[9.5rem_minmax(0,1fr)_auto] md:items-start';
 
+/** Zustand als Wort in den Zeilen hinter den Einzelzeilen; dieselben Wörter tragen die Chips. */
+const STATE_WORDS: Readonly<Record<TaskState, string>> = {
+  missing: 'Fehlt', open: 'Offen', complete: 'Erfasst', stale: 'Überholt', external: 'Extern referenziert', unresolved: 'Nicht auflösbar', conflict: 'Widerspruch', withdrawn: 'Zurückgenommen',
+};
+
+const MORE = 'flex flex-wrap items-center justify-between gap-x-4 border-t border-[var(--color-border-subtle)] py-2';
 type Trigger = (trigger: HTMLButtonElement) => void;
 
 function TaskChip({ state }: Readonly<{ state: TaskState }>) {
@@ -42,11 +46,11 @@ function targetUrl(target: TaskTarget, verbundId: string, scopeId: string | unde
 }
 
 function TaskAction({ id, name, target, verbundId, scopeId, onLeave, onMembership, onPick }: Readonly<{
-  id: string; name: string; target: TaskTarget; verbundId: string; scopeId: string | undefined;
+  id: string; name?: string; target: TaskTarget; verbundId: string; scopeId: string | undefined;
   onLeave: () => void; onMembership: Trigger; onPick: Trigger;
 }>) {
   const { writable, scopes, scopesFailed, verbuende } = useWorkspace();
-  const label = `${target.label}, ${name}`;
+  const label = name ? `${target.label}, ${name}` : target.label;
   if (target.kind === 'assign' || target.kind === 'package') {
     const assign = target.kind === 'assign';
     const locked = !writable || (assign && (scopesFailed || !scopes || !verbuende));
@@ -75,32 +79,22 @@ function TaskFacts({ task }: Readonly<{ task: MethodikTask }>) {
   </>;
 }
 
+function summaryFacts(task: MethodikTask): string {
+  return [STATE_WORDS[task.state], task.subject, task.source, `Zuständig: ${task.responsibility ?? 'nicht erfasst'}`, task.missing.length > 0 && `Fehlt: ${task.missing.join(', ')}`,
+    ...(task.decision ?? []), task.bound && `Gebundener Stand: ${task.bound}`, task.target && task.gap].filter(Boolean).join(' · ');
+}
+
 function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, onPick }: Readonly<{
   step: MethodikStep; index: number; view: VerbundView; scopeId: string | undefined; open: boolean;
   onToggle: (open: boolean) => void; onMembership: Trigger; onPick: Trigger;
 }>) {
   const { taskView } = useWorkspace();
   const { verbundId } = view.verbund;
-  const rows = [...step.tasks, ...step.settled];
-  const [limit, setLimit] = useState(() => {
-    const returnTo = taskView.returnTo.get(verbundId);
-    if (returnTo?.step !== index) return VISIBLE_TASKS;
-    // Neue Aufgaben davor dürfen die Ausgangsaufgabe nicht verdecken; weiter als ein Aufklappen wächst die Liste dafür nicht.
-    const needed = rows.findIndex(task => task.id === returnTo.taskId) + 1;
-    return needed > returnTo.limit + REVEAL_TASKS ? returnTo.limit : Math.max(returnTo.limit, needed);
-  });
-  const list = useRef<HTMLUListElement>(null);
-  // Position des ersten neu gezeigten Eintrags; er erhält den Fokus.
-  const [revealed, setRevealed] = useState<number>();
-  useLayoutEffect(() => {
-    if (revealed !== undefined) list.current?.querySelector<HTMLElement>('[data-first-revealed]')?.focus();
-  }, [revealed]);
-  const shown = rows.slice(0, limit);
-  const more = rows.length - shown.length > REVEAL_TASKS ? `${REVEAL_TASKS} weitere Aufgaben anzeigen` : `Alle ${rows.length} Aufgaben anzeigen`;
+  const { shown, more } = summarize([...step.tasks, ...step.settled], VISIBLE_TASKS);
   const { empty } = step;
   const lead = empty ? empty.text : step.tasks.slice(0, 2).map(task => task.title).join(' · ') || 'Keine offene Aufgabe erkannt';
-  const action = (id: string, name: string, target: TaskTarget) => <TaskAction id={`aufgabe-${id}`} name={name} target={target} verbundId={verbundId} scopeId={scopeId}
-    onLeave={() => { taskView.returnTo.set(verbundId, { taskId: id, step: index, limit }); }} onMembership={onMembership} onPick={onPick} />;
+  const action = (id: string, name: string | undefined, target: TaskTarget) => <TaskAction id={`aufgabe-${id}`} name={name} target={target} verbundId={verbundId} scopeId={scopeId}
+    onLeave={() => { taskView.returnTo.set(verbundId, { taskId: id, step: index }); }} onMembership={onMembership} onPick={onPick} />;
   return (
     <li>
       <details open={open} onToggle={event => onToggle(event.currentTarget.open)} className="group">
@@ -110,14 +104,14 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
           {empty ? <EmptyChip /> : <span className="text-xs font-semibold tabular-nums">{step.tasks.length} offen</span>}
           <span className={`${META} col-start-2 col-end-4`}>{lead}</span>
         </summary>
-        <ul ref={list} className="px-4 pb-3 md:pl-10">
+        <ul className="px-4 pb-3 md:pl-10">
           {empty && <li className={ROW}>
             <span><EmptyChip /></span>
             <p className={META}>{empty.text}</p>
             {action(`leer-${index}`, step.title, empty.target)}
           </li>}
-          {shown.map((task, position) => (
-            <li key={task.id} className={`${ROW} ${FOCUS_RING}`} {...(position === revealed ? { 'data-first-revealed': true, tabIndex: -1 } : {})}>
+          {shown.map(task => (
+            <li key={task.id} className={ROW}>
               <span><TaskChip state={task.state} /></span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold tabular-nums text-[var(--color-text-primary)] wrap-anywhere">{task.title}</p>
@@ -129,10 +123,17 @@ function StepPanel({ step, index, view, scopeId, open, onToggle, onMembership, o
               </div>
             </li>
           ))}
-          {shown.length < rows.length && <li className="border-t border-[var(--color-border-subtle)] pt-2">
-            <button type="button" aria-label={`${more}, ${step.title}`} className={`${ACTION} tabular-nums`}
-              onClick={() => { setRevealed(shown.length); setLimit(shown.length + REVEAL_TASKS); }}>{more}</button>
-          </li>}
+          {more.map(row => 'id' in row ? (
+            <li key={row.id} className={MORE}>{action(row.id, undefined, row.target)}</li>
+          ) : (
+            <li key={row.task.id} className={MORE}>
+              <div className="min-w-0">
+                <p className="text-sm tabular-nums text-[var(--color-text-primary)] wrap-anywhere">{row.task.title}</p>
+                <p className={META}>{summaryFacts(row.task)}</p>
+              </div>
+              {row.task.target ? action(row.task.id, row.task.title, row.task.target) : <span className={META}>{row.task.gap}</span>}
+            </li>
+          ))}
         </ul>
       </details>
     </li>

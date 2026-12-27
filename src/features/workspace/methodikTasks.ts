@@ -11,12 +11,14 @@ import { deriveScopeFoundations, foundationIndex, type FoundationState } from '@
 import { hasRiskFramework, uuidKey, type ScopeContextItem, type ScopeItem } from '@/domain/scopeItems';
 import type { ScopeProcessSsp } from '@/domain/scopeProcessReference';
 import type { SspProcessState } from '@/domain/sspProcessStates';
+import type { MeasureRoles } from '@/domain/verbundStationMetrics';
 import type { LocalId, VerbundId, WorkspaceScope } from '@/domain/workspaceModel';
 import { ROOT_TYPE_LABELS, type WorkspaceStation } from '@/domain/workspaceStations';
 import { COMPUTED_AT } from '@/features/workspace/StationCards';
 import { evidenceText } from '@/features/workspace/ScopeEvidence';
 import { FOUNDATION_LABELS } from '@/features/workspace/foundationOptionLabel';
 import { foundationFieldLabel } from '@/features/workspace/ScopeFoundationsSummary';
+import { decisionDay } from '@/features/workspace/MethodikDecisionDialog';
 import { formatDecisionDate, shortHash } from '@/features/workspace/ssp/SspProcessApproval';
 import type { VerbundView, WorkspaceDocumentView } from '@/state/workspaceVerbundView';
 
@@ -27,6 +29,20 @@ export type TaskTarget = { readonly label: string } & (
   | { readonly kind: 'foundations'; readonly focusItem?: string }
   | { readonly kind: 'station'; readonly station: WorkspaceStation }
   | { readonly kind: 'document'; readonly localId: LocalId });
+
+const station = (name: string, target: WorkspaceStation) => ({ name, target: { kind: 'station', station: target } }) as const;
+/** Gleichartige Aufgaben mit dem Ziel, das alle ihre Aufgaben zeigt. */
+const GROUPS = {
+  decisions: { name: 'Leitungsentscheidungen', target: { kind: 'foundations' } },
+  foundations: { name: 'Grundlagen', target: { kind: 'foundations' } },
+  approvals: station('Prozessfreigaben', 'ssp'),
+  protection: station('Aufgaben zum Schutzbedarf', 'ssp'),
+  processes: station('Aufgaben zu Geschäftsprozessen', 'ssp'),
+  requirements: station('Aufgaben zu Umsetzungsaussagen', 'ssp'),
+  measures: station('Aufgaben zu Maßnahmen', 'poam'),
+  plans: station('Aufgaben zu Prüfplänen', 'assessment'),
+  findings: station('Aufgaben zu Findings', 'assessment'),
+} as const;
 
 export interface MethodikTask {
   readonly id: string;
@@ -46,6 +62,8 @@ export interface MethodikTask {
   readonly target?: TaskTarget;
   /** Fachliche Arbeit, für die die App keine Bearbeitung anbietet. */
   readonly gap?: string;
+  /** Ohne Gruppe bleibt die Aufgabe auch hinter den Einzelzeilen einzeln benannt. */
+  readonly group?: keyof typeof GROUPS;
 }
 
 export interface MethodikStep {
@@ -144,7 +162,7 @@ function decisionFacts(result: MethodikResult): readonly string[] | undefined {
   if (!latest) return undefined;
   const [event, reason] = latest.decision === 'approved' ? ['Freigabe erklärt', 'Begründung'] : ['Rücknahme erklärt', 'Anlass'];
   return [
-    `${event} am ${formatDecisionDate(latest.decidedAt)}`,
+    `${event} am ${decisionDay(latest.decidedAt)}`,
     `${latest.role.title} · ${latest.party}`,
     ...(result.roleFinding ? [result.roleFinding] : []),
     `${reason}: ${latest.reason}`,
@@ -194,6 +212,7 @@ function decisionTask(input: MethodikTaskInput, scope: WorkspaceScope, subject: 
     covers: coversText(scope, subject),
     bound: boundText(result?.withdrawnHash ?? (result?.latest?.decision === 'approved' ? result.latest.boundHash : undefined)),
     target: subject.kind === 'scope' ? { kind: 'scope', label: 'Abgrenzung öffnen' } : { kind: 'foundations', label: 'Grundlage öffnen', focusItem: items[0]?.itemId },
+    ...(subject.kind === 'scope' ? {} : { group: 'decisions' as const }),
   };
 }
 
@@ -227,7 +246,7 @@ function boundaryTask(input: MethodikTaskInput, scope: WorkspaceScope): Methodik
   const state = item ? itemLabel(input, scope, items, findings, fields.length) : 'missing';
   return {
     id: 'boundary', state, title: foundationTitle('Abgrenzung', state), subject: scope.name, source: sourcesText(items, findings), responsibility: responsibilityText(item),
-    missing: item ? foundationMissing(state, fields) : ['Abgrenzung', 'Quelle', 'Zuständigkeit'], target: { kind: 'scope', label: 'Abgrenzung öffnen' },
+    missing: item ? foundationMissing(state, fields) : ['Abgrenzung', 'Quelle', 'Zuständigkeit', 'Leitungsentscheidung'], target: { kind: 'scope', label: 'Abgrenzung öffnen' },
   };
 }
 
@@ -244,7 +263,7 @@ function foundationTask(input: MethodikTaskInput, scope: WorkspaceScope, foundat
     id: `foundation:${foundation.category}`, state, title: foundationTitle(label, state), subject: `Gemeinsame Grundlagen · ${scope.name}`,
     source: sourcesText(items, findings), responsibility: unique(declared(items).map(responsibilityText)),
     missing: foundation.status === 'missing' ? [`Eintrag ${label}`] : foundationMissing(state, fields),
-    target: { kind: 'foundations', label: 'Grundlage öffnen' },
+    target: { kind: 'foundations', label: 'Grundlage öffnen' }, group: 'foundations',
   };
 }
 
@@ -259,9 +278,9 @@ function scopeTasks(input: MethodikTaskInput): readonly MethodikTask[] {
   // shortcut: Der Zustand steht nur in der Zielansicht, solange die App keine Freigabe der Reihenfolge erfasst; danach hier ableiten.
   const order: MethodikTask = { id: 'gap:order', state: 'open', title: 'Prozessreihenfolge festlegen und freigeben', subject: scope.name, responsibility: MANAGEMENT, missing: ['Leitungsfreigabe'], target: { kind: 'order', label: 'Reihenfolge öffnen' }, gap: NO_DECISION_ENTRY };
   if (scope.items.length === 0) {
-    return [{
+    return [boundaryTask(input, scope), {
       id: 'foundations', state: 'missing', title: 'Gemeinsame Grundlagen erfassen', subject: scope.name,
-      missing: ['Abgrenzung', 'Quelle', 'Zuständigkeit', 'Leitungsentscheidungen zu Abgrenzung, Leitlinie und Ressourcen'], target: { kind: 'foundations', label: 'Grundlagen öffnen' },
+      missing: ['Einträge mit Quelle und Zuständigkeit', 'Leitungsentscheidungen zu Leitlinie und Ressourcen'], target: { kind: 'foundations', label: 'Grundlagen öffnen' },
     }, order];
   }
   const subjects = decisionSubjects(scope);
@@ -269,7 +288,7 @@ function scopeTasks(input: MethodikTaskInput): readonly MethodikTask[] {
     ...subjects.map(subject => decisionTask(input, scope, subject)),
     ...(subjects.some(subject => subject.kind === 'resources') ? [] : [{
       id: 'decision:resources', state: 'missing', title: 'Leitungsentscheidung zu Ressourcen', subject: scope.name,
-      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen', focusItem: 'leadership-input' },
+      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen', focusItem: 'leadership-input' }, group: 'decisions',
     } as const]),
     boundaryTask(input, scope),
     ...deriveScopeFoundations(scope.items, input.ssps).map(foundation => foundationTask(input, scope, foundation)),
@@ -291,11 +310,11 @@ function processRows(document: WorkspaceDocumentView, process: SspProcessState):
   const { last } = approval;
   return [
     ...(incomplete ? [{
-      ...base, id: `process:${document.localId}:${process.uuid}`, state: conflict ? 'conflict' : 'open', title: `Schutzbedarf „${process.title}“ vervollständigen`,
+      ...base, id: `process:${document.localId}:${process.uuid}`, state: conflict ? 'conflict' : 'open', title: `Schutzbedarf „${process.title}“ vervollständigen`, group: 'protection',
       missing: [...(context === 'context-complete' ? [] : ['Prozesskontext']), ...(cia === 'complete' ? [] : ['Vertraulichkeit, Integrität und Verfügbarkeit mit Begründung'])],
     } as const] : []),
     {
-      ...base, id: `decision:process:${document.localId}:${process.uuid}`, state: APPROVAL_STATES[approval.state], title: `Leitungsfreigabe Schutzbedarf „${process.title}“`,
+      ...base, id: `decision:process:${document.localId}:${process.uuid}`, state: APPROVAL_STATES[approval.state], title: `Leitungsfreigabe Schutzbedarf „${process.title}“`, group: 'approvals',
       missing: approval.state === 'current' ? [] : [APPROVAL_CAUSES[approval.state]],
       decision: last && [
         `${approval.state === 'withdrawn' ? 'Rücknahme' : 'Freigabe'} erklärt am ${formatDecisionDate(last.date)}`, `${MANAGEMENT} · ${last.parties.join(', ')}`,
@@ -310,7 +329,7 @@ function processTasks({ documents, processes }: MethodikTaskInput): readonly Met
   return documents.filter(document => document.rootType === 'system-security-plan').flatMap((document): readonly MethodikTask[] => {
     const rows = processes.get(document.localId);
     if (rows?.length) return rows.flatMap(process => processRows(document, process));
-    const base = { id: `processes:${document.localId}`, subject: 'Geschäftsprozesse', source: documentSource(document), target: openDocument(document) };
+    const base = { id: `processes:${document.localId}`, subject: 'Geschäftsprozesse', source: documentSource(document), target: openDocument(document), group: 'processes' } as const;
     return [rows
       ? { ...base, state: 'missing', title: 'Geschäftsprozesse mit Schutzbedarf erfassen', missing: ['Geschäftsprozess', 'Schutzbedarf', 'Leitungsfreigabe'] }
       : { ...base, state: 'unresolved', title: 'Geschäftsprozesse prüfen', missing: ['SSP nicht lesbar'] }];
@@ -338,9 +357,16 @@ function packageTasks({ packageState, documents }: MethodikTaskInput): readonly 
   }];
 }
 
-/** Aufgabe aus der Kennzahl eines Dokuments; `null`, wenn die Kennzahl keine Lücke nennt. */
-function metricTask(document: WorkspaceDocumentView, id: string, state: TaskState, title: string, missing: string, subject: string): MethodikTask {
-  return { id: `${id}:${document.localId}`, state, title, subject, source: documentSource(document), missing: [missing], target: openDocument(document) };
+const METRIC_GROUPS = { 'Umsetzungsaussagen': 'requirements', 'Maßnahmen': 'measures', 'Findings': 'findings' } as const;
+/** Aufgabe aus der Kennzahl eines Dokuments. */
+function metricTask(document: WorkspaceDocumentView, id: string, state: TaskState, title: string, missing: string, subject: keyof typeof METRIC_GROUPS, roles?: MeasureRoles): MethodikTask {
+  return { id: `${id}:${document.localId}`, state, title, subject, source: documentSource(document), responsibility: roles && rolesText(roles), missing: [missing], target: openDocument(document), group: METRIC_GROUPS[subject] };
+}
+
+/** Erfasste Rollen; fehlt die Angabe nur bei einem Teil der Maßnahmen, steht dessen Anzahl daneben. */
+function rolesText({ names, unnamed }: MeasureRoles): string | undefined {
+  if (names.length === 0) return undefined;
+  return names.join(', ') + (unnamed > 0 ? `; bei ${count(unnamed, 'Maßnahme', 'Maßnahmen')} nicht erfasst` : '');
 }
 
 function realisationTasks(documents: readonly WorkspaceDocumentView[]): readonly MethodikTask[] {
@@ -354,7 +380,7 @@ function realisationTasks(documents: readonly WorkspaceDocumentView[]): readonly
       }
       if (rootType !== 'plan-of-action-and-milestones') return [];
       if (metric?.kind !== 'poam') return [metricTask(document, 'poam', 'unresolved', 'Umsetzungsplanung prüfen', 'Lesbare Maßnahmen', 'Maßnahmen')];
-      return metric.open > 0 ? [metricTask(document, 'poam', 'open', `${count(metric.open, 'Maßnahme', 'Maßnahmen')} ohne erklärte Umsetzung`, 'Umsetzungserklärung', 'Maßnahmen')] : [];
+      return metric.open > 0 ? [metricTask(document, 'poam', 'open', `${count(metric.open, 'Maßnahme', 'Maßnahmen')} ohne erklärte Umsetzung`, 'Umsetzungserklärung', 'Maßnahmen', metric.openRoles)] : [];
     }),
     { id: 'gap:risk', state: 'open', title: 'Umsetzung und Risiko je Anforderung entscheiden', subject: 'Nicht umgesetzte Anforderungen', responsibility: MANAGEMENT, missing: ['Risikobewertung', 'Entscheidung oder Maßnahme'], gap: NOT_IN_APP },
   ];
@@ -369,7 +395,7 @@ function monitoringTasks({ documents, edges }: MethodikTaskInput): readonly Meth
   return [
     ...plans.map(plan => ({
       id: `plan:${plan.localId}`, state: 'missing', title: 'Prüfergebnisse zum Prüfplan aufnehmen', subject: 'Prüfplan', source: documentSource(plan), missing: ['Prüfergebnisse'],
-      target: { kind: 'station', station: 'assessment', label: 'Prüfung öffnen' },
+      target: { kind: 'station', station: 'assessment', label: 'Prüfung öffnen' }, group: 'plans',
     } as const)),
     ...results.flatMap((document): readonly MethodikTask[] => {
       const { metric } = document;
@@ -389,7 +415,7 @@ function improvementTasks({ documents, scope, metricsComputedAt }: MethodikTaskI
         return [metricTask(document, 'cause', 'open', `Ursache zu ${count(metric.notSatisfied, 'nicht erfülltem Finding', 'nicht erfüllten Findings')} untersuchen`, 'Ursache und Wirksamkeitskriterium', 'Findings')];
       }
       if (metric?.kind === 'poam' && metric.overdue > 0) {
-        const task = metricTask(document, 'overdue', 'open', `${count(metric.overdue, 'Maßnahme', 'Maßnahmen')} mit überschrittener Frist nachsteuern`, 'Umsetzungserklärung oder neue Frist', 'Maßnahmen');
+        const task = metricTask(document, 'overdue', 'open', `${count(metric.overdue, 'Maßnahme', 'Maßnahmen')} mit überschrittener Frist nachsteuern`, 'Umsetzungserklärung oder neue Frist', 'Maßnahmen', metric.overdueRoles);
         return [{ ...task, source: `${task.source} · Fristlage berechnet am ${COMPUTED_AT.format(new Date(metricsComputedAt))}` }];
       }
       if (document.rootType === 'assessment-results' && metric?.kind !== 'assessment-results') return [metricTask(document, 'cause', 'unresolved', 'Nicht erfüllte Findings prüfen', 'Lesbare Findings', 'Findings')];
@@ -416,6 +442,31 @@ function rank(task: MethodikTask): number {
   if (task.id.startsWith('requirements:')) return 1;
   if (task.state === 'conflict' || task.state === 'unresolved' || task.state === 'stale') return 2;
   return task.target ? 3 : 4;
+}
+
+/** Zeile hinter den Einzelzeilen: eine Gruppe mit Anzahl und Ziel oder eine Aufgabe ohne gleichartige. */
+export type TaskSummary = { readonly task: MethodikTask } | { readonly id: string; readonly target: TaskTarget };
+
+/** Höchstens `limit` Einzelzeilen; weitere gleichartige Aufgaben stehen je Gruppe in einer Zeile. Ihre Anzahl umfasst auch die einzeln gezeigten. */
+export function summarize(rows: readonly MethodikTask[], limit: number): { readonly shown: readonly MethodikTask[]; readonly more: readonly TaskSummary[] } {
+  const status = ({ state }: MethodikTask) => state === 'complete' ? 'erfasst' : 'offen';
+  const keyOf = (task: MethodikTask) => task.group ? `${status(task)}-${task.group}` : task.id;
+  const groups = new Map<string, MethodikTask[]>();
+  for (const task of rows) {
+    const members = groups.get(keyOf(task));
+    if (members) members.push(task);
+    else groups.set(keyOf(task), [task]);
+  }
+  const more = [...new Map(rows.slice(limit).map(task => [keyOf(task), task]))].map(([key, task]): TaskSummary => {
+    const members = groups.get(key) ?? [];
+    if (!task.group || members.length < 2) return { task };
+    const { name, target } = GROUPS[task.group];
+    const [first] = members;
+    const document = first.target?.kind === 'document' ? first.target : undefined;
+    const shared = document && members.every(member => member.target?.kind === 'document' && member.target.localId === document.localId);
+    return { id: `gruppe-${key}`, target: { ...(shared ? document : target), label: `Alle ${members.length} ${status(task)}en ${name} anzeigen` } };
+  });
+  return { shown: rows.slice(0, limit), more };
 }
 
 function step(title: string, rows: readonly MethodikTask[], empty?: MethodikStep['empty']): MethodikStep {
