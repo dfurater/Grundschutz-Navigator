@@ -149,7 +149,8 @@ it('bindet alle Ressourceneinträge an eine gemeinsame Freigabe und weist jede �
   expect(await (await findLine('Ressourcen')).findByText('Überholt')).toBeVisible();
   expect(line('Ressourcen').getByText('Gebundener Stand weicht ab · freigegeben 15.10.2026')).toBeVisible();
   expect(line('Ressourcen').getByRole('button', { name: /^Erneut freigeben…/ })).toBeEnabled();
-  expect(line('Notfallübung').getByText('Freigabe fehlt')).toBeVisible();
+  // Jede Zeile liest ihren Stand einzeln.
+  expect(await line('Notfallübung').findByText('Freigabe fehlt')).toBeVisible();
 });
 
 it('sperrt eine weitere Vorlage ohne Entscheidungsgegenstand und erhält eine frühere Entscheidung lesbar', async () => {

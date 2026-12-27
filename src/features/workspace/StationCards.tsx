@@ -10,7 +10,7 @@ import { stationDocuments, stationValidity } from '@/features/workspace/StationS
 
 const RELATIVE = new Intl.RelativeTimeFormat('de', { numeric: 'auto' });
 const count = new Intl.NumberFormat('de-DE');
-const COMPUTED_AT = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+export const COMPUTED_AT = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** „gerade eben“, „vor 2 Minuten“ aus einem ISO-Zeitpunkt; unlesbare Werte ergeben `undefined`. */
 export function relativeTime(iso: string | undefined, now: number): string | undefined {

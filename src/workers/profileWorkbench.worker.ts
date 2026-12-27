@@ -2,9 +2,11 @@ import { createProfileAnalysisHandler, handleProfileWorkbenchRequest } from '@/w
 
 /*
  * Modul-Worker des Bereichs Informationsverbünde (GSPP-292, GSPP-609): leitet
- * die Verbundansicht oder die Analyse eines Profil-Arbeitsstands ab oder prüft
- * und serialisiert einen Profil- oder SSP-Export. Alle brauchen die Schemastufe (Ajv),
- * die im Main Thread unter der CSP nicht kompiliert. Sein einziger Netzbezug ist
+ * die Verbundansicht, die Prozessstände eines SSP oder die Analyse eines
+ * Profil-Arbeitsstands ab oder prüft und serialisiert einen Profil- oder
+ * SSP-Export. Außer den Prozessständen brauchen alle die Schemastufe (Ajv), die
+ * im Main Thread unter der CSP nicht kompiliert; die Prozessstände laufen hier,
+ * weil ihr Aufwand mit Prozesszahl mal Dokumentgröße wächst. Sein einziger Netzbezug ist
  * der Schema-Chunk derselben Origin; er löst keine Dokumentverweise auf, führt
  * keine Speicher- oder Dateioperation aus. Analyse-Sitzungen verwenden ihn wieder;
  * die übrigen Anfragearten beantworten genau eine Anfrage.
