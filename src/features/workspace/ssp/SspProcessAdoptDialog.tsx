@@ -24,8 +24,8 @@ const READ_FAILURES = {
   missing: { title: 'Quelle geändert', text: 'Das Quell-SSP oder ein ausgewählter Prozess ist inzwischen nicht mehr vorhanden.' },
   own: { title: 'Quelle im Zielverbund', text: 'Das Quell-SSP gehört zum Zielverbund; übernommen wird nur aus einem anderen Verbund.' },
 } as const;
-const GOAL_LETTERS = { confidentiality: 'C', integrity: 'I', availability: 'A' } as const;
-const VALUE_LABELS = { normal: 'normal', hoch: 'hoch', unknown: 'offen', conflict: 'Konflikt' } as const;
+export const GOAL_LETTERS = { confidentiality: 'C', integrity: 'I', availability: 'A' } as const;
+export const VALUE_LABELS = { normal: 'normal', hoch: 'hoch', unknown: 'offen', conflict: 'Konflikt' } as const;
 
 export function shortUuid(uuid: string): string {
   return `${uuid.slice(0, 4)}…${uuid.slice(-4)}`;

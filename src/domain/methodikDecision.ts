@@ -6,6 +6,7 @@ import { computeSHA256 } from '@/domain/integrity';
 import { isIssuedAt } from '@/domain/scopeBoundary';
 import type { ScopeEvidence } from '@/domain/scopeEvidence';
 import { hasRiskFramework, isInstitutionManagement, isNormalizedText, isUuid, uuidKey, type ScopeItem } from '@/domain/scopeItems';
+import type { ProcessOrder } from '@/domain/sspProcessOrder';
 import { serializeWorkspaceJsonSorted } from '@/domain/workspaceJson';
 import type { ScopeId, WorkspaceScope, WorkspaceVerbund } from '@/domain/workspaceModel';
 
@@ -36,12 +37,16 @@ interface Declaration {
   readonly decidedAt: string;
   readonly validUntil?: string;
 }
-export type MethodikDecisionInput = Declaration & Event & { readonly subject: LocalSubject; readonly roleItemId: string };
+export type MethodikDecisionInput = Declaration & Event & { readonly subject: MethodikSubject; readonly roleItemId: string };
+/** Gespeicherter Stand eines SSP, das in die Reihenfolge eingeht. */
+export interface OrderDocument { readonly localId: string; readonly savedAt: string }
 export interface DecisionExpectation {
   readonly savedAt: string;
   readonly lastSequence: number;
   /** Auch bei Rücknahme den angezeigten Stand vergleichen. */
   readonly hash: string;
+  /** Nur zur Gesamtreihenfolge: die angezeigten SSP-Stände des Anwendungsbereichs. */
+  readonly documents?: readonly OrderDocument[];
 }
 export type MethodikDecision = Declaration & Event & {
   readonly decisionId: string;
@@ -56,13 +61,17 @@ function closed(value: unknown, keys: string[], optional: string[] = []): value 
     && keys.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => keys.includes(key) || optional.includes(key));
 }
 
-export function validLocalSubject(value: unknown): value is LocalSubject {
+function validLocalSubject(value: unknown): value is LocalSubject {
   if (closed(value, ['kind', 'scopeId', 'itemId'])) return (value.kind === 'policy' || value.kind === 'other') && isUuid(value.itemId) && isUuid(value.scopeId);
   return closed(value, ['kind', 'scopeId']) && (value.kind === 'scope' || value.kind === 'resources') && isUuid(value.scopeId);
 }
 
 function orderSubject(value: unknown): value is OrderSubject {
   return closed(value, ['kind', 'scopeId']) && value.kind === 'process-order' && isUuid(value.scopeId);
+}
+
+export function validMethodikSubject(value: unknown): value is MethodikSubject {
+  return orderSubject(value) || validLocalSubject(value);
 }
 
 /** §5a: Streng aufsteigende kanonische UUIDs schließen auch Dubletten anderer Schreibweise aus. */
@@ -228,6 +237,8 @@ export interface MethodikStand {
   /** Alle Entscheidungen des Bereichs, auch zu anderen Gegenständen. */
   readonly decisions: readonly MethodikDecision[];
   readonly result: MethodikResult;
+  /** Nur zum Gegenstand `process-order`: die Reihenfolge, aus der `result` stammt. */
+  readonly order?: ProcessOrder;
 }
 
 function roleFinding(scope: WorkspaceScope, row?: MethodikDecision) {

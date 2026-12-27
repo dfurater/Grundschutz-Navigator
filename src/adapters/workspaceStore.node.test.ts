@@ -25,6 +25,7 @@ await import('@/test/browser/workspaceScopeBoundary.browser.test');
 await import('@/test/browser/workspaceScopeItems.browser.test');
 await import('@/test/browser/workspaceScopeEvidence.browser.test');
 await import('@/test/browser/workspaceMethodikDecision.browser.test');
+await import('@/test/browser/workspaceProcessOrderDecision.browser.test');
 it('classifies nested quota causes and terminates on cyclic error chains', async () => {
   const opened = await WorkspaceStore.open();
   expect(opened.ok).toBe(true);

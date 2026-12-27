@@ -1,11 +1,12 @@
 import { compareStringsByCodeUnit } from '@/domain/codeUnitOrder.mjs';
-import { evaluateMethodikDecision, methodikHash, sameSubject, validMethodikDecision, type DecisionStand, type MethodikDecision, type MethodikResult, type OrderProjection } from '@/domain/methodikDecision';
+import { evaluateMethodikDecision, methodikHash, sameSubject, validMethodikDecision, type DecisionStand, type MethodikDecision, type OrderDocument, type MethodikResult, type OrderProjection } from '@/domain/methodikDecision';
 import { BUSINESS_PROCESS_COMPONENT_TYPE, isCanonicalPositiveInteger } from '@/domain/projectProps';
 import { isJsonObject, readArray } from '@/domain/jsonGuards';
 import { isUuid, uuidKey } from '@/domain/scopeItems';
 import { readSspValue } from '@/domain/sspAuthoring';
 import { deriveProcessApproval, uuidCounts, type ProcessApproval } from '@/domain/sspProcessApproval';
 import { describeProcesses, identifyProcesses, type ProcessDescription, type ProcessIdentity, type ScopeSsp } from '@/domain/sspProcessIdentity';
+import { PROCESS_GOAL_KEYS } from '@/domain/sspProcessEditing';
 import type { WorkspaceScope } from '@/domain/workspaceModel';
 
 /** Gespeichertes SSP eines Verbunds im Anwendungsbereich; Zeilen der Tabelle `drafts` zählen nicht (Scope-Vertrag §5a). */
@@ -26,7 +27,9 @@ export interface OrderSsp extends Omit<OrderSource, 'source'> {
 export type ProcessOrderState = 'open' | 'documented' | 'approved' | 'stale' | 'withdrawn' | 'conflict';
 /** Vorrang nach Scope-Vertrag §5a; ein vorrangiger Zustand verdeckt keine weitere Ursache. */
 const PRECEDENCE = ['conflict', 'withdrawn', 'stale', 'open'] as const;
-export interface OrderCause { readonly kind: typeof PRECEDENCE[number]; readonly text: string }
+/** Änderung einer Beschreibung seit der Freigabe, der Zeile ihres Prozesses zuordenbar. */
+export interface OrderChange { readonly processUuid: string; readonly place: string; readonly labels: readonly string[] }
+export interface OrderCause { readonly kind: typeof PRECEDENCE[number]; readonly text: string; readonly change?: OrderChange }
 /** Hinweise ohne Zustandswirkung: Eine geänderte Datei oder ein fehlendes Dokument verlangt für sich keine neue Leitungsentscheidung. */
 export interface OrderNotice { readonly kind: 'file-changed' | 'document-missing'; readonly text: string }
 
@@ -36,6 +39,8 @@ export interface OrderDescription extends ProcessDescription {
   readonly sspUuid?: string;
   readonly approval: ProcessApproval['state'];
   readonly approvalUuid: string | null;
+  /** Kalendertag der aktuellen Freigabe der Beschreibung, wie er im SSP steht. */
+  readonly approvedOn?: string;
   readonly contentHash: string | null;
 }
 export interface OrderProcess {
@@ -55,6 +60,8 @@ export interface ProcessOrder {
   readonly processes: readonly OrderProcess[];
   readonly current: DecisionStand | null;
   readonly decision: MethodikResult;
+  /** Gelesene SSP-Stände; eine Entscheidung vergleicht sie beim Schreiben (`DecisionExpectation`). */
+  readonly documents: readonly OrderDocument[];
 }
 
 const APPROVAL_TEXT: Readonly<Record<ProcessApproval['state'], string>> = {
@@ -95,11 +102,13 @@ export async function readOrderSsp(ssp: OrderSource): Promise<OrderSsp> {
   const uuid = readSspValue(source, ['uuid']);
   const rootUuid = isUuid(uuid) ? uuidKey(uuid) : undefined;
   const counts = uuidCounts(source);
+  const actions = readArray(readSspValue(source, ['metadata', 'actions'])).filter(isJsonObject);
   const descriptions = await Promise.all(describeProcesses(ssp).map(async (description): Promise<OrderDescription> => {
     const approval = await deriveProcessApproval(source, description.uuid, counts);
     const current = approval.state === 'current';
     return { ...description, place: ssp.verbundName, sspUuid: rootUuid, approval: approval.state,
-      approvalUuid: current ? uuidKey(approval.actionUuid!) : null, contentHash: current ? approval.hash! : null };
+      approvalUuid: current ? uuidKey(approval.actionUuid!) : null, contentHash: current ? approval.hash! : null,
+      ...(current && { approvedOn: String(actions.find(action => action.uuid === approval.actionUuid)?.date).slice(0, 10) }) };
   }));
   const unidentified = readArray(readSspValue(source, ['system-implementation', 'components']))
     .some(item => isJsonObject(item) && item.type === BUSINESS_PROCESS_COMPONENT_TYPE && !isUuid(item.uuid));
@@ -176,24 +185,32 @@ function openCauses(processes: readonly OrderProcess[]): string[] {
 }
 
 type StoredProcess = OrderProjection['processes'][number];
+type StaleCause = Pick<OrderCause, 'text' | 'change'>;
 
-function changedDescriptions(process: OrderProcess, before: StoredProcess | undefined): string[] {
-  return process.descriptions.flatMap(row => {
+function changedDescriptions(process: OrderProcess, before: StoredProcess | undefined): StaleCause[] {
+  return process.descriptions.flatMap((row): StaleCause[] => {
+    const change = (labels: readonly string[]) => ({ processUuid: process.uuid, place: row.place, labels });
     const previous = before?.descriptions.find(entry => entry.sspUuid === row.sspUuid);
-    if (!previous) return [`${placed(process, row)} ist hinzugekommen.`];
-    const changes: string[] = [];
-    if (priorityValue(row) !== String(before!.priority)) changes.push(`Priorität ${before!.priority} → ${priorityValue(row) || 'keine'}`);
-    if (row.approvalUuid !== previous.approvalUuid || row.contentHash !== previous.contentHash) {
-      changes.push(row.approvalUuid ? 'Einzelfreigabe geändert' : 'Einzelfreigabe nicht mehr aktuell');
+    if (!previous) return [{ text: `${placed(process, row)} ist hinzugekommen.`, change: change(['Hinzugekommen']) }];
+    const labels: string[] = [];
+    const texts: string[] = [];
+    if (priorityValue(row) !== String(before!.priority)) {
+      labels.push(`Priorität ${before!.priority} → ${priorityValue(row) || 'keine'}`);
+      texts.push(labels[0]);
     }
-    return changes.length ? [`${placed(process, row)}: ${changes.join(', ')}.`] : [];
+    if (row.approvalUuid !== previous.approvalUuid || row.contentHash !== previous.contentHash) {
+      labels.push(row.approvedOn ? 'Freigabe erneuert' : 'Freigabe nicht mehr aktuell');
+      const renewed = row.approvedOn?.split('-').reverse().join('.');
+      texts.push(renewed ? `Freigabe der Beschreibung am ${renewed} erneuert` : 'Freigabe der Beschreibung nicht mehr aktuell');
+    }
+    return labels.length ? [{ text: `${process.name} · ${row.place}: ${texts.join(', ')}.`, change: change(labels) }] : [];
   });
 }
 
 /** Vergleicht die gespeicherte mit der aktuellen Projektion nur für die Anzeige; über die Geltung entscheidet `evaluateMethodikDecision()`. */
 function compareStand(stored: OrderProjection, processes: readonly OrderProcess[], ssps: readonly OrderSsp[]) {
   const roots = new Map(ssps.map(ssp => [ssp.rootUuid, ssp]));
-  const changes: string[] = [];
+  const changes: StaleCause[] = [];
   const notices: OrderNotice[] = [];
   for (const before of stored.processes) {
     const process = processes.find(row => row.uuid === before.processUuid);
@@ -202,13 +219,17 @@ function compareStand(stored: OrderProjection, processes: readonly OrderProcess[
     if (process) changes.push(...changedDescriptions(process, before));
     for (const { sspUuid } of before.descriptions) {
       const ssp = roots.get(sspUuid);
-      if (!ssp) notices.push({ kind: 'document-missing', text: `Zu ${name} liegt das SSP ${sspUuid} im Anwendungsbereich nicht mehr vor.` });
-      else if (!process?.descriptions.some(row => row.sspUuid === sspUuid)) changes.push(`${name} in ${ssp.place} wird nicht mehr beschrieben.`);
+      if (!ssp) {
+        const place = `SSP ${sspUuid}`;
+        notices.push({ kind: 'document-missing', text: `Zu ${name} liegt das ${place} im Anwendungsbereich nicht mehr vor.` });
+        changes.push({ text: `${name} · ${place}: Dokument fehlt.`, change: { processUuid: before.processUuid, place, labels: ['Dokument fehlt'] } });
+      } else if (!process?.descriptions.some(row => row.sspUuid === sspUuid)) {
+        changes.push({ text: `${name} in ${ssp.place} wird nicht mehr beschrieben.`, change: { processUuid: before.processUuid, place: ssp.place, labels: ['Nicht mehr beschrieben'] } });
+      }
     }
   }
   const known = new Set(stored.processes.map(row => row.processUuid));
   for (const process of processes) if (!known.has(process.uuid)) changes.push(...changedDescriptions(process, undefined));
-  if (notices.length) changes.push('Mindestens eine Beschreibung der entschiedenen Reihenfolge fehlt.');
   return { changes, notices };
 }
 
@@ -221,7 +242,8 @@ function changedFiles(stored: OrderProjection, recordedAt: string, ssps: readonl
     : `Das SSP in ${ssp.place} wurde nach der Entscheidung neu gespeichert.`))].map(text => ({ kind: 'file-changed', text }));
 }
 
-function decisionCauses({ causes, current }: MethodikResult): OrderCause[] {
+/** Ursachen aus der Entscheidung selbst; alle übrigen in `ProcessOrder.causes` stammen aus Reihenfolge und Standvergleich. */
+export function decisionCauses({ causes, current }: MethodikResult): OrderCause[] {
   return causes.flatMap((cause): OrderCause[] => {
     if (cause === 'Freigabe zurückgenommen') return [{ kind: 'withdrawn', text: 'Die Entscheidung zur Gesamtreihenfolge wurde zurückgenommen.' }];
     if (cause === 'Geltung abgelaufen') return [{ kind: 'stale', text: 'Die Geltung der Entscheidung ist abgelaufen.' }];
@@ -241,8 +263,8 @@ function decisionFindings(decision: MethodikResult, processes: readonly OrderPro
     // Ohne berechenbaren Stand gibt es keinen Hashvergleich; Abweichungen und fehlende Dokumente bleiben benennbar.
     if (outdated || !current) {
       const compared = compareStand(latest.projection, processes, ssps);
-      const changes = outdated && !compared.changes.length ? ['Der Stand der Entscheidung weicht ab.'] : compared.changes;
-      causes.push(...changes.map((text): OrderCause => ({ kind: 'stale', text })));
+      const changes = outdated && !compared.changes.length ? [{ text: 'Der Stand der Entscheidung weicht ab.' }] : compared.changes;
+      causes.push(...changes.map((change): OrderCause => ({ kind: 'stale', ...change })));
       notices.push(...compared.notices);
     }
     notices.push(...changedFiles(latest.projection, latest.recordedAt, ssps));
@@ -280,10 +302,29 @@ export async function deriveProcessOrder(scope: WorkspaceScope, extracts: readon
     ...findings.causes,
     ...openCauses(processes).map((text): OrderCause => ({ kind: 'open', text })),
   ];
-  // Gleiche Texte stammen aus mehreren Components derselben UUID in einem SSP; sie sind eine Beschreibung.
-  const causes = PRECEDENCE.flatMap(kind => [...new Set(all.filter(cause => cause.kind === kind).map(cause => cause.text))].map((text): OrderCause => ({ kind, text })));
+  // Gleiche Ursachen stammen aus mehreren Components derselben UUID in einem SSP; sie sind eine Beschreibung. Verschiedene Prozesse können gleich lauten.
+  const causes = PRECEDENCE.flatMap(kind => [...new Map(all.filter(cause => cause.kind === kind).map(cause => [JSON.stringify(cause), cause])).values()]);
   const settled = decision.latest ? 'approved' : 'documented';
-  return { state: causes[0]?.kind ?? settled, causes, notices: findings.notices, processes, current, decision };
+  return { state: causes[0]?.kind ?? settled, causes, notices: findings.notices, processes, current, decision,
+    documents: extracts.map(({ localId, savedAt }) => ({ localId, savedAt })) };
+}
+
+/** Warum die Gesamtreihenfolge nicht freigegeben werden kann, auch wenn ein vorrangiger Zustand die Ursache überlagert. */
+export function orderObstacle({ causes }: Pick<ProcessOrder, 'causes'>): 'conflict' | 'open' | undefined {
+  return (['conflict', 'open'] as const).find(kind => causes.some(cause => cause.kind === kind));
+}
+
+/**
+ * Startprozess ohne hohes Schutzziel, während ein anderer Prozess eines hat (GS++-Mapping „hoch“ vor „normal“).
+ * Welcher Prozess der wichtigste ist, bewertet die Anwendung nicht; ohne vollständige Bewertung gibt es keinen Hinweis.
+ */
+export function startDeviation(order: Pick<ProcessOrder, 'causes' | 'processes'>): { readonly start: OrderProcess; readonly high: readonly OrderProcess[] } | undefined {
+  const { processes } = order;
+  const values = (process: OrderProcess) => process.descriptions.flatMap(row => PROCESS_GOAL_KEYS.map(goal => row.objectives[goal]));
+  if (orderObstacle(order) || processes.some(process => values(process).some(value => value !== 'normal' && value !== 'hoch'))) return undefined;
+  const start = processes.find(process => process.priority === 1);
+  const high = processes.filter(process => values(process).includes('hoch'));
+  return start && high.length && !high.includes(start) ? { start, high } : undefined;
 }
 
 /** Vergleich der Eingabe eines Prozesses mit dem Anwendungsbereich: gleiche effektive Priorität anderer Prozesse, Abweichung in anderen SSPs. */

@@ -7,9 +7,11 @@ import { buildScopeFoundationsUrl, buildStationUrl, buildVerbundUrl, buildWorksp
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
 import type { ScopeContextItem } from '@/domain/scopeItems';
 import { deriveMethodikSteps } from '@/features/workspace/methodikTasks';
+import { marked } from '@/test/browser/methodikDecisionFixtures';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { makeFullPoam } from '@/test/fixtures/poams';
 import { makeProcessCiaSsp } from '@/test/fixtures/processCia';
+import { orderSsp } from '@/test/fixtures/processOrder';
 import { mainLandmark, renderWorkspaceArea, renderWorkspaceWithPort } from '@/test/renderWorkspaceArea';
 import { SENTINEL, readStore, resetWorkspace, seedWorkspace, value } from '@/test/workspaceAreaFixture';
 
@@ -87,7 +89,7 @@ it('zeigt höchstens drei Aufgaben je Schritt und fasst weitere gleichartige mit
   expect(within(first).getByText('Leitungsentscheidung zur Abgrenzung')).toBeVisible();
   expect(within(first).getAllByText(/^Aktueller Umfang: 1 Grundlage \(Abgrenzung\)/)).toHaveLength(1);
   // Eine einzelne weitere Aufgabe bleibt mit Zustand, Fehlendem und Ziel benannt.
-  expect(within(first).getByText('Prozessreihenfolge festlegen und freigeben').closest('li')).toHaveTextContent('Offen · Netzbetrieb · Zuständig: Institutionsleitung · Fehlt: Leitungsfreigabe');
+  expect(within(first).getByText('Prozessreihenfolge festlegen und freigeben').closest('li')).toHaveTextContent('Offen · Netzbetrieb · Zuständig: Institutionsleitung · Fehlt: Vollständige Prozessreihenfolge, Leitungsfreigabe');
   const name = /^Alle 8 offenen Grundlagen anzeigen/;
   fireEvent.click(within(first).getByRole('link', { name }));
   await waitFor(() => expect(router.state.location.pathname).toBe(buildScopeFoundationsUrl(scope.scopeId)));
@@ -297,7 +299,44 @@ it('zeigt einen nicht lesbaren Entscheidungsstand als solchen', async () => {
     listScopes: () => ok([{ ...scope, items }]), listVerbuende: () => ok([verbund]), readMethodikStand: () => fail('WORKSPACE_STORAGE_FAILED'),
   }), buildVerbundUrl(VERBUND.verbundId));
   const details = await step('Erhebung und Planung');
-  expect(await within(details).findByText(/Entscheidungsstand nicht lesbar/)).toBeVisible();
+  expect(await within(details).findAllByText(/Entscheidungsstand nicht lesbar/)).toHaveLength(2);
+});
+
+it('führt eine freigegebene Gesamtreihenfolge als erfasst und nach einer neuen Priorität als überholt', async () => {
+  const created = await readStore(store => store.createScope('Netzbetrieb'));
+  const scope = await readStore(store => store.saveScopeItem(created.scopeId, created.savedAt, marked));
+  const { verbundId } = await readStore(store => store.createVerbund('Leitstelle', scope));
+  const document = async (priority: number) => ({ source: await orderSsp('20000000-0000-4000-8000-000000000001', [
+    { uuid: '10000000-0000-4000-8000-000000000001', id: 'P-01', title: 'Störung', priority: 1 }, { uuid: '10000000-0000-4000-8000-000000000002', id: 'P-02', title: 'Archiv', priority },
+  ]), context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' } as const);
+  const stored = await readStore(async store => store.addDocument(verbundId, await document(2)));
+  const order = async () => {
+    const view = renderWorkspaceArea(buildVerbundUrl(verbundId));
+    const details = await step('Erhebung und Planung');
+    const text = within(details).getByText('Leitungsfreigabe der Gesamtreihenfolge').closest('li')!.textContent;
+    const open = details.querySelector('summary')!.textContent;
+    view.unmount();
+    return { text, open: Number(/(\d+) offen/.exec(open)![1]) };
+  };
+  const before = await order();
+  expect(before.text).toContain('Fehlt: Leitungsfreigabe');
+
+  const subject = { kind: 'process-order', scopeId: scope.scopeId } as const;
+  await readStore(async store => {
+    const stand = value(await store.readMethodikStand(subject, '2026-12-01'));
+    const { hash } = stand.result.current!;
+    return store.appendMethodikDecision({ subject, decision: 'approved', boundHash: hash, roleItemId: marked.itemId, party: 'Leitung', reason: 'Beschluss', decidedAt: '2026-12-01T12:00:00Z' },
+      { savedAt: stand.scope.savedAt, lastSequence: 0, hash, documents: stand.order!.documents });
+  });
+  const approved = await order();
+  expect(approved.text).toContain('Freigabe erklärt am 01.12.2026');
+  expect(approved.text).toMatch(/Erfasst/);
+  expect(approved.open).toBe(before.open - 1);
+
+  await readStore(async store => store.saveDocument(stored.localId, stored.savedAt, null, await document(3)));
+  const stale = await order();
+  expect(stale.text).toContain('Fehlt: Freigabe überholt');
+  expect(stale.open).toBe(before.open);
 });
 
 it('verknüpft einen inzwischen geänderten Bereich nicht mit einer Entscheidung zum neuen Stand', async () => {
@@ -337,6 +376,12 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
         // Die Verbundansicht liest zuerst; erst die Aufgabenlesung trifft den neuen Stand.
         return result.ok && result.value?.localId === ssp.localId && reads++ > 0 ? { ok: true, value: { ...result.value, savedAt: '2099-01-01T00:00:00.000Z' } } : result;
       };
+      if (key === 'readMethodikStand') return async (...args: Parameters<WorkspaceStore['readMethodikStand']>) => {
+        const result = await target.readMethodikStand(...args);
+        if (!result.ok || !result.value.order) return result;
+        const documents = result.value.order.documents.map(row => ({ ...row, savedAt: '2099-01-01T00:00:00.000Z' }));
+        return { ok: true, value: { ...result.value, order: { ...result.value.order, documents } } };
+      };
       const member = Reflect.get(target, key) as unknown;
       return typeof member === 'function' ? member.bind(target) as unknown : member;
     },
@@ -347,6 +392,7 @@ it('verknüpft Prozesse eines inzwischen geänderten SSP nicht mit dem angezeigt
     expect(await within(details).findByText('Geschäftsprozesse prüfen')).toBeVisible();
     // Der Bezug auf dieses SSP gilt ebenso als ungeprüft, obwohl die Bereichsliste noch den angezeigten Stand trug.
     expect(vi.mocked(deriveMethodikSteps).mock.lastCall?.[0].ssps).toBeNull();
+    expect(vi.mocked(deriveMethodikSteps).mock.lastCall?.[0].order).toBeNull();
   } finally {
     real.close();
   }

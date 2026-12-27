@@ -14,6 +14,7 @@ import { buildScopeOrderUrl, buildScopeUrl, buildWorkspaceDocumentUrl } from '@/
 import type { JsonObject } from '@/domain/jsonGuards';
 import { methodikHash } from '@/domain/methodikDecision';
 import { readSspValue } from '@/domain/sspAuthoring';
+import { marked } from '@/test/browser/methodikDecisionFixtures';
 import { deriveProcessOrder, readOrderSsp } from '@/domain/sspProcessOrder';
 import type { ScopeId } from '@/domain/workspaceModel';
 import { CatalogContext } from '@/state/CatalogContext';
@@ -91,13 +92,122 @@ test.each([320, 1440])('führt bei %i px per Tastatur zur Reihenfolge und zeigt 
   await expect.element(page.getByRole(width < 1024 ? 'list' : 'table', { name: 'Geschäftsprozesse nach Priorität' })).toBeVisible();
   expect(document.activeElement?.textContent).toBe('Reihenfolge der Prozesse');
   const main = host!.querySelector<HTMLElement>('main')!;
-  for (const name of ['Freigabe überholt', 'Datei geändert', 'Dokument fehlt']) await expect.element(page.getByRole('region', { name })).toBeVisible();
+  for (const name of ['Leitungsfreigabe der Gesamtreihenfolge', 'Datei geändert', 'Dokument fehlt']) await expect.element(page.getByRole('region', { name })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Erneut freigeben…' })).toBeDisabled();
   expect(main.querySelector('li .font-mono')?.textContent).toBe('20000000-0000-4000-8000-000000000009');
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
   if (width < 1024) {
     for (const target of main.querySelectorAll('a, button')) expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   }
   await assertNoAxeViolations(main, `Reihenfolge bei ${width} px`);
+});
+
+test.each([320, 1440])('gibt die Gesamtreihenfolge bei %i px per Tastatur frei, ohne Überlauf und axe-Befund', async (width) => {
+  const { scopeId } = await seed([{ ...P1, priority: 1, integrity: 'normal' }, { ...P2, priority: 2 }]);
+  const [scope] = await readStore(store => store.listScopes());
+  await readStore(store => store.saveScopeItem(scopeId, scope.savedAt, marked));
+  await render(buildScopeOrderUrl(scopeId), width);
+  const start = page.getByRole('button', { name: 'Freigabe dokumentieren…' });
+  await expect.element(start).toBeEnabled();
+  await tabTo(() => start.element());
+  await userEvent.keyboard('{Enter}');
+  const dialog = page.getByRole('alertdialog', { name: 'Freigabe dokumentieren · Reihenfolge der Prozesse' });
+  await expect.element(dialog.getByRole(width < 1024 ? 'list' : 'table', { name: 'Vorgelegte Reihenfolge' })).toBeInTheDocument();
+  await expect.element(dialog.getByText('Start weicht von der Empfehlung ab')).toBeInTheDocument();
+  await expect.poll(() => document.activeElement?.getAttribute('name')).toBe('party');
+  const frame = dialog.element();
+  for (const element of [frame, ...frame.querySelectorAll('*')]) {
+    if (!element.classList.contains('sr-only')) expect(element.scrollWidth, element.outerHTML.slice(0, 200)).toBeLessThanOrEqual(Math.max(element.clientWidth, element.getBoundingClientRect().width) + 1);
+  }
+  if (width < 1024) {
+    for (const target of frame.querySelectorAll('button, input, select, textarea')) expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  }
+  await assertNoAxeViolations(frame, `Freigabedialog der Reihenfolge bei ${width} px`);
+  await userEvent.keyboard('Behördenleitung');
+  await tabTo(() => frame.querySelector('textarea'));
+  await userEvent.keyboard('Fachbereich zuerst verfügbar');
+  await tabTo(() => dialog.getByRole('button', { name: width < 1024 ? 'Freigeben' : 'Freigabe dokumentieren' }).element());
+  await userEvent.keyboard('{Enter}');
+  const panel = page.getByRole('region', { name: 'Leitungsfreigabe der Gesamtreihenfolge' });
+  await expect.element(panel.getByText('Freigegeben', { exact: true })).toBeVisible();
+  // Nach dem Speichern steht der Fokus auf der neuen Hauptaktion.
+  await expect.poll(() => document.activeElement?.textContent).toBe('Freigabe zurücknehmen…');
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+  await assertNoAxeViolations(host!.querySelector<HTMLElement>('main')!, `Freigegebene Reihenfolge bei ${width} px`);
+});
+
+/** Entscheidung über den gespeicherten Stand, ohne den Dialog. */
+async function approveStored(scopeId: ScopeId) {
+  const [scope] = await readStore(store => store.listScopes());
+  await readStore(store => store.saveScopeItem(scopeId, scope.savedAt, marked));
+  const subject = { kind: 'process-order', scopeId } as const;
+  const stand = await readStore(store => store.readMethodikStand(subject, '2026-12-01'));
+  const { hash } = stand.result.current!;
+  await readStore(store => store.appendMethodikDecision({ subject, decision: 'approved', boundHash: hash, roleItemId: marked.itemId, party: 'Leitung', reason: 'Begründete Wahl', decidedAt: '2026-12-01T12:00:00Z' },
+    { savedAt: stand.scope.savedAt, lastSequence: 0, hash, documents: stand.order!.documents }));
+}
+
+/** Rechter Rand des Texts; Überstehendes schneidet ein Rahmen ab oder liegt außerhalb der Karte, ohne die Seite zu verbreitern. */
+function textRight(element: Element): number {
+  const text = document.createRange();
+  text.selectNodeContents(element);
+  return text.getBoundingClientRect().right;
+}
+
+test('zeigt die geänderte Priorität bei 1024 px vollständig innerhalb der Tabelle', async () => {
+  const { scopeId, localId } = await seed([{ ...P1, priority: 2000 }, { ...P2, priority: 1 }]);
+  await approveStored(scopeId);
+  const stored = (await readStore(store => store.getDocument(localId)))!;
+  const source = await orderSsp('20000000-0000-4000-8000-000000000001', [{ ...P1, priority: 2001 }, { ...P2, priority: 1 }]);
+  await readStore(store => store.saveDocument(localId, stored.savedAt, null, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  await render(buildScopeOrderUrl(scopeId), 1024);
+  const table = page.getByRole('table', { name: 'Geschäftsprozesse nach Priorität' });
+  const chip = table.getByText('Priorität 2000 → 2001');
+  await expect.element(chip).toBeInTheDocument();
+  // Der Rahmen schneidet Überstehendes ab; die Seitenbreite zeigt das nicht.
+  const frame = table.element().parentElement!.getBoundingClientRect().right;
+  for (const cell of table.element().querySelectorAll('td')) expect(textRight(cell), cell.textContent).toBeLessThanOrEqual(frame);
+  expect(chip.element().getBoundingClientRect().right).toBeLessThanOrEqual(frame);
+});
+
+test.each([
+  [320, [2000, 2001, 2002, 2003, 2004]], [390, [2000, 2001, 2002, 2003, 2004]], [1024, [2000, 2001, 2002, 2003, 2004]],
+  [320, [9007199254740990, 9007199254740991]], [390, [9007199254740990, 9007199254740991]], [1024, [9007199254740990, 9007199254740991]],
+])('zeigt bei %i px abweichende Prioritäten %j neben einem lesbaren Prozessnamen', async (width, priorities) => {
+  const { scopeId, verbundId } = await seed([{ ...P2, priority: 1 }]);
+  for (const [index, priority] of priorities.entries()) {
+    const source = await orderSsp(`20000000-0000-4000-8000-00000000001${index}`, [{ ...P1, title: 'Archivierung', priority }]);
+    await readStore(store => store.addDocument(verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'system-security-plan', oscalVersion: '1.2.2' }));
+  }
+  await render(buildScopeOrderUrl(scopeId), width);
+  const list = page.getByRole(width < 1024 ? 'list' : 'table', { name: 'Geschäftsprozesse nach Priorität' });
+  const name = list.getByText('P-01 Archivierung');
+  await expect.element(name).toBeVisible();
+  // Ohne Platz steht der Name Buchstabe für Buchstabe untereinander.
+  expect(name.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(80);
+  const frame = (name.element().closest('li') ?? list.element().parentElement!).getBoundingClientRect().right;
+  for (const element of list.element().querySelectorAll('span, p, td, th')) {
+    if (!element.classList.contains('sr-only')) expect(textRight(element), element.textContent).toBeLessThanOrEqual(frame);
+  }
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+});
+
+test.each([320, 1440])('bestätigt bei %i px auch eine nachträglich erfasste, bereits abgelaufene Freigabe', async (width) => {
+  const { scopeId } = await seed([{ ...P1, priority: 1 }]);
+  const [scope] = await readStore(store => store.listScopes());
+  await readStore(store => store.saveScopeItem(scopeId, scope.savedAt, marked));
+  await render(buildScopeOrderUrl(scopeId), width);
+  await page.getByRole('button', { name: 'Freigabe dokumentieren…' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByLabelText('Partei').fill('Behördenleitung');
+  await dialog.getByLabelText('Freigegeben am').fill('2024-01-01');
+  await dialog.getByLabelText(/^Gilt bis/).fill('2024-12-31');
+  await dialog.getByLabelText('Begründung').fill('Nachträglich erfasst');
+  await dialog.getByRole('button', { name: width < 1024 ? 'Freigeben' : 'Freigabe dokumentieren' }).click();
+  const panel = page.getByRole('region', { name: 'Leitungsfreigabe der Gesamtreihenfolge' });
+  await expect.element(panel.getByText('Überholt', { exact: true })).toBeVisible();
+  await expect.element(panel.getByRole('status')).toHaveTextContent('Freigabe dokumentiert');
+  await expect.poll(() => document.activeElement?.textContent).toBe('Erneut freigeben…');
 });
 
 test('erfasst die Priorität per Tastatur; der gespeicherte Stand besteht Schemaprüfung und erneuten Import', async () => {
