@@ -5,6 +5,7 @@ import { readSspProcessesInWorker } from '@/adapters/profileWorkbench';
 import { WorkspaceStore } from '@/adapters/workspaceStore';
 import { buildScopeFoundationsUrl, buildStationUrl, buildVerbundUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import { scopeBoundaryInput } from '@/domain/scopeBoundary';
+import type { ScopeContextItem } from '@/domain/scopeItems';
 import { deriveMethodikSteps } from '@/features/workspace/methodikTasks';
 import { VERBUND, fail, fakePort, ok } from '@/test/fakeWorkspacePort';
 import { makeFullPoam } from '@/test/fixtures/poams';
@@ -95,6 +96,28 @@ it('zeigt höchstens drei Aufgaben je Schritt und fasst weitere gleichartige mit
   // Die fehlende Ressourcenentscheidung führt auf der Grundlagenseite direkt zu den Leitungsvorgaben.
   fireEvent.click(screen.getByRole('link', { name: /^Grundlagen öffnen, Leitungsentscheidung zu Ressourcen/ }));
   await waitFor(() => expect(main().getByRole('button', { name: 'Leitungsvorgaben: Eintrag hinzufügen' })).toHaveFocus());
+});
+
+it('fasst nur Leitungsentscheidungen zusammen, die das Ziel zeigt, und hält die fehlende Ressourcenvorlage einzeln erreichbar', async () => {
+  const scope = await readStore(store => store.createScope('Netzbetrieb'));
+  const verbund = await readStore(store => store.createVerbund('Leitstelle', scope));
+  const add = async (details: object) => {
+    const [current] = await readStore(store => store.listScopes());
+    await readStore(store => store.saveScopeItem(current.scopeId, current.savedAt,
+      { itemId: crypto.randomUUID(), category: 'leadership-input', details, evidenceIds: [], conflictsWith: [], supersedes: [] } as unknown as ScopeContextItem));
+  };
+  for (const n of [1, 2, 3]) await add({ purpose: 'other', subjectTitle: `Vorlage ${n}`, request: `Bedarf ${n}` });
+  const first = renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  const planning = await step('Erhebung und Planung');
+  expect(within(planning).queryByText(/Leitungsentscheidungen/)).toBeNull();
+  fireEvent.click(within(planning).getByRole('link', { name: 'Grundlagen öffnen, Leitungsentscheidung zu Ressourcen' }));
+  await waitFor(() => expect(main().getByRole('button', { name: 'Leitungsvorgaben: Eintrag hinzufügen' })).toHaveFocus());
+  first.unmount();
+
+  await add({ purpose: 'resources', request: 'Zwei Stellen' });
+  renderWorkspaceArea(buildVerbundUrl(verbund.verbundId));
+  fireEvent.click(within(await step('Erhebung und Planung')).getByRole('link', { name: 'Alle 4 offenen Leitungsentscheidungen anzeigen' }));
+  await waitFor(() => expect(main().getAllByRole('region', { name: /^Leitungsfreigabe · / })).toHaveLength(4));
 });
 
 it('führt bei leerem Bereich direkt zur Abgrenzung', async () => {

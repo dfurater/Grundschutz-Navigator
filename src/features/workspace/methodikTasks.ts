@@ -286,9 +286,10 @@ function scopeTasks(input: MethodikTaskInput): readonly MethodikTask[] {
   const subjects = decisionSubjects(scope);
   return [
     ...subjects.map(subject => decisionTask(input, scope, subject)),
+    // Ohne Gruppe: Die Gemeinsamen Grundlagen zeigen die Ressourcenfreigabe erst mit einer Vorlage.
     ...(subjects.some(subject => subject.kind === 'resources') ? [] : [{
       id: 'decision:resources', state: 'missing', title: 'Leitungsentscheidung zu Ressourcen', subject: scope.name,
-      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen', focusItem: 'leadership-input' }, group: 'decisions',
+      missing: ['Entscheidungsvorlage', 'Leitungsentscheidung'], target: { kind: 'foundations', label: 'Grundlagen öffnen', focusItem: 'leadership-input' },
     } as const]),
     boundaryTask(input, scope),
     ...deriveScopeFoundations(scope.items, input.ssps).map(foundation => foundationTask(input, scope, foundation)),
