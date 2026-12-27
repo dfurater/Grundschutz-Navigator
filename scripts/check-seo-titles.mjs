@@ -170,15 +170,18 @@ export function checkBuiltSeoTitles(distDir) {
       return [`${file}: ${error instanceof Error ? error.message : error}`];
     }
     const document = parse(html);
-    const fallback = document.head.querySelector('title[data-page-title-fallback]');
-    if (file === 'index.html' && fallback && fallback.textContent !== PAGE_TITLES.home + TITLE_PARENT_SEPARATOR + PRODUCT_TITLE) {
-      return [file + ': Ungültiger Startseitentitel'];
-    }
-    return FIELDS.flatMap((definition) => {
+    const errors = FIELDS.flatMap((definition) => {
       const { value, error } = inspectField(document, definition);
       if (error !== undefined) return [`${file}: ${error}`];
       return value.includes(EM_DASH) ? [`${file}: ${definition.field} enthält U+2014`] : [];
     });
+    if (file === 'index.html') {
+      const fallback = document.head.querySelector('title[data-page-title-fallback]');
+      if (fallback?.textContent !== PAGE_TITLES.home + TITLE_PARENT_SEPARATOR + PRODUCT_TITLE) {
+        errors.push(file + ': Ungültiger oder unmarkierter Startseitentitel');
+      }
+    }
+    return errors;
   }));
   if (violations.length > 0) {
     throw new SeoTitleCheckError(`Titelvertragsverletzungen in der Auslieferung:\n${violations.join('\n')}`);

@@ -55,7 +55,7 @@ afterAll(() => {
 const tempDirs: string[] = [];
 
 const INDEX_HTML =
-  '<!doctype html><html><head><title>Grundschutz++ Navigator</title><meta name="description" content="BSI-Anwenderkatalog durchsuchen, filtern und exportieren." /><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="https://gspp-navigator.furater.com/" /><meta property="og:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta name="twitter:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta property="og:image:alt" content="Grundschutz++ Navigator. BSI-Anwenderkatalog, OSCAL 1.1.3." /></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>';
+  '<!doctype html><html><head><title data-page-title-fallback>Grundschutz++ Navigator</title><meta name="description" content="BSI-Anwenderkatalog durchsuchen, filtern und exportieren." /><meta property="og:title" content="Grundschutz++ Navigator" /><meta property="og:url" content="https://gspp-navigator.furater.com/" /><meta property="og:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta name="twitter:image" content="https://gspp-navigator.furater.com/og-image.png" /><meta property="og:image:alt" content="Grundschutz++ Navigator. BSI-Anwenderkatalog, OSCAL 1.1.3." /></head><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>';
 
 const CONTENT_ROUTES = [
   '/suche',
@@ -309,7 +309,7 @@ describe('writeStaticRouteEntries', () => {
       expect(fallback).toContain('<div id="root"></div>');
       expect(fallback).not.toContain('data-sitemap-links');
       expect(fallback).toContain('name="twitter:image" content="https://gspp-navigator.furater.com/preview/og-image.png"');
-      expect(fallback).toContain('<title>Grundschutz++ Navigator</title>');
+      expect(fallback).toContain('<title data-page-title-fallback>Grundschutz++ Navigator</title>');
       expect(fallback).not.toContain('application/ld+json');
       expect(readFileSync(join(distDir, 'suche/index.html'), 'utf8')).toContain('content="https://gspp-navigator.furater.com/preview/suche/"');
       expect(existsSync(join(distDir, 'katalog/unknown/index.html'))).toBe(false);
@@ -482,7 +482,7 @@ describe('spaFallbackPlugin closeBundle', () => {
     const fallback = readFileSync(join(distDir, '404.html'), 'utf8');
     const homeHead = homeHtml.split('</head>')[0]
       .replace(/<script type="application\/ld\+json" data-seo-jsonld>[^<]*<\/script>/, '')
-      .replace(/<title>[^<]*<\/title>/, '<title>Grundschutz++ Navigator</title>');
+      .replace(/<title data-page-title-fallback>[^<]*<\/title>/, '<title data-page-title-fallback>Grundschutz++ Navigator</title>');
     expect(fallback.split('</head>')[0]).toBe(homeHead);
     expect(fallback).toContain('<div id="root"></div>');
     expect(fallback).not.toContain('<main>Start</main>');
