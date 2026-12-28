@@ -484,6 +484,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
       'package.json',
       'index.html',
       'scripts/verify-documented-versions.mjs',
+      'scripts/verify-coverage-report.mjs',
       'scripts/ci-scope.mjs',
       'scripts/verify-upstream-oscal.mjs',
       'scripts/verify-browser-egress.mjs',

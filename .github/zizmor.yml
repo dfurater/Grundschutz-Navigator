@@ -1,6 +1,4 @@
-# GSPP-418: auditor-Gate als Pflichtanteil des Required Checks `validate`
-# (Schritte im `validate`-Job, kein eigener Job — ein neuer Jobname wäre ein
-# neuer Check-Kontext außerhalb beider Rulesets und blockierte keinen Merge).
+# Der Offline-Audit im Guard ist Voraussetzung für beide Lanes.
 # Ignoriert wird ausschließlich gemessenes Rauschen (info/help/medium) —
 # kein high. Das einzige high (excessive-permissions) ist behoben, nicht
 # stummgeschaltet. Persona auditor (nicht pedantic): `secrets-outside-env`
@@ -9,8 +7,7 @@
 # Zeilen-Config an). Der Auditor-Delta gegenüber pedantic sind exakt die 8
 # Stellen unten, keine weiteren Auditor-only-Regeln.
 rules:
-  # 10x info über 8 Workflow-Dateien (alle außer sonar.yml, dessen Job einen
-  # name: trägt). Kein Sicherheitsgewinn: Job-Umbenennung wäre Scope-Creep.
+  # Die Job-IDs dienen in diesen Workflows als Check-Namen.
   anonymous-definition:
     ignore:
       - backmerge-main-to-develop.yml
@@ -51,29 +48,7 @@ rules:
   # Der App-Private-Key ist repo-beschränkt und kurzlebig
   # (contents+pull-requests write), SONAR_CI erreicht nie Repository-Code —
   # nur der Verfügbarkeits-Guard und der SHA-gepinnte Scanner-Schritt.
-  # Zeilennummern zuletzt nachgezogen in GSPP-419, GSPP-424 und GSPP-427:
-  # Die Zusammenführung der Setup-Schichten in .github/actions/ verkürzte
-  # fünf der sechs betroffenen Dateien; GSPP-424 verschiebt die
-  # validate-Anker um +19 (Lint-Fail-fast vor den ersten Netzschritt,
-  # Playwright-Cache vor dem Chromium-Download). scripts/zizmor-config.test.ts
-  # hält die Anker seither an echten Fundstellen fest, damit die Drift nicht
-  # erst im Docker-Schritt auffällt.
-  # Zeilengenau statt dateiweit (Greptile-P1 auf PR #256, T-Rex-verifiziert):
-  # Eine NEUE Secret-Referenz auf einer anderen Zeile feuert unter der
-  # Gate-Persona auditor wieder — mit dateiweiten Einträgen blieb sie stumm.
-  # Gegenverifiziert 2026-09-19 per Injektionstest (TEST_SECRET in validate.yml:
-  # auditor meldet warning[secrets-outside-env] auf der neuen Zeile, die 8
-  # begründeten Stellen bleiben ignoriert). Pflege: Verschiebt sich eine Zeile,
-  # wird der Audit rot (fail-closed) — Zeilennummer nachziehen. Zuletzt in
-  # GSPP-426 um +11 (Retention-Kommentar + Versionsquellen-Kommentar in
-  # validate.yml) und in GSPP-427 um +36 (Scope-Entscheider plus Step-`if`s
-  # in validate.yml) sowie +5 (Build-Kommentar und -Bedingung aus Greptile-P1)
-  # und +5 (Scope-Step direkt hinter Lint aus Codex-P1: Fail-fast GSPP-424).
-  # Zuletzt in GSPP-443 um +3 (Guard-Kommentar +2 auf den Toolchain-Vertrag
-  # umgeschrieben, Cache-Kommentar +1 ohne Versionsliterale). In GSPP-465 um
-  # +7 (Manifest-Check hinter dem Build). In GSPP-533 um +20 (visuelle
-  # Regression im Playwright-Container samt Upload der Fehlerbilder hinter
-  # den Browser-Tests).
+  # scripts/zizmor-config.test.ts prüft die zeilengenauen Ausnahmen.
   secrets-outside-env:
     ignore:
       - backmerge-main-to-develop.yml:51:28
@@ -82,5 +57,5 @@ rules:
       - sonar.yml:61:38
       - sonar.yml:88:28
       - update-catalog.yml:50:28
-      - validate.yml:337:38
-      - validate.yml:352:28
+      - validate.yml:287:38
+      - validate.yml:310:28

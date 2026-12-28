@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { validateDocumentationContract } from './pr-documentation-contract.mjs';
 
 const TEMPLATE_PATH = resolve(process.cwd(), '.github/pull_request_template.md');
@@ -64,6 +65,10 @@ describe('pull request workflow integration', () => {
   // einen Erfolg. Die Ereignisliste wird deshalb vollständig festgenagelt.
   it('keeps the validate lane off pull request metadata events', () => {
     const workflow = readFileSync(VALIDATE_WORKFLOW_PATH, 'utf8');
+    const { on, jobs } = parse(workflow);
+    expect(Object.keys(on).sort()).toEqual(['pull_request', 'workflow_dispatch']);
+    expect(jobs.validate.name).toBeUndefined();
+    expect(jobs.validate.if).toBe('always()');
     const triggerStart = workflow.indexOf('\non:\n');
     const triggerEnd = workflow.indexOf('\npermissions:');
     expect(triggerStart).toBeGreaterThan(-1);

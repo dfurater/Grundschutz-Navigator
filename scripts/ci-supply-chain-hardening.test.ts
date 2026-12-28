@@ -199,10 +199,10 @@ describe('CI supply-chain hardening', () => {
     });
 
     it('checks the manifest in validate right after the build under the same scope condition', () => {
-      const all = steps(workflow('validate.yml'), 'validate');
+      const all = steps(workflow('validate.yml'), 'execution');
       const build = stepIndex(all, 'run: npm run build');
       const check = stepIndex(all, CHECK);
-      const condition = "if: steps.scope.outputs.scope != 'docs_only'";
+      const condition = "if: needs.guard.outputs.scope != 'docs_only'";
 
       expect(check).toBe(build + 1);
       expect(all[build]).toContain(condition);

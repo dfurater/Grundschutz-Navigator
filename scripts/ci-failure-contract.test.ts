@@ -124,7 +124,7 @@ describe('CI failure visibility contract', () => {
       'release-prepare.yml': { prepare: 10 },
       'sonar.yml': { sonarqube: 20 },
       'update-catalog.yml': { 'check-and-sync': 20 },
-      'validate.yml': { validate: 20, sonarqube: 20 },
+      'validate.yml': { guard: 20, coverage: 20, execution: 20, validate: 5, sonarqube: 20 },
       'verify-catalog-merge.yml': { 'verify-catalog-merge': 30 },
     };
     let jobCount = 0;
@@ -147,11 +147,7 @@ describe('CI failure visibility contract', () => {
       }
     }
 
-    // GSPP-418 bettet zizmor als Schritte in den `validate`-Job ein (kein
-    // eigener Job — ein neuer Jobname wäre ein neuer Check-Kontext außerhalb
-    // beider Rulesets): 12 Jobs wie vor GSPP-418. GSPP-419 verschiebt Schritte
-    // in Composite Actions, ohne einen Job anzulegen oder aufzulösen.
-    expect(jobCount).toBe(12);
+    expect(jobCount).toBe(15);
   });
 
   // Der Token-Guard war bis GSPP-416 der fuenfte Eintrag. Er ist seither kein
