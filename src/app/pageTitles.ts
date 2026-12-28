@@ -22,6 +22,7 @@ export const GSPP_CATALOG_ENTRY = {
 } as const;
 
 export const PAGE_TITLES = {
+  home: 'BSI-Anwenderkatalog durchsuchen, filtern, exportieren',
   search: 'Suche',
   vocabularies: 'Vokabulare',
   vocabularyUnavailable: 'Vokabular nicht verfügbar',

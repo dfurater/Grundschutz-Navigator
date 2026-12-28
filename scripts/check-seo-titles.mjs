@@ -25,6 +25,7 @@
  * Ausgabeverzeichnis von Hand.
  */
 
+import { PAGE_TITLES, PRODUCT_TITLE, TITLE_PARENT_SEPARATOR } from '../src/app/pageTitles.ts';
 import { compareStringsByCodeUnit } from '../src/domain/codeUnitOrder.mjs';
 import { UPLOADER_EXCLUDED_NAMES } from './deployChecksums.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -67,6 +68,16 @@ function withHtmlParser(callback) {
   } finally {
     window.close();
   }
+}
+
+export function assertNoStructuredData(html) {
+  withHtmlParser(parse => {
+    for (const script of parse(html).scripts) {
+      if (script.dataset.seoJsonld !== undefined || script.type.trim().toLowerCase() === 'application/ld+json') {
+        throw new SeoTitleCheckError('Unexpected or duplicate JSON-LD script');
+      }
+    }
+  });
 }
 
 // Der Typselektor `title` trifft auch das `<title>` eines Inline-SVG. Als Seitentitel
@@ -159,11 +170,18 @@ export function checkBuiltSeoTitles(distDir) {
       return [`${file}: ${error instanceof Error ? error.message : error}`];
     }
     const document = parse(html);
-    return FIELDS.flatMap((definition) => {
+    const errors = FIELDS.flatMap((definition) => {
       const { value, error } = inspectField(document, definition);
       if (error !== undefined) return [`${file}: ${error}`];
       return value.includes(EM_DASH) ? [`${file}: ${definition.field} enthält U+2014`] : [];
     });
+    if (file === 'index.html') {
+      const fallback = document.head.querySelector('title[data-page-title-fallback]');
+      if (fallback?.textContent !== PAGE_TITLES.home + TITLE_PARENT_SEPARATOR + PRODUCT_TITLE) {
+        errors.push(file + ': Ungültiger oder unmarkierter Startseitentitel');
+      }
+    }
+    return errors;
   }));
   if (violations.length > 0) {
     throw new SeoTitleCheckError(`Titelvertragsverletzungen in der Auslieferung:\n${violations.join('\n')}`);

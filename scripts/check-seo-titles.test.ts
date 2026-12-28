@@ -167,14 +167,28 @@ describe('collectBuiltHtmlFiles', () => {
   });
 });
 
+const HOME_TITLE = 'BSI-Anwenderkatalog durchsuchen, filtern, exportieren | Grundschutz++ Navigator';
+
+function homePage(title = HOME_TITLE) {
+  return page({ title }).replace('<title>', '<title data-page-title-fallback>');
+}
+
 describe('checkBuiltSeoTitles', () => {
+  it.each([
+    homePage('Grundschutz++ Navigator'),
+    page({ title: 'Grundschutz++ Navigator' }),
+    page({ title: HOME_TITLE }),
+  ])('rejects a wrong or unmarked home title (#%#)', html => {
+    expect(() => checkBuiltSeoTitles(scratchTree({ 'index.html': html }))).toThrow(/Startseitentitel/);
+  });
+
   it('passes a clean delivery and reports file and field counts', () => {
-    const dir = scratchTree({ 'index.html': page(), 'suche/index.html': page() });
+    const dir = scratchTree({ 'index.html': homePage(), 'suche/index.html': page() });
     expect(checkBuiltSeoTitles(dir)).toEqual({ fileCount: 2, fieldCount: 8 });
   });
 
   it('passes a delivery whose page embeds an inline SVG with its own title', () => {
-    const dir = scratchTree({ 'index.html': withBody(page(), '<svg><title>Bildtitel</title></svg>') });
+    const dir = scratchTree({ 'index.html': withBody(homePage(), '<svg><title>Bildtitel</title></svg>') });
     expect(checkBuiltSeoTitles(dir)).toEqual({ fileCount: 1, fieldCount: 4 });
   });
 
@@ -227,7 +241,7 @@ describe('checkBuiltSeoTitles', () => {
   // Windows entzieht mit `chmod` kein Leserecht, und root liest Dateien ohne
   // Leserecht trotzdem — beide Umgebungen können den Lesefehler nicht erzeugen.
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports an unreadable file with its path', () => {
-    const dir = scratchTree({ 'index.html': page(), 'gesperrt/index.html': page() });
+    const dir = scratchTree({ 'index.html': homePage(), 'gesperrt/index.html': page() });
     chmodSync(join(dir, 'gesperrt/index.html'), 0o000);
     const message = violationMessage(dir);
     expect(message).toContain('gesperrt/index.html: EACCES');
@@ -256,7 +270,7 @@ describe('parseCheckArgs', () => {
 
 describe('main', () => {
   it('checks the given directory and rejects a missing argument', () => {
-    const dir = scratchTree({ 'index.html': page() });
+    const dir = scratchTree({ 'index.html': homePage() });
     expect(() => main(['--dist', dir])).not.toThrow();
     expect(() => main([])).toThrow(/Aufruf/);
     expect(() => main(['--dist', join(dir, 'fehlt')])).toThrow(/Ausgabeverzeichnis fehlt/);

@@ -445,6 +445,7 @@ describe('AppShell', () => {
     'gives the static route $path its declared document title',
     async ({ path, title }) => {
       renderAppShell([path]);
+      if (path === '/') expectSingleDocumentTitle('BSI-Anwenderkatalog durchsuchen, filtern, exportieren | Grundschutz++ Navigator');
 
       expectSingleDocumentTitle(
         title === undefined ? PRODUCT_TITLE : `${title} | ${PRODUCT_TITLE}`,

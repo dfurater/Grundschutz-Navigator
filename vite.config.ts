@@ -7,10 +7,10 @@ import { dirname, resolve, sep } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { Catalog } from './src/domain/models.ts';
 import {
-  STATIC_CONTENT_TITLES, listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries,
+  listSeoRouteMetadata, loadPublicSeoCatalogs, writeSeoRouteEntries,
 } from './scripts/seoRouteEntries.ts';
 import { compareStringsByCodeUnit } from './src/domain/codeUnitOrder.mjs';
-import { listCatalogArtifactFileNames, listSupportedCatalogs } from './src/domain/sourceRegistry.mjs';
+import { listCatalogArtifactFileNames } from './src/domain/sourceRegistry.mjs';
 import { LAZY_ROUTE_MODULES } from './src/app/lazyRouteModules.mjs';
 import { catalogFreshnessPlugin } from './scripts/check-catalog-freshness.mjs';
 import { checkBuiltSeoTitles } from './scripts/check-seo-titles.mjs';
@@ -22,37 +22,6 @@ const __dirname = dirname(__filename);
 const DEFAULT_DEPLOYMENT_BASE = '/';
 const DIST_DIR = resolve(__dirname, 'dist');
 
-/*
- * Kanonischer Routenvertrag der SEO-Einstiege (GSPP-210).
- *
- * Die Sitemap und die festen 200-Einstiege lesen ihre Routen aus der gemeinsamen
- * Titeltabelle bzw. aus dem Quellregister. GSPP-449 ergänzt die HTML-Einstiege um
- * aufgelöste Gruppen- und Kontrollrouten, ohne den Sitemapvertrag zu erweitern.
- */
-const CANONICAL_CONTENT_ROUTES = Object.keys(STATIC_CONTENT_TITLES);
-
-/**
- * Vollständige Positivliste der kanonischen Einstiegsrouten: zuerst die festen
- * Inhaltsrouten in Vertragsreihenfolge, dann je produktiv ausgeliefertem Katalog
- * ein Einstieg in Registerreihenfolge. Preview-, Draft- und
- * blocked-by-upstream-Kataloge erreichen die Liste nie, weil
- * `listSupportedCatalogs()` sie bereits aussortiert.
- */
-export function listCanonicalEntryRoutes(
-  catalogKeys: readonly string[] = listSupportedCatalogKeys(),
-): string[] {
-  return [
-    ...CANONICAL_CONTENT_ROUTES,
-    ...catalogKeys.map((catalogKey) => `/katalog/${encodeURIComponent(catalogKey)}`),
-  ];
-}
-
-function listSupportedCatalogKeys(): string[] {
-  return listSupportedCatalogs().flatMap((entry) =>
-    entry.catalogKey !== undefined ? [entry.catalogKey] : [],
-  );
-}
-
 /**
  * Statische HTTP-200-Einstiege mit Metadaten und Startinhalt für feste Seiten,
  * öffentliche Kataloge und deren adressierbare Gruppen und Kontrollen (GSPP-449).
@@ -62,18 +31,20 @@ export function writeStaticRouteEntries(
   catalogs?: readonly Catalog[],
   modulePreloads?: ReadonlyMap<string, string>,
   startPageMarkup?: string,
-): void {
+): string[] {
   const indexHtmlPath = resolve(outDir, 'index.html');
   if (!existsSync(indexHtmlPath)) {
     throw new Error(`Cannot create static route entries without build output at ${indexHtmlPath}`);
   }
   const publicCatalogs = catalogs ?? loadPublicSeoCatalogs(resolve(__dirname, 'public/data'));
+  const entries = listSeoRouteMetadata(publicCatalogs, modulePreloads);
   writeSeoRouteEntries(
     outDir,
-    listSeoRouteMetadata(publicCatalogs, modulePreloads),
+    entries,
     `${CANONICAL_ORIGIN}${resolveDeploymentBase()}`,
     startPageMarkup,
   );
+  return entries.map(entry => entry.path);
 }
 
 const CATALOG_ARTIFACT_FILE_PATTERN = /^catalog(?:-.+)?\.json$/;
@@ -117,9 +88,8 @@ export function pruneUndeliveredCatalogFiles(
  * Chunk seiner Seite (GSPP-506), sodass ein Direktaufruf ihn parallel zum
  * Hauptchunk lädt. Pfade tragen die aufgelöste Deployment-Basis.
  *
- * Die Startseite erhält das serverseitig gerenderte Markup und Links auf die übrigen
- * Sitemap-Einstiege. Der SPA-Fallback übernimmt ihren HTML-Kopf und behält
- * den leeren App-Root der Vorlage.
+ * Die Startseite erhält das serverseitig gerenderte Markup und Links auf Inhaltsseiten
+ * und Katalogwurzeln. Der SPA-Fallback enthält den Produktnamen und einen leeren App-Root.
  */
 export function spaFallbackPlugin(
   options: {
@@ -183,8 +153,8 @@ export function spaFallbackPlugin(
         else writeFileSync(indexHtmlPath, startPageTemplate, 'utf8');
       }
       pruneUndeliveredCatalogFiles(outDir);
-      writeStaticRouteEntries(outDir, options.catalogs, modulePreloads, markup);
-      writeSitemapFile(outDir);
+      const routes = writeStaticRouteEntries(outDir, options.catalogs, modulePreloads, markup);
+      writeSitemapFile(outDir, routes);
       writeFileSync(resolve(outDir, 'robots.txt'), [
         'User-agent: *',
         'Allow: /',
@@ -298,22 +268,15 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
-/**
- * Deterministische Sitemap der kanonischen Einstiegsseiten (GSPP-231): die
- * Startseite plus exakt die Routen aus demselben Vertrag wie die statischen
- * 200-Einstiege von GSPP-210 — dadurch kann keine der beiden Listen driftet.
- * Nur die Pflichtfelder des Sitemap-Protokolls (`urlset`, `url`, `loc`); auf
- * unbelegte optionale Felder (`lastmod`, `changefreq`, `priority`) wird
- * bewusst verzichtet. Pfade müssen vertragsseitig URL-pfadkonform sein
- * (`listCanonicalEntryRoutes()` kodiert die Katalogschlüssel bereits),
- * XML-Sonderzeichen werden hier escaped.
- */
+const MAX_SITEMAP_URLS = 50_000;
+const MAX_SITEMAP_BYTES = 52_428_800;
+
+/** Die Pfade stammen aus der geprüften HTML-Ausgabe und sind bereits URL-kodiert. */
 export function buildSitemapXml(
-  options: { origin?: string; basePath?: string; routes?: readonly string[] } = {},
+  { routes, origin = CANONICAL_ORIGIN, basePath = resolveDeploymentBase() }:
+  { origin?: string; basePath?: string; routes: readonly string[] },
 ): string {
-  const origin = options.origin ?? CANONICAL_ORIGIN;
-  const basePath = options.basePath ?? resolveDeploymentBase();
-  const routes = options.routes ?? ['/', ...listCanonicalEntryRoutes()];
+  if (routes.length > MAX_SITEMAP_URLS) throw new Error(`Sitemap überschreitet ${MAX_SITEMAP_URLS} URLs`);
   const baseUrl = `${origin}${basePath}`;
 
   const urlEntries = routes.map((route) => {
@@ -321,18 +284,20 @@ export function buildSitemapXml(
     return `  <url><loc>${loc}</loc></url>`;
   });
 
-  return [
+  const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<urlset xmlns="${SITEMAP_NAMESPACE}">`,
     ...urlEntries,
     '</urlset>',
     '',
   ].join('\n');
+  if (Buffer.byteLength(xml) > MAX_SITEMAP_BYTES) throw new Error(`Sitemap überschreitet ${MAX_SITEMAP_BYTES} Bytes`);
+  return xml;
 }
 
 /** Schreibt die Sitemap byte-deterministisch nach `dist/sitemap.xml`. */
-export function writeSitemapFile(outDir: string): void {
-  writeFileSync(resolve(outDir, 'sitemap.xml'), buildSitemapXml());
+export function writeSitemapFile(outDir: string, routes: readonly string[]): void {
+  writeFileSync(resolve(outDir, 'sitemap.xml'), buildSitemapXml({ routes }));
 }
 
 export default defineConfig(({ command, isPreview }) => ({

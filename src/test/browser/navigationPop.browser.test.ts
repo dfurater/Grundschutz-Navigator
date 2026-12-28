@@ -96,7 +96,7 @@ test('Chromium: Zurück auf eine ungeladene Lazy-Route wechselt die Adresszeile 
     ));
   });
   await expect.poll(heading).toBe('Startseite');
-  await expect.poll(() => document.title).toBe(PRODUCT_TITLE);
+  await expect.poll(() => document.title).toBe(`${PAGE_TITLES.home} | ${PRODUCT_TITLE}`);
 
   frameWindow.history.back();
 
@@ -104,7 +104,7 @@ test('Chromium: Zurück auf eine ungeladene Lazy-Route wechselt die Adresszeile 
   await expect.poll(() => router.state.navigation.state).toBe('loading');
   await expect.poll(pendingVisible, { timeout: 2000 }).toBe(true);
   expect(heading()).toBe('Startseite');
-  expect(document.title).toBe(PRODUCT_TITLE);
+  expect(document.title).toBe(`${PAGE_TITLES.home} | ${PRODUCT_TITLE}`);
 
   control.openSearch();
 

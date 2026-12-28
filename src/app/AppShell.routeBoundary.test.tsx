@@ -100,6 +100,18 @@ describe('AppShell: Navigation und Fehlergrenze', () => {
     vi.restoreAllMocks();
   });
 
+  it('behält statisches JSON-LD nur bis zum ersten Pfadwechsel', async () => {
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.dataset.seoJsonld = '';
+    document.head.append(script);
+    const { router } = renderShell('/katalog/gspp/');
+    expect(script.isConnected).toBe(true);
+    await act(async () => { await router.navigate('/'); });
+    expect(script.isConnected).toBe(false);
+    expectSingleDocumentTitle(`${PAGE_TITLES.home} | ${PRODUCT_TITLE}`);
+  });
+
   it('löst eine wartende Navigation durch eine weitere ab und räumt den Hinweis', async () => {
     const { container, router } = renderShell('/');
     const status = pendingStatus(container);
@@ -187,7 +199,7 @@ describe('AppShell: Navigation und Fehlergrenze', () => {
   // Zuletzt: Gibt die Suche für den Rest der Datei frei.
   it('hält bei der Navigation zu einer ladenden Lazy-Seite die vorige Seite und meldet das Warten nach der Schwelle', async () => {
     const { container, router } = renderShell('/');
-    expectSingleDocumentTitle(PRODUCT_TITLE);
+    expectSingleDocumentTitle(`${PAGE_TITLES.home} | ${PRODUCT_TITLE}`);
     const status = pendingStatus(container);
     expect(status).toBeEmptyDOMElement();
 
@@ -208,7 +220,7 @@ describe('AppShell: Navigation und Fehlergrenze', () => {
     expect(status).toHaveTextContent(PENDING_TEXT);
     expect(screen.getByRole('heading', { name: 'Startseite' })).toBeInTheDocument();
     expect(within(container.querySelector('main')!).queryByRole('status')).not.toBeInTheDocument();
-    expectSingleDocumentTitle(PRODUCT_TITLE);
+    expectSingleDocumentTitle(`${PAGE_TITLES.home} | ${PRODUCT_TITLE}`);
 
     await act(async () => { control.openSearch(); });
 
