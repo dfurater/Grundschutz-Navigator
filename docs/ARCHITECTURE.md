@@ -690,6 +690,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── upstream-corpus-cache.mjs         # Korpus-Cache des Bauzeitlaufs
 ├── verify-browser-egress.mjs         # Negativläufe des Browser-Egress-Guards
 ├── verify-catalog-deploy.mjs         # Post-Merge-Deploy bestätigen oder Fallback freigeben
+├── verify-coverage-report.mjs        # LCOV mit dem JSON-Bericht abgleichen und SHA-256 ausgeben
 ├── verify-documented-versions.mjs    # Toolchain-Vertrag der Browser-Testlane
 ├── verify-node-version.mjs           # .nvmrc gegen engines.node und gegen Versionsliterale prüfen
 ├── verify-oscal-schemas.mjs          # Netzfreie Integritätsprüfung der Schemas
