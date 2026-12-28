@@ -238,7 +238,7 @@ const designSystem = {
 };
 
 export default defineConfig(
-  { ignores: ['dist', 'coverage', '.worktrees'] },
+  { ignores: ['dist', 'coverage', '.worktrees', '.stryker-tmp'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

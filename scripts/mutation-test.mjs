@@ -17,6 +17,7 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { runGit } from './git-changed-files.mjs';
 
 export const MUTATED_FILE = 'src/domain/oscalDiagnostics.ts';
@@ -106,6 +107,8 @@ function readGitState(root) {
   return {
     commit: runGit('-C', root, 'rev-parse', 'HEAD').trim(),
     changes: runGit('-C', root, 'status', '--porcelain'),
+    // Der Status bleibt gleich, wenn sich eine schon geänderte Datei erneut ändert.
+    contents: runGit('-C', root, 'diff', '--no-ext-diff', 'HEAD'),
   };
 }
 
@@ -115,7 +118,7 @@ function acquireLock(lockDir) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     throw new Error(
-      `Ein Mutationstest läuft bereits. Ist keiner aktiv, ${LOCK_DIR}/ löschen und neu starten.`,
+      `Ein Mutationstest läuft bereits. Ist kein Prozess von StrykerJS mehr aktiv, ${LOCK_DIR}/ löschen und neu starten.`,
       { cause: error },
     );
   }
@@ -131,10 +134,9 @@ function signalGroup(pid, signal) {
   }
 }
 
-/** Beendet die Prozessgruppe; `false`, wenn ihr Ende in der Wartezeit nicht bestätigt ist. */
-async function terminateGroup(pid, waitMs) {
+/** Beendet die Prozessgruppe; `false`, wenn ihr Ende bis `deadline` nicht bestätigt ist. */
+async function terminateGroup(pid, deadline) {
   signalGroup(pid, 'SIGKILL');
-  const deadline = Date.now() + waitMs;
   while (signalGroup(pid, 0)) {
     if (Date.now() > deadline) return false;
     await sleep(50);
@@ -150,21 +152,28 @@ async function runStryker(root, timeBudgetMs, terminationWaitMs) {
     { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], detached: true },
   );
   let failure;
+  let deadline;
+  const waitExpired = Promise.withResolvers();
   const abort = (reason) => {
     failure ??= reason;
+    deadline ??= Date.now() + terminationWaitMs;
     signalGroup(child.pid, 'SIGKILL');
+    setTimeout(waitExpired.resolve, terminationWaitMs, []).unref();
   };
   const onSignal = (signal) => abort(`Abbruch durch ${signal}.`);
   const timer = setTimeout(abort, timeBudgetMs, `Zeitbudget von ${timeBudgetMs / 1000} s überschritten.`);
   for (const signal of ABORT_SIGNALS) process.on(signal, onSignal);
   try {
-    const [status, signal] = await once(child, 'exit');
+    // Endet StrykerJS trotz SIGKILL nicht, ist `failure` durch den Abbruch bereits gesetzt.
+    const [status, signal] = await Promise.race([once(child, 'exit'), waitExpired.promise]);
     if (status !== 0) failure ??= `StrykerJS endete mit ${signal ?? status}.`;
   } catch (error) {
     failure = `StrykerJS startet nicht: ${error.message}`;
   }
   clearTimeout(timer);
-  const groupEnded = child.pid === undefined || await terminateGroup(child.pid, terminationWaitMs);
+  const groupEnded = child.pid === undefined || await terminateGroup(child.pid, deadline ?? Date.now() + terminationWaitMs);
+  // Ein nicht beendbarer Prozess darf das Skript nicht offen halten.
+  child.unref();
   for (const signal of ABORT_SIGNALS) process.off(signal, onSignal);
   return { failure, groupEnded };
 }
@@ -186,6 +195,7 @@ export async function runMutationTest({
     // Ein alter Bericht darf einen abgebrochenen Lauf nicht verdecken.
     rmSync(reportFile, { force: true });
     const before = readGitState(root);
+    const sources = [MUTATED_FILE, TEST_FILE].map((file) => readFileSync(join(root, file), 'utf8'));
     const startedAt = Date.now();
     const { failure, groupEnded } = await runStryker(root, timeBudgetMs, terminationWaitMs);
     if (!groupEnded) {
@@ -195,9 +205,12 @@ export async function runMutationTest({
     if (failure) throw new Error(failure);
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
     const after = readGitState(root);
-    const changedDuringRun = after.commit !== before.commit || after.changes !== before.changes;
+    const report = readJson(reportFile);
+    // Der Bericht enthält den geprüften Quelltext und zeigt auch einen Zwischenstand, der nach dem Lauf wieder fehlt.
+    const testedSources = [report.files[MUTATED_FILE]?.source, report.testFiles?.[TEST_FILE]?.source];
+    const changedDuringRun = !isDeepStrictEqual(after, before) || !isDeepStrictEqual(testedSources, sources);
 
-    const { problems, counts, testCount, survivors } = evaluateReport(readJson(reportFile));
+    const { problems, counts, testCount, survivors } = evaluateReport(report);
     const versions = TOOLS.map((name) => `${name} ${pins[name]}`).join(', ');
     const dirty = before.changes === '' ? '' : ' (Arbeitsbaum mit lokalen Änderungen)';
     console.log([
@@ -219,7 +232,6 @@ export async function runMutationTest({
     if (problems.length > 0) throw new Error(problems.join('\n'));
     console.log('Kontrollmutant getötet, Umfang bestätigt.');
   } finally {
-    // `npm run test` würde eine zurückgebliebene Testkopie der Sandbox einsammeln.
     if (!sandboxInUse) rmSync(lockDir, { recursive: true, force: true });
   }
 }

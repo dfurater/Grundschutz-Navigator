@@ -5,6 +5,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runGit } from './git-changed-files.mjs';
 import {
@@ -13,6 +14,7 @@ import {
 
 const CONTROL_LINE = '  return `${validator.name}@${validator.version}|${code}|${path}`;';
 const SOURCE = `function toDiagnosticSignature() {\n${CONTROL_LINE}\n}\n`;
+const TEST_SOURCE = `it('${CONTROL_TEST}');\n`;
 
 const controlMutant = {
   id: '1',
@@ -28,7 +30,7 @@ function buildReport(mutants: object[] = [controlMutant]) {
   return {
     files: { [MUTATED_FILE]: { source: SOURCE, mutants } } as Record<string, unknown>,
     testFiles: {
-      [TEST_FILE]: { tests: [{ id: 't1', name: `Diagnosemodell > ${CONTROL_TEST}` }] },
+      [TEST_FILE]: { source: TEST_SOURCE, tests: [{ id: 't1', name: `Diagnosemodell > ${CONTROL_TEST}` }] },
     } as Record<string, unknown>,
   };
 }
@@ -122,6 +124,8 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
       write(`scripts/${file}`, readFileSync(resolve('scripts', file), 'utf8'));
     }
     write(REPORT, 'alter Bericht');
+    write(MUTATED_FILE, SOURCE);
+    write(TEST_FILE, TEST_SOURCE);
     git('init', '--quiet');
     git('add', '.');
     git(
@@ -148,6 +152,23 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
 
   it('kennzeichnet einen während des Laufs geänderten Stand', async () => {
     installStryker(`${writeReport(buildReport())} fs.writeFileSync('neu.txt', '');`);
+    await runMutationTest({ root });
+    expect(output()).toContain('Warnung');
+  });
+
+  it('erkennt eine weitere Änderung an einer schon vor dem Start geänderten Datei', async () => {
+    installStryker(`${writeReport(buildReport())} fs.appendFileSync('package.json', ' ');`);
+    writeFileSync(inRoot('package.json'), `${readFileSync(inRoot('package.json'), 'utf8')}\n`);
+    await runMutationTest({ root });
+    expect(output()).toContain('lokalen Änderungen');
+    expect(output()).toContain('Warnung');
+  });
+
+  it.each([MUTATED_FILE, TEST_FILE])('erkennt einen zurückgenommenen Zwischenstand von %s am Bericht', async (file) => {
+    const report = buildReport();
+    const entry = { ...report.files, ...report.testFiles }[file] as { source: string };
+    entry.source += '// Zwischenstand';
+    installStryker(writeReport(report));
     await runMutationTest({ root });
     expect(output()).toContain('Warnung');
   });
@@ -186,6 +207,28 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     expect(existsSync(inRoot(`${LOCK}/sandbox`))).toBe(true);
   });
 
+  it('endet nach der Wartezeit, auch wenn sich StrykerJS nicht beenden lässt', () => {
+    installStryker("require('node:fs').writeFileSync('stryker.pid', String(process.pid)); setInterval(() => {}, 1000);");
+    const script = `
+      import { runMutationTest } from './scripts/mutation-test.mjs';
+      process.kill = () => true;
+      await runMutationTest({ root: process.cwd(), timeBudgetMs: 2000, terminationWaitMs: 100 }).catch((error) => {
+        console.error(error.message);
+        process.exitCode = 1;
+      });
+    `;
+    try {
+      const run = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+        cwd: root, encoding: 'utf8', timeout: 8000, killSignal: 'SIGKILL',
+      });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toMatch(/Zeitbudget von 2 s.*läuft noch/);
+      expect(existsSync(inRoot(LOCK))).toBe(true);
+    } finally {
+      process.kill(Number(readFileSync(inRoot('stryker.pid'), 'utf8')), 'SIGKILL');
+    }
+  }, 20_000);
+
   it('meldet einen Startfehler von StrykerJS', async () => {
     const { execPath } = process;
     process.execPath = inRoot('fehlt');
@@ -209,9 +252,17 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     installStryker(HANGING_STRYKER);
     const run = spawn(process.execPath, [inRoot('scripts/mutation-test.mjs')], { stdio: 'ignore' });
     const exited = once(run, 'exit');
-    await vi.waitFor(() => expect(workerIsRunning()).toBe(true), 10_000);
-    run.kill('SIGINT');
-    expect(await exited).toEqual([1, null]);
+    try {
+      await vi.waitFor(() => expect(workerIsRunning()).toBe(true), 10_000);
+      run.kill('SIGINT');
+      expect(await exited).toEqual([1, null]);
+    } finally {
+      // Ohne Signal liefe der Befehl nach einem Testfehler bis zum Ende seines Zeitbudgets weiter.
+      if (run.exitCode === null && run.signalCode === null) {
+        run.kill('SIGINT');
+        await Promise.race([exited, sleep(5000)]);
+      }
+    }
     expect(workerIsRunning()).toBe(false);
     expect(existsSync(inRoot(LOCK))).toBe(false);
   }, 20_000);

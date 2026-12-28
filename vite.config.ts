@@ -344,6 +344,7 @@ export default defineConfig(({ command, isPreview }) => ({
     exclude: [
       ...configDefaults.exclude,
       '**/.worktrees/**',
+      '**/.stryker-tmp/**',
       'src/test/browser/**/*.browser.test.ts',
       'scripts/profileResolutionCorpus.test.ts',
     ],
