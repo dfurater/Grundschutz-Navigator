@@ -178,6 +178,25 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     expect(existsSync(inRoot(LOCK))).toBe(false);
   }, 20_000);
 
+  it('behält Sandbox und Sperre, solange das Ende der Unterprozesse nicht bestätigt ist', async () => {
+    installStryker(`require('node:fs').mkdirSync('${LOCK}/sandbox'); process.exit(3);`);
+    const kill = process.kill.bind(process);
+    vi.spyOn(process, 'kill').mockImplementation((pid, signal) => signal === 0 || kill(pid, signal));
+    await expect(runMutationTest({ root, terminationWaitMs: 100 })).rejects.toThrow(/endete mit 3.*läuft noch/);
+    expect(existsSync(inRoot(`${LOCK}/sandbox`))).toBe(true);
+  });
+
+  it('meldet einen Startfehler von StrykerJS', async () => {
+    const { execPath } = process;
+    process.execPath = inRoot('fehlt');
+    try {
+      await expect(runMutationTest({ root })).rejects.toThrow(/StrykerJS startet nicht: .*ENOENT/);
+    } finally {
+      process.execPath = execPath;
+    }
+    expect(existsSync(inRoot(LOCK))).toBe(false);
+  });
+
   it.each([
     ['0 bei gültigem Bericht', writeReport(buildReport()), 0],
     ['1 bei ungültigem Bericht', writeReport(buildReport([])), 1],

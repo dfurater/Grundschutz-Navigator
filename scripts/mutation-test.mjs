@@ -121,37 +121,37 @@ function acquireLock(lockDir) {
   }
 }
 
-/** Sendet ein Signal an die Prozessgruppe; `false`, sobald sie keinen Prozess mehr enthält. */
+/** Sendet ein Signal an die Prozessgruppe; `false` nur, wenn sie nachweislich keinen Prozess mehr enthält. */
 function signalGroup(pid, signal) {
   try {
     return process.kill(-pid, signal);
   } catch (error) {
-    if (error.code === 'ESRCH') return false;
     // macOS meldet EPERM, solange die Gruppe nur noch beendete, nicht abgeholte Prozesse enthält.
-    if (error.code === 'EPERM') return true;
-    throw error;
+    return error.code !== 'ESRCH';
   }
 }
 
-async function terminateGroup(pid) {
+/** Beendet die Prozessgruppe; `false`, wenn ihr Ende in der Wartezeit nicht bestätigt ist. */
+async function terminateGroup(pid, waitMs) {
   signalGroup(pid, 'SIGKILL');
-  const deadline = Date.now() + TERMINATION_WAIT_MS;
+  const deadline = Date.now() + waitMs;
   while (signalGroup(pid, 0)) {
-    if (Date.now() > deadline) throw new Error(`Prozessgruppe ${pid} endet nicht.`);
+    if (Date.now() > deadline) return false;
     await sleep(50);
   }
+  return true;
 }
 
 /** Führt StrykerJS in eigener Prozessgruppe aus, damit ein Abbruch auch dessen Unterprozesse beendet. */
-async function runStryker(root, timeBudgetMs) {
+async function runStryker(root, timeBudgetMs, terminationWaitMs) {
   const child = spawn(
     process.execPath,
     ['node_modules/@stryker-mutator/core/bin/stryker.js', 'run', 'scripts/stryker.config.mjs'],
     { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], detached: true },
   );
-  let abortReason;
+  let failure;
   const abort = (reason) => {
-    abortReason ??= reason;
+    failure ??= reason;
     signalGroup(child.pid, 'SIGKILL');
   };
   const onSignal = (signal) => abort(`Abbruch durch ${signal}.`);
@@ -159,17 +159,20 @@ async function runStryker(root, timeBudgetMs) {
   for (const signal of ABORT_SIGNALS) process.on(signal, onSignal);
   try {
     const [status, signal] = await once(child, 'exit');
-    if (abortReason) throw new Error(abortReason);
-    if (status !== 0) throw new Error(`StrykerJS endete mit ${signal ?? status}.`);
-  } finally {
-    clearTimeout(timer);
-    if (child.pid) await terminateGroup(child.pid);
-    for (const signal of ABORT_SIGNALS) process.off(signal, onSignal);
+    if (status !== 0) failure ??= `StrykerJS endete mit ${signal ?? status}.`;
+  } catch (error) {
+    failure = `StrykerJS startet nicht: ${error.message}`;
   }
+  clearTimeout(timer);
+  const groupEnded = child.pid === undefined || await terminateGroup(child.pid, terminationWaitMs);
+  for (const signal of ABORT_SIGNALS) process.off(signal, onSignal);
+  return { failure, groupEnded };
 }
 
 /** Führt den Mutationstest im Arbeitsbaum `root` aus und wirft bei jedem nicht abgenommenen Lauf. */
-export async function runMutationTest({ root, timeBudgetMs = TIME_BUDGET_MS }) {
+export async function runMutationTest({
+  root, timeBudgetMs = TIME_BUDGET_MS, terminationWaitMs = TERMINATION_WAIT_MS,
+}) {
   const { devDependencies } = readJson(join(root, 'package.json'));
   const pins = Object.fromEntries(TOOLS.map((name) => [name, devDependencies[name]]));
   const mismatches = findVersionMismatches(pins, (name) => readInstalledVersion(root, name));
@@ -178,12 +181,18 @@ export async function runMutationTest({ root, timeBudgetMs = TIME_BUDGET_MS }) {
   const lockDir = join(root, LOCK_DIR);
   const reportFile = join(root, REPORT_PATH);
   acquireLock(lockDir);
+  let sandboxInUse = false;
   try {
     // Ein alter Bericht darf einen abgebrochenen Lauf nicht verdecken.
     rmSync(reportFile, { force: true });
     const before = readGitState(root);
     const startedAt = Date.now();
-    await runStryker(root, timeBudgetMs);
+    const { failure, groupEnded } = await runStryker(root, timeBudgetMs, terminationWaitMs);
+    if (!groupEnded) {
+      sandboxInUse = true;
+      throw new Error(`${failure ?? ''} Ein Unterprozess von StrykerJS läuft noch. Nach dessen Ende ${LOCK_DIR}/ löschen.`.trim());
+    }
+    if (failure) throw new Error(failure);
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
     const after = readGitState(root);
     const changedDuringRun = after.commit !== before.commit || after.changes !== before.changes;
@@ -211,7 +220,7 @@ export async function runMutationTest({ root, timeBudgetMs = TIME_BUDGET_MS }) {
     console.log('Kontrollmutant getötet, Umfang bestätigt.');
   } finally {
     // `npm run test` würde eine zurückgebliebene Testkopie der Sandbox einsammeln.
-    rmSync(lockDir, { recursive: true, force: true });
+    if (!sandboxInUse) rmSync(lockDir, { recursive: true, force: true });
   }
 }
 
