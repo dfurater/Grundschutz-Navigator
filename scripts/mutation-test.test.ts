@@ -177,6 +177,7 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     ['einen Prozessfehler', 'process.exit(3)', 'endete mit 3'],
     ['einen fehlenden Bericht', '', 'ENOENT'],
     ['einen ungültigen Bericht', writeReport(buildReport([])), 'Kontrollmutant fehlt'],
+    ['einen Bericht ohne Dateien', writeReport({}), 'Mutationsdateien: erwartet'],
   ])('meldet %s und räumt auf', async (_name, code, message) => {
     installStryker(code);
     await expect(runMutationTest({ root })).rejects.toThrow(message);

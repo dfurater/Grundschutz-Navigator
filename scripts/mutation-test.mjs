@@ -60,18 +60,19 @@ function findControlProblem(file, tests) {
 /** Prüft Umfang, Testausführung und Kontrollmutant eines Stryker-JSON-Berichts. */
 export function evaluateReport(report) {
   const problems = [];
+  const files = report.files ?? {};
   const checkScope = (label, actual, expected) => {
     if (actual.length !== 1 || actual[0] !== expected) {
       problems.push(`${label}: erwartet ${expected}, gefunden ${actual.join(', ') || 'keine'}.`);
     }
   };
-  checkScope('Mutationsdateien', Object.keys(report.files), MUTATED_FILE);
+  checkScope('Mutationsdateien', Object.keys(files), MUTATED_FILE);
   checkScope('Testdateien', Object.keys(report.testFiles ?? {}), TEST_FILE);
 
   const tests = report.testFiles?.[TEST_FILE]?.tests ?? [];
   if (tests.length === 0) problems.push('Der Lauf enthält keine Tests.');
 
-  const mutants = Object.values(report.files).flatMap((file) => file.mutants);
+  const mutants = Object.values(files).flatMap((file) => file.mutants);
   const counts = { Killed: 0, Survived: 0, NoCoverage: 0, Timeout: 0, Fehler: 0 };
   for (const { status } of mutants) counts[REPORTED_STATUSES.has(status) ? status : 'Fehler'] += 1;
   if (counts.Fehler > 0) problems.push(`${counts.Fehler} Mutanten mit Fehlerstatus.`);
@@ -81,7 +82,7 @@ export function evaluateReport(report) {
   ));
   if (unexecuted.length > 0) problems.push(`${unexecuted.length} bewertete Mutanten ohne ausgeführten Test.`);
 
-  const controlProblem = findControlProblem(report.files[MUTATED_FILE], tests);
+  const controlProblem = findControlProblem(files[MUTATED_FILE], tests);
   if (controlProblem) problems.push(controlProblem);
 
   return {
@@ -171,11 +172,14 @@ async function runStryker(root, timeBudgetMs, terminationWaitMs) {
     failure = `StrykerJS startet nicht: ${error.message}`;
   }
   clearTimeout(timer);
-  const groupEnded = child.pid === undefined || await terminateGroup(child.pid, deadline ?? Date.now() + terminationWaitMs);
-  // Ein nicht beendbarer Prozess darf das Skript nicht offen halten.
-  child.unref();
-  for (const signal of ABORT_SIGNALS) process.off(signal, onSignal);
-  return { failure, groupEnded };
+  try {
+    const groupEnded = child.pid === undefined || await terminateGroup(child.pid, deadline ?? Date.now() + terminationWaitMs);
+    return { failure, groupEnded };
+  } finally {
+    // Ein nicht beendbarer Prozess darf das Skript nicht offen halten.
+    child.unref();
+    for (const signal of ABORT_SIGNALS) process.off(signal, onSignal);
+  }
 }
 
 /** Führt den Mutationstest im Arbeitsbaum `root` aus und wirft bei jedem nicht abgenommenen Lauf. */
@@ -207,7 +211,7 @@ export async function runMutationTest({
     const after = readGitState(root);
     const report = readJson(reportFile);
     // Der Bericht enthält den geprüften Quelltext und zeigt auch einen Zwischenstand, der nach dem Lauf wieder fehlt.
-    const testedSources = [report.files[MUTATED_FILE]?.source, report.testFiles?.[TEST_FILE]?.source];
+    const testedSources = [report.files?.[MUTATED_FILE]?.source, report.testFiles?.[TEST_FILE]?.source];
     const changedDuringRun = !isDeepStrictEqual(after, before) || !isDeepStrictEqual(testedSources, sources);
 
     const { problems, counts, testCount, survivors } = evaluateReport(report);
