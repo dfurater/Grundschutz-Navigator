@@ -99,6 +99,26 @@ Die Hook-Grenze erfasst keine Browser-Aufgabe, die erst *nach* Ende des Tests ei
 
 Die Browser-Lane erzeugt keine Coverage-Ausgabe. `npm run test:coverage` misst die V8-Coverage beider Projekte gemeinsam und prüft die Schwellen in `vite.config.ts`. Global gelten 87 % Lines, 77 % Branches, 88 % Functions und 85 % Statements. Eigene Schwellen gelten für `src/domain/**` und `src/adapters/**`.
 
+## Optionaler Mutationstest
+
+`npm run test:mutation` (`scripts/mutation-test.mjs`) prüft lokal mit StrykerJS, ob die Tests in `src/domain/oscalDiagnostics.test.ts` absichtliche Verhaltensänderungen an `src/domain/oscalDiagnostics.ts` erkennen. Der Lauf gehört weder zu `npm run preflight` noch zu einem Workflow und hat keinen Schwellenwert für den Mutation-Score.
+
+`scripts/stryker.config.mjs` legt die mutierte Datei, einen Runner-Prozess, die Dateien der Sandbox `.stryker-tmp/` und den JSON-Bericht fest. `scripts/vitest.mutation.config.ts` führt in der Node-Umgebung ausschließlich die genannte Testdatei aus. `@stryker-mutator/core` und `@stryker-mutator/vitest-runner` (beide Apache-2.0, nur Entwicklungsabhängigkeiten) sind in `package.json` exakt und mit identischer Version gepinnt. Der Eintrag `typed-rest-client` unter `overrides` hebt dessen Abhängigkeit `qs` auf eine Version ohne die für den Originalpin gemeldeten Schwachstellen.
+
+Das Skript gibt Commit, mutierte und getestete Datei, Testanzahl, Werkzeugversionen, Laufzeit und die Anzahl je Status aus. Der vollständige Bericht liegt unter `reports/mutation/mutation.json` und ist gitignoriert.
+
+| Status | Bedeutung |
+| --- | --- |
+| `Killed` | Mindestens ein Test schlägt mit der Mutation fehl |
+| `Survived` | Alle ausgeführten Tests bestehen trotz der Mutation: Testlücke oder gleichwertiges Verhalten |
+| `NoCoverage` | Kein Test führt die mutierte Stelle aus |
+| `Timeout` | Der Testlauf endet mit der Mutation nicht rechtzeitig |
+| `Fehler` | Jeder andere Status, etwa ein Laufzeitfehler |
+
+`Survived` und `NoCoverage` listet das Skript mit Zeile und Ersetzung auf; sie ändern den Exit-Code nicht. Der Lauf endet mit Exit 1, wenn eine installierte Werkzeugversion vom Pin abweicht, fünf Minuten überschritten sind, der Bericht fehlt, keine Tests oder andere als die beiden genannten Dateien erfasst sind, ein Mutant den Status `Fehler` trägt oder ein als `Killed` oder `Survived` bewerteter Mutant ohne ausgeführten Test ist. Als Kontrollmutant dient die leere Rückgabe von `toDiagnosticSignature`: Der Test „baut die Signatur aus Validatorpin, Code und Pfad“ muss ihn töten, ein Timeout genügt nicht.
+
+Der Mutationstest besteht aus den drei genannten Dateien unter `scripts/` samt `scripts/mutation-test.test.ts`, dem npm-Skript, den beiden Stryker-Paketen mit dem `overrides`-Eintrag `typed-rest-client`, den `.gitignore`-Einträgen `/reports/mutation/` und `/.stryker-tmp/` sowie diesem Abschnitt und den Zeilen im Verzeichnisbaum. Keine andere Datei verwendet sie; sie lassen sich gemeinsam entfernen.
+
 ## Verzeichnisstruktur
 
 Der Baum ist vollständig: Jedes Verzeichnis, unter dem Einträge stehen, führt alle seine Dateien und Unterverzeichnisse auf. Ausgenommen sind nur die kolokierten Tests (`*.test.*`). Ein Verzeichnis ohne eigene Einträge steht für seinen gesamten Inhalt. `scripts/architecture-tree.test.ts` prüft ihn in `npm run test` gegen alle Dateien, die Git führt oder nicht ignoriert: Der Test schlägt fehl, wenn ein Eintrag keine Beschreibung trägt, auf keinen existierenden Pfad passenden Typs zeigt oder ein aufgezähltes Verzeichnis eine nicht aufgeführte Datei enthält.
@@ -640,6 +660,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── githubApiFetch.mjs                # Gemeinsamer GitHub-JSON-Abruf der CI-Guards
 ├── greptile-review-nudge.mjs         # Greptile-Auslösung bei übersprungenem PR
 ├── guard-cli-test-helper.ts          # spawnSync-Rahmen der Guard-CLI-Tests
+├── mutation-test.mjs                 # Optionaler Mutationstest: Start, Umfangsprüfung und Auswertung
 ├── oscal-domain-bridge.mjs           # Node-Brücke in src/domain/ mit @/-Auflösung
 ├── oscal-schema-vendor.mjs           # Ablageort-Vertrag der gepinnten Schemas
 ├── pr-documentation-contract.mjs     # Dokumentationsvertrag im PR-Body
@@ -655,6 +676,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── startPagePrerender.ts            # Vorrendern der Startseite in dist/index.html
 ├── startPageStyles.d.mts            # Typ des Build-Einstiegs für das Startseiten-CSS
 ├── startPageStyles.mjs              # Inline-CSS und Asset-Verweise für dist/index.html
+├── stryker.config.mjs                # StrykerJS-Konfiguration des Mutationstests
 ├── sync-oscal-content-oracle.mjs     # Wartungssync des NIST-Orakelkorpus
 ├── sync-oscal-schemas.mjs            # Wartungslauf der gepinnten OSCAL-Schemas
 ├── sync-upstream-manifest.mjs        # Manifest-Sync für update-catalog.yml
@@ -671,6 +693,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── verifyDeployment.mjs              # Prüfbefehl für eine Live-Datei gegen das attestierte Manifest
 ├── visual-regression.mjs            # Visuelle Regression im gepinnten Playwright-Container
 ├── vitest.corpus.config.ts           # Vitest-Lane des Bauzeitlaufs
+├── vitest.mutation.config.ts         # Isolierte Vitest-Konfiguration des Mutationstests
 ├── vocabulary-utils.mjs              # CSV-/Namespace-Hilfsfunktionen
 └── workflowDefinitions.mjs           # Gemeinsame Sammlung der Workflow- und Action-Definitionen
 

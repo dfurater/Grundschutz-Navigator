@@ -27,6 +27,10 @@ Thumbs.db
 # Test coverage
 coverage/
 
+# Optionaler Mutationstest (npm run test:mutation)
+/reports/mutation/
+/.stryker-tmp/
+
 # Browser-Testfehlerartefakte; eingecheckt bleiben nur die Referenzbilder der visuellen Regression
 /.vitest/
 /src/test/browser/__screenshots__/*
