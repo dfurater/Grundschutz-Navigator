@@ -52,10 +52,9 @@ async function check(lcov: string | null, json: object | null = report) {
     ...(lcov === null ? {} : { 'coverage/lcov.info': lcov }),
     ...(json === null ? {} : { 'coverage/coverage-final.json': JSON.stringify(json) }),
   });
-  const result = spawnSync(process.execPath, [resolve('scripts/verify-coverage-report.mjs')], {
+  return spawnSync(process.execPath, [resolve('scripts/verify-coverage-report.mjs')], {
     cwd, encoding: 'utf8',
   });
-  return result;
 }
 
 it('accepts zero lines, merges same-line statements and hashes the validated bytes', async () => {
@@ -71,7 +70,9 @@ it.each([
     .map((field) => valid.replace(field, field + '0')),
   valid.replace('DA:2,3\n', ''), valid.replace('BRDA:2,0,0,1\n', ''), valid.replace('FNDA:1,f\n', ''),
 ])('rejects missing, duplicate, incomplete or divergent LCOV #%#', async (lcov) => {
-  expect((await check(lcov)).status).toBe(1);
+  const result = await check(lcov);
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe('');
 });
 
 it.each([null, {}])('requires nonempty JSON #%#', async (json) => {
@@ -97,11 +98,28 @@ it('uses the function location when the declaration is absent', async () => {
 });
 
 it.each([
-  { ...report, 'a.ts': { ...report['a.ts'], s: [-1, 3] } },
+  ...[-1, 0.5, Number.MAX_SAFE_INTEGER + 1].map(value => ({
+    ...report, 'a.ts': { ...report['a.ts'], s: [value, 3] },
+  })),
   { ...report, 'a.ts': { ...report['a.ts'], branchMap: [{ loc, locations: [loc] }] } },
   { ...report, './b.ts': empty },
 ])('rejects invalid counts, mismatched branches and colliding JSON paths #%#', async (json) => {
   const result = await check(valid, json);
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe('');
+});
+
+it('rejects a matching pair with an empty normalized source path', async () => {
+  const result = await check(valid.replace('SF:b.ts', 'SF:.'), { 'a.ts': report['a.ts'], '.': empty });
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe('');
+});
+
+it('withholds the digest if LCOV omits an entire uncovered file', async () => {
+  const json = { ...report, 'b.ts': { ...empty, statementMap: [loc], s: [0] } };
+  const complete = valid.replace('LF:0', 'DA:2,0\nLF:1');
+  expect((await check(complete, json)).status).toBe(0);
+  const result = await check(first, json);
   expect(result.status).toBe(1);
   expect(result.stdout).toBe('');
 });
