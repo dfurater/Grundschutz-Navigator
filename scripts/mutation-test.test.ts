@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONTROL_TEST, MUTATED_FILE, TEST_FILE, evaluateReport, findVersionMismatches,
+  CONTROL_TEST, MUTATED_FILE, TEST_FILE, describeRunFailure, evaluateReport,
+  findVersionMismatches,
 } from './mutation-test.mjs';
 
 const CONTROL_LINE = '  return `${validator.name}@${validator.version}|${code}|${path}`;';
@@ -69,5 +70,20 @@ describe('Versionsabgleich (GSPP-859)', () => {
       'b: package.json 1.0.0, installiert 1.0.1',
       'c: package.json 1.0.0, installiert fehlt',
     ]);
+  });
+});
+
+describe('Abbruch des Stryker-Prozesses (GSPP-859)', () => {
+  it.each([
+    ['Zeitüberschreitung', { error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) }, 'Zeitbudget'],
+    ['Startfehler', { error: new Error('spawn ENOENT') }, 'spawn ENOENT'],
+    ['Exit-Code', { status: 1, signal: null }, 'endete mit 1'],
+    ['Signal', { status: null, signal: 'SIGKILL' }, 'endete mit SIGKILL'],
+  ])('meldet %s', (_name, run, message) => {
+    expect(describeRunFailure(run)).toContain(message);
+  });
+
+  it('meldet einen erfolgreichen Prozess nicht', () => {
+    expect(describeRunFailure({ status: 0, signal: null })).toBeUndefined();
   });
 });

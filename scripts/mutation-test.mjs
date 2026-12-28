@@ -35,6 +35,13 @@ export function findVersionMismatches(pins, readInstalled) {
     .map(({ name, pin, installed }) => `${name}: package.json ${pin}, installiert ${installed ?? 'fehlt'}`);
 }
 
+/** Fehlertext eines `spawnSync`-Ergebnisses; `undefined` bei erfolgreichem Lauf. */
+export function describeRunFailure({ error, status, signal }) {
+  if (error?.code === 'ETIMEDOUT') return 'Zeitbudget von fünf Minuten überschritten.';
+  if (error) return `StrykerJS startet nicht: ${error.message}`;
+  return status === 0 ? undefined : `StrykerJS endete mit ${signal ?? status}.`;
+}
+
 /** Mutierter Quelltext; Zeilen und Spalten des Berichts zählen ab 1. */
 function originalOf(source, { start, end }) {
   if (start.line !== end.line) return undefined;
@@ -110,12 +117,13 @@ function main() {
     ['node_modules/@stryker-mutator/core/bin/stryker.js', 'run', 'scripts/stryker.config.mjs'],
     { cwd: REPO_ROOT, stdio: 'inherit', timeout: TIME_BUDGET_MS },
   );
-  // Nach einem Abbruch bleibt die Sandbox stehen; `npm run test` würde ihre Testkopie einsammeln.
-  rmSync(new URL(TEMP_DIR, REPO_ROOT), { recursive: true, force: true });
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-  if (run.error?.code === 'ETIMEDOUT') throw new Error('Zeitbudget von fünf Minuten überschritten.');
-  if (run.error) throw run.error;
-  if (run.status !== 0) throw new Error(`StrykerJS endete mit ${run.signal ?? run.status}.`);
+  const failure = describeRunFailure(run);
+  if (failure) {
+    // Nach einem Abbruch kann die Sandbox stehen bleiben; `npm run test` würde ihre Testkopie einsammeln.
+    rmSync(new URL(TEMP_DIR, REPO_ROOT), { recursive: true, force: true });
+    throw new Error(failure);
+  }
 
   const { problems, counts, testCount, survivors } = evaluateReport(readJson(REPORT_PATH));
   const versions = TOOLS.map((name) => `${name} ${pins[name]}`).join(', ');
