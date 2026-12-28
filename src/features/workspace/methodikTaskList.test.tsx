@@ -91,8 +91,15 @@ it('zeigt höchstens drei Aufgaben je Schritt und fasst weitere gleichartige mit
   // Eine einzelne weitere Aufgabe bleibt mit Zustand, Fehlendem und Ziel benannt.
   expect(within(first).getByText('Prozessreihenfolge festlegen und freigeben').closest('li')).toHaveTextContent('Offen · Netzbetrieb · Zuständig: Institutionsleitung · Fehlt: Vollständige Prozessreihenfolge, Leitungsfreigabe');
   const name = /^Alle 8 offenen Grundlagen anzeigen/;
-  fireEvent.click(within(first).getByRole('link', { name }));
+  const groupLink = within(first).getByRole('link', { name });
+  fireEvent.click(groupLink);
   await waitFor(() => expect(router.state.location.pathname).toBe(buildScopeFoundationsUrl(scope.scopeId)));
+  await waitFor(() => {
+    const heading = main().getByRole('heading', { level: 1, name: 'Gemeinsame Grundlagen' });
+    expect(heading).toBeVisible();
+    expect(heading).toHaveFocus();
+    expect(groupLink).not.toBeInTheDocument();
+  });
   await router.navigate(-1);
   await waitFor(() => expect(screen.getByRole('link', { name })).toHaveFocus());
   // Die fehlende Ressourcenentscheidung führt auf der Grundlagenseite direkt zu den Leitungsvorgaben.
