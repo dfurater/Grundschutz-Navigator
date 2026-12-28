@@ -62,6 +62,9 @@ describe('Auswertung des Mutationsberichts (GSPP-859)', () => {
     }, 'Mutationsdateien'],
     ['ohne Mutanten', buildReport([]), 'Kontrollmutant'],
     ['ohne Kontrollmutant', buildReport([{ ...controlMutant, replacement: '"x"' }]), 'Kontrollmutant'],
+    ['mit mehrzeiliger Stelle statt des Kontrollmutanten', buildReport([{
+      ...controlMutant, location: { ...controlMutant.location, end: { ...controlMutant.location.end, line: 3 } },
+    }]), 'Kontrollmutant fehlt'],
     ['mit Timeout des Kontrollmutanten', buildReport([{ ...controlMutant, status: 'Timeout' }]), 'Kontrollmutant'],
     ['mit überlebendem Kontrollmutanten', buildReport([{ ...controlMutant, status: 'Survived' }]), 'Kontrollmutant'],
     ['mit fremdem Test als Killer', buildReport([{ ...controlMutant, killedBy: ['t2'] }]), 'Kontrollmutant'],
@@ -76,14 +79,14 @@ describe('Auswertung des Mutationsberichts (GSPP-859)', () => {
     const { problems } = evaluateReport(
       buildReport([controlMutant, other('NoCoverage', { testsCompleted: 0 })]), [TEST_NAME, 'Diagnosemodell > prüft mehr'],
     );
-    expect(problems).toEqual(['Testauswahl weicht ab: 1 von 2 Tests erfasst, es fehlen: Diagnosemodell > prüft mehr.']);
+    expect(problems).toEqual(['Testauswahl weicht ab: 1 von 2 Tests erfasst, es fehlen: Diagnosemodell > prüft mehr; unerwartet: keine.']);
   });
 
   it('verwirft eine Teilmenge auch bei gleichnamigen Tests', () => {
     const report = buildReport();
     report.testFiles[TEST_FILE] = { tests: [{ id: 't1', name: TEST_NAME }, { id: 't2', name: 'A' }, { id: 't3', name: 'B' }] };
     expect(evaluateReport(buildReport(), [TEST_NAME, TEST_NAME]).problems.join()).toContain('1 von 2 Tests erfasst');
-    expect(evaluateReport(report, [TEST_NAME, 'A', 'A']).problems.join()).toContain('Testauswahl weicht ab');
+    expect(evaluateReport(report, [TEST_NAME, 'A', 'A']).problems.join()).toContain('es fehlen: A; unerwartet: B.');
     expect(evaluateReport(report, ['B', 'A', TEST_NAME]).problems).toEqual([]);
   });
 });
@@ -127,7 +130,7 @@ const HANGING_STRYKER = `
   setInterval(() => {}, 1000);
 `;
 
-describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', () => {
+describe.skipIf(process.platform === 'win32')('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', () => {
   let root: string;
   const inRoot = (path: string) => join(root, path);
   const git = (...args: string[]) => runGit('-C', root, ...args);
@@ -221,6 +224,22 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     await expect(runMutationTest({ root })).rejects.toThrow('vitest: package.json 2.0.0, installiert 1.0.0');
     expect(existsSync(inRoot(REPORT))).toBe(false);
     expect(existsSync(inRoot(LOCK))).toBe(false);
+  });
+
+  it('startet nicht unter Windows', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      await expect(runMutationTest({ root })).rejects.toThrow('nicht unter Windows');
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
+  it('verdeckt Dateifehler nicht als belegte Sperre oder fehlendes Werkzeug', async () => {
+    await expect(runMutationTest({ root: inRoot('fehlt') })).rejects.toThrow('ENOENT');
+    write('node_modules/vitest/package.json', '{');
+    await expect(runMutationTest({ root })).rejects.toThrow(SyntaxError);
   });
 
   it('meldet eine fehlende Testliste', async () => {

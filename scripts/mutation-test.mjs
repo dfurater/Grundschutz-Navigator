@@ -5,7 +5,7 @@
  *
  * Kopiert die Eingaben, lässt Vitest die vollständige Testliste ermitteln,
  * startet StrykerJS mit `scripts/stryker.config.mjs`, prüft den JSON-Bericht
- * und gibt jeden Status getrennt aus. Exit 1 bei abweichender Werkzeugversion,
+ * und gibt jeden Status getrennt aus. Exit 1 unter Windows, bei abweichender Werkzeugversion,
  * bereits laufendem Mutationstest, Abbruch, Zeitüberschreitung, fehlendem
  * Bericht, falschem oder unvollständigem Umfang, Laufzeitfehlern oder nicht getötetem
  * Kontrollmutanten. Überlebende Mutanten sind ein Befund zum Einordnen und
@@ -18,7 +18,6 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import { runGit } from './git-changed-files.mjs';
 
 export const MUTATED_FILE = 'src/domain/oscalDiagnostics.ts';
@@ -56,7 +55,15 @@ export function findVersionMismatches(pins, readInstalled) {
     .map(({ name, pin, installed }) => `${name}: package.json ${pin}, installiert ${installed ?? 'fehlt'}`);
 }
 
-const compareNames = (a, b) => a.localeCompare(b);
+/** Namen aus `names`, die in `others` fehlen; gleiche Namen zählen einzeln. */
+function namesNotIn(names, others) {
+  const rest = [...others];
+  return names.filter((name) => {
+    const index = rest.indexOf(name);
+    if (index !== -1) rest.splice(index, 1);
+    return index === -1;
+  });
+}
 
 /** Mutierter Quelltext; Zeilen und Spalten des Berichts zählen ab 1. */
 function originalOf(source, { start, end }) {
@@ -87,9 +94,11 @@ export function evaluateReport(report, expectedTests) {
 
   const tests = report.testFiles?.[TEST_FILE]?.tests ?? [];
   if (tests.length === 0) problems.push('Der Lauf enthält keine Tests.');
-  const missing = expectedTests.filter((expected) => !tests.some(({ name }) => name === expected));
-  if (!isDeepStrictEqual(tests.map(({ name }) => name).sort(compareNames), expectedTests.toSorted(compareNames))) {
-    problems.push(`Testauswahl weicht ab: ${tests.length} von ${expectedTests.length} Tests erfasst, es fehlen: ${missing.join(', ') || 'keine eindeutigen Namen'}.`);
+  const testNames = tests.map(({ name }) => name);
+  const missing = namesNotIn(expectedTests, testNames);
+  const unexpected = namesNotIn(testNames, expectedTests);
+  if (missing.length > 0 || unexpected.length > 0) {
+    problems.push(`Testauswahl weicht ab: ${tests.length} von ${expectedTests.length} Tests erfasst, es fehlen: ${missing.join(', ') || 'keine'}; unerwartet: ${unexpected.join(', ') || 'keine'}.`);
   }
 
   const mutants = Object.values(files).flatMap((file) => file.mutants);
@@ -209,6 +218,8 @@ async function runTool({ name, args, cwd, endsAt, timeBudgetMs, terminationWaitM
 export async function runMutationTest({
   root, timeBudgetMs = TIME_BUDGET_MS, terminationWaitMs = TERMINATION_WAIT_MS,
 }) {
+  // Ohne POSIX-Prozessgruppen ließe sich das Ende der Unterprozesse nicht bestätigen.
+  if (process.platform === 'win32') throw new Error('Der Mutationstest läuft nicht unter Windows.');
   const workDir = join(root, LOCK_DIR);
   const reportFile = join(root, REPORT_PATH);
   acquireLock(workDir);
