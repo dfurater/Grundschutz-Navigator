@@ -3,25 +3,37 @@
 /*
  * Optionaler lokaler Mutationstest für das OSCAL-Diagnosemodell (GSPP-859).
  *
- * Startet StrykerJS mit `scripts/stryker.config.mjs`, prüft den JSON-Bericht
+ * Kopiert die Eingaben, lässt Vitest die vollständige Testliste ermitteln,
+ * startet StrykerJS mit `scripts/stryker.config.mjs`, prüft den JSON-Bericht
  * und gibt jeden Status getrennt aus. Exit 1 bei abweichender Werkzeugversion,
  * bereits laufendem Mutationstest, Abbruch, Zeitüberschreitung, fehlendem
- * Bericht, falschem Umfang, Laufzeitfehlern oder nicht getötetem
+ * Bericht, falschem oder unvollständigem Umfang, Laufzeitfehlern oder nicht getötetem
  * Kontrollmutanten. Überlebende Mutanten sind ein Befund zum Einordnen und
  * ändern den Exit-Code nicht.
  */
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import { runGit } from './git-changed-files.mjs';
 
 export const MUTATED_FILE = 'src/domain/oscalDiagnostics.ts';
 export const TEST_FILE = 'src/domain/oscalDiagnostics.test.ts';
+/** Alle Dateien, die den Lauf bestimmen; er arbeitet auf einer Kopie von ihnen. */
+export const INPUT_FILES = [
+  MUTATED_FILE,
+  TEST_FILE,
+  'scripts/mutation-test.mjs',
+  'scripts/stryker.config.mjs',
+  'scripts/vitest.mutation.config.ts',
+  'package.json',
+  'tsconfig.json',
+  'tsconfig.app.json',
+  'tsconfig.node.json',
+];
 export const CONTROL_TEST = 'baut die Signatur aus Validatorpin, Code und Pfad';
 
 const CONTROL_ORIGINAL = '`${validator.name}@${validator.version}|${code}|${path}`';
@@ -30,7 +42,7 @@ const TIME_BUDGET_MS = 5 * 60_000;
 const TERMINATION_WAIT_MS = 5000;
 const ABORT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const REPORT_PATH = 'reports/mutation/mutation.json';
-/** Enthält die Sandbox und sperrt zugleich weitere Läufe im selben Arbeitsbaum. */
+/** Enthält die Arbeitskopie und sperrt zugleich weitere Läufe im selben Arbeitsbaum. */
 const LOCK_DIR = '.stryker-tmp';
 const TOOLS = ['@stryker-mutator/core', '@stryker-mutator/vitest-runner', 'vitest'];
 
@@ -57,8 +69,8 @@ function findControlProblem(file, tests) {
   return `Kontrollmutant nicht durch „${CONTROL_TEST}“ getötet, Status ${control.status}.`;
 }
 
-/** Prüft Umfang, Testausführung und Kontrollmutant eines Stryker-JSON-Berichts. */
-export function evaluateReport(report) {
+/** Prüft Umfang, Testausführung und Kontrollmutant eines Stryker-JSON-Berichts gegen die vollständige Testliste. */
+export function evaluateReport(report, expectedTests) {
   const problems = [];
   const files = report.files ?? {};
   const checkScope = (label, actual, expected) => {
@@ -71,6 +83,10 @@ export function evaluateReport(report) {
 
   const tests = report.testFiles?.[TEST_FILE]?.tests ?? [];
   if (tests.length === 0) problems.push('Der Lauf enthält keine Tests.');
+  const missing = expectedTests.filter((expected) => !tests.some(({ name }) => name === expected));
+  if (missing.length > 0 || tests.length !== expectedTests.length) {
+    problems.push(`Testauswahl weicht ab: ${tests.length} von ${expectedTests.length} Tests erfasst, es fehlen: ${missing.join(', ') || 'keine Namen'}.`);
+  }
 
   const mutants = Object.values(files).flatMap((file) => file.mutants);
   const counts = { Killed: 0, Survived: 0, NoCoverage: 0, Timeout: 0, Fehler: 0 };
@@ -104,22 +120,29 @@ function readInstalledVersion(root, name) {
   }
 }
 
-function readGitState(root) {
-  return {
-    commit: runGit('-C', root, 'rev-parse', 'HEAD').trim(),
-    changes: runGit('-C', root, 'status', '--porcelain'),
-    // Der Status bleibt gleich, wenn sich eine schon geänderte Datei erneut ändert.
-    contents: runGit('-C', root, 'diff', '--no-ext-diff', 'HEAD'),
-  };
+/** Kopiert die Eingaben und nennt den Commit samt der Kopien, die von ihm abweichen. */
+function copyInputs(root, workDir) {
+  for (const file of INPUT_FILES) {
+    mkdirSync(dirname(join(workDir, file)), { recursive: true });
+    copyFileSync(join(root, file), join(workDir, file));
+  }
+  const commit = runGit('-C', root, 'rev-parse', 'HEAD').trim();
+  const tree = runGit('-C', root, 'ls-tree', '-r', commit, '--', ...INPUT_FILES);
+  const hashes = runGit('-C', workDir, 'hash-object', '--', ...INPUT_FILES).trim().split('\n');
+  return { commit, changed: INPUT_FILES.filter((file, index) => !tree.includes(`${hashes[index]}\t${file}\n`)) };
 }
 
-function acquireLock(lockDir) {
+/** Namen aller Tests in der Schreibweise von StrykerJS; der JSON-Reporter nennt auch übersprungene. */
+const readTestNames = (path) => readJson(path).testResults
+  .flatMap(({ assertionResults }) => assertionResults.map(({ ancestorTitles, title }) => [...ancestorTitles, title].join(' > ')));
+
+function acquireLock(workDir) {
   try {
-    mkdirSync(lockDir);
+    mkdirSync(workDir);
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     throw new Error(
-      `Ein Mutationstest läuft bereits. Läuft weder der bisherige Aufruf noch ein Prozess von StrykerJS mehr, ${LOCK_DIR}/ löschen und neu starten.`,
+      `Ein Mutationstest läuft bereits. Läuft weder der bisherige Aufruf noch ein Prozess von Vitest oder StrykerJS mehr, ${LOCK_DIR}/ löschen und neu starten.`,
       { cause: error },
     );
   }
@@ -145,13 +168,9 @@ async function terminateGroup(pid, deadline) {
   return true;
 }
 
-/** Führt StrykerJS in eigener Prozessgruppe aus, damit ein Abbruch auch dessen Unterprozesse beendet. */
-async function runStryker(root, timeBudgetMs, terminationWaitMs) {
-  const child = spawn(
-    process.execPath,
-    ['node_modules/@stryker-mutator/core/bin/stryker.js', 'run', 'scripts/stryker.config.mjs'],
-    { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], detached: true },
-  );
+/** Führt ein Werkzeug in eigener Prozessgruppe aus, damit ein Abbruch auch dessen Unterprozesse beendet. */
+async function runTool({ name, args, cwd, endsAt, timeBudgetMs, terminationWaitMs }) {
+  const child = spawn(process.execPath, args, { cwd, stdio: ['ignore', 'inherit', 'inherit'], detached: true });
   let failure;
   let deadline;
   const waitExpired = Promise.withResolvers();
@@ -162,14 +181,14 @@ async function runStryker(root, timeBudgetMs, terminationWaitMs) {
     setTimeout(waitExpired.resolve, terminationWaitMs, []).unref();
   };
   const onSignal = (signal) => abort(`Abbruch durch ${signal}.`);
-  const timer = setTimeout(abort, timeBudgetMs, `Zeitbudget von ${timeBudgetMs / 1000} s überschritten.`);
+  const timer = setTimeout(abort, endsAt - Date.now(), `Zeitbudget von ${timeBudgetMs / 1000} s überschritten.`);
   for (const signal of ABORT_SIGNALS) process.on(signal, onSignal);
   try {
-    // Endet StrykerJS trotz SIGKILL nicht, ist `failure` durch den Abbruch bereits gesetzt.
+    // Endet das Werkzeug trotz SIGKILL nicht, ist `failure` durch den Abbruch bereits gesetzt.
     const [status, signal] = await Promise.race([once(child, 'exit'), waitExpired.promise]);
-    if (status !== 0) failure ??= `StrykerJS endete mit ${signal ?? status}.`;
+    if (status !== 0) failure ??= `${name} endete mit ${signal ?? status}.`;
   } catch (error) {
-    failure = `StrykerJS startet nicht: ${error.message}`;
+    failure = `${name} startet nicht: ${error.message}`;
   }
   clearTimeout(timer);
   try {
@@ -191,38 +210,46 @@ export async function runMutationTest({
   const mismatches = findVersionMismatches(pins, (name) => readInstalledVersion(root, name));
   if (mismatches.length > 0) throw new Error(`Werkzeugversionen weichen ab:\n${mismatches.join('\n')}`);
 
-  const lockDir = join(root, LOCK_DIR);
+  const workDir = join(root, LOCK_DIR);
   const reportFile = join(root, REPORT_PATH);
-  acquireLock(lockDir);
-  let sandboxInUse = false;
+  acquireLock(workDir);
+  let workDirInUse = false;
+  const startedAt = Date.now();
+  const run = async (name, script, ...args) => {
+    const { failure, groupEnded } = await runTool({
+      name,
+      args: [join(root, 'node_modules', script), ...args],
+      cwd: workDir,
+      endsAt: startedAt + timeBudgetMs,
+      timeBudgetMs,
+      terminationWaitMs,
+    });
+    if (!groupEnded) {
+      workDirInUse = true;
+      throw new Error(`${failure ?? ''} Ein Unterprozess von ${name} läuft noch. Nach dessen Ende ${LOCK_DIR}/ löschen.`.trim());
+    }
+    if (failure) throw new Error(failure);
+  };
   try {
     // Ein alter Bericht darf einen abgebrochenen Lauf nicht verdecken.
     rmSync(reportFile, { force: true });
-    const before = readGitState(root);
-    const sources = [MUTATED_FILE, TEST_FILE].map((file) => readFileSync(join(root, file), 'utf8'));
-    const startedAt = Date.now();
-    const { failure, groupEnded } = await runStryker(root, timeBudgetMs, terminationWaitMs);
-    if (!groupEnded) {
-      sandboxInUse = true;
-      throw new Error(`${failure ?? ''} Ein Unterprozess von StrykerJS läuft noch. Nach dessen Ende ${LOCK_DIR}/ löschen.`.trim());
-    }
-    if (failure) throw new Error(failure);
+    const { commit, changed } = copyInputs(root, workDir);
+    const testList = join(workDir, 'tests.json');
+    await run(
+      'Vitest', 'vitest/vitest.mjs', 'run', '--config', 'scripts/vitest.mutation.config.ts',
+      '--reporter=default', '--reporter=json', `--outputFile.json=${testList}`,
+    );
+    await run('StrykerJS', '@stryker-mutator/core/bin/stryker.js', 'run', 'scripts/stryker.config.mjs');
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-    const after = readGitState(root);
-    const report = readJson(reportFile);
-    // Der Bericht enthält den geprüften Quelltext und zeigt auch einen Zwischenstand, der nach dem Lauf wieder fehlt.
-    const testedSources = [report.files?.[MUTATED_FILE]?.source, report.testFiles?.[TEST_FILE]?.source];
-    const changedDuringRun = !isDeepStrictEqual(after, before) || !isDeepStrictEqual(testedSources, sources);
+    mkdirSync(dirname(reportFile), { recursive: true });
+    copyFileSync(join(workDir, REPORT_PATH), reportFile);
 
-    const { problems, counts, testCount, survivors } = evaluateReport(report);
+    const { problems, counts, testCount, survivors } = evaluateReport(readJson(reportFile), readTestNames(testList));
     const versions = TOOLS.map((name) => `${name} ${pins[name]}`).join(', ');
-    const dirty = before.changes === '' ? '' : ' (Arbeitsbaum mit lokalen Änderungen)';
+    const changes = changed.length === 0 ? '' : ` (mit lokalen Änderungen: ${changed.join(', ')})`;
     console.log([
       '',
-      `Commit: ${before.commit}${dirty}`,
-      ...(changedDuringRun
-        ? ['Warnung: Commit oder Arbeitsbaum haben sich während des Laufs geändert; das Ergebnis ist keinem Stand sicher zuzuordnen.']
-        : []),
+      `Commit: ${commit}${changes}`,
       `Mutiert: ${MUTATED_FILE}`,
       `Getestet: ${TEST_FILE} (${testCount} Tests)`,
       `Versionen: Node ${process.versions.node}, ${versions}`,
@@ -236,7 +263,7 @@ export async function runMutationTest({
     if (problems.length > 0) throw new Error(problems.join('\n'));
     console.log('Kontrollmutant getötet, Umfang bestätigt.');
   } finally {
-    if (!sandboxInUse) rmSync(lockDir, { recursive: true, force: true });
+    if (!workDirInUse) rmSync(workDir, { recursive: true, force: true });
   }
 }
 

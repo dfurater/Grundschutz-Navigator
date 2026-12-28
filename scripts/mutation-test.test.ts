@@ -9,12 +9,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runGit } from './git-changed-files.mjs';
 import {
-  CONTROL_TEST, MUTATED_FILE, TEST_FILE, evaluateReport, findVersionMismatches, runMutationTest,
+  CONTROL_TEST, INPUT_FILES, MUTATED_FILE, TEST_FILE, evaluateReport, findVersionMismatches, runMutationTest,
 } from './mutation-test.mjs';
 
 const CONTROL_LINE = '  return `${validator.name}@${validator.version}|${code}|${path}`;';
 const SOURCE = `function toDiagnosticSignature() {\n${CONTROL_LINE}\n}\n`;
 const TEST_SOURCE = `it('${CONTROL_TEST}');\n`;
+
+const TEST_NAME = `Diagnosemodell > ${CONTROL_TEST}`;
 
 const controlMutant = {
   id: '1',
@@ -30,7 +32,7 @@ function buildReport(mutants: object[] = [controlMutant]) {
   return {
     files: { [MUTATED_FILE]: { source: SOURCE, mutants } } as Record<string, unknown>,
     testFiles: {
-      [TEST_FILE]: { source: TEST_SOURCE, tests: [{ id: 't1', name: `Diagnosemodell > ${CONTROL_TEST}` }] },
+      [TEST_FILE]: { source: TEST_SOURCE, tests: [{ id: 't1', name: TEST_NAME }] },
     } as Record<string, unknown>,
   };
 }
@@ -43,7 +45,7 @@ describe('Auswertung des Mutationsberichts (GSPP-859)', () => {
   it('nimmt einen Lauf mit getötetem Kontrollmutanten ab und zählt jeden Status getrennt', () => {
     const result = evaluateReport(buildReport([
       controlMutant, other('Survived'), other('NoCoverage', { testsCompleted: 0 }), other('Timeout'),
-    ]));
+    ]), [TEST_NAME]);
     expect(result.problems).toEqual([]);
     expect(result.counts).toEqual({ Killed: 1, Survived: 1, NoCoverage: 1, Timeout: 1, Fehler: 0 });
     expect(result.survivors.map(({ id }) => id)).toEqual(['Survived', 'NoCoverage']);
@@ -67,7 +69,18 @@ describe('Auswertung des Mutationsberichts (GSPP-859)', () => {
     ['mit Laufzeitfehler', buildReport([controlMutant, other('RuntimeError')]), 'Fehlerstatus'],
     ['mit unbekanntem Status', buildReport([controlMutant, other('Pending')]), 'Fehlerstatus'],
   ])('verwirft einen Bericht %s', (_name, report, problem) => {
-    expect(evaluateReport(report).problems.join('\n')).toContain(problem);
+    expect(evaluateReport(report, [TEST_NAME]).problems.join('\n')).toContain(problem);
+  });
+
+  it('verwirft eine Teilmenge der Tests trotz getötetem Kontrollmutanten', () => {
+    const { problems } = evaluateReport(
+      buildReport([controlMutant, other('NoCoverage', { testsCompleted: 0 })]), [TEST_NAME, 'Diagnosemodell > prüft mehr'],
+    );
+    expect(problems).toEqual(['Testauswahl weicht ab: 1 von 2 Tests erfasst, es fehlen: Diagnosemodell > prüft mehr.']);
+  });
+
+  it('verwirft eine Teilmenge auch bei gleichnamigen Tests', () => {
+    expect(evaluateReport(buildReport(), [TEST_NAME, TEST_NAME]).problems.join()).toContain('1 von 2 Tests erfasst');
   });
 });
 
@@ -90,11 +103,23 @@ const writeReport = (report: object) => `
   fs.mkdirSync('reports/mutation', { recursive: true });
   fs.writeFileSync('${REPORT}', ${JSON.stringify(JSON.stringify(report))});
 `;
+/** Vitest-Ersatz, der im JSON-Format des Reporters auch übersprungene Tests nennt. */
+const writeTestList = (...names: string[]) => `
+  import { writeFileSync } from 'node:fs';
+  const option = process.argv.find((arg) => arg.startsWith('--outputFile.json='));
+  writeFileSync(option.split('=')[1], ${JSON.stringify(JSON.stringify({
+    testResults: [{ assertionResults: names.map((name) => ({
+      ancestorTitles: name.split(' > ').slice(0, -1), title: name.split(' > ').at(-1), status: 'skipped',
+    })) }],
+  }))});
+`;
+/** Pfad im Arbeitsbaum aus Sicht des Stryker-Ersatzes; dessen Arbeitsverzeichnis ist die Arbeitskopie. */
+const IN_ROOT = "require('node:path').resolve(__dirname, '../../../..')";
 /** Stryker-Ersatz, dessen Unterprozess SIGTERM ignoriert und ohne Abbruch weiterläuft. */
 const HANGING_STRYKER = `
   const { spawn } = require('node:child_process');
   const worker = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]);
-  require('node:fs').writeFileSync('worker.pid', String(worker.pid));
+  require('node:fs').writeFileSync(${IN_ROOT} + '/worker.pid', String(worker.pid));
   setInterval(() => {}, 1000);
 `;
 
@@ -107,6 +132,7 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     writeFileSync(inRoot(path), content);
   };
   const installStryker = (code: string) => write('node_modules/@stryker-mutator/core/bin/stryker.js', code);
+  const installVitest = (code: string) => write('node_modules/vitest/vitest.mjs', code);
   const workerIsRunning = () => {
     try {
       return process.kill(Number(readFileSync(inRoot('worker.pid'), 'utf8')), 0);
@@ -126,6 +152,8 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     write(REPORT, 'alter Bericht');
     write(MUTATED_FILE, SOURCE);
     write(TEST_FILE, TEST_SOURCE);
+    for (const file of INPUT_FILES) if (!existsSync(inRoot(file))) write(file, '');
+    installVitest(writeTestList(TEST_NAME));
     git('init', '--quiet');
     git('add', '.');
     git(
@@ -145,32 +173,32 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     await runMutationTest({ root });
     expect(output()).toContain(`Commit: ${git('rev-parse', 'HEAD').trim()}\n`);
     expect(output()).toContain('Kontrollmutant getötet');
-    expect(output()).not.toContain('Warnung');
+    expect(output()).not.toContain('lokalen Änderungen');
     expect(existsSync(inRoot(LOCK))).toBe(false);
     expect(existsSync(inRoot(REPORT))).toBe(true);
   });
 
-  it('kennzeichnet einen während des Laufs geänderten Stand', async () => {
-    installStryker(`${writeReport(buildReport())} fs.writeFileSync('neu.txt', '');`);
+  it.each(INPUT_FILES)('nennt eine lokale Änderung an %s', async (file) => {
+    writeFileSync(inRoot(file), `${readFileSync(inRoot(file), 'utf8')}\n`);
+    installStryker(writeReport(buildReport()));
     await runMutationTest({ root });
-    expect(output()).toContain('Warnung');
+    expect(output()).toContain(`(mit lokalen Änderungen: ${file})`);
   });
 
-  it('erkennt eine weitere Änderung an einer schon vor dem Start geänderten Datei', async () => {
-    installStryker(`${writeReport(buildReport())} fs.appendFileSync('package.json', ' ');`);
-    writeFileSync(inRoot('package.json'), `${readFileSync(inRoot('package.json'), 'utf8')}\n`);
+  it('prüft den Stand vom Start, auch wenn sich der Arbeitsbaum während des Laufs ändert', async () => {
+    const config = 'scripts/vitest.mutation.config.ts';
+    installVitest(`${writeTestList(TEST_NAME)} writeFileSync('../${config}', 'Zwischenstand');`);
+    installStryker(`${writeReport(buildReport())} if (fs.readFileSync('${config}', 'utf8') !== '') process.exit(3);`);
     await runMutationTest({ root });
-    expect(output()).toContain('lokalen Änderungen');
-    expect(output()).toContain('Warnung');
+    expect(readFileSync(inRoot(config), 'utf8')).toBe('Zwischenstand');
+    expect(output()).toContain('Kontrollmutant getötet');
   });
 
-  it.each([MUTATED_FILE, TEST_FILE])('erkennt einen zurückgenommenen Zwischenstand von %s am Bericht', async (file) => {
-    const report = buildReport();
-    const entry = { ...report.files, ...report.testFiles }[file] as { source: string };
-    entry.source += '// Zwischenstand';
-    installStryker(writeReport(report));
-    await runMutationTest({ root });
-    expect(output()).toContain('Warnung');
+  it('verwirft einen Lauf, in dem StrykerJS nur eine Teilmenge der Tests erfasst', async () => {
+    installVitest(writeTestList(TEST_NAME, 'Diagnosemodell > prüft mehr'));
+    installStryker(writeReport(buildReport()));
+    await expect(runMutationTest({ root })).rejects.toThrow('1 von 2 Tests erfasst');
+    expect(output()).not.toContain('Umfang bestätigt');
   });
 
   it.each([
@@ -201,15 +229,15 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
   }, 20_000);
 
   it('behält Sandbox und Sperre, solange das Ende der Unterprozesse nicht bestätigt ist', async () => {
-    installStryker(`require('node:fs').mkdirSync('${LOCK}/sandbox'); process.exit(3);`);
+    installVitest('process.exit(3);');
     const kill = process.kill.bind(process);
     vi.spyOn(process, 'kill').mockImplementation((pid, signal) => signal === 0 || kill(pid, signal));
-    await expect(runMutationTest({ root, terminationWaitMs: 100 })).rejects.toThrow(/endete mit 3.*läuft noch/);
-    expect(existsSync(inRoot(`${LOCK}/sandbox`))).toBe(true);
+    await expect(runMutationTest({ root, terminationWaitMs: 100 })).rejects.toThrow(/Vitest endete mit 3.*läuft noch/);
+    expect(existsSync(inRoot(`${LOCK}/${MUTATED_FILE}`))).toBe(true);
   });
 
-  it('endet nach der Wartezeit, auch wenn sich StrykerJS nicht beenden lässt', () => {
-    installStryker("require('node:fs').writeFileSync('stryker.pid', String(process.pid)); setInterval(() => {}, 1000);");
+  it('endet nach der Wartezeit, auch wenn sich ein Werkzeug nicht beenden lässt', () => {
+    installVitest("import { writeFileSync } from 'node:fs'; writeFileSync('../vitest.pid', String(process.pid)); setInterval(() => {}, 1000);");
     const script = `
       import { runMutationTest } from './scripts/mutation-test.mjs';
       process.kill = () => true;
@@ -226,15 +254,15 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
       expect(run.stderr).toMatch(/Zeitbudget von 2 s.*läuft noch/);
       expect(existsSync(inRoot(LOCK))).toBe(true);
     } finally {
-      process.kill(Number(readFileSync(inRoot('stryker.pid'), 'utf8')), 'SIGKILL');
+      process.kill(Number(readFileSync(inRoot('vitest.pid'), 'utf8')), 'SIGKILL');
     }
   }, 20_000);
 
-  it('meldet einen Startfehler von StrykerJS', async () => {
+  it('meldet einen Startfehler', async () => {
     const { execPath } = process;
     process.execPath = inRoot('fehlt');
     try {
-      await expect(runMutationTest({ root })).rejects.toThrow(/StrykerJS startet nicht: .*ENOENT/);
+      await expect(runMutationTest({ root })).rejects.toThrow(/Vitest startet nicht: .*ENOENT/);
     } finally {
       process.execPath = execPath;
     }
