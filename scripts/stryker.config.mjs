@@ -17,6 +17,7 @@ export default {
   coverageAnalysis: 'perTest',
   reporters: ['json'],
   jsonReporter: { fileName: 'reports/mutation/mutation.json' },
-  tempDirName: '.stryker-tmp',
+  // `.stryker-tmp/` selbst legt `mutation-test.mjs` als Laufsperre an.
+  tempDirName: '.stryker-tmp/sandbox',
   cleanTempDir: 'always',
 };

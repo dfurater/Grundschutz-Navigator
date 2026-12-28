@@ -103,9 +103,11 @@ Die Browser-Lane erzeugt keine Coverage-Ausgabe. `npm run test:coverage` misst d
 
 `npm run test:mutation` (`scripts/mutation-test.mjs`) prüft lokal mit StrykerJS, ob die Tests in `src/domain/oscalDiagnostics.test.ts` absichtliche Verhaltensänderungen an `src/domain/oscalDiagnostics.ts` erkennen. Der Lauf gehört weder zu `npm run preflight` noch zu einem Workflow und hat keinen Schwellenwert für den Mutation-Score.
 
-`scripts/stryker.config.mjs` legt die mutierte Datei, einen Runner-Prozess, die Dateien der Sandbox `.stryker-tmp/` und den JSON-Bericht fest. `scripts/vitest.mutation.config.ts` führt in der Node-Umgebung ausschließlich die genannte Testdatei aus. `@stryker-mutator/core` und `@stryker-mutator/vitest-runner` (beide Apache-2.0, nur Entwicklungsabhängigkeiten) sind in `package.json` exakt und mit identischer Version gepinnt. Der Eintrag `typed-rest-client` unter `overrides` hebt dessen Abhängigkeit `qs` auf eine Version ohne die für den Originalpin gemeldeten Schwachstellen.
+`scripts/stryker.config.mjs` legt die mutierte Datei, einen Runner-Prozess, die Dateien der Sandbox `.stryker-tmp/sandbox/` und den JSON-Bericht fest. `scripts/vitest.mutation.config.ts` führt in der Node-Umgebung ausschließlich die genannte Testdatei aus. `@stryker-mutator/core` und `@stryker-mutator/vitest-runner` (beide Apache-2.0, nur Entwicklungsabhängigkeiten) sind in `package.json` exakt und mit identischer Version gepinnt. Der Eintrag `typed-rest-client` unter `overrides` hebt dessen Abhängigkeit `qs` auf eine Version ohne die für den Originalpin gemeldeten Schwachstellen.
 
-Das Skript gibt Commit, mutierte und getestete Datei, Testanzahl, Werkzeugversionen, Laufzeit und die Anzahl je Status aus. Der vollständige Bericht liegt unter `reports/mutation/mutation.json` und ist gitignoriert.
+`.stryker-tmp/` sperrt weitere Läufe im selben Arbeitsbaum, solange ein Lauf aktiv ist. Nach einem hart beendeten Skript bleibt das Verzeichnis stehen und ist von Hand zu löschen. StrykerJS läuft in einer eigenen Prozessgruppe; bei Zeitüberschreitung, `SIGINT`, `SIGTERM` oder `SIGHUP` beendet das Skript die ganze Gruppe und löscht erst danach die Sandbox. Prozessgruppen setzen macOS oder Linux voraus.
+
+Das Skript gibt den vor dem Start ermittelten Commit, eine Warnung bei während des Laufs geändertem Commit oder Git-Status, mutierte und getestete Datei, Testanzahl, Werkzeugversionen, Laufzeit und die Anzahl je Status aus. Der vollständige Bericht liegt unter `reports/mutation/mutation.json` und ist gitignoriert.
 
 | Status | Bedeutung |
 | --- | --- |
@@ -115,7 +117,7 @@ Das Skript gibt Commit, mutierte und getestete Datei, Testanzahl, Werkzeugversio
 | `Timeout` | Der Testlauf endet mit der Mutation nicht rechtzeitig |
 | `Fehler` | Jeder andere Status, etwa ein Laufzeitfehler |
 
-`Survived` und `NoCoverage` listet das Skript mit Zeile und Ersetzung auf; sie ändern den Exit-Code nicht. Der Lauf endet mit Exit 1, wenn eine installierte Werkzeugversion vom Pin abweicht, fünf Minuten überschritten sind, der Bericht fehlt, keine Tests oder andere als die beiden genannten Dateien erfasst sind, ein Mutant den Status `Fehler` trägt oder ein als `Killed` oder `Survived` bewerteter Mutant ohne ausgeführten Test ist. Als Kontrollmutant dient die leere Rückgabe von `toDiagnosticSignature`: Der Test „baut die Signatur aus Validatorpin, Code und Pfad“ muss ihn töten, ein Timeout genügt nicht.
+`Survived` und `NoCoverage` listet das Skript mit Zeile und Ersetzung auf; sie ändern den Exit-Code nicht. Der Lauf endet mit Exit 1, wenn eine installierte Werkzeugversion vom Pin abweicht, ein anderer Lauf die Sperre hält, ein Signal den Lauf abbricht, fünf Minuten überschritten sind, der Bericht fehlt, keine Tests oder andere als die beiden genannten Dateien erfasst sind, ein Mutant den Status `Fehler` trägt oder ein als `Killed` oder `Survived` bewerteter Mutant ohne ausgeführten Test ist. Als Kontrollmutant dient die leere Rückgabe von `toDiagnosticSignature`: Der Test „baut die Signatur aus Validatorpin, Code und Pfad“ muss ihn töten, ein Timeout genügt nicht.
 
 Der Mutationstest besteht aus den drei genannten Dateien unter `scripts/` samt `scripts/mutation-test.test.ts`, dem npm-Skript, den beiden Stryker-Paketen mit dem `overrides`-Eintrag `typed-rest-client`, den `.gitignore`-Einträgen `/reports/mutation/` und `/.stryker-tmp/` sowie diesem Abschnitt und den Zeilen im Verzeichnisbaum. Keine andere Datei verwendet sie; sie lassen sich gemeinsam entfernen.
 

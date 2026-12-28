@@ -5,14 +5,18 @@
  *
  * Startet StrykerJS mit `scripts/stryker.config.mjs`, prüft den JSON-Bericht
  * und gibt jeden Status getrennt aus. Exit 1 bei abweichender Werkzeugversion,
- * Zeitüberschreitung, fehlendem Bericht, falschem Umfang, Laufzeitfehlern oder
- * nicht getötetem Kontrollmutanten. Überlebende Mutanten sind ein Befund zum
- * Einordnen und ändern den Exit-Code nicht.
+ * bereits laufendem Mutationstest, Abbruch, Zeitüberschreitung, fehlendem
+ * Bericht, falschem Umfang, Laufzeitfehlern oder nicht getötetem
+ * Kontrollmutanten. Überlebende Mutanten sind ein Befund zum Einordnen und
+ * ändern den Exit-Code nicht.
  */
 
-import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runGit } from './git-changed-files.mjs';
 
 export const MUTATED_FILE = 'src/domain/oscalDiagnostics.ts';
@@ -22,9 +26,11 @@ export const CONTROL_TEST = 'baut die Signatur aus Validatorpin, Code und Pfad';
 const CONTROL_ORIGINAL = '`${validator.name}@${validator.version}|${code}|${path}`';
 const REPORTED_STATUSES = new Set(['Killed', 'Survived', 'NoCoverage', 'Timeout']);
 const TIME_BUDGET_MS = 5 * 60_000;
-const REPO_ROOT = new URL('../', import.meta.url);
+const TERMINATION_WAIT_MS = 5000;
+const ABORT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const REPORT_PATH = 'reports/mutation/mutation.json';
-const TEMP_DIR = '.stryker-tmp';
+/** Enthält die Sandbox und sperrt zugleich weitere Läufe im selben Arbeitsbaum. */
+const LOCK_DIR = '.stryker-tmp';
 const TOOLS = ['@stryker-mutator/core', '@stryker-mutator/vitest-runner', 'vitest'];
 
 /** Vergleicht die exakten Pins aus `package.json` mit den installierten Versionen. */
@@ -33,13 +39,6 @@ export function findVersionMismatches(pins, readInstalled) {
     .map(([name, pin]) => ({ name, pin, installed: readInstalled(name) }))
     .filter(({ pin, installed }) => pin !== installed)
     .map(({ name, pin, installed }) => `${name}: package.json ${pin}, installiert ${installed ?? 'fehlt'}`);
-}
-
-/** Fehlertext eines `spawnSync`-Ergebnisses; `undefined` bei erfolgreichem Lauf. */
-export function describeRunFailure({ error, status, signal }) {
-  if (error?.code === 'ETIMEDOUT') return 'Zeitbudget von fünf Minuten überschritten.';
-  if (error) return `StrykerJS startet nicht: ${error.message}`;
-  return status === 0 ? undefined : `StrykerJS endete mit ${signal ?? status}.`;
 }
 
 /** Mutierter Quelltext; Zeilen und Spalten des Berichts zählen ab 1. */
@@ -92,62 +91,133 @@ export function evaluateReport(report) {
   };
 }
 
-const readJson = (path) => JSON.parse(readFileSync(new URL(path, REPO_ROOT), 'utf8'));
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-function readInstalledVersion(name) {
+function readInstalledVersion(root, name) {
   try {
-    return readJson(`node_modules/${name}/package.json`).version;
+    return readJson(join(root, 'node_modules', name, 'package.json')).version;
   } catch (error) {
     if (error.code === 'ENOENT') return undefined;
     throw error;
   }
 }
 
-function main() {
-  const { devDependencies } = readJson('package.json');
-  const pins = Object.fromEntries(TOOLS.map((name) => [name, devDependencies[name]]));
-  const mismatches = findVersionMismatches(pins, readInstalledVersion);
-  if (mismatches.length > 0) throw new Error(`Werkzeugversionen weichen ab:\n${mismatches.join('\n')}`);
+function readGitState(root) {
+  return {
+    commit: runGit('-C', root, 'rev-parse', 'HEAD').trim(),
+    changes: runGit('-C', root, 'status', '--porcelain'),
+  };
+}
 
-  // Ein alter Bericht darf einen abgebrochenen Lauf nicht verdecken.
-  rmSync(new URL(REPORT_PATH, REPO_ROOT), { force: true });
-  const startedAt = Date.now();
-  const run = spawnSync(
+function acquireLock(lockDir) {
+  try {
+    mkdirSync(lockDir);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(
+      `Ein Mutationstest läuft bereits. Ist keiner aktiv, ${LOCK_DIR}/ löschen und neu starten.`,
+      { cause: error },
+    );
+  }
+}
+
+/** Sendet ein Signal an die Prozessgruppe; `false`, sobald sie keinen Prozess mehr enthält. */
+function signalGroup(pid, signal) {
+  try {
+    return process.kill(-pid, signal);
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    // macOS meldet EPERM, solange die Gruppe nur noch beendete, nicht abgeholte Prozesse enthält.
+    if (error.code === 'EPERM') return true;
+    throw error;
+  }
+}
+
+async function terminateGroup(pid) {
+  signalGroup(pid, 'SIGKILL');
+  const deadline = Date.now() + TERMINATION_WAIT_MS;
+  while (signalGroup(pid, 0)) {
+    if (Date.now() > deadline) throw new Error(`Prozessgruppe ${pid} endet nicht.`);
+    await sleep(50);
+  }
+}
+
+/** Führt StrykerJS in eigener Prozessgruppe aus, damit ein Abbruch auch dessen Unterprozesse beendet. */
+async function runStryker(root, timeBudgetMs) {
+  const child = spawn(
     process.execPath,
     ['node_modules/@stryker-mutator/core/bin/stryker.js', 'run', 'scripts/stryker.config.mjs'],
-    { cwd: REPO_ROOT, stdio: 'inherit', timeout: TIME_BUDGET_MS },
+    { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], detached: true },
   );
-  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
-  const failure = describeRunFailure(run);
-  if (failure) {
-    // Nach einem Abbruch kann die Sandbox stehen bleiben; `npm run test` würde ihre Testkopie einsammeln.
-    rmSync(new URL(TEMP_DIR, REPO_ROOT), { recursive: true, force: true });
-    throw new Error(failure);
+  let abortReason;
+  const abort = (reason) => {
+    abortReason ??= reason;
+    signalGroup(child.pid, 'SIGKILL');
+  };
+  const onSignal = (signal) => abort(`Abbruch durch ${signal}.`);
+  const timer = setTimeout(abort, timeBudgetMs, `Zeitbudget von ${timeBudgetMs / 1000} s überschritten.`);
+  for (const signal of ABORT_SIGNALS) process.on(signal, onSignal);
+  try {
+    const [status, signal] = await once(child, 'exit');
+    if (abortReason) throw new Error(abortReason);
+    if (status !== 0) throw new Error(`StrykerJS endete mit ${signal ?? status}.`);
+  } finally {
+    clearTimeout(timer);
+    if (child.pid) await terminateGroup(child.pid);
+    for (const signal of ABORT_SIGNALS) process.off(signal, onSignal);
   }
+}
 
-  const { problems, counts, testCount, survivors } = evaluateReport(readJson(REPORT_PATH));
-  const versions = TOOLS.map((name) => `${name} ${pins[name]}`).join(', ');
-  const dirty = runGit('status', '--porcelain').trim() === '' ? '' : ' (Arbeitsbaum mit lokalen Änderungen)';
-  console.log([
-    '',
-    `Commit: ${runGit('rev-parse', 'HEAD').trim()}${dirty}`,
-    `Mutiert: ${MUTATED_FILE}`,
-    `Getestet: ${TEST_FILE} (${testCount} Tests)`,
-    `Versionen: Node ${process.versions.node}, ${versions}`,
-    `Laufzeit: ${seconds} s`,
-    ...Object.entries(counts).map(([status, count]) => `${status}: ${count}`),
-    ...survivors.map(({ status, location, mutatorName, replacement }) => (
-      `  ${status} ${MUTATED_FILE}:${location.start.line}:${location.start.column} ${mutatorName} → ${replacement}`
-    )),
-    `Bericht: ${REPORT_PATH}`,
-  ].join('\n'));
-  if (problems.length > 0) throw new Error(problems.join('\n'));
-  console.log('Kontrollmutant getötet, Umfang bestätigt.');
+/** Führt den Mutationstest im Arbeitsbaum `root` aus und wirft bei jedem nicht abgenommenen Lauf. */
+export async function runMutationTest({ root, timeBudgetMs = TIME_BUDGET_MS }) {
+  const { devDependencies } = readJson(join(root, 'package.json'));
+  const pins = Object.fromEntries(TOOLS.map((name) => [name, devDependencies[name]]));
+  const mismatches = findVersionMismatches(pins, (name) => readInstalledVersion(root, name));
+  if (mismatches.length > 0) throw new Error(`Werkzeugversionen weichen ab:\n${mismatches.join('\n')}`);
+
+  const lockDir = join(root, LOCK_DIR);
+  const reportFile = join(root, REPORT_PATH);
+  acquireLock(lockDir);
+  try {
+    // Ein alter Bericht darf einen abgebrochenen Lauf nicht verdecken.
+    rmSync(reportFile, { force: true });
+    const before = readGitState(root);
+    const startedAt = Date.now();
+    await runStryker(root, timeBudgetMs);
+    const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+    const after = readGitState(root);
+    const changedDuringRun = after.commit !== before.commit || after.changes !== before.changes;
+
+    const { problems, counts, testCount, survivors } = evaluateReport(readJson(reportFile));
+    const versions = TOOLS.map((name) => `${name} ${pins[name]}`).join(', ');
+    const dirty = before.changes === '' ? '' : ' (Arbeitsbaum mit lokalen Änderungen)';
+    console.log([
+      '',
+      `Commit: ${before.commit}${dirty}`,
+      ...(changedDuringRun
+        ? ['Warnung: Commit oder Arbeitsbaum haben sich während des Laufs geändert; das Ergebnis ist keinem Stand sicher zuzuordnen.']
+        : []),
+      `Mutiert: ${MUTATED_FILE}`,
+      `Getestet: ${TEST_FILE} (${testCount} Tests)`,
+      `Versionen: Node ${process.versions.node}, ${versions}`,
+      `Laufzeit: ${seconds} s`,
+      ...Object.entries(counts).map(([status, count]) => `${status}: ${count}`),
+      ...survivors.map(({ status, location, mutatorName, replacement }) => (
+        `  ${status} ${MUTATED_FILE}:${location.start.line}:${location.start.column} ${mutatorName} → ${replacement}`
+      )),
+      `Bericht: ${REPORT_PATH}`,
+    ].join('\n'));
+    if (problems.length > 0) throw new Error(problems.join('\n'));
+    console.log('Kontrollmutant getötet, Umfang bestätigt.');
+  } finally {
+    // `npm run test` würde eine zurückgebliebene Testkopie der Sandbox einsammeln.
+    rmSync(lockDir, { recursive: true, force: true });
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    main();
+    await runMutationTest({ root: fileURLToPath(new URL('../', import.meta.url)) });
   } catch (error) {
     console.error(`\nMutationstest fehlgeschlagen: ${error.message}`);
     process.exitCode = 1;

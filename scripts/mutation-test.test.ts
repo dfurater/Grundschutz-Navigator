@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
-  CONTROL_TEST, MUTATED_FILE, TEST_FILE, describeRunFailure, evaluateReport,
-  findVersionMismatches,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runGit } from './git-changed-files.mjs';
+import {
+  CONTROL_TEST, MUTATED_FILE, TEST_FILE, evaluateReport, findVersionMismatches, runMutationTest,
 } from './mutation-test.mjs';
 
 const CONTROL_LINE = '  return `${validator.name}@${validator.version}|${code}|${path}`;';
@@ -73,17 +80,120 @@ describe('Versionsabgleich (GSPP-859)', () => {
   });
 });
 
-describe('Abbruch des Stryker-Prozesses (GSPP-859)', () => {
-  it.each([
-    ['Zeitüberschreitung', { error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) }, 'Zeitbudget'],
-    ['Startfehler', { error: new Error('spawn ENOENT') }, 'spawn ENOENT'],
-    ['Exit-Code', { status: 1, signal: null }, 'endete mit 1'],
-    ['Signal', { status: null, signal: 'SIGKILL' }, 'endete mit SIGKILL'],
-  ])('meldet %s', (_name, run, message) => {
-    expect(describeRunFailure(run)).toContain(message);
+const TOOLS = ['@stryker-mutator/core', '@stryker-mutator/vitest-runner', 'vitest'];
+const LOCK = '.stryker-tmp';
+const REPORT = 'reports/mutation/mutation.json';
+const writeReport = (report: object) => `
+  const fs = require('node:fs');
+  fs.mkdirSync('reports/mutation', { recursive: true });
+  fs.writeFileSync('${REPORT}', ${JSON.stringify(JSON.stringify(report))});
+`;
+/** Stryker-Ersatz, dessen Unterprozess SIGTERM ignoriert und ohne Abbruch weiterläuft. */
+const HANGING_STRYKER = `
+  const { spawn } = require('node:child_process');
+  const worker = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]);
+  require('node:fs').writeFileSync('worker.pid', String(worker.pid));
+  setInterval(() => {}, 1000);
+`;
+
+describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', () => {
+  let root: string;
+  const inRoot = (path: string) => join(root, path);
+  const git = (...args: string[]) => runGit('-C', root, ...args);
+  const write = (path: string, content: string) => {
+    mkdirSync(dirname(inRoot(path)), { recursive: true });
+    writeFileSync(inRoot(path), content);
+  };
+  const installStryker = (code: string) => write('node_modules/@stryker-mutator/core/bin/stryker.js', code);
+  const workerIsRunning = () => {
+    try {
+      return process.kill(Number(readFileSync(inRoot('worker.pid'), 'utf8')), 0);
+    } catch {
+      return false;
+    }
+  };
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'mutation-test-')));
+    write('package.json', JSON.stringify({ devDependencies: Object.fromEntries(TOOLS.map((name) => [name, '1.0.0'])) }));
+    for (const name of TOOLS) write(`node_modules/${name}/package.json`, '{"version":"1.0.0"}');
+    write('.gitignore', ['node_modules', 'reports', LOCK, 'worker.pid'].join('\n'));
+    for (const file of ['mutation-test.mjs', 'git-changed-files.mjs']) {
+      write(`scripts/${file}`, readFileSync(resolve('scripts', file), 'utf8'));
+    }
+    write(REPORT, 'alter Bericht');
+    git('init', '--quiet');
+    git('add', '.');
+    git(
+      '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+      '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '-m', 'Stand',
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const output = () => vi.mocked(console.log).mock.calls.join('\n');
+
+  it('nimmt einen gültigen Lauf ab und gibt die Sperre frei', async () => {
+    installStryker(writeReport(buildReport()));
+    await runMutationTest({ root });
+    expect(output()).toContain(`Commit: ${git('rev-parse', 'HEAD').trim()}\n`);
+    expect(output()).toContain('Kontrollmutant getötet');
+    expect(output()).not.toContain('Warnung');
+    expect(existsSync(inRoot(LOCK))).toBe(false);
+    expect(existsSync(inRoot(REPORT))).toBe(true);
   });
 
-  it('meldet einen erfolgreichen Prozess nicht', () => {
-    expect(describeRunFailure({ status: 0, signal: null })).toBeUndefined();
+  it('kennzeichnet einen während des Laufs geänderten Stand', async () => {
+    installStryker(`${writeReport(buildReport())} fs.writeFileSync('neu.txt', '');`);
+    await runMutationTest({ root });
+    expect(output()).toContain('Warnung');
   });
+
+  it.each([
+    ['einen Prozessfehler', 'process.exit(3)', 'endete mit 3'],
+    ['einen fehlenden Bericht', '', 'ENOENT'],
+    ['einen ungültigen Bericht', writeReport(buildReport([])), 'Kontrollmutant fehlt'],
+  ])('meldet %s und räumt auf', async (_name, code, message) => {
+    installStryker(code);
+    await expect(runMutationTest({ root })).rejects.toThrow(message);
+    expect(existsSync(inRoot(LOCK))).toBe(false);
+  });
+
+  it('startet nicht neben einem laufenden Mutationstest', async () => {
+    write(`${LOCK}/sandbox/active.test.ts`, '');
+    installStryker(writeReport(buildReport()));
+    await expect(runMutationTest({ root })).rejects.toThrow('läuft bereits');
+    expect(existsSync(inRoot(`${LOCK}/sandbox/active.test.ts`))).toBe(true);
+    expect(readFileSync(inRoot(REPORT), 'utf8')).toBe('alter Bericht');
+  });
+
+  it('beendet nach Ablauf des Zeitbudgets auch Unterprozesse', async () => {
+    installStryker(HANGING_STRYKER);
+    await expect(runMutationTest({ root, timeBudgetMs: 3000 })).rejects.toThrow('Zeitbudget von 3 s');
+    expect(existsSync(inRoot('worker.pid'))).toBe(true);
+    expect(workerIsRunning()).toBe(false);
+    expect(existsSync(inRoot(LOCK))).toBe(false);
+  }, 20_000);
+
+  it.each([
+    ['0 bei gültigem Bericht', writeReport(buildReport()), 0],
+    ['1 bei ungültigem Bericht', writeReport(buildReport([])), 1],
+  ])('endet als Befehl mit %s', (_name, code, status) => {
+    installStryker(code);
+    expect(spawnSync(process.execPath, [inRoot('scripts/mutation-test.mjs')], { cwd: tmpdir() }).status).toBe(status);
+  });
+
+  it('beendet beim Abbruch durch ein Signal auch Unterprozesse', async () => {
+    installStryker(HANGING_STRYKER);
+    const run = spawn(process.execPath, [inRoot('scripts/mutation-test.mjs')], { stdio: 'ignore' });
+    const exited = once(run, 'exit');
+    await vi.waitFor(() => expect(workerIsRunning()).toBe(true), 10_000);
+    run.kill('SIGINT');
+    expect(await exited).toEqual([1, null]);
+    expect(workerIsRunning()).toBe(false);
+    expect(existsSync(inRoot(LOCK))).toBe(false);
+  }, 20_000);
 });
