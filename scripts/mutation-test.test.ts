@@ -187,7 +187,7 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
   it('startet nicht neben einem laufenden Mutationstest', async () => {
     write(`${LOCK}/sandbox/active.test.ts`, '');
     installStryker(writeReport(buildReport()));
-    await expect(runMutationTest({ root })).rejects.toThrow('läuft bereits');
+    await expect(runMutationTest({ root })).rejects.toThrow(/läuft bereits.*weder der bisherige Aufruf noch/);
     expect(existsSync(inRoot(`${LOCK}/sandbox/active.test.ts`))).toBe(true);
     expect(readFileSync(inRoot(REPORT), 'utf8')).toBe('alter Bericht');
   });

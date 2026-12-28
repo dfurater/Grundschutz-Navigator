@@ -119,7 +119,7 @@ function acquireLock(lockDir) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     throw new Error(
-      `Ein Mutationstest läuft bereits. Ist kein Prozess von StrykerJS mehr aktiv, ${LOCK_DIR}/ löschen und neu starten.`,
+      `Ein Mutationstest läuft bereits. Läuft weder der bisherige Aufruf noch ein Prozess von StrykerJS mehr, ${LOCK_DIR}/ löschen und neu starten.`,
       { cause: error },
     );
   }
