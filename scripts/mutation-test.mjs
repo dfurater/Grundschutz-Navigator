@@ -18,6 +18,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { runGit } from './git-changed-files.mjs';
 
 export const MUTATED_FILE = 'src/domain/oscalDiagnostics.ts';
@@ -55,6 +56,8 @@ export function findVersionMismatches(pins, readInstalled) {
     .map(({ name, pin, installed }) => `${name}: package.json ${pin}, installiert ${installed ?? 'fehlt'}`);
 }
 
+const compareNames = (a, b) => a.localeCompare(b);
+
 /** Mutierter Quelltext; Zeilen und Spalten des Berichts zählen ab 1. */
 function originalOf(source, { start, end }) {
   if (start.line !== end.line) return undefined;
@@ -85,8 +88,8 @@ export function evaluateReport(report, expectedTests) {
   const tests = report.testFiles?.[TEST_FILE]?.tests ?? [];
   if (tests.length === 0) problems.push('Der Lauf enthält keine Tests.');
   const missing = expectedTests.filter((expected) => !tests.some(({ name }) => name === expected));
-  if (missing.length > 0 || tests.length !== expectedTests.length) {
-    problems.push(`Testauswahl weicht ab: ${tests.length} von ${expectedTests.length} Tests erfasst, es fehlen: ${missing.join(', ') || 'keine Namen'}.`);
+  if (!isDeepStrictEqual(tests.map(({ name }) => name).sort(compareNames), expectedTests.toSorted(compareNames))) {
+    problems.push(`Testauswahl weicht ab: ${tests.length} von ${expectedTests.length} Tests erfasst, es fehlen: ${missing.join(', ') || 'keine eindeutigen Namen'}.`);
   }
 
   const mutants = Object.values(files).flatMap((file) => file.mutants);
@@ -143,7 +146,7 @@ function acquireLock(workDir) {
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
     throw new Error(
-      `Ein Mutationstest läuft bereits. Läuft weder der bisherige Aufruf noch ein Prozess von Vitest oder StrykerJS mehr, ${LOCK_DIR}/ löschen und neu starten.`,
+      `Ein Mutationstest läuft bereits. Nur wenn kein Aufruf dieses Skripts und kein Prozess von Vitest oder StrykerJS läuft, ${LOCK_DIR}/ löschen und neu starten.`,
       { cause: error },
     );
   }
@@ -206,11 +209,6 @@ async function runTool({ name, args, cwd, endsAt, timeBudgetMs, terminationWaitM
 export async function runMutationTest({
   root, timeBudgetMs = TIME_BUDGET_MS, terminationWaitMs = TERMINATION_WAIT_MS,
 }) {
-  const { devDependencies } = readJson(join(root, 'package.json'));
-  const pins = Object.fromEntries(TOOLS.map((name) => [name, devDependencies[name]]));
-  const mismatches = findVersionMismatches(pins, (name) => readInstalledVersion(root, name));
-  if (mismatches.length > 0) throw new Error(`Werkzeugversionen weichen ab:\n${mismatches.join('\n')}`);
-
   const workDir = join(root, LOCK_DIR);
   const reportFile = join(root, REPORT_PATH);
   acquireLock(workDir);
@@ -236,6 +234,10 @@ export async function runMutationTest({
     // Ein alter Bericht darf einen abgebrochenen Lauf nicht verdecken.
     rmSync(reportFile, { force: true });
     const { commit, changed } = copyInputs(root, workDir);
+    const { devDependencies } = readJson(join(workDir, 'package.json'));
+    const pins = Object.fromEntries(TOOLS.map((name) => [name, devDependencies[name]]));
+    const mismatches = findVersionMismatches(pins, (name) => readInstalledVersion(root, name));
+    if (mismatches.length > 0) throw new Error(`Werkzeugversionen weichen ab:\n${mismatches.join('\n')}`);
     await run(
       'Vitest', TEST_LIST, 'vitest/vitest.mjs', 'run', '--config', 'scripts/vitest.mutation.config.ts',
       '--reporter=default', '--reporter=json', `--outputFile.json=${TEST_LIST}`,

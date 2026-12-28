@@ -80,7 +80,11 @@ describe('Auswertung des Mutationsberichts (GSPP-859)', () => {
   });
 
   it('verwirft eine Teilmenge auch bei gleichnamigen Tests', () => {
+    const report = buildReport();
+    report.testFiles[TEST_FILE] = { tests: [{ id: 't1', name: TEST_NAME }, { id: 't2', name: 'A' }, { id: 't3', name: 'B' }] };
     expect(evaluateReport(buildReport(), [TEST_NAME, TEST_NAME]).problems.join()).toContain('1 von 2 Tests erfasst');
+    expect(evaluateReport(report, [TEST_NAME, 'A', 'A']).problems.join()).toContain('Testauswahl weicht ab');
+    expect(evaluateReport(report, ['B', 'A', TEST_NAME]).problems).toEqual([]);
   });
 });
 
@@ -212,6 +216,13 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
     expect(existsSync(inRoot(LOCK))).toBe(false);
   });
 
+  it('gleicht die Werkzeugversionen erst nach dem Kopieren des Manifests ab', async () => {
+    write('package.json', JSON.stringify({ devDependencies: Object.fromEntries(TOOLS.map((name) => [name, '2.0.0'])) }));
+    await expect(runMutationTest({ root })).rejects.toThrow('vitest: package.json 2.0.0, installiert 1.0.0');
+    expect(existsSync(inRoot(REPORT))).toBe(false);
+    expect(existsSync(inRoot(LOCK))).toBe(false);
+  });
+
   it('meldet eine fehlende Testliste', async () => {
     installVitest('');
     await expect(runMutationTest({ root })).rejects.toThrow('Vitest hat tests.json nicht geschrieben.');
@@ -220,7 +231,7 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
   it('startet nicht neben einem laufenden Mutationstest', async () => {
     write(`${LOCK}/sandbox/active.test.ts`, '');
     installStryker(writeReport(buildReport()));
-    await expect(runMutationTest({ root })).rejects.toThrow(/läuft bereits.*weder der bisherige Aufruf noch/);
+    await expect(runMutationTest({ root })).rejects.toThrow(/läuft bereits.*Nur wenn kein Aufruf/);
     expect(existsSync(inRoot(`${LOCK}/sandbox/active.test.ts`))).toBe(true);
     expect(readFileSync(inRoot(REPORT), 'utf8')).toBe('alter Bericht');
   });
