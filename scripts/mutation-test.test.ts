@@ -203,13 +203,18 @@ describe('Ablauf des Mutationstests mit ersetztem Stryker-Prozess (GSPP-859)', (
 
   it.each([
     ['einen Prozessfehler', 'process.exit(3)', 'endete mit 3'],
-    ['einen fehlenden Bericht', '', 'ENOENT'],
+    ['einen fehlenden Bericht', '', `StrykerJS hat ${REPORT} nicht geschrieben.`],
     ['einen ungültigen Bericht', writeReport(buildReport([])), 'Kontrollmutant fehlt'],
     ['einen Bericht ohne Dateien', writeReport({}), 'Mutationsdateien: erwartet'],
   ])('meldet %s und räumt auf', async (_name, code, message) => {
     installStryker(code);
     await expect(runMutationTest({ root })).rejects.toThrow(message);
     expect(existsSync(inRoot(LOCK))).toBe(false);
+  });
+
+  it('meldet eine fehlende Testliste', async () => {
+    installVitest('');
+    await expect(runMutationTest({ root })).rejects.toThrow('Vitest hat tests.json nicht geschrieben.');
   });
 
   it('startet nicht neben einem laufenden Mutationstest', async () => {

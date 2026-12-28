@@ -14,7 +14,7 @@
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -44,6 +44,7 @@ const ABORT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const REPORT_PATH = 'reports/mutation/mutation.json';
 /** Enthält die Arbeitskopie und sperrt zugleich weitere Läufe im selben Arbeitsbaum. */
 const LOCK_DIR = '.stryker-tmp';
+const TEST_LIST = 'tests.json';
 const TOOLS = ['@stryker-mutator/core', '@stryker-mutator/vitest-runner', 'vitest'];
 
 /** Vergleicht die exakten Pins aus `package.json` mit den installierten Versionen. */
@@ -215,7 +216,7 @@ export async function runMutationTest({
   acquireLock(workDir);
   let workDirInUse = false;
   const startedAt = Date.now();
-  const run = async (name, script, ...args) => {
+  const run = async (name, output, script, ...args) => {
     const { failure, groupEnded } = await runTool({
       name,
       args: [join(root, 'node_modules', script), ...args],
@@ -229,22 +230,22 @@ export async function runMutationTest({
       throw new Error(`${failure ?? ''} Ein Unterprozess von ${name} läuft noch. Nach dessen Ende ${LOCK_DIR}/ löschen.`.trim());
     }
     if (failure) throw new Error(failure);
+    if (!existsSync(join(workDir, output))) throw new Error(`${name} hat ${output} nicht geschrieben.`);
   };
   try {
     // Ein alter Bericht darf einen abgebrochenen Lauf nicht verdecken.
     rmSync(reportFile, { force: true });
     const { commit, changed } = copyInputs(root, workDir);
-    const testList = join(workDir, 'tests.json');
     await run(
-      'Vitest', 'vitest/vitest.mjs', 'run', '--config', 'scripts/vitest.mutation.config.ts',
-      '--reporter=default', '--reporter=json', `--outputFile.json=${testList}`,
+      'Vitest', TEST_LIST, 'vitest/vitest.mjs', 'run', '--config', 'scripts/vitest.mutation.config.ts',
+      '--reporter=default', '--reporter=json', `--outputFile.json=${TEST_LIST}`,
     );
-    await run('StrykerJS', '@stryker-mutator/core/bin/stryker.js', 'run', 'scripts/stryker.config.mjs');
+    await run('StrykerJS', REPORT_PATH, '@stryker-mutator/core/bin/stryker.js', 'run', 'scripts/stryker.config.mjs');
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
     mkdirSync(dirname(reportFile), { recursive: true });
     copyFileSync(join(workDir, REPORT_PATH), reportFile);
 
-    const { problems, counts, testCount, survivors } = evaluateReport(readJson(reportFile), readTestNames(testList));
+    const { problems, counts, testCount, survivors } = evaluateReport(readJson(reportFile), readTestNames(join(workDir, TEST_LIST)));
     const versions = TOOLS.map((name) => `${name} ${pins[name]}`).join(', ');
     const changes = changed.length === 0 ? '' : ` (mit lokalen Änderungen: ${changed.join(', ')})`;
     console.log([
