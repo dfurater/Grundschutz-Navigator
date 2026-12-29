@@ -133,7 +133,8 @@ it('binds the scanner to the verified report from this run and isolates the toke
   });
   expect(JSON.stringify(workflow).match(/secrets\./g)).toHaveLength(2);
   expect(scan.env).toEqual({ SONAR_TOKEN: '${{ secrets.SONAR_CI }}' });
-  for (const step of [download, verify, scan]) expect(step.if).toBe("steps.token.outputs.available == 'true'");
+  for (const step of [download, verify]) expect(step.if).toBe("steps.token.outputs.available == 'true'");
+  expect(scan.if).toBe("github.event.pull_request.head.repo.full_name == github.repository && steps.token.outputs.available == 'true'");
   expect(download.with).toEqual({ name: 'coverage-lcov', path: 'coverage' });
   expect(verify.env).toEqual({ EXPECTED: '${{ needs.coverage.outputs.digest }}' });
   const cwd = await createRepositoryFixture(new Set(), 'lcov-')({ 'coverage/lcov.info': 'original' });

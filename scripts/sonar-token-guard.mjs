@@ -11,7 +11,7 @@
  * auslesen — ohne ihn bleibt der geheime Wert allein beim gepinnten
  * Scanner-Schritt, der kein Repository-Code ist.
  *
- * Bei Forks entfällt der Scanner. Ohne Gate-Nachweis blockiert validate den Code-PR.
+ * Der Workflow beschränkt den Scanner auf PRs aus dem eigenen Repository. Ohne Gate-Nachweis blockiert validate den Code-PR.
  * Im eigenen Repository und auf dem Push-Pfad ist ein Token erforderlich.
  */
 
@@ -36,8 +36,8 @@ export class SonarTokenGuardError extends Error {
  * @returns {{ available: boolean, notice?: string }}
  */
 export function resolveAnalysisAvailability({ tokenAvailable, isFork }) {
-  if (isFork === 'true') return { available: false, notice: FORK_SKIP_MESSAGE };
   if (tokenAvailable === 'true') return { available: true };
+  if (isFork === 'true') return { available: false, notice: FORK_SKIP_MESSAGE };
   throw new SonarTokenGuardError(MISSING_TOKEN_MESSAGE);
 }
 
