@@ -64,10 +64,6 @@ jobs:
       - name: Verify documented versions against installed state
         run: npm run verify-documented-versions
 
-      # Lint bricht vor dem Base- und Head-Fetch des Scope-Entscheiders ab.
-      - name: Lint
-        run: npm run lint
-
       # Fetch-/Diff-Fehler und manueller Dispatch ergeben full.
       - name: Determine CI scope for step skips
         id: scope
@@ -76,8 +72,16 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci-scope.mjs
 
-      # Offline-Audit vor beiden Lanes und damit vor dem PR-Scan.
+      - name: Verify documentation contracts
+        if: steps.scope.outputs.scope == 'docs_only'
+        run: ./node_modules/.bin/vitest run scripts/architecture-tree.test.ts scripts/eslintScopeDocs.test.ts
+
+      - name: Lint
+        if: steps.scope.outputs.scope != 'docs_only'
+        run: npm run lint
+
       - name: Audit workflows with zizmor
+        if: steps.scope.outputs.scope != 'docs_only'
         run: |
           set -euo pipefail
           IMAGE="ghcr.io/zizmorcore/zizmor:1.30.1@sha256:a2eb396d886c053073405c7a980f2139ba2248ec172243cfa3841e57196e8101"
@@ -89,6 +93,7 @@ jobs:
 
   coverage:
     needs: guard
+    if: needs.guard.outputs.scope != 'docs_only'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -125,6 +130,7 @@ jobs:
 
   execution:
     needs: guard
+    if: needs.guard.outputs.scope != 'docs_only'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -143,18 +149,15 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Resolve all BSI profiles deterministically (mandatory build-time corpus)
-        if: needs.guard.outputs.scope != 'docs_only'
         run: npm run test:profile-resolution
 
       - name: Cache verified go-oscal release
-        if: needs.guard.outputs.scope != 'docs_only'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/go-oscal-release
           key: go-oscal-v0.7.2-linux-amd64
 
       - name: Verify upstream OSCAL schemas with go-oscal
-        if: needs.guard.outputs.scope != 'docs_only'
         env:
           GH_TOKEN: ${{ github.token }}
           GO_OSCAL_CACHE_DIR: ${{ runner.temp }}/go-oscal-release
@@ -165,7 +168,6 @@ jobs:
       # `if-no-files-found: error` ließe den Scope-Lauf fehlschlagen, der den
       # Lauf gerade einsparen sollte.
       - name: Archive go-oscal SBOM
-        if: needs.guard.outputs.scope != 'docs_only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-oscal-v0.7.2-sbom-linux-amd64
@@ -230,38 +232,47 @@ jobs:
       # wechselt der Pin, und erst der Build beweist, dass die neuen Bytes
       # kompilieren und bündeln (Greptile-P1 auf PR #273).
       - name: Build application
-        if: needs.guard.outputs.scope != 'docs_only'
         run: npm run build
 
       # GSPP-465: Derselbe Manifest-Check wie im Deploy vor dem Attestieren.
       # Ein Build, dessen `dist/SHA256SUMS` nicht jede veröffentlichte Datei
       # bytegenau bindet, wäre nicht verifizierbar und fällt schon hier.
       - name: Check deployment manifest
-        if: needs.guard.outputs.scope != 'docs_only'
         run: npm run check:deployment-manifest -- --dist dist
 
   # Ein übersprungener Pflichtjob könnte Erfolg melden. Alle Ergebnisse
   # einschließlich fehlender Outputs deshalb explizit prüfen.
   validate:
-    needs: [guard, coverage, execution]
+    needs: [guard, coverage, execution, sonarqube]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require all lanes and a known scope
         env:
+          EVENT: ${{ github.event_name }}
+          SONAR: ${{ needs.sonarqube.result }}
+          GATE: ${{ needs.sonarqube.outputs.gate }}
           GUARD: ${{ needs.guard.result }}
           COVERAGE: ${{ needs.coverage.result }}
           EXECUTION: ${{ needs.execution.result }}
           SCOPE: ${{ needs.guard.outputs.scope }}
         run: |
-          [[ "$GUARD" == success && "$COVERAGE" == success && "$EXECUTION" == success &&
-             ( "$SCOPE" == full || "$SCOPE" == docs_only || "$SCOPE" == manifest_only ) ]]
+          [[ "$GUARD" == success && (
+            ( "$EVENT" == pull_request && "$SCOPE" == docs_only &&
+              "$COVERAGE" == skipped && "$EXECUTION" == skipped && "$SONAR" == skipped && -z "$GATE" ) ||
+            ( "$COVERAGE" == success && "$EXECUTION" == success && (
+              ( "$EVENT" == pull_request && ( "$SCOPE" == full || "$SCOPE" == manifest_only ) &&
+                "$SONAR" == success && "$GATE" == passed ) ||
+              ( "$EVENT" == workflow_dispatch && "$SCOPE" == full && "$SONAR" == skipped && -z "$GATE" )
+            ) )
+          ) ]]
 
-  # Der Pflichtkontext SonarCloud Code Analysis kommt von der Sonar-App.
   sonarqube:
     name: SonarQube Scan
     needs: coverage
+    outputs:
+      gate: ${{ steps.proof.outputs.gate }}
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -304,7 +315,15 @@ jobs:
           printf '%s  coverage/lcov.info\n' "$EXPECTED" | shasum -a 256 -c -
 
       - name: SonarQube Scan
+        id: scan
         if: steps.token.outputs.available == 'true'
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        with:
+          args: -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_CI }}
+
+      - name: Record successful quality gate
+        id: proof
+        if: steps.scan.outcome == 'success'
+        run: echo "gate=passed" >> "$GITHUB_OUTPUT"

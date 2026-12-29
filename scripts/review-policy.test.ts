@@ -945,3 +945,12 @@ describe('review-policy Guard gegen erzwungen versionierte Anweisungsflächen', 
     await expect(checkReviewPolicy({ repoRoot: REPO_ROOT })).resolves.toHaveLength(5);
   });
 });
+
+it('keeps the docs exception narrow and requires measured gates on code', () => {
+  const rule = (id: string) => scopedRules.find(entry => entry.key.startsWith(id))?.body;
+  expect(rule('R21-')).toContain('vor Lint');
+  for (const term of ['docs_only', 'docs/REVIEW_INVARIANTS.md', 'full', 'manifest_only',
+    'sonar.qualitygate.wait=true', 'sonar.qualitygate.timeout=300', 'positiven Gate-Nachweis']) {
+    expect(rule('R23-')).toContain(term);
+  }
+});

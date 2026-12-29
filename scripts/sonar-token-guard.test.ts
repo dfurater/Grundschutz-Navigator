@@ -15,14 +15,14 @@ const { run } = createGuardCliRunner(
 );
 
 describe('resolveAnalysisAvailability', () => {
-  it('enables the analysis whenever the token is reported as available', () => {
-    expect(resolveAnalysisAvailability({ tokenAvailable: 'true', isFork: 'true' })).toEqual({
+  it('enables the analysis with an available token on pushes', () => {
+    expect(resolveAnalysisAvailability({ tokenAvailable: 'true' })).toEqual({
       available: true,
     });
   });
 
-  it('skips the analysis for a fork contribution without a token', () => {
-    expect(resolveAnalysisAvailability({ tokenAvailable: 'false', isFork: 'true' })).toEqual({
+  it.each(['true', 'false'])('skips forks with token availability %s', tokenAvailable => {
+    expect(resolveAnalysisAvailability({ tokenAvailable, isFork: 'true' })).toEqual({
       available: false,
       notice: FORK_SKIP_MESSAGE,
     });

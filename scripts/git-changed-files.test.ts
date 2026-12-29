@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { symlink, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createBranchLineFixture, createFixtureRegistry } from './branchLineFixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GitChangedFilesError, getChangedFiles, runGit, validateGitSha } from './git-changed-files.mjs';
@@ -70,7 +74,7 @@ describe('getChangedFiles', () => {
         'diff',
         '--name-only',
         '--no-renames',
-        '--diff-filter=ACMRD',
+        '--ignore-submodules=none',
         '-z',
         `${baseSha}...${headSha}`,
         '--',
@@ -96,3 +100,29 @@ describe('getChangedFiles', () => {
     expect(execFile).not.toHaveBeenCalled();
   });
 });
+
+it('retains a Git type change for the contract and rejects it for scope reduction', async () => {
+  const registry = createFixtureRegistry();
+  try {
+    const { work, commit } = await createBranchLineFixture(registry);
+    const path = join(work, 'README.md');
+    await writeFile(path, 'x');
+    const baseSha = await commit('regular');
+    await unlink(path);
+    await symlink('target', path);
+    const headSha = await commit('link');
+    const diff = { baseSha, headSha, execFile: (cmd: string, args: string[]) =>
+      execFileSync(cmd, args, { cwd: work, encoding: 'utf8' }) };
+    expect(getChangedFiles(diff)).toEqual(['README.md']);
+    expect(() => getChangedFiles({ ...diff, regularOnly: true })).toThrow(GitChangedFilesError);
+  } finally {
+    await registry.cleanup();
+  }
+});
+
+it.each([':100644 100644 bad\0README.md\0', ':000000 100644 0000000 1234567 A\0README.md'])(
+  'rejects malformed or truncated raw records %j', output => {
+    expect(() => getChangedFiles({ baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40),
+      regularOnly: true, execFile: () => output })).toThrow(GitChangedFilesError);
+  },
+);

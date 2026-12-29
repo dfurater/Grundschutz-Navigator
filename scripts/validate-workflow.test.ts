@@ -21,8 +21,10 @@ it('keeps the required context unconditional and read-only', () => {
   expect(workflow.permissions).toEqual({ contents: 'read' });
   expect(JSON.stringify(workflow.jobs)).not.toMatch(/continue-on-error|permissions|strategy/);
   expect(validate).toEqual({
-    needs: ['guard', 'coverage', 'execution'], if: 'always()', 'runs-on': 'ubuntu-latest',
+    needs: ['guard', 'coverage', 'execution', 'sonarqube'], if: 'always()', 'runs-on': 'ubuntu-latest',
     'timeout-minutes': 5, steps: [{ name: expect.any(String), run: expect.any(String), env: {
+      EVENT: '${{ github.event_name }}', SONAR: '${{ needs.sonarqube.result }}',
+      GATE: '${{ needs.sonarqube.outputs.gate }}',
       GUARD: '${{ needs.guard.result }}', COVERAGE: '${{ needs.coverage.result }}',
       EXECUTION: '${{ needs.execution.result }}', SCOPE: '${{ needs.guard.outputs.scope }}',
     } }],
@@ -34,17 +36,31 @@ it('executes the actual aggregator across all result and scope combinations', ()
   const results = ['success', 'failure', 'cancelled', 'skipped', '', 'unknown'];
   const cases: string[] = [];
   const expected: string[] = [];
-  const triples = results.flatMap(a => results.flatMap(b => results.map(c => [a, b, c])));
-  for (const triple of triples) {
-    for (const scope of ['full', 'docs_only', 'manifest_only', '', 'other']) {
-      cases.push([...triple, scope].join(':'));
-      expected.push(triple.every(result => result === 'success') && scope !== '' && scope !== 'other' ? 'ok' : 'blocked');
+  const allowed = new Set([
+    'pull_request:docs_only:success:skipped:skipped:skipped:',
+    'pull_request:full:success:success:success:success:passed',
+    'pull_request:manifest_only:success:success:success:success:passed',
+    'workflow_dispatch:full:success:success:success:skipped:',
+  ]);
+  const pair = results.flatMap(a => results.map(b => a + ':' + b));
+  for (const row of allowed) {
+    const [event, scope, , , , , gate] = row.split(':');
+    for (const first of pair) {
+      for (const last of pair) cases.push([event, scope, first, last, gate].join(':'));
+    }
+    for (const index of [0, 1, 6]) {
+      for (const value of ['', 'unknown', 'failed', 'passed', 'pull_request', 'workflow_dispatch', 'docs_only', 'manifest_only', 'full']) {
+        const fields = row.split(':');
+        fields[index] = value;
+        cases.push(fields.join(':'));
+      }
     }
   }
+  for (const row of cases) expected.push(allowed.has(row) ? 'ok' : 'blocked');
   const run = spawnSync('bash', ['-c', `gate() {
 ${validate.steps[0].run}
 }
-while IFS=: read -r GUARD COVERAGE EXECUTION SCOPE; do
+while IFS=: read -r EVENT SCOPE GUARD COVERAGE EXECUTION SONAR GATE; do
   if gate; then echo ok; else echo blocked; fi
 done`], { input: cases.join('\n') + '\n', encoding: 'utf8' });
   expect(run.status, run.stderr).toBe(0);
@@ -59,34 +75,38 @@ const catalog = [...setup, '$/.github/actions/fetch-pinned-catalog'];
 it('requires a clean guard and identical checkout before each independent catalog fetch', () => {
   for (const job of [guard, coverage, execution]) {
     expect(job.needs).toEqual(job === guard ? undefined : 'guard');
-    expect(job.if).toBeUndefined();
+    expect(job.if).toBe(job === guard ? undefined : "needs.guard.outputs.scope != 'docs_only'");
     expect(job['runs-on']).toBe('ubuntu-latest');
     expect(job.env).toBeUndefined();
     expect(job.steps[0].with).toEqual({ 'persist-credentials': false });
     expect(job.steps.slice(0, 2)).toEqual(guard.steps.slice(0, 2));
   }
   expect(execution.steps.slice(0, 3)).toEqual(coverage.steps.slice(0, 3));
-  expect(guard.steps.at(-2).id).toBe('scope');
+  expect(guard.steps.at(-4).id).toBe('scope');
   expect(guard.outputs).toEqual({ scope: '${{ steps.scope.outputs.scope }}' });
   expect(guard.steps.map(command)).toEqual([...setup, 'npm run verify-node-version',
     'npm run verify-oscal-schemas', 'npm run review-policy:check', 'npm run verify-documented-versions',
-    'npm run lint', 'node scripts/ci-scope.mjs', expect.stringContaining('docker run --rm --network none')]);
+    'node scripts/ci-scope.mjs', './node_modules/.bin/vitest run scripts/architecture-tree.test.ts scripts/eslintScopeDocs.test.ts',
+    'npm run lint', expect.stringContaining('docker run --rm --network none')]);
   const audit = guard.steps.at(-1);
   expect(audit.run).toContain('${GITHUB_WORKSPACE}:/workspace:ro');
   expect(audit.run.trim()).toMatch(/"\$IMAGE" --offline --persona auditor --config \.github\/zizmor.yml \.$/);
   expect(JSON.stringify(audit)).not.toMatch(/token|secrets/i);
   expect(coverage.steps.map(command)).toEqual([...catalog, 'npm run test:coverage',
     'node scripts/verify-coverage-report.mjs >> "$GITHUB_OUTPUT"', 'actions/upload-artifact']);
-  for (const step of [...guard.steps, ...coverage.steps]) expect(step.if).toBeUndefined();
+  for (const step of [...guard.steps.slice(0, -3), ...coverage.steps]) expect(step.if).toBeUndefined();
+  expect(guard.steps.slice(-3).map((step: Step) => step.if)).toEqual([
+    "steps.scope.outputs.scope == 'docs_only'", "steps.scope.outputs.scope != 'docs_only'",
+    "steps.scope.outputs.scope != 'docs_only'",
+  ]);
   expect(execution.steps.map(command)).toEqual([...catalog, 'npm run test:profile-resolution',
     'actions/cache', 'npm run verify-upstream-oscal', 'actions/upload-artifact', 'actions/cache',
     './node_modules/.bin/playwright install chromium', 'npm run test:browser',
     'npm run test:browser:egress-negative', 'npm run test:browser:visual',
     'actions/upload-artifact', 'npm run build', 'npm run check:deployment-manifest -- --dist dist']);
-  const build = "needs.guard.outputs.scope != 'docs_only'";
   const full = "needs.guard.outputs.scope == 'full'";
   expect(execution.steps.map((step: Step) => step.if)).toEqual([undefined, undefined, undefined,
-    build, build, build, build, full, full, full, full, full, 'failure() && ' + full, build, build]);
+    undefined, undefined, undefined, undefined, full, full, full, full, full, 'failure() && ' + full, undefined, undefined]);
 });
 
 it('binds the scanner to the verified report from this run and isolates the token', async () => {
@@ -98,7 +118,7 @@ it('binds the scanner to the verified report from this run and isolates the toke
   expect(sonarqube.needs).toBe('coverage');
   expect(sonarqube.if).toBe("github.event_name == 'pull_request'");
   expect(sonarqube.steps.map(command)).toEqual(['actions/checkout', 'node scripts/sonar-token-guard.mjs',
-    'actions/download-artifact', expect.any(String), 'SonarSource/sonarqube-scan-action']);
+    'actions/download-artifact', expect.any(String), 'SonarSource/sonarqube-scan-action', expect.any(String)]);
   const [checkout, token, download, verify, scan] = sonarqube.steps;
   expect(checkout.with).toEqual({ 'fetch-depth': 0, 'persist-credentials': false });
   expect(token.id).toBe('token');
@@ -139,4 +159,32 @@ it('runs both projects together with the required coverage thresholds', async ()
       'src/adapters/**': { lines: 94, branches: 92, functions: 95, statements: 94 },
     },
   });
+});
+
+function checkScanner(job: typeof sonarqube) {
+  const scan = job.steps.at(-2);
+  expect(scan.id).toBe('scan');
+  expect(scan.with).toEqual({ args: '-Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300' });
+  expect(scan['continue-on-error']).toBeUndefined();
+  expect(job.steps.at(-1)).toEqual({
+    name: expect.any(String), id: 'proof', if: "steps.scan.outcome == 'success'",
+    run: 'echo "gate=passed" >> "$GITHUB_OUTPUT"',
+  });
+  expect(job.outputs).toEqual({ gate: '${{ steps.proof.outputs.gate }}' });
+}
+
+it('rejects scanner mutations that could report a green job without a green gate', () => {
+  checkScanner(sonarqube);
+  for (const args of ['-Dsonar.qualitygate.timeout=300', '-Dsonar.qualitygate.wait=true']) {
+    const copy = structuredClone(sonarqube);
+    copy.steps.at(-2).with.args = args;
+    expect(() => checkScanner(copy)).toThrow();
+  }
+  const ignored = structuredClone(sonarqube);
+  ignored.steps.at(-2)['continue-on-error'] = true;
+  expect(() => checkScanner(ignored)).toThrow();
+  const skipped = structuredClone(sonarqube);
+  skipped.steps.at(-1).if = 'success()';
+  expect(() => checkScanner(skipped)).toThrow();
+  expect(() => checkScanner({ ...sonarqube, outputs: {} })).toThrow();
 });

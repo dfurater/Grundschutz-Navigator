@@ -11,24 +11,8 @@
  * auslesen — ohne ihn bleibt der geheime Wert allein beim gepinnten
  * Scanner-Schritt, der kein Repository-Code ist.
  *
- * Läuft bewusst vor jedem teuren Schritt: Ohne diesen Guard liefe erst der
- * gesamte Testlauf, bevor der Scanner mit einem Authentifizierungsfehler
- * abbricht.
- *
- * Zwei Fälle ohne Token, die auseinandergehalten werden müssen. Bei Beiträgen
- * aus einem Fork stellt GitHub Repository-Secrets grundsätzlich nicht bereit —
- * das ist kein Konfigurationsfehler, und ein harter Fehlschlag würde jeden
- * externen Beitrag blockieren. Die Analyse wird dort sichtbar übersprungen und
- * holt den Stand nach dem Merge auf `develop` nach. Fehlt das Token dagegen im
- * eigenen Repository, ist die Konfiguration defekt und der Lauf schlägt fehl;
- * bei Dependabot-Läufen ist die Ursache in aller Regel ein fehlendes
- * Dependabot-Secret.
- *
- * Der Guard liegt als Skript statt als Shell-Block im Workflow, weil ihn seit
- * GSPP-416 zwei Workflows brauchen: `sonar.yml` für den Push-Pfad auf `main`
- * und `develop`, `validate.yml` für den Pull-Request-Pfad. Eine zweite Kopie
- * der Fallunterscheidung wäre die Stelle, an der die beiden Pfade auseinander
- * laufen.
+ * Bei Forks entfällt der Scanner. Ohne Gate-Nachweis blockiert validate den Code-PR.
+ * Im eigenen Repository und auf dem Push-Pfad ist ein Token erforderlich.
  */
 
 import { appendFileSync } from 'node:fs';
@@ -38,7 +22,7 @@ export const MISSING_TOKEN_MESSAGE =
   'Secret SONAR_CI ist in diesem Lauf nicht verfuegbar. Bei Dependabot-Laeufen muss das Token zusaetzlich unter Settings > Secrets and variables > Dependabot hinterlegt sein.';
 
 export const FORK_SKIP_MESSAGE =
-  'Fork-Beitrag: GitHub stellt Repository-Secrets hier nicht bereit. Die SonarQube-Analyse wird uebersprungen; der Stand wird nach dem Merge auf develop gemessen.';
+  'Fork-Beitrag: SonarQube-Analyse uebersprungen. Ohne Gate-Nachweis blockiert validate den Code-PR.';
 
 export class SonarTokenGuardError extends Error {
   constructor(message) {
@@ -52,17 +36,8 @@ export class SonarTokenGuardError extends Error {
  * @returns {{ available: boolean, notice?: string }}
  */
 export function resolveAnalysisAvailability({ tokenAvailable, isFork }) {
-  if (tokenAvailable === 'true') {
-    return { available: true };
-  }
-
-  // Nur die ausdrückliche Zeichenkette `true` gilt als Fork-Lauf. Jeder andere
-  // Wert — auch ein leerer oder fehlender — führt in den harten Fehlschlag.
-  // Dieselbe fail-closed Auswertung gilt oben für die Tokenmeldung.
-  if (isFork === 'true') {
-    return { available: false, notice: FORK_SKIP_MESSAGE };
-  }
-
+  if (isFork === 'true') return { available: false, notice: FORK_SKIP_MESSAGE };
+  if (tokenAvailable === 'true') return { available: true };
   throw new SonarTokenGuardError(MISSING_TOKEN_MESSAGE);
 }
 
