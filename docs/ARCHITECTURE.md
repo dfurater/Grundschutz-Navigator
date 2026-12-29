@@ -637,8 +637,6 @@ src/                              # Anwendungsquellcode
 ├── test-setup.ts                 # Vitest-Setup der Projekte node und jsdom
 └── vite-env.d.ts                 # Typen der Vite-Umgebungsvariablen
 
-public/data/                      # Generierte Katalog-Daten (nicht im Repo)
-
 public/start-page.js               # Startet React nach Anwendung des App-Stylesheets
 
 scripts/                          # Build-, CI- und Wartungsskripte
@@ -703,6 +701,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── verifyDeployment.mjs              # Prüfbefehl für eine Live-Datei gegen das attestierte Manifest
 ├── visual-regression.mjs            # Visuelle Regression im gepinnten Playwright-Container
 ├── vitest.corpus.config.ts           # Vitest-Lane des Bauzeitlaufs
+├── vitest.docs.config.ts             # Doku-Verträge ohne Katalog-Setup
 ├── vitest.mutation.config.ts         # Isolierte Vitest-Konfiguration des Mutationstests
 ├── vocabulary-utils.mjs              # CSV-/Namespace-Hilfsfunktionen
 └── workflowDefinitions.mjs           # Gemeinsame Sammlung der Workflow- und Action-Definitionen
@@ -1383,7 +1382,7 @@ Die Impressum-Werte kommen lokal aus `.env.local` (nicht committet, siehe `.env.
 
 Für `docs_only` muss der Diff mindestens eine Änderung enthalten und auf reguläre Dateien in `README.md`, `docs/**/*.md` und `docs/assets/**/*.png` einschließlich direkter Kinder begrenzt sein. `docs/REVIEW_INVARIANTS.md`, Typwechsel, Symlinks, leere oder fehlerhafte Diffs, Fetch-Fehler und manuelle Starts ergeben `full`. Nur die alleinige Änderung der regulären Datei `upstream-manifest.json` ergibt `manifest_only`. Alle übrigen Änderungen ergeben `full`.
 
-Bei `docs_only` prüft der Guard zusätzlich `scripts/architecture-tree.test.ts` und `scripts/eslintScopeDocs.test.ts`. Bei `full` und `manifest_only` führt er Lint und den Offline-Audit mit zizmor aus. Danach starten `coverage` und `execution` parallel mit je einem Checkout desselben Commits, Node-Setup und gepinntem Katalogabruf. In `execution` laufen Profilauflösung, go-oscal samt Cache und SBOM-Archivierung, Build und Manifestprüfung. Nur bei `full` führt `execution` Browser-Cache, Chromium-Installation, Browser-Tests, Egress-Nachweis und visuellen Vergleich aus und archiviert bei Fehlern verfügbare Vergleichsbilder.
+Bei `docs_only` prüft der Guard mit `scripts/vitest.docs.config.ts` ohne Katalog-Setup zusätzlich `scripts/architecture-tree.test.ts` und `scripts/eslintScopeDocs.test.ts`. Bei `full` und `manifest_only` führt er Lint und den Offline-Audit mit zizmor aus. Danach starten `coverage` und `execution` parallel mit je einem Checkout desselben Commits, Node-Setup und gepinntem Katalogabruf. In `execution` laufen Profilauflösung, go-oscal samt Cache und SBOM-Archivierung, Build und Manifestprüfung. Nur bei `full` führt `execution` Browser-Cache, Chromium-Installation, Browser-Tests, Egress-Nachweis und visuellen Vergleich aus und archiviert bei Fehlern verfügbare Vergleichsbilder.
 
 Der Pflichtcheck `validate` wertet mit `always()` vier direkte Abhängigkeiten aus. Er verlangt einen erfolgreichen Guard und für Doku-PRs drei übersprungene Jobs. Bei Code- und Manifest-PRs müssen `coverage`, `execution` und `sonarqube` erfolgreich sein und der Gate-Nachweis vorliegen. Beim manuellen Volllauf müssen beide Produktjobs erfolgreich und `sonarqube` übersprungen sein. Jede andere Kombination blockiert.
 

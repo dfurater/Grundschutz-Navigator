@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
+import docsConfig from './vitest.docs.config';
 import viteConfig from '../vite.config';
 import { createRepositoryFixture } from '../src/test/workflowFixtures';
 
@@ -86,8 +87,11 @@ it('requires a clean guard and identical checkout before each independent catalo
   expect(guard.outputs).toEqual({ scope: '${{ steps.scope.outputs.scope }}' });
   expect(guard.steps.map(command)).toEqual([...setup, 'npm run verify-node-version',
     'npm run verify-oscal-schemas', 'npm run review-policy:check', 'npm run verify-documented-versions',
-    'node scripts/ci-scope.mjs', './node_modules/.bin/vitest run scripts/architecture-tree.test.ts scripts/eslintScopeDocs.test.ts',
+    'node scripts/ci-scope.mjs', './node_modules/.bin/vitest run --config scripts/vitest.docs.config.ts',
     'npm run lint', expect.stringContaining('docker run --rm --network none')]);
+  expect(docsConfig).toEqual({
+    test: { include: ['scripts/architecture-tree.test.ts', 'scripts/eslintScopeDocs.test.ts'] },
+  });
   const audit = guard.steps.at(-1);
   expect(audit.run).toContain('${GITHUB_WORKSPACE}:/workspace:ro');
   expect(audit.run.trim()).toMatch(/"\$IMAGE" --offline --persona auditor --config \.github\/zizmor.yml \.$/);

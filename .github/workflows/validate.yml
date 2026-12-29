@@ -74,7 +74,7 @@ jobs:
 
       - name: Verify documentation contracts
         if: steps.scope.outputs.scope == 'docs_only'
-        run: ./node_modules/.bin/vitest run scripts/architecture-tree.test.ts scripts/eslintScopeDocs.test.ts
+        run: ./node_modules/.bin/vitest run --config scripts/vitest.docs.config.ts
 
       - name: Lint
         if: steps.scope.outputs.scope != 'docs_only'
