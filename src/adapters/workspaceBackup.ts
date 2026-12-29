@@ -150,25 +150,28 @@ async function parseParts(file: Blob, session: BackupWorkerSession, onProgress: 
   }
 }
 
-/** Einzeldatei oder mehrteilige Sicherung beider Arten; das Format bestimmt allein der Dateianfang. */
-export async function parseBackupFile(file: Blob, { signal, onProgress }: BackupReadOptions = {}): Promise<WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>> {
-  const session = new BackupWorkerSession();
-  const cancelled = () => rejectWorkspaceBackup('WORKSPACE_OPERATION_CANCELLED');
-  const cancel = () => session.close(cancelled());
-  if (signal?.aborted) cancel();
-  signal?.addEventListener('abort', cancel, { once: true });
+/** Das Format bestimmt allein der Dateianfang. */
+async function parseFile(file: Blob, session: BackupWorkerSession, onProgress: BackupReadOptions['onProgress']): Promise<WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>> {
   try {
     const multipart = await file.slice(0, PART_PREFIX.length).text() === PART_PREFIX;
     // Vor dem Lesen: alle Teile an ihrer Grenze samt Zeilentrennern, sonst die Grenze der Einzeldatei.
     if (file.size > (multipart ? WORKSPACE_BACKUP_MAX_PARTS * (WORKSPACE_BACKUP_MAX_BYTES + 1) - 1 : WORKSPACE_BACKUP_MAX_BYTES)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
-    const result = multipart ? await parseParts(file, session, onProgress)
-      : await parseBackup(new Uint8Array(await file.arrayBuffer()), 'file', adoptAnyBackup, session);
-    if (!multipart && result.ok) onProgress?.({ checked: 1, total: 1 });
-    // Auch ein Abbruch in der letzten Fortschrittsmeldung gilt.
-    return signal?.aborted ? cancelled() : result;
+    if (multipart) return await parseParts(file, session, onProgress);
+    const result = await parseBackup(new Uint8Array(await file.arrayBuffer()), 'file', adoptAnyBackup, session);
+    if (result.ok) onProgress?.({ checked: 1, total: 1 });
+    return result;
   } catch { return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED'); }
-  finally {
-    signal?.removeEventListener('abort', cancel);
-    session.close();
-  }
+}
+
+/** Einzeldatei oder mehrteilige Sicherung beider Arten. Ein Abbruch geht jedem anderen Ergebnis vor. */
+export async function parseBackupFile(file: Blob, { signal, onProgress }: BackupReadOptions = {}): Promise<WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>> {
+  const cancelled = () => rejectWorkspaceBackup('WORKSPACE_OPERATION_CANCELLED');
+  if (signal?.aborted) return cancelled();
+  const session = new BackupWorkerSession();
+  const cancel = () => session.close();
+  signal?.addEventListener('abort', cancel, { once: true });
+  const result = await parseFile(file, session, onProgress);
+  signal?.removeEventListener('abort', cancel);
+  session.close();
+  return signal?.aborted ? cancelled() : result;
 }

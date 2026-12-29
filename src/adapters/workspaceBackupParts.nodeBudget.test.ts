@@ -39,7 +39,7 @@ function catalogWithNodes(count: number): Record<string, unknown> {
   return source;
 }
 async function roundTrip() {
-  const size = await db.transaction('r', db.tables, () => measureWorkspaceBackup(db));
+  const size = await db.transaction('r', db.tables, async () => measureWorkspaceBackup(db));
   const { file, multipart } = value(await store.exportBackupFile());
   expect(multipart).toBe(true);
   expect(size.bytes).toBe(file.size);

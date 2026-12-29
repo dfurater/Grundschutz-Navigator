@@ -37,10 +37,12 @@ test('sichert große Bestände in Teilen und stellt sie mit nativem IndexedDB un
   expect(await parts(value(await store.exportVerbundBackupFile(verbund.verbundId)).file)).toEqual(await parts(verbundFile.file));
   expect(value(await store.exportVerbundBackup(other.verbundId))).toBe(untouched);
 
-  value(await store.deleteVerbund(other.verbundId));
+  for (const row of [verbund, other]) value(await store.deleteVerbund(row.verbundId));
   const full = value(await store.previewRestoreFile(workspaceFile.file));
   if (full.kind !== 'workspace') throw new Error('Falsche Art');
   value(await store.restoreBackup(full));
-  expect(value(await store.listVerbuende())).toHaveLength(2);
+  // Nur die Metazeile führt den Stempel der Wiederherstellung.
+  const content = async (file: Blob) => (await parts(file)).map(part => ({ ...part, workspaceMeta: part.workspaceMeta.length }));
+  expect(await content(value(await store.exportBackupFile()).file)).toEqual(await content(workspaceFile.file));
   expect(value(await store.getDraft(documents[3].localId))?.source).toEqual({ text: '3'.repeat(10 * 1024 * 1024 - 100) });
 }, 120_000);

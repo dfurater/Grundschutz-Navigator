@@ -41,7 +41,7 @@ const exported = async () => {
   const { file, multipart } = value(await store.exportBackupFile());
   return { text: await file.text(), multipart };
 };
-const measured = () => db.transaction('r', db.tables, () => measureWorkspaceBackup(db));
+const measured = () => db.transaction('r', db.tables, async () => measureWorkspaceBackup(db));
 const restore = async (text: string, target = store) => {
   const preview = await target.previewRestoreFile(new Blob([text]));
   if (!preview.ok) return preview;
@@ -185,7 +185,7 @@ describe('Wiederherstellung aus Teilen', () => {
     const { file, multipart } = value(await store.exportVerbundBackupFile(verbundId));
     const text = await file.text();
     expect(multipart).toBe(true);
-    expect(await db.transaction('r', db.tables, () => measureVerbundBackup(db, verbundId))).toMatchObject({ parts: lines(text).length, bytes: size(text) });
+    expect(await db.transaction('r', db.tables, async () => measureVerbundBackup(db, verbundId))).toMatchObject({ parts: lines(text).length, bytes: size(text) });
     expect(text).toContain('"kind":"verbund"');
     ({ store, db } = await openWorkspace());
     value(await restore(text));
@@ -222,7 +222,13 @@ describe('Wiederherstellung aus Teilen', () => {
     expect(InProcessBackupWorker.instances.map(worker => worker.terminated)).toEqual([true, true]);
     const unchanged = (await exported()).text;
     expect(unchanged.replaceAll(lines(unchanged)[0].backupId, lines(text)[0].backupId)).toBe(text);
-    expect(await store.previewRestoreFile(new Blob([text]), { signal: controller.signal })).toMatchObject(code('WORKSPACE_OPERATION_CANCELLED'));
+    // Der Abbruch geht der Dateigrenze und einem Lesefehler vor.
+    const unreadable = new Blob([text]);
+    vi.spyOn(unreadable, 'slice').mockImplementation(() => { throw new DOMException('PRIVATE_SENTINEL', 'NotReadableError'); });
+    for (const file of [new Blob([text]), new Blob([text, 'x'.repeat(8 * limits.bytes)]), unreadable]) {
+      expect(await store.previewRestoreFile(file, { signal: controller.signal })).toMatchObject(code('WORKSPACE_OPERATION_CANCELLED'));
+    }
+    expect(await store.previewRestoreFile(unreadable)).toMatchObject(code('WORKSPACE_BACKUP_INPUT_REJECTED'));
     expect(InProcessBackupWorker.instances).toHaveLength(2);
     value(await store.previewRestoreFile(new Blob([text])));
   });

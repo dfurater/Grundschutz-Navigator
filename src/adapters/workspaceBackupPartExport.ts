@@ -156,7 +156,7 @@ export async function exportVerbundBackupFile(db: Dexie, verbundId: VerbundId): 
   return file ? { file, multipart: true } : singleFile(await exportVerbundBackupSnapshot(db, verbundId));
 }
 
-/** Umfang des nächsten Exports, ohne Zeilen zu behalten; über den Grenzen `WORKSPACE_BACKUP_LIMIT_EXCEEDED`. */
+/** Umfang des nächsten Exports, ohne Zeilen zu behalten; über den Grenzen `WORKSPACE_BACKUP_LIMIT_EXCEEDED`. Der Aufrufer hält die Lesetransaktion mit einer `async`-Funktion. */
 export async function measureWorkspaceBackup(db: Dexie): Promise<WorkspaceBackupSize> {
   if (await backupVersion(db) !== STORAGE_SCHEMA_VERSION) reject('WORKSPACE_SCHEMA_INVALID');
   return (await splitBackup(db, undefined, false)).size;
