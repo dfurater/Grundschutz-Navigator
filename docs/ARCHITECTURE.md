@@ -312,6 +312,8 @@ src/                              # Anwendungsquellcode
 │   ├── sspWorkbench.ts               # SSP-Export über den Worker der Informationsverbünde
 │   ├── workspaceBackup.ts            # Begrenzter Backup-Einstieg über einen Modul-Worker
 │   ├── workspaceBackupContract.ts    # Redigierte Backup-Diagnosen und Workerfrist
+│   ├── workspaceBackupPartExport.ts  # Formatwahl, Aufteilung und Messung großer Sicherungen
+│   ├── workspaceBackupParts.ts       # Rahmen, Zeilenfolge und Prüfzustand mehrteiliger Sicherungen
 │   ├── workspaceBackupProcessing.ts  # Backup-Validierung und Klasse-2-Dokumentprüfung
 │   ├── workspaceBackupStorage.ts     # Backup-Snapshots innerhalb der Speichertransaktionen
 │   ├── workspaceBackupStructure.ts   # Geschlossene Bündelform und Beziehungsintegrität
@@ -585,7 +587,8 @@ src/                              # Anwendungsquellcode
 │   ├── profileWorkbench.worker.ts    # Verbundansicht, Prozessstände, Profilanalyse, Profil- und SSP-Exportprüfung
 │   ├── profileWorkbenchRequests.ts   # Anfragearten des Workers der Informationsverbünde
 │   ├── reviewTrail.worker.ts         # Content-Hash und struktureller Diff je Prüfanfrage
-│   └── workspaceBackup.worker.ts     # Backup-Eingangsprüfung
+│   ├── workspaceBackup.worker.ts     # Backup-Eingangsprüfung
+│   └── workspaceBackupProtocol.ts    # Nachrichtenprotokoll des Backup-Workers für Einzeldatei und Teile
 ├── test/                         # Testinfrastruktur (siehe docs/OSCAL_ROUND_TRIP.md)
 │   ├── browser/                      # Chromium-Browser-Lane
 │   │   ├── a11yCatalogState.ts          # Synthetischer Katalogzustand für Accessibility-Prüfungen
@@ -615,6 +618,7 @@ src/                              # Anwendungsquellcode
 │   ├── fakeWorkspacePort.ts          # WorkspacePort-Fake und Meldungsabfrage für Shell-Tests des Bereichs Informationsverbünde
 │   ├── fakeLocks.ts                  # Web-Locks-Nachbildung für jsdom-Tests der Sitzungskoordination
 │   ├── fakeWorker.ts                 # Worker-Testdouble und Installation als globaler `Worker`
+│   ├── inProcessBackupWorker.ts      # Backup-Worker-Protokoll im Testprozess mit kopierten und übertragenen Nachrichten
 │   ├── noNetwork.ts                  # Werfende Stubs für fetch, XMLHttpRequest und sendBeacon
 │   ├── oscalGraphCompare.ts          # Graphvergleich mit Object.is-Semantik
 │   ├── oscalRoundTrip.ts             # No-op-Round-trip-Harnisch
@@ -626,7 +630,8 @@ src/                              # Anwendungsquellcode
 │   ├── verbundRestorePreviewContract.ts # Gemeinsamer Verbundrestore-Vertrag für Adaptertests und native IndexedDB
 │   ├── workflowFixtures.ts           # Job-Blöcke und temporäre Repository-Fixtures für Skripttests
 │   ├── workspaceAreaFixture.ts       # Speicherfixture mit Sentinels für den Arbeitsbereich
-│   └── workspaceNodeWorkers.ts       # In-Process-Ersatz für Import-Gate und Backup-Worker in Node-Tests
+│   ├── workspaceNodeWorkers.ts       # In-Process-Ersatz für Import-Gate und Backup-Worker in Node-Tests
+│   └── workspacePartsFixture.ts      # Bestand mit Dokumenten und Leitungsentscheidungen für mehrteilige Sicherungen
 ├── index.css                     # Tailwind-Einstieg und einzige Quelle der Gestaltungstokens
 ├── main.tsx                      # Einstiegspunkt
 ├── test-setup.ts                 # Vitest-Setup der Projekte node und jsdom
@@ -817,7 +822,7 @@ Stufe 3 prüft mit `ajv` 8.20.0 gegen das gepinnte NIST-Schema der von Stufe 2 g
 
 Die Anwendung besitzt keine Dateiauswahl und keine Bearbeitungsoberfläche für eigene Dokumente. Der Klasse-1-Katalogladepfad verwendet die Integritätskette aus [INTEGRITY.md](./INTEGRITY.md).
 
-`src/adapters/workspaceStore.ts` öffnet auf ausdrücklichen Aufruf die IndexedDB-Datenbank `gspp-workspace` in Speicherversion 13 mit den Stores `methodikScopes`, `methodikDecisions`, `verbuende`, `documents`, `drafts`, `bindings`, `reviewTrail`, `reviewBaseline` und `workspaceMeta`. Die optionale `scopeId` in der Verbundzeile verbindet einen Verbund mit seinem Anwendungsbereich, das optionale `requirementPackage` mit seinem aktiven Anforderungspaket. Der Workspace-Port stellt Scope-Lesen und atomare Schreiboperationen für Anwendungsbereiche, ihre Abgrenzung und Zuordnungen bereit; Kontexteinträge schreibt `WorkspaceStore.saveScopeItem()`. Lokale Leitungsentscheidungen verweisen über `scopeId` auf den Anwendungsbereich. Das Gesamtbackup sichert alle neun Stores gemeinsam. Die Domänentypen liegen in `src/domain/workspaceModel.ts`; `LocalId`, `VerbundId` und `ScopeId` besitzen getrennte `unique symbol`-Phantommarken. Klasse 1 besitzt dort keinen Inhaltsspeicher; Bindungen enthalten ausschließlich `artifactKey`-Verweise. Der Adapter bietet atomare Schreiboperationen mit `savedAt`-Konfliktprüfung für Dokumente und Entwürfe, Prüfpunkte und Workspace-Entscheidungen, Verbund- und Dokumentlöschung, Backup und Wiederherstellung. Unbekannte Lösch-IDs melden `WORKSPACE_DOCUMENT_NOT_FOUND` oder `WORKSPACE_VERBUND_NOT_FOUND`. `src/adapters/workspaceBackup.ts` startet für die Wiederherstellung einen eigenen Modul-Worker; enthaltene Dokumente außerhalb des Zustands `draft` durchlaufen dort einzeln die Klasse-2-Kette `processClass2OscalBytes()`, und das geprüfte Bündel kehrt in quittierten Fragmenten zurück. Speicher-Schema, Ressourcenlimits, Versionswechsel, Export- und Löschgrenzen stehen in [PERSISTENCE.md](./PERSISTENCE.md).
+`src/adapters/workspaceStore.ts` öffnet auf ausdrücklichen Aufruf die IndexedDB-Datenbank `gspp-workspace` in Speicherversion 13 mit den Stores `methodikScopes`, `methodikDecisions`, `verbuende`, `documents`, `drafts`, `bindings`, `reviewTrail`, `reviewBaseline` und `workspaceMeta`. Die optionale `scopeId` in der Verbundzeile verbindet einen Verbund mit seinem Anwendungsbereich, das optionale `requirementPackage` mit seinem aktiven Anforderungspaket. Der Workspace-Port stellt Scope-Lesen und atomare Schreiboperationen für Anwendungsbereiche, ihre Abgrenzung und Zuordnungen bereit; Kontexteinträge schreibt `WorkspaceStore.saveScopeItem()`. Lokale Leitungsentscheidungen verweisen über `scopeId` auf den Anwendungsbereich. Das Gesamtbackup sichert alle neun Stores gemeinsam. Die Domänentypen liegen in `src/domain/workspaceModel.ts`; `LocalId`, `VerbundId` und `ScopeId` besitzen getrennte `unique symbol`-Phantommarken. Klasse 1 besitzt dort keinen Inhaltsspeicher; Bindungen enthalten ausschließlich `artifactKey`-Verweise. Der Adapter bietet atomare Schreiboperationen mit `savedAt`-Konfliktprüfung für Dokumente und Entwürfe, Prüfpunkte und Workspace-Entscheidungen, Verbund- und Dokumentlöschung, Backup und Wiederherstellung. Unbekannte Lösch-IDs melden `WORKSPACE_DOCUMENT_NOT_FOUND` oder `WORKSPACE_VERBUND_NOT_FOUND`. `src/adapters/workspaceBackup.ts` startet für die Wiederherstellung einen eigenen Modul-Worker; enthaltene Dokumente außerhalb des Zustands `draft` durchlaufen dort einzeln die Klasse-2-Kette `processClass2OscalBytes()`, und das geprüfte Bündel kehrt in quittierten Fragmenten zurück. Bestände über den Grenzen eines Bündels schreibt `src/adapters/workspaceBackupPartExport.ts` in höchstens acht Teile einer Datei; derselbe Worker prüft sie nacheinander. Speicher-Schema, Ressourcenlimits, Versionswechsel, Export- und Löschgrenzen stehen in [PERSISTENCE.md](./PERSISTENCE.md).
 
 Der separate Sync-Pfad (`scripts/sync-upstream-manifest.mjs` mit `scripts/upstream-artifacts.mjs`) vergleicht die vollständigen normalisierten Trees des bisherigen und des neuen Snapshots. Neue nicht registrierte Pfade werden als `unclassified` gemeldet, ohne ihren Blob zu fetchen oder sie auszuliefern.
 
