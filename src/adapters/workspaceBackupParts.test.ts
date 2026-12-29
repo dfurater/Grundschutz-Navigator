@@ -382,6 +382,9 @@ describe('Wiederherstellung aus Teilen', () => {
         const colon = text.lastIndexOf('"workspaceMeta":') + '"workspaceMeta"'.length;
         return `${text.slice(0, colon)}{${text.slice(colon + 1)}`;
       }],
+      ['ein beschädigtes Schlusszeichen', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => join(parts).slice(0, -1) + ']'],
+      ['ein beschädigtes Schlusszeichen vor dem letzten Teil', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => join(parts).replace('}\n', ']\n')],
+      ['ein Leerzeichen hinter dem letzten Teil', INVALID, () => join(parts) + ' '],
       ['ein Ende innerhalb der ersten Zeile', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 60)],
       ['ein Ende am ersten Zeichen, das Teile von Einzeldateien unterscheidet', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 27)],
       ['ein Ende ein Zeichen vor dem vollständigen Formatpräfix', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 30)],

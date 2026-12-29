@@ -93,19 +93,17 @@ function isTruncated(bytes: Uint8Array, open: boolean): boolean {
   return PART_PREFIX.startsWith(partStart(bytes)) && !bytes.includes(0x0d) && isCutOffWorkspaceBackupInput(bytes);
 }
 
-function hasPartPrefix(bytes: Uint8Array): boolean {
-  return partStart(bytes) === PART_PREFIX && bytes.at(-1) === 0x7d && !bytes.includes(0x0d);
-}
-
 /** Prüft die Zeilen einer mehrteiligen Sicherung nacheinander gegen einen gemeinsamen Zustand; `last` ist die letzte Zeile der Datei. */
 export function createPartsProcessor() {
   const sequence = createPartSequence();
   return async (bytes: Uint8Array, last: boolean): Promise<WorkspaceResult<WorkspaceBackupPart>> => {
     try {
       const unreadable = (code?: string) => rejectWorkspaceBackup(last && isTruncated(bytes, sequence.open) ? 'WORKSPACE_BACKUP_INCOMPLETE' : code);
-      if (!hasPartPrefix(bytes)) return unreadable();
+      if (partStart(bytes) !== PART_PREFIX) return unreadable();
       const parsed = parseWorkspaceBackupInput(bytes);
       if (!parsed.ok) return unreadable('WORKSPACE_BACKUP_INPUT_REJECTED');
+      // Lesbares JSON mit Leerraum am Zeilenende oder Wagenrücklauf verletzt nur den Rahmen.
+      if (bytes.at(-1) !== 0x7d || bytes.includes(0x0d)) return rejectWorkspaceBackup();
       if (newerVersion(parsed.source)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_VERSION_NEWER');
       const part = adoptPart(parsed.source);
       if (!part) return rejectWorkspaceBackup();
