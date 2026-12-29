@@ -74,7 +74,7 @@ describe('CI supply-chain hardening', () => {
   // Token erreicht die Schritte, die es brauchen, als ausdrückliche Env-Variable.
   // Ein Checkout ohne `persist-credentials: false` ließe es dagegen in der
   // Git-Konfiguration des Arbeitsbaums zurück, wo jeder nachgelagerte Schritt
-  // darauf zugreift — in `validate` sind das Kommandos aus dem Pull Request.
+  // darauf zugreift — in `validate.yml` sind das Kommandos aus dem Pull Request.
   // Auch diese Prüfung hängt am Vorkommen statt an einer Dateiliste.
   it('removes checkout credentials in every workflow or action', () => {
     const marker = 'uses: actions/checkout@';
@@ -146,7 +146,7 @@ describe('CI supply-chain hardening', () => {
 
   // GSPP-465: `actions/attest` bricht bei mehr als 1.024 Dateien je Subject
   // ab. Beide Attestierungen binden deshalb allein das Manifest, und vor ihnen
-  // prüft derselbe Pflichtschritt wie in `validate`, dass es den Bestand
+  // prüft derselbe Pflichtschritt wie in `execution`, dass es den Bestand
   // bytegenau beschreibt.
   describe('deployment manifest contract (GSPP-465)', () => {
     const CHECK = 'run: npm run check:deployment-manifest -- --dist dist';

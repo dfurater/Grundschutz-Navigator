@@ -214,6 +214,7 @@ describe('review-policy Erzeugung', () => {
 
   it('nimmt jeden Regelschlüssel und jeden Regeltext in die Dokumentation auf', () => {
     const document = renderReviewPolicy()[0].content;
+    expect(document).toContain('`npm run review-policy:check` läuft im CI-Job `guard`');
 
     for (const rule of allRules) {
       expect(document).toContain(`### ${rule.key}`);

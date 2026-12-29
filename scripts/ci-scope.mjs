@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /*
- * Scope-Entscheider für Step-Skips im Job `validate` (GSPP-427).
+ * Der Job `guard` bestimmt den Umfang für `execution` und `validate`.
  *
  * Genau ein Step direkt hinter Lint schreibt genau einen Wert nach `GITHUB_OUTPUT`:
  * `full`, `docs_only` oder `manifest_only`. Die Position hinter Lint ist
@@ -29,7 +29,7 @@
  * einer davon in einem separaten Step fehl, bräche der Job vor dem verlangten
  * Volllauf ab. Hier setzt der Entscheider stattdessen `scope=full` und läuft
  * weiter — fail-closed (Volllauf statt Skip) bei jedem Fetch-/Diff-Fehler.
- * Der `validate`-Checkout ist flach (Depth 1, Merge-Commit ohne Historie),
+ * Der `guard`-Checkout ist flach (Depth 1, Merge-Commit ohne Historie),
  * deshalb ist der explizite Fetch Pflichtbestandteil — und er holt Base- wie
  * Head-Commit samt Historie: Ohne das Head-Objekt und ohne begehbare
  * Vorfahren fände der Drei-Punkt-Diff keine Merge-Basis und fiele stets auf
