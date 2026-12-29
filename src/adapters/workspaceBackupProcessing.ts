@@ -101,6 +101,11 @@ function endsInsideValue(bytes: Uint8Array): boolean {
   return quoted || depth > 0;
 }
 
+/** Abgeschnittene letzte Zeile: leer, obwohl noch Teile fehlen, oder mitten in einem Wert beendet. */
+function isTruncated(bytes: Uint8Array, open: boolean): boolean {
+  return bytes.length === 0 ? open : endsInsideValue(bytes);
+}
+
 function hasPartPrefix(bytes: Uint8Array): boolean {
   return new TextDecoder().decode(bytes.subarray(0, PART_PREFIX.length)) === PART_PREFIX && bytes.at(-1) === 0x7d && !bytes.includes(0x0d);
 }
@@ -110,8 +115,7 @@ export function createPartsProcessor() {
   const sequence = createPartSequence();
   return async (bytes: Uint8Array, last: boolean): Promise<WorkspaceResult<WorkspaceBackupPart>> => {
     try {
-      if (last && bytes.length === 0 && sequence.open) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INCOMPLETE');
-      if (last && endsInsideValue(bytes)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INCOMPLETE');
+      if (last && isTruncated(bytes, sequence.open)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INCOMPLETE');
       if (!hasPartPrefix(bytes)) return rejectWorkspaceBackup();
       const parsed = parseWorkspaceBackupInput(bytes);
       if (!parsed.ok) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');

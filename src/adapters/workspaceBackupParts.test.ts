@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InProcessBackupWorker } from '@/test/inProcessBackupWorker';
 import { closeWorkspace, decisionStates, openWorkspace, rowId, seedDecisions, seedDocuments, value } from '@/test/workspacePartsFixture';
 import { exportWorkspaceBackupFile, measureVerbundBackup, measureWorkspaceBackup } from '@/adapters/workspaceBackupPartExport';
-import type { WorkspaceStore } from '@/adapters/workspaceStore';
+import { WORKSPACE_DATABASE_NAME, WorkspaceStore } from '@/adapters/workspaceStore';
 
 // Kleine Grenzen erreichen jede Teilanzahl ohne große Bestände; die echten Grenzen prüft `workspaceBackupParts.nodeBudget.test.ts`.
 const limits = vi.hoisted(() => ({ bytes: 0, nodes: 0 }));
@@ -331,8 +331,8 @@ describe('Wiederherstellung aus Teilen', () => {
       ['mehr als acht Teile', INVALID, () => join(parts.map(part => ({ ...part, parts: 9 })))],
       ['einen Teil nach dem letzten', INVALID, () => join([...parts, last()])],
       ['einen Zeilenumbruch am Ende', INVALID, () => join(parts) + '\n'],
-      ['eine Leerzeile', INVALID, () => join(parts).replace('\n', '\n\n')],
-      ['einen Wagenrücklauf', INVALID, () => join(parts).replace('\n', '\r\n')],
+      ['eine Leerzeile', INVALID, () => [join(parts.slice(0, 1)), join(parts.slice(1))].join('\n\n')],
+      ['einen Wagenrücklauf', INVALID, () => [join(parts.slice(0, 1)), join(parts.slice(1))].join('\r\n')],
       ['eine Zeile über der Bytegrenze', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => {
         holding('drafts').drafts[0].source = { text: 'x'.repeat(limits.bytes) };
         return join(parts);
@@ -400,6 +400,26 @@ describe('Wiederherstellung aus Teilen', () => {
     expect(multipart).toBe(false);
     expect(JSON.parse(await file.text())).toEqual({ format: 'gspp-workspace', storageSchemaVersion: 14, zukunft: [{ id: 1, text: 'x'.repeat(100) }] });
     await future.delete();
+  });
+
+  it('exportiert über den Store ein neueres Schema samt unbekannter Stores und gibt eine gescheiterte Lesung weiter', async () => {
+    await closeWorkspace();
+    const future = new Dexie(WORKSPACE_DATABASE_NAME);
+    future.version(14).stores({ zukunft: 'id' });
+    await future.table('zukunft').add({ id: 1, text: 'x'.repeat(100) });
+    future.close();
+    limits.bytes = 50;
+    const newer = value(await WorkspaceStore.open());
+    const { file, multipart } = value(await newer.exportBackupFile());
+    expect(multipart).toBe(false);
+    expect(JSON.parse(await file.text())).toEqual({ format: 'gspp-workspace', storageSchemaVersion: 14, zukunft: [{ id: 1, text: 'x'.repeat(100) }] });
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => { throw new DOMException('PRIVATE_SENTINEL', 'QuotaExceededError'); });
+    const failed = await newer.exportBackupFile();
+    expect(failed).toMatchObject(code('WORKSPACE_QUOTA_EXCEEDED'));
+    expect(JSON.stringify(failed)).not.toContain('PRIVATE_SENTINEL');
+    vi.restoreAllMocks();
+    newer.close();
+    await Dexie.delete(WORKSPACE_DATABASE_NAME);
   });
 
   it('liest eine Einzeldatei auf demselben Weg und meldet auch dort eine neuere Speicherversion', async () => {

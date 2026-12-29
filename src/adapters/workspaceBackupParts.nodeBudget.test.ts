@@ -53,7 +53,8 @@ async function roundTrip() {
 /** Fachlicher Inhalt; die Wiederherstellung schreibt nur eigene Zeitstempel. */
 async function rows() {
   const sources = async (name: string) => (await db.table(name).toArray()).map(row => ({ source: row.source, origins: row.adoptionOrigins }));
-  return { documents: await sources('documents'), drafts: await sources('drafts'), baselines: await sources('reviewBaseline'), decisions: await db.table('methodikDecisions').toArray() };
+  const unstamped = async (name: string) => (await db.table(name).toArray()).map(row => ({ ...row, savedAt: undefined, backupSavedAt: undefined }));
+  return { scopes: await unstamped('methodikScopes'), verbuende: await unstamped('verbuende'), trail: await db.table('reviewTrail').toArray(), documents: await sources('documents'), drafts: await sources('drafts'), baselines: await sources('reviewBaseline'), decisions: await db.table('methodikDecisions').toArray() };
 }
 
 it('sichert und erhält eine Quelle mit genau einer Million Knoten als Dokument, Entwurf und Vergleichsbasis', async () => {

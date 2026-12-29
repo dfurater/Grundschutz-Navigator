@@ -154,7 +154,7 @@ async function parseParts(file: Blob, session: BackupWorkerSession, onProgress: 
 async function parseFile(file: Blob, session: BackupWorkerSession, onProgress: BackupReadOptions['onProgress']): Promise<WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>> {
   try {
     const multipart = await file.slice(0, PART_PREFIX.length).text() === PART_PREFIX;
-    // Vor dem Lesen: alle Teile an ihrer Grenze samt Zeilentrennern, sonst die Grenze der Einzeldatei.
+    // Vor dem Lesen des übrigen Inhalts: alle Teile an ihrer Grenze samt Zeilentrennern, sonst die Grenze der Einzeldatei.
     if (file.size > (multipart ? WORKSPACE_BACKUP_MAX_PARTS * (WORKSPACE_BACKUP_MAX_BYTES + 1) - 1 : WORKSPACE_BACKUP_MAX_BYTES)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
     if (multipart) return await parseParts(file, session, onProgress);
     const result = await parseBackup(new Uint8Array(await file.arrayBuffer()), 'file', adoptAnyBackup, session);
