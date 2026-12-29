@@ -1,14 +1,14 @@
 import { hasRegistryKeyGrammar } from '@/domain/sourceRegistry';
 import { CLASS_2_IMPORT_LIMITS } from '@/domain/class2ImportLimits.mjs';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
-import { OSCAL_ROOT_KEYS } from '@/domain/oscalVersionMatrix';
+import { OSCAL_ROOT_KEYS, type OscalRootKey } from '@/domain/oscalVersionMatrix';
 import { validMethodikDecision } from '@/domain/methodikDecision';
 import { CONTENT_HASH_ALGORITHM, CONTENT_HASH_VERSION } from '@/domain/reviewTrail';
 import { bindsEnvelopeSource, withinSourceLimits } from '@/adapters/workspaceDraftSource';
 import { SCOPE_BOUNDARY_DETAILS } from '@/domain/scopeBoundary';
 import { scopeEvidenceConsistent, validScopeEvidence } from '@/domain/scopeEvidence';
 import { validRiskRecords } from '@/domain/riskReviews';
-import { hasRiskFramework, isNormalizedText as normalized, scopeItemsConsistent, uuidSet, validItemResponsibility, validItemSource, validScopeItem, type ScopeItem } from '@/domain/scopeItems';
+import { hasRiskFramework, isNormalizedText as normalized, scopeItemsConsistent, uuidKey, uuidSet, validItemResponsibility, validItemSource, validScopeItem, type ScopeItem } from '@/domain/scopeItems';
 import {
   REQUIREMENT_PACKAGE_ROOTS, STORAGE_SCHEMA_VERSION, isVerbundName,
   type DocumentSnapshot, type WorkspaceBackup, type WorkspaceBackupFile, type WorkspaceScope, type WorkspaceVerbund, type WorkspaceVerbundBackup,
@@ -22,14 +22,14 @@ const DIFF_KINDS = new Set(['added', 'removed', 'changed']);
 const DIFF_VALUE_KINDS = new Set(['object', 'array', 'string', 'number', 'boolean', 'null']);
 const DECISIONS = new Set(['reviewed', 'changes-requested', 'approved', 'withdrawn']);
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-function fields(value: unknown, required: string[], optional: string[] = []): value is Record<string, unknown> {
+export function fields(value: unknown, required: string[], optional: string[] = []): value is Record<string, unknown> {
   return record(value) && required.every(key => Object.hasOwn(value, key))
     && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
 }
-function uuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
+export function uuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
 function nonEmptyString(value: unknown): value is string { return typeof value === 'string' && value.length > 0; }
 function positiveInteger(value: unknown): value is number { return Number.isInteger(value) && (value as number) > 0; }
 function timestamp(value: unknown): boolean {
@@ -46,6 +46,7 @@ interface BundleContext {
   readonly version: StorageVersion;
   readonly verbuende: Set<string>;
   readonly scopes: Set<string>;
+  readonly decisionIds: Set<string>;
   readonly packageIds: Set<string>;
   /** Baseline-`localId` je Paket und der Verbund, dem sie gehören muss. */
   readonly baselines: Map<string, string>;
@@ -64,6 +65,7 @@ function newContext(version: StorageVersion): BundleContext {
     version,
     verbuende: new Set(),
     scopes: new Set(),
+    decisionIds: new Set(),
     packageIds: new Set(),
     baselines: new Map(),
     documents: new Map(),
@@ -365,11 +367,21 @@ function collectReviewBaseline(context: BundleContext, rows: readonly unknown[])
   return true;
 }
 
+/** Entscheidungs-IDs sind ohne Unterschied zwischen Groß- und Kleinschreibung eindeutig. */
+function collectDecisions(context: BundleContext, rows: readonly unknown[]): boolean {
+  for (const row of rows) {
+    if (!validMethodikDecision(row) || !context.scopes.has(row.scopeId) || context.decisionIds.has(uuidKey(row.decisionId))) return false;
+    context.decisionIds.add(uuidKey(row.decisionId));
+  }
+  return true;
+}
+
 /** Call in store dependency order; retained state contains identifiers, never source graphs. */
 export function createWorkspaceStructureValidator(version: StorageVersion = STORAGE_SCHEMA_VERSION) {
   const context = newContext(version);
   return {
     methodikScopes: (row: unknown) => version >= 4 && collectScopes(context, [row]),
+    methodikDecisions: (row: unknown) => version >= 13 && collectDecisions(context, [row]),
     verbuende: (row: unknown) => collectVerbuende(context, [row]),
     documents: (row: unknown) => collectDocuments(context, [row]),
     drafts: (row: unknown) => validDrafts(context, [row]),
@@ -382,6 +394,7 @@ export function createWorkspaceStructureValidator(version: StorageVersion = STOR
       return true;
     },
     get hasWorkspaceMeta() { return context.metaSeen; },
+    rootTypeOf: (localId: string) => context.documents.get(localId)?.rootType as OscalRootKey | undefined,
   };
 }
 
@@ -389,17 +402,6 @@ export function createWorkspaceStructureValidator(version: StorageVersion = STOR
 function collectBundleScopes(context: BundleContext, scopes: unknown, verbuende: readonly WorkspaceVerbund[], partitioned: boolean): boolean {
   if (!Array.isArray(scopes) || !collectScopes(context, scopes) || !collectVerbuende(context, verbuende)) return false;
   return !partitioned || context.scopes.size === (verbuende[0].scopeId === undefined ? 0 : 1);
-}
-
-function validDecisions(context: BundleContext, rows: unknown): boolean {
-  if (context.version < 13) return true;
-  if (!Array.isArray(rows)) return false;
-  const ids = new Set<string>();
-  for (const row of rows) {
-    if (!validMethodikDecision(row) || !context.scopes.has(row.scopeId) || ids.has(row.decisionId.toLowerCase())) return false;
-    ids.add(row.decisionId.toLowerCase());
-  }
-  return true;
 }
 
 function validBackupStructure(value: unknown, format: WorkspaceBackup['format'] | WorkspaceVerbundBackup['format'], version: Exclude<StorageVersion, 1>): boolean {
@@ -418,7 +420,7 @@ function validBackupStructure(value: unknown, format: WorkspaceBackup['format'] 
   const context = newContext(version);
   // Nur ein fehlendes optionales Feld gilt als leere Liste; ein vorhandener Wert muss ein Array sein.
   return collectBundleScopes(context, Object.hasOwn(value, 'methodikScopes') ? value.methodikScopes : [], backup.verbuende, partitioned)
-    && validDecisions(context, backup.methodikDecisions)
+    && (version < 13 || (Array.isArray(backup.methodikDecisions) && collectDecisions(context, backup.methodikDecisions)))
     && collectDocuments(context, backup.documents)
     && validDrafts(context, backup.drafts) && collectBindings(context, backup.bindings)
     && collectReviewTrail(context, backup.reviewTrail) && collectReviewBaseline(context, backup.reviewBaseline);

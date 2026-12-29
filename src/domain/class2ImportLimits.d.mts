@@ -18,5 +18,7 @@ export const CLASS_2_IMPORT_LIMITS: Class2ImportLimits;
 
 /** Aggregate UTF-8 byte cap for user-triggered workspace restore. */
 export const WORKSPACE_BACKUP_MAX_BYTES: number;
+/** Höchste Teilanzahl einer mehrteiligen Sicherung. */
+export const WORKSPACE_BACKUP_MAX_PARTS: number;
 /** Bundle root -> store array -> row -> source adds three levels. */
 export const WORKSPACE_BACKUP_FRAME_DEPTH: number;

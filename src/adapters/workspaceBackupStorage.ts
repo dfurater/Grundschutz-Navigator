@@ -40,7 +40,7 @@ export function encodeWorkspaceBackupKey(key: unknown): unknown {
  * `backupSavedAt`; the export emits it as `savedAt` and drops the field. A real write
  * removes the field (`writtenRow`), then `savedAt` is the file value itself.
  */
-function restoredRowExport<T>(row: T): T {
+export function restoredRowExport<T>(row: T): T {
   if (row === null || typeof row !== 'object' || !Object.hasOwn(row, 'backupSavedAt')) return row;
   const exported = { ...(row as Record<string, unknown>) };
   const fileValue = exported.backupSavedAt;
@@ -57,7 +57,7 @@ interface BackupBudget {
 }
 
 /** Frame nodes of a bundle: the root, `format`, `storageSchemaVersion` and one array per store. */
-function frameNodes(storeCount: number): number {
+export function frameNodes(storeCount: number): number {
   return 3 + storeCount;
 }
 
@@ -104,7 +104,7 @@ export async function exportWorkspaceBackupSnapshot(db: Dexie): Promise<string> 
   return serializeBackup(backup, budget !== undefined);
 }
 
-async function backupVersion(db: Dexie): Promise<number> {
+export async function backupVersion(db: Dexie): Promise<number> {
   if (!db.tables.some(table => table.name === 'workspaceMeta')) reject('WORKSPACE_SCHEMA_INVALID');
   const meta = await db.table<WorkspaceMeta>('workspaceMeta').get('workspace');
   if (!meta || !Number.isInteger(meta.storageSchemaVersion) || meta.storageSchemaVersion < 1) reject('WORKSPACE_SCHEMA_INVALID');
@@ -142,7 +142,7 @@ export async function exportVerbundBackupSnapshot(db: Dexie, verbundId: VerbundI
   return serializeBackup(backup);
 }
 
-function scopeRows(db: Dexie, scopeId: ScopeId) {
+export function scopeRows(db: Dexie, scopeId: ScopeId) {
   return {
     decisions: db.table<MethodikDecision>('methodikDecisions').where('scopeId').equals(scopeId),
     scopes: db.table<WorkspaceScope>('methodikScopes').where('scopeId').equals(scopeId),
@@ -161,7 +161,8 @@ function memberBudget(verbund: WorkspaceVerbund, shared?: SharedSize): BackupBud
   };
 }
 
-async function verbundSnapshot(db: Dexie, verbundId: VerbundId, shared?: SharedSize) {
+/** Verbundzeile in Exportform und Speicherversion eines Verbundexports. */
+export async function exportedVerbund(db: Dexie, verbundId: VerbundId) {
   // Before the first store access: a newer schema may lack a known store.
   if (db.verno > STORAGE_SCHEMA_VERSION) reject('WORKSPACE_SCHEMA_NEWER');
   const storedVerbund = await db.table<WorkspaceVerbund>('verbuende').get(verbundId);
@@ -170,6 +171,11 @@ async function verbundSnapshot(db: Dexie, verbundId: VerbundId, shared?: SharedS
   const meta = await db.table<WorkspaceMeta>('workspaceMeta').get('workspace');
   if (!meta || !Number.isInteger(meta.storageSchemaVersion) || meta.storageSchemaVersion < 1) reject('WORKSPACE_SCHEMA_INVALID');
   if (meta.storageSchemaVersion > STORAGE_SCHEMA_VERSION) reject('WORKSPACE_SCHEMA_NEWER');
+  return { verbund, storageSchemaVersion: meta.storageSchemaVersion };
+}
+
+async function verbundSnapshot(db: Dexie, verbundId: VerbundId, shared?: SharedSize) {
+  const { verbund, storageSchemaVersion } = await exportedVerbund(db, verbundId);
   const budget = memberBudget(verbund, shared);
   const rows = verbund.scopeId !== undefined && !shared ? scopeRows(db, verbund.scopeId) : undefined;
   const methodikDecisions = rows ? await readRows(rows.decisions, budget) : [];
@@ -180,7 +186,7 @@ async function verbundSnapshot(db: Dexie, verbundId: VerbundId, shared?: SharedS
   const bindings = ids.size === 0 ? [] : await readRows(db.table<WorkspaceBinding>('bindings').filter(row => ids.has(row.fromLocalId)), budget);
   const reviewTrail = await readRows(db.table<ReviewTrailRow>('reviewTrail').where('localId').anyOf([...ids]), budget);
   const reviewBaseline = await readRows(db.table<ReviewBaseline>('reviewBaseline').where('localId').anyOf([...ids]), budget);
-  const backup = { format: 'gspp-workspace-verbund', storageSchemaVersion: meta.storageSchemaVersion, verbuende: [verbund], methodikScopes, methodikDecisions, documents, drafts, bindings, reviewTrail, reviewBaseline };
+  const backup = { format: 'gspp-workspace-verbund', storageSchemaVersion, verbuende: [verbund], methodikScopes, methodikDecisions, documents, drafts, bindings, reviewTrail, reviewBaseline };
   return { backup, budget };
 }
 

@@ -18,11 +18,12 @@ import {
 } from '@/domain/workspaceModel';
 import { buildRequirementPackage, isRequirementPackageRoot, missingStandFields, packageTitle, requirementPackageState, sameStamp, type RequirementPackageState } from '@/domain/requirementPackage';
 import { snapshotDocument, assertAdmissible, assertState, pointerValue } from '@/adapters/workspaceDocumentAdmission';
-import { parseAnyBackup, parseWorkspaceBackup, parseVerbundBackup } from '@/adapters/workspaceBackup';
+import { parseAnyBackup, parseBackupFile, parseWorkspaceBackup, parseVerbundBackup, type BackupReadOptions } from '@/adapters/workspaceBackup';
 import { CLASS_2_IMPORT_LIMITS } from '@/domain/oscalImportContract';
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { exportNewerWorkspaceBackup } from '@/adapters/workspaceRecoveryStorage';
 import { checkDecisionBackup, decisionsForRestore, exportWorkspaceBackupSnapshot, restoreWorkspaceBackupSnapshot, exportVerbundBackupSnapshot, restoreVerbundBackupSnapshot, readVerbundRestorePreviewSnapshot, touchedScope, writtenRow } from '@/adapters/workspaceBackupStorage';
+import { exportVerbundBackupFile, exportWorkspaceBackupFile, type WorkspaceBackupExport } from '@/adapters/workspaceBackupPartExport';
 import { StorageFailure, failure, reject, timestamp } from '@/adapters/workspaceStorageFailure';
 import { announceWorkspaceChange } from '@/adapters/workspaceChangeSignal';
 import { deleteDatabase, storedDatabaseShape, withinDeadline } from '@/adapters/workspaceDatabaseLifecycle';
@@ -1489,6 +1490,16 @@ export class WorkspaceStore {
     return this.read(this.db.tables.map(table => table.name), () => exportVerbundBackupSnapshot(this.db, verbundId));
   }
 
+  /** Gesamtsicherung als Einzeldatei oder in Teilen; ein neueres Speicherschema bleibt eine Datei ohne Größengrenze. Nur bei einer `async`-Funktion hält Dexie die Transaktion über die tiefere Aufrufkette offen. */
+  async exportBackupFile(): Promise<WorkspaceResult<WorkspaceBackupExport>> {
+    if (!this.newerSchema) return this.read(this.db.tables.map(table => table.name), async () => exportWorkspaceBackupFile(this.db));
+    const text = await this.exportBackup();
+    return text.ok ? { ok: true, value: { file: new Blob([text.value]), multipart: false } } : text;
+  }
+  exportVerbundBackupFile(verbundId: VerbundId): Promise<WorkspaceResult<WorkspaceBackupExport>> {
+    return this.read(this.db.tables.map(table => table.name), async () => exportVerbundBackupFile(this.db, verbundId));
+  }
+
   async previewRestoreBackup(bytes: Uint8Array): Promise<WorkspaceResult<WorkspaceRestorePreview>> {
     const parsed = await parseWorkspaceBackup(bytes);
     return parsed.ok ? this.readRestorePreview(parsed.value) : parsed;
@@ -1496,7 +1507,15 @@ export class WorkspaceStore {
 
   /** Eine Datei, beide Arten: `format` des im Worker geprüften Bündels wählt den Vorschaupfad. */
   async previewRestore(bytes: Uint8Array): Promise<WorkspaceResult<WorkspaceRestorePreview | WorkspaceVerbundRestorePreview>> {
-    const parsed = await parseAnyBackup(bytes);
+    return this.previewParsed(await parseAnyBackup(bytes));
+  }
+
+  /** Vorschau einer Einzeldatei oder mehrteiligen Sicherung beider Arten; liest eine mehrteilige Datei Teil für Teil. */
+  async previewRestoreFile(file: Blob, options?: BackupReadOptions): Promise<WorkspaceResult<WorkspaceRestorePreview | WorkspaceVerbundRestorePreview>> {
+    return this.previewParsed(await parseBackupFile(file, options));
+  }
+
+  private async previewParsed(parsed: WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>): Promise<WorkspaceResult<WorkspaceRestorePreview | WorkspaceVerbundRestorePreview>> {
     if (!parsed.ok) return parsed;
     return parsed.value.format === 'gspp-workspace' ? this.readRestorePreview(parsed.value) : this.readVerbundRestorePreview(parsed.value);
   }

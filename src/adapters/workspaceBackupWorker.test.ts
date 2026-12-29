@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { parseWorkspaceBackup, parseVerbundBackup } from './workspaceBackup';
+import { parseBackupFile, parseWorkspaceBackup, parseVerbundBackup } from './workspaceBackup';
 import { WORKSPACE_BACKUP_WORKER_TIMEOUT_MS } from './workspaceBackupContract';
 import { CLASS_2_IMPORT_LIMITS, WORKSPACE_BACKUP_FRAME_DEPTH, WORKSPACE_BACKUP_MAX_BYTES } from '@/domain/class2ImportLimits.mjs';
 import { encodeOscalSource } from '@/domain/oscalImportTransport';
@@ -121,4 +121,36 @@ it('adopts only the closed verbund form from the dedicated worker', async () => 
   const { result, worker } = start(parseVerbundBackup);
   stream(worker, backup);
   expect(await result).toEqual({ ok: true, value: backup });
+});
+it('gibt jedem Teil die volle Frist und beendet den Worker, wenn ein Teil sie überschreitet', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('Worker', FakeWorker);
+  const stores = { methodikScopes: [], methodikDecisions: [], verbuende: [], documents: [], drafts: [], bindings: [], reviewTrail: [], reviewBaseline: [], workspaceMeta: [] };
+  const part = (number: number) => ({ format: 'gspp-workspace-part', storageSchemaVersion: 13, kind: 'workspace', backupId: '66666666-6666-4666-8666-666666666666', part: number, parts: 2, ...stores });
+  const result = parseBackupFile(new Blob([`${JSON.stringify(part(1))}\n${JSON.stringify(part(2))}`]));
+  await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
+  const [worker] = FakeWorker.instances;
+  await vi.advanceTimersByTimeAsync(WORKSPACE_BACKUP_WORKER_TIMEOUT_MS - 1000);
+  stream(worker, part(1));
+  const requests = () => worker.postMessage.mock.calls.filter(([message]) => message.type === 'part');
+  await vi.waitFor(() => expect(requests()).toHaveLength(2));
+  expect(requests().map(([message]) => message.last)).toEqual([false, true]);
+  await vi.advanceTimersByTimeAsync(WORKSPACE_BACKUP_WORKER_TIMEOUT_MS - 1000);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await result).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_WORKER_FAILURE' } });
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
+it('nimmt eine Meldung zwischen zwei Teilen nicht an', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const stores = { methodikScopes: [], methodikDecisions: [], verbuende: [], documents: [], drafts: [], bindings: [], reviewTrail: [], reviewBaseline: [], workspaceMeta: [] };
+  const part = { format: 'gspp-workspace-part', storageSchemaVersion: 13, kind: 'workspace', backupId: '66666666-6666-4666-8666-666666666666', part: 1, parts: 2, ...stores };
+  const result = parseBackupFile(new Blob([`${JSON.stringify(part)}\n{}`]));
+  await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
+  const [worker] = FakeWorker.instances;
+  stream(worker, part);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  worker.send({ type: 'start' });
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(await result).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_WORKER_FAILURE' } });
 });
