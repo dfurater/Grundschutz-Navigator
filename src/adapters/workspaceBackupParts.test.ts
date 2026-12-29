@@ -213,9 +213,13 @@ describe('Wiederherstellung aus Teilen', () => {
     const { text } = await exported();
     const controller = new AbortController();
     const checked: number[] = [];
-    const cancelled = await store.previewRestoreFile(new Blob([text]), { signal: controller.signal, onProgress: step => { checked.push(step.checked); if (step.checked === 2) controller.abort(); } });
+    const read = new Blob([text]);
+    const slices = vi.spyOn(read, 'slice');
+    const cancelled = await store.previewRestoreFile(read, { signal: controller.signal, onProgress: step => { checked.push(step.checked); if (step.checked === 2) controller.abort(); } });
     expect(cancelled).toMatchObject(code('WORKSPACE_OPERATION_CANCELLED'));
     expect(checked).toEqual([1, 2]);
+    // Formatpräfix und zwei Teile; der dritte wird nicht mehr gelesen.
+    expect(slices).toHaveBeenCalledTimes(3);
     const late = new AbortController();
     expect(await store.previewRestoreFile(new Blob([text]), { signal: late.signal, onProgress: step => { if (step.checked === step.total) late.abort(); } }))
       .toMatchObject(code('WORKSPACE_OPERATION_CANCELLED'));
@@ -232,6 +236,32 @@ describe('Wiederherstellung aus Teilen', () => {
     expect(InProcessBackupWorker.instances).toHaveLength(2);
     value(await store.previewRestoreFile(new Blob([text])));
   });
+
+  it.each(['text', 'arrayBuffer'] as const)('meldet den Abbruch schon während einer hängenden Lesung mit %s und liest danach nicht weiter', async method => {
+    await seedDocuments(db, 3);
+    await fillParts(4, 24_000);
+    const file = new Blob([(await exported()).text]);
+    const controller = new AbortController();
+    const onProgress = vi.fn();
+    const slice = file.slice.bind(file);
+    let resume = () => {};
+    const slices = vi.spyOn(file, 'slice').mockImplementation((...range) => {
+      const chunk = slice(...range);
+      const read = chunk[method].bind(chunk) as () => Promise<never>;
+      chunk[method] = async () => {
+        await new Promise<void>(resolve => { resume = resolve; controller.abort(); });
+        return read();
+      };
+      return chunk;
+    });
+    expect(await store.previewRestoreFile(file, { signal: controller.signal, onProgress })).toMatchObject(code('WORKSPACE_OPERATION_CANCELLED'));
+    const started = slices.mock.calls.length;
+    resume();
+    await new Promise(resolve => { setTimeout(resolve, 20); });
+    expect(slices).toHaveBeenCalledTimes(started);
+    expect(onProgress).not.toHaveBeenCalled();
+    expect(InProcessBackupWorker.instances).toHaveLength(0);
+  }, 2000);
 
   it('gibt jeden gelesenen Abschnitt an den Worker ab, bevor der nächste gelesen wird', async () => {
     await seedDocuments(db, 3);
@@ -410,16 +440,18 @@ describe('Wiederherstellung aus Teilen', () => {
     future.close();
     limits.bytes = 50;
     const newer = value(await WorkspaceStore.open());
-    const { file, multipart } = value(await newer.exportBackupFile());
-    expect(multipart).toBe(false);
-    expect(JSON.parse(await file.text())).toEqual({ format: 'gspp-workspace', storageSchemaVersion: 14, zukunft: [{ id: 1, text: 'x'.repeat(100) }] });
-    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => { throw new DOMException('PRIVATE_SENTINEL', 'QuotaExceededError'); });
-    const failed = await newer.exportBackupFile();
-    expect(failed).toMatchObject(code('WORKSPACE_QUOTA_EXCEEDED'));
-    expect(JSON.stringify(failed)).not.toContain('PRIVATE_SENTINEL');
-    vi.restoreAllMocks();
-    newer.close();
-    await Dexie.delete(WORKSPACE_DATABASE_NAME);
+    try {
+      const { file, multipart } = value(await newer.exportBackupFile());
+      expect(multipart).toBe(false);
+      expect(JSON.parse(await file.text())).toEqual({ format: 'gspp-workspace', storageSchemaVersion: 14, zukunft: [{ id: 1, text: 'x'.repeat(100) }] });
+      vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => { throw new DOMException('PRIVATE_SENTINEL', 'QuotaExceededError'); });
+      const failed = await newer.exportBackupFile();
+      expect(failed).toMatchObject(code('WORKSPACE_QUOTA_EXCEEDED'));
+      expect(JSON.stringify(failed)).not.toContain('PRIVATE_SENTINEL');
+    } finally {
+      vi.restoreAllMocks();
+      newer.close();
+    }
   });
 
   it('liest eine Einzeldatei auf demselben Weg und meldet auch dort eine neuere Speicherversion', async () => {

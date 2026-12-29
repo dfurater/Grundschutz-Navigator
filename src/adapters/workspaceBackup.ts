@@ -63,7 +63,8 @@ function receiveFrame<T>(data: unknown, receiver: Receiver, limits: TransportLim
  */
 class BackupWorkerSession {
   private worker: Worker | undefined;
-  private closed: WorkspaceResult<never> | undefined;
+  /** Ergebnis jeder weiteren Anfrage, sobald die Sitzung beendet ist. */
+  closed: WorkspaceResult<never> | undefined;
   private settle: ((result: WorkspaceResult<never>) => void) | undefined;
 
   /** Ends the worker; a pending and every later request return `result`. */
@@ -146,6 +147,7 @@ async function parseParts(file: Blob, session: BackupWorkerSession, onProgress: 
     parts.push(part.value);
     onProgress?.({ checked: parts.length, total: part.value.parts });
     if (last) return { ok: true, value: bundleParts(parts) };
+    if (session.closed) return session.closed;
     offset += length + 1;
   }
 }
@@ -154,6 +156,7 @@ async function parseParts(file: Blob, session: BackupWorkerSession, onProgress: 
 async function parseFile(file: Blob, session: BackupWorkerSession, onProgress: BackupReadOptions['onProgress']): Promise<WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>> {
   try {
     const multipart = await file.slice(0, PART_PREFIX.length).text() === PART_PREFIX;
+    if (session.closed) return session.closed;
     // Vor dem Lesen des übrigen Inhalts: alle Teile an ihrer Grenze samt Zeilentrennern, sonst die Grenze der Einzeldatei.
     if (file.size > (multipart ? WORKSPACE_BACKUP_MAX_PARTS * (WORKSPACE_BACKUP_MAX_BYTES + 1) - 1 : WORKSPACE_BACKUP_MAX_BYTES)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
     if (multipart) return await parseParts(file, session, onProgress);
@@ -168,9 +171,11 @@ export async function parseBackupFile(file: Blob, { signal, onProgress }: Backup
   const cancelled = () => rejectWorkspaceBackup('WORKSPACE_OPERATION_CANCELLED');
   if (signal?.aborted) return cancelled();
   const session = new BackupWorkerSession();
-  const cancel = () => session.close();
+  let cancel = () => {};
+  // Eine laufende Lesung lässt sich nicht beenden; der Abbruch wartet nicht auf sie.
+  const aborted = new Promise<WorkspaceResult<never>>(resolve => { cancel = () => { session.close(); resolve(cancelled()); }; });
   signal?.addEventListener('abort', cancel, { once: true });
-  const result = await parseFile(file, session, onProgress);
+  const result = await Promise.race([parseFile(file, session, onProgress), aborted]);
   signal?.removeEventListener('abort', cancel);
   session.close();
   return signal?.aborted ? cancelled() : result;
