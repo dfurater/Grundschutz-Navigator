@@ -459,14 +459,18 @@ describe('Wiederherstellung aus Teilen', () => {
     }
   });
 
-  it('überträgt den gelesenen Puffer einer Einzeldatei ohne Kopie und lässt übergebene Bytes unberührt', async () => {
+  it('überträgt den gelesenen Puffer einer Einzeldatei ohne Kopie', async () => {
     await seedDocuments(db, 1);
-    const bytes = new TextEncoder().encode((await exported()).text);
-    const file = new Blob([bytes]);
+    const file = new Blob([(await exported()).text]);
     const buffer = await file.arrayBuffer();
     vi.spyOn(file, 'arrayBuffer').mockResolvedValue(buffer);
     value(await store.previewRestoreFile(file));
     expect(buffer.byteLength).toBe(0);
+  });
+
+  it('lässt die an previewRestore übergebenen Bytes unberührt', async () => {
+    await seedDocuments(db, 1);
+    const bytes = new TextEncoder().encode((await exported()).text);
     const { byteLength } = bytes;
     value(await store.previewRestore(bytes));
     expect(bytes.byteLength).toBe(byteLength);
