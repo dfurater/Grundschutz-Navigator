@@ -154,6 +154,7 @@ describe('Wiederherstellung aus Teilen', () => {
     await seedDocuments(db, 3, 'Ümläut', scope);
     const states = await decisionStates(store, subjects);
     expect(states.map(row => row.state)).toEqual(['stale', 'withdrawn', 'stale']);
+    expect(states[2].causes).toContain('Geltung abgelaufen');
     await fillParts(parts, bytes);
     const before = (await exported()).text;
     // Verbund, Dokumente und Vergleichsbasen stehen in verschiedenen Teilen und verweisen aufeinander.

@@ -114,6 +114,7 @@ export function createPartSequence() {
   let first: PartHeader | undefined;
   let rows: ReturnType<typeof createRowSequence> | undefined;
   let checked = 0;
+  const open = () => first !== undefined && checked < first.parts;
   return {
     accept(part: WorkspaceBackupPart): boolean {
       // Nur der Kopf bleibt gehalten, nicht die Zeilen des ersten Teils.
@@ -125,8 +126,9 @@ export function createPartSequence() {
       return PART_STORES.every(store => part[store].every(row => sequence.accept(store, row)));
     },
     /** Fehlen noch angekündigte Teile? */
-    get open(): boolean { return first !== undefined && checked < first.parts; },
-    complete: () => rows?.complete() ?? false,
+    get open(): boolean { return open(); },
+    /** Alle angekündigten Teile sind da und bilden einen vollständigen Bestand. */
+    complete: () => !open() && (rows?.complete() ?? false),
     rootTypeOf: (localId: string) => rows?.rootTypeOf(localId),
   };
 }

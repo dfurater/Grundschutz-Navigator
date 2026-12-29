@@ -125,7 +125,7 @@ export function createPartsProcessor() {
       if (rejected) return rejected;
       if (last && sequence.open) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INCOMPLETE');
       // Genau mit dem angekündigten letzten Teil endet auch die Datei, und erst dann ist der Bestand vollständig.
-      if (last === sequence.open || (last && !sequence.complete())) return rejectWorkspaceBackup();
+      if (last ? !sequence.complete() : !sequence.open) return rejectWorkspaceBackup();
       return { ok: true, value: part };
     } catch { return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED'); }
   };
