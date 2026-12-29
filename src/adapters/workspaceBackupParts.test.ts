@@ -299,6 +299,12 @@ describe('Wiederherstellung aus Teilen', () => {
         (holding('bindings').bindings[0].target as { localId: string }).localId = crypto.randomUUID();
         return join(parts);
       }],
+      ['eine Bindung in einen anderen enthaltenen Verbund', INVALID, () => {
+        const target = parts.flatMap(part => part.documents)[0];
+        const other = parts.flatMap(part => part.verbuende).find(row => row.verbundId !== target.verbundId)!;
+        target.verbundId = other.verbundId;
+        return join(parts);
+      }],
       ['eine verletzte Zeilenreihenfolge', INVALID, () => {
         const part = parts.find(entry => entry.documents.length > 1)!;
         part.documents.reverse();
@@ -371,6 +377,18 @@ describe('Wiederherstellung aus Teilen', () => {
       change(parts);
       expect(await store.previewRestoreFile(new Blob([join(parts)]))).toMatchObject(code('WORKSPACE_BACKUP_INVALID'));
     }
+  });
+
+  it('exportiert keinen Verbund mit abweichender Speicherversion und liest für einen leeren Verbund keine Bindungen', async () => {
+    await seedDocuments(db, 1);
+    const empty = value(await store.createVerbund('Leer')).verbundId;
+    // Jede geöffnete Leseabfrage auf dem Store, auch innerhalb der Transaktion des Exports.
+    const opened = vi.spyOn(IDBObjectStore.prototype, 'openCursor');
+    const bindings = () => opened.mock.contexts.filter(context => (context as IDBObjectStore).name === 'bindings');
+    value(await store.exportVerbundBackupFile(empty));
+    expect(bindings()).toEqual([]);
+    await db.table('workspaceMeta').update('workspace', { storageSchemaVersion: 12 });
+    expect(await store.exportVerbundBackupFile(empty)).toMatchObject(code('WORKSPACE_SCHEMA_INVALID'));
   });
 
   it('exportiert ein neueres Schema ohne bekannte Stores als eine Datei ohne Größengrenze', async () => {

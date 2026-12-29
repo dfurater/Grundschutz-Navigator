@@ -108,7 +108,9 @@ async function visitRows(db: Dexie, verbundId: VerbundId | undefined, visit: (st
     for (const store of PART_STORES) await read(store, db.table(store).toCollection());
     return;
   }
-  const { verbund } = await exportedVerbund(db, verbundId);
+  const { verbund, storageSchemaVersion } = await exportedVerbund(db, verbundId);
+  // Der Teilkopf nennt die aktuelle Version.
+  if (storageSchemaVersion !== STORAGE_SCHEMA_VERSION) reject('WORKSPACE_SCHEMA_INVALID');
   if (verbund.scopeId !== undefined) {
     const { scopes, decisions } = scopeRows(db, verbund.scopeId);
     await read('methodikScopes', scopes);
@@ -118,7 +120,7 @@ async function visitRows(db: Dexie, verbundId: VerbundId | undefined, visit: (st
   const ids = new Set(await db.table<unknown, string>('documents').where('verbundId').equals(verbundId).primaryKeys());
   await read('documents', db.table('documents').where('verbundId').equals(verbundId));
   await read('drafts', db.table('drafts').where('localId').anyOf([...ids]));
-  await read('bindings', db.table('bindings').filter(row => ids.has(row.fromLocalId)));
+  if (ids.size > 0) await read('bindings', db.table('bindings').filter(row => ids.has(row.fromLocalId)));
   await read('reviewTrail', db.table('reviewTrail').where('localId').anyOf([...ids]));
   await read('reviewBaseline', db.table('reviewBaseline').where('localId').anyOf([...ids]));
 }
