@@ -144,8 +144,8 @@ const singleFile = (text: string): WorkspaceBackupExport => ({ file: new Blob([t
 
 /** Gesamtsicherung als heutige Einzeldatei oder, über deren Grenzen, in Teilen. Der Aufrufer hält die Lesetransaktion. */
 export async function exportWorkspaceBackupFile(db: Dexie): Promise<WorkspaceBackupExport> {
-  // Ein unbekannter Bestand bleibt eine Datei ohne Größengrenze.
-  if (await backupVersion(db) !== STORAGE_SCHEMA_VERSION) return singleFile(await exportWorkspaceBackupSnapshot(db));
+  // Ein unbekannter Bestand bleibt eine Datei ohne Größengrenze, auch ohne bekannten Store `workspaceMeta`.
+  if (db.verno > STORAGE_SCHEMA_VERSION || await backupVersion(db) !== STORAGE_SCHEMA_VERSION) return singleFile(await exportWorkspaceBackupSnapshot(db));
   const { file } = await splitBackup(db, undefined, true);
   return file ? { file, multipart: true } : singleFile(await exportWorkspaceBackupSnapshot(db));
 }

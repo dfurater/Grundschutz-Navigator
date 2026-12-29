@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
-import type Dexie from 'dexie';
+import Dexie from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InProcessBackupWorker } from '@/test/inProcessBackupWorker';
 import { closeWorkspace, decisionStates, openWorkspace, rowId, seedDecisions, seedDocuments, value } from '@/test/workspacePartsFixture';
-import { measureVerbundBackup, measureWorkspaceBackup } from '@/adapters/workspaceBackupPartExport';
+import { exportWorkspaceBackupFile, measureVerbundBackup, measureWorkspaceBackup } from '@/adapters/workspaceBackupPartExport';
 import type { WorkspaceStore } from '@/adapters/workspaceStore';
 
-// Kleine Grenzen erreichen jede Teilanzahl ohne große Bestände; die echten Grenzen prüft `workspaceBackupStorage.nodeBudget.test.ts`.
+// Kleine Grenzen erreichen jede Teilanzahl ohne große Bestände; die echten Grenzen prüft `workspaceBackupParts.nodeBudget.test.ts`.
 const limits = vi.hoisted(() => ({ bytes: 0, nodes: 0 }));
 vi.mock('@/domain/class2ImportLimits.mjs', async importOriginal => {
   const original = await importOriginal<typeof import('@/domain/class2ImportLimits.mjs')>();
@@ -371,6 +371,17 @@ describe('Wiederherstellung aus Teilen', () => {
       change(parts);
       expect(await store.previewRestoreFile(new Blob([join(parts)]))).toMatchObject(code('WORKSPACE_BACKUP_INVALID'));
     }
+  });
+
+  it('exportiert ein neueres Schema ohne bekannte Stores als eine Datei ohne Größengrenze', async () => {
+    const future = new Dexie(crypto.randomUUID());
+    future.version(14).stores({ zukunft: 'id' });
+    await future.table('zukunft').add({ id: 1, text: 'x'.repeat(100) });
+    limits.bytes = 50;
+    const { file, multipart } = await future.transaction('r', future.tables, async () => exportWorkspaceBackupFile(future));
+    expect(multipart).toBe(false);
+    expect(JSON.parse(await file.text())).toEqual({ format: 'gspp-workspace', storageSchemaVersion: 14, zukunft: [{ id: 1, text: 'x'.repeat(100) }] });
+    await future.delete();
   });
 
   it('liest eine Einzeldatei auf demselben Weg und meldet auch dort eine neuere Speicherversion', async () => {

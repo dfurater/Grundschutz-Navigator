@@ -54,6 +54,8 @@ export function createBackupWorkerHandler(post: (message: unknown) => void) {
     processing.then(result => {
       if (phase === 'ended') return;
       if (!result.ok) {
+        // Der Prüfzustand kann Zeilen des abgelehnten Teils enthalten; kein weiterer Teil darf darauf aufbauen.
+        phase = 'ended';
         post({ type: 'rejected', diagnostic: result.diagnostic });
         return;
       }

@@ -117,3 +117,12 @@ it('wechselt nach einem Teil nicht zur Einzeldatei', async () => {
   expect(postMessage.mock.lastCall?.[0]).toEqual({ type: 'failure' });
   expect(any).not.toHaveBeenCalled();
 });
+it('nimmt nach einem abgelehnten Teil keinen weiteren an', async () => {
+  const diagnostic = { code: 'WORKSPACE_BACKUP_DOCUMENT_REJECTED' };
+  part.mockResolvedValueOnce({ ok: false, diagnostic });
+  const { send, postMessage } = await setup(null, '', '', partRequest);
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'rejected', diagnostic }));
+  send({ ...partRequest, last: true });
+  expect(part).toHaveBeenCalledOnce();
+  expect(postMessage).toHaveBeenCalledOnce();
+});

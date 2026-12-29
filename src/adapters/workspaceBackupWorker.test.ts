@@ -143,10 +143,14 @@ it('gibt jedem Teil die volle Frist und beendet den Worker, wenn ein Teil sie ü
 });
 it('nimmt eine Meldung zwischen zwei Teilen nicht an', async () => {
   vi.stubGlobal('Worker', FakeWorker);
-  const result = parseBackupFile(new Blob(['{"format":"gspp-workspace-part"}\n{}']));
+  const stores = { methodikScopes: [], methodikDecisions: [], verbuende: [], documents: [], drafts: [], bindings: [], reviewTrail: [], reviewBaseline: [], workspaceMeta: [] };
+  const part = { format: 'gspp-workspace-part', storageSchemaVersion: 13, kind: 'workspace', backupId: '66666666-6666-4666-8666-666666666666', part: 1, parts: 2, ...stores };
+  const result = parseBackupFile(new Blob([`${JSON.stringify(part)}\n{}`]));
   await vi.waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
   const [worker] = FakeWorker.instances;
-  stream(worker, {});
+  stream(worker, part);
+  expect(worker.terminate).not.toHaveBeenCalled();
   worker.send({ type: 'start' });
+  expect(worker.terminate).toHaveBeenCalledOnce();
   expect(await result).toMatchObject({ ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_WORKER_FAILURE' } });
 });
