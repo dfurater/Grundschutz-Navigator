@@ -133,7 +133,10 @@ export function createPartSequence() {
   };
 }
 
-/** Bündel in der Form der Einzeldatei; nur für vollständig geprüfte Teile. */
+/**
+ * Bündel in der Form der Einzeldatei; nur für vollständig geprüfte Teile. Es darf deren Byte- und Knotengrenze
+ * überschreiten: Vorschau und Wiederherstellung prüfen keine Gesamtgröße.
+ */
 export function bundleParts(parts: readonly WorkspaceBackupPart[]): WorkspaceBackupFile | WorkspaceVerbundBackup {
   const { kind, storageSchemaVersion } = parts[0];
   const stores = PART_STORES.filter(store => kind === 'workspace' || store !== 'workspaceMeta');

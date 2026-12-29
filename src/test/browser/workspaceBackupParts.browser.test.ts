@@ -4,7 +4,7 @@ import { document, open, value } from '@/test/browser/workspaceStoreFixtures';
 
 const parts = async (file: Blob) => (await file.text()).split('\n').map(line => ({ ...JSON.parse(line), backupId: '' }));
 
-/** Zwei Verbünde mit zusammen 40 MiB Entwürfen: Die Bytegrenze der Einzeldatei ist überschritten. */
+/** Entwürfe mit zusammen 40 MiB: Die Bytegrenze der Einzeldatei ist vor und nach der Wiederherstellung überschritten. */
 test('sichert große Bestände in Teilen und stellt sie mit nativem IndexedDB und Worker wieder her', async () => {
   const store = await open();
   const verbund = value(await store.createVerbund('Groß'));
@@ -19,7 +19,7 @@ test('sichert große Bestände in Teilen und stellt sie mit nativem IndexedDB un
   const verbundFile = value(await store.exportVerbundBackupFile(verbund.verbundId));
   const workspaceFile = value(await store.exportBackupFile());
   expect([verbundFile.multipart, workspaceFile.multipart]).toEqual([true, true]);
-  const untouched = value(await store.exportVerbundBackup(other.verbundId));
+  const untouched: string = value(await store.exportVerbundBackup(other.verbundId));
 
   value(await store.deleteVerbund(verbund.verbundId));
   const cancelled = new AbortController();
