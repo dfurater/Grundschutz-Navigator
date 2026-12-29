@@ -93,6 +93,11 @@ class DuplicateMemberScanner {
     return this.position === this.text.length ? result : { kind: 'invalid' };
   }
 
+  /** Bricht ein bis dahin gültiger Text vor seinem Ende ab? Jeder Fehlschlag am Textende hinterlässt die Position dort. */
+  isCutOff(): boolean {
+    return this.scan().kind === 'invalid' && this.position >= this.text.length;
+  }
+
   private scanValue(path: string, depth: number): JsonScanResult {
     if (depth > this.maxDepth) return { kind: 'depth-limit' };
 
@@ -172,27 +177,32 @@ class DuplicateMemberScanner {
   }
 
   private readStringCharacter(): string | null {
-    const character = this.text[this.position++]!;
+    const character = this.text[this.position]!;
     if ((character.codePointAt(0) ?? 0) < 0x20) return null;
+    this.position += 1;
     return character === '\\' ? this.readEscape() : character;
   }
 
   private readEscape(): string | null {
-    const escape = this.text[this.position++];
+    const escape = this.text[this.position];
     if (escape === 'u') {
-      const hexadecimal = this.text.slice(this.position, this.position + 4);
-      if (!/^[0-9a-fA-F]{4}$/.test(hexadecimal)) return null;
-      this.position += 4;
+      const hexadecimal = this.text.slice(this.position + 1, this.position + 5);
+      if (!/^[0-9a-fA-F]*$/.test(hexadecimal)) return null;
+      this.position += 1 + hexadecimal.length;
+      if (hexadecimal.length < 4) return null;
       return String.fromCodePoint(Number.parseInt(hexadecimal, 16));
     }
     const escapes: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
-    return escape !== undefined && Object.hasOwn(escapes, escape) ? escapes[escape] : null;
+    if (escape === undefined || !Object.hasOwn(escapes, escape)) return null;
+    this.position += 1;
+    return escapes[escape];
   }
 
   private readLiteral(literal: string): JsonScanResult {
-    if (!this.text.startsWith(literal, this.position)) return { kind: 'invalid' };
-    this.position += literal.length;
-    return { kind: 'valid' };
+    const found = this.text.slice(this.position, this.position + literal.length);
+    if (!literal.startsWith(found)) return { kind: 'invalid' };
+    this.position += found.length;
+    return { kind: found === literal ? 'valid' : 'invalid' };
   }
 
   private skipDigits(): void {
@@ -200,16 +210,13 @@ class DuplicateMemberScanner {
   }
 
   /** Ganzzahlanteil; `null` heißt weiterlesen, sonst liegt `invalid` vor. */
-  private readNumberIntegerPart(start: number): JsonScanResult | null {
+  private readNumberIntegerPart(): JsonScanResult | null {
     if (this.consume('0')) {
       // JSON verbietet führende Nullen; das abschließende JSON.parse liefert
       // dafür die redigierte Syntaxdiagnose.
       return null;
     }
-    if (!this.isDigitOneToNine(this.text[this.position])) {
-      this.position = start;
-      return { kind: 'invalid' };
-    }
+    if (!this.isDigitOneToNine(this.text[this.position])) return { kind: 'invalid' };
     this.position += 1;
     this.skipDigits();
     return null;
@@ -233,10 +240,9 @@ class DuplicateMemberScanner {
   }
 
   private readNumber(): JsonScanResult {
-    const start = this.position;
     this.consume('-');
 
-    const integerPart = this.readNumberIntegerPart(start);
+    const integerPart = this.readNumberIntegerPart();
     if (integerPart !== null) return integerPart;
 
     const fractionPart = this.readNumberFractionPart();
@@ -351,4 +357,13 @@ export function parseClass2OscalInput(bytes: Uint8Array): Class2OscalInputResult
 /** Bounded backup syntax parsing grants no OSCAL parser provenance. */
 export function parseWorkspaceBackupInput(bytes: Uint8Array): Class2OscalInputResult {
   return parseBoundedInput(bytes, WORKSPACE_BACKUP_MAX_BYTES, false, CLASS_2_IMPORT_LIMITS.maxDepth + WORKSPACE_BACKUP_FRAME_DEPTH);
+}
+
+/** Unterscheidet einen abgeschnittenen Sicherungstext von einem beschädigten; `false` auch für vollständiges JSON. */
+export function isCutOffWorkspaceBackupInput(bytes: Uint8Array): boolean {
+  let text: string;
+  // `stream` lässt ein am Ende angeschnittenes Zeichen zu; ungültige Bytes davor werfen weiterhin.
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true }); }
+  catch { return false; }
+  return new DuplicateMemberScanner(text, CLASS_2_IMPORT_LIMITS.maxDepth + WORKSPACE_BACKUP_FRAME_DEPTH).isCutOff();
 }

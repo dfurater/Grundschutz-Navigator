@@ -373,6 +373,11 @@ describe('Wiederherstellung aus Teilen', () => {
       ['fehlende letzte Teile', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts.slice(0, -1))],
       ['ein Ende nach dem Zeilenumbruch', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts.slice(0, -1)) + '\n'],
       ['ein Ende innerhalb der letzten Zeile', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, -20)],
+      ['ein beschädigtes Zeichen in der letzten Zeile', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => {
+        const text = join(parts);
+        const colon = text.lastIndexOf('"workspaceMeta":') + '"workspaceMeta"'.length;
+        return `${text.slice(0, colon)}{${text.slice(colon + 1)}`;
+      }],
       ['ein Ende innerhalb der ersten Zeile', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 60)],
     ];
     it.each(rejected)('lehnt %s ab', async (_, expected, damage) => {
@@ -452,6 +457,33 @@ describe('Wiederherstellung aus Teilen', () => {
       vi.restoreAllMocks();
       newer.close();
     }
+  });
+
+  it('überträgt den gelesenen Puffer einer Einzeldatei ohne Kopie und lässt übergebene Bytes unberührt', async () => {
+    await seedDocuments(db, 1);
+    const bytes = new TextEncoder().encode((await exported()).text);
+    const file = new Blob([bytes]);
+    const buffer = await file.arrayBuffer();
+    vi.spyOn(file, 'arrayBuffer').mockResolvedValue(buffer);
+    value(await store.previewRestoreFile(file));
+    expect(buffer.byteLength).toBe(0);
+    const { byteLength } = bytes;
+    value(await store.previewRestore(bytes));
+    expect(bytes.byteLength).toBe(byteLength);
+  });
+
+  it('liest aus einer Datei über der Grenze aller Teile kein Byte', async () => {
+    limits.bytes = 100;
+    const maximum = 8 * 101 - 1;
+    const file = new Blob([' '.repeat(maximum + 1)]);
+    const reads = (['slice', 'text', 'arrayBuffer'] as const).map(method => vi.spyOn(file, method));
+    expect(await store.previewRestoreFile(file)).toMatchObject(code('WORKSPACE_BACKUP_INPUT_REJECTED'));
+    reads.forEach(read => { expect(read).not.toHaveBeenCalled(); });
+    // Genau an der Grenze entscheidet das Formatpräfix.
+    const largest = new Blob([' '.repeat(maximum)]);
+    const prefix = vi.spyOn(largest, 'slice');
+    expect(await store.previewRestoreFile(largest)).toMatchObject(code('WORKSPACE_BACKUP_INPUT_REJECTED'));
+    expect(prefix).toHaveBeenCalledOnce();
   });
 
   it('liest eine Einzeldatei auf demselben Weg und meldet auch dort eine neuere Speicherversion', async () => {

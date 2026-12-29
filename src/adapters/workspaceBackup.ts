@@ -108,8 +108,10 @@ class BackupWorkerSession {
   }
 }
 
-function parseBackup<T extends WorkspaceBackupFile | WorkspaceVerbundBackup>(bytes: Uint8Array, scope: 'workspace' | 'verbund' | 'any' | 'file', adopt: (value: unknown) => T | null, session = new BackupWorkerSession()): Promise<WorkspaceResult<T>> {
+function parseBackup<T extends WorkspaceBackupFile | WorkspaceVerbundBackup>(bytes: Uint8Array, scope: 'workspace' | 'verbund' | 'any', adopt: (value: unknown) => T | null): Promise<WorkspaceResult<T>> {
   if (bytes.byteLength > WORKSPACE_BACKUP_MAX_BYTES) return Promise.resolve(rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED'));
+  const session = new BackupWorkerSession();
+  // Die Kopie erhält den Puffer des Aufrufers; die Übertragung trennt sie ab.
   return session.request({ scope }, bytes.slice().buffer, BACKUP_TRANSPORT_LIMITS, adopt).finally(() => session.close());
 }
 
@@ -152,15 +154,18 @@ async function parseParts(file: Blob, session: BackupWorkerSession, onProgress: 
   }
 }
 
-/** Das Format bestimmt allein der Dateianfang. */
+/** Alle Teile an ihrer Grenze samt Zeilentrennern. */
+const maxFileBytes = () => WORKSPACE_BACKUP_MAX_PARTS * (WORKSPACE_BACKUP_MAX_BYTES + 1) - 1;
+
+/** Das Format bestimmt allein der Dateianfang; jede Größengrenze gilt vor dem Lesen, das sie betrifft. */
 async function parseFile(file: Blob, session: BackupWorkerSession, onProgress: BackupReadOptions['onProgress']): Promise<WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>> {
+  if (file.size > maxFileBytes()) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
   try {
     const multipart = await file.slice(0, PART_PREFIX.length).text() === PART_PREFIX;
     if (session.closed) return session.closed;
-    // Vor dem Lesen des übrigen Inhalts: alle Teile an ihrer Grenze samt Zeilentrennern, sonst die Grenze der Einzeldatei.
-    if (file.size > (multipart ? WORKSPACE_BACKUP_MAX_PARTS * (WORKSPACE_BACKUP_MAX_BYTES + 1) - 1 : WORKSPACE_BACKUP_MAX_BYTES)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
     if (multipart) return await parseParts(file, session, onProgress);
-    const result = await parseBackup(new Uint8Array(await file.arrayBuffer()), 'file', adoptAnyBackup, session);
+    if (file.size > WORKSPACE_BACKUP_MAX_BYTES) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
+    const result = await session.request({ scope: 'file' }, await file.arrayBuffer(), BACKUP_TRANSPORT_LIMITS, adoptAnyBackup);
     if (result.ok) onProgress?.({ checked: 1, total: 1 });
     return result;
   } catch { return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED'); }

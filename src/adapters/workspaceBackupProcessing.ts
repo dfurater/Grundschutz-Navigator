@@ -1,6 +1,6 @@
 import { serializeWorkspaceJson } from '@/domain/workspaceJson';
 import { processClass2OscalBytes } from '@/domain/oscalClass2Import';
-import { parseWorkspaceBackupInput } from '@/domain/oscalImportProcessing';
+import { isCutOffWorkspaceBackupInput, parseWorkspaceBackupInput } from '@/domain/oscalImportProcessing';
 import { enforceWorkspaceBackupGraphInvariants } from '@/domain/oscalObjectGraph';
 import { bindsEnvelopeSource, withinSourceLimits } from '@/adapters/workspaceDraftSource';
 import { adoptAnyBackup, adoptWorkspaceBackup, adoptVerbundBackup, record } from '@/adapters/workspaceBackupStructure';
@@ -85,25 +85,9 @@ export function processFileBackupBytes(bytes: Uint8Array): Promise<WorkspaceResu
   return processBackupBytes(bytes, adoptAnyBackup, true);
 }
 
-/** Endet die Zeile innerhalb einer Zeichenkette oder eines offenen Objekts? Alle Steuerzeichen von JSON sind ASCII. */
-function endsInsideValue(bytes: Uint8Array): boolean {
-  let depth = 0;
-  let quoted = false;
-  for (let index = 0; index < bytes.length; index++) {
-    const byte = bytes[index];
-    if (quoted) {
-      if (byte === 0x5c) index++;
-      else if (byte === 0x22) quoted = false;
-    } else if (byte === 0x22) quoted = true;
-    else if (byte === 0x7b || byte === 0x5b) depth++;
-    else if (byte === 0x7d || byte === 0x5d) depth--;
-  }
-  return quoted || depth > 0;
-}
-
 /** Abgeschnittene letzte Zeile: leer, obwohl noch Teile fehlen, oder mitten in einem Wert beendet. */
 function isTruncated(bytes: Uint8Array, open: boolean): boolean {
-  return bytes.length === 0 ? open : endsInsideValue(bytes);
+  return bytes.length === 0 ? open : isCutOffWorkspaceBackupInput(bytes);
 }
 
 function hasPartPrefix(bytes: Uint8Array): boolean {
@@ -115,10 +99,10 @@ export function createPartsProcessor() {
   const sequence = createPartSequence();
   return async (bytes: Uint8Array, last: boolean): Promise<WorkspaceResult<WorkspaceBackupPart>> => {
     try {
-      if (last && isTruncated(bytes, sequence.open)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INCOMPLETE');
-      if (!hasPartPrefix(bytes)) return rejectWorkspaceBackup();
+      const unreadable = (code?: string) => rejectWorkspaceBackup(last && isTruncated(bytes, sequence.open) ? 'WORKSPACE_BACKUP_INCOMPLETE' : code);
+      if (!hasPartPrefix(bytes)) return unreadable();
       const parsed = parseWorkspaceBackupInput(bytes);
-      if (!parsed.ok) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
+      if (!parsed.ok) return unreadable('WORKSPACE_BACKUP_INPUT_REJECTED');
       if (newerVersion(parsed.source)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_VERSION_NEWER');
       const part = adoptPart(parsed.source);
       if (!part) return rejectWorkspaceBackup();
