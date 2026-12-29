@@ -135,7 +135,8 @@ export function createPartSequence() {
 
 /**
  * Bündel in der Form der Einzeldatei; nur für vollständig geprüfte Teile. Es darf deren Byte- und Knotengrenze
- * überschreiten: Vorschau und Wiederherstellung prüfen keine Gesamtgröße.
+ * überschreiten: Vorschau und Wiederherstellung prüfen keine Gesamtgröße. `workspaceBackupParts.nodeBudget.test.ts`
+ * stellt mit den echten Grenzen 3 000 000 Knoten aus drei Teilen wieder her.
  */
 export function bundleParts(parts: readonly WorkspaceBackupPart[]): WorkspaceBackupFile | WorkspaceVerbundBackup {
   const { kind, storageSchemaVersion } = parts[0];

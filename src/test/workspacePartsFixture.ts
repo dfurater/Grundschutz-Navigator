@@ -54,7 +54,7 @@ export async function seedDocuments(db: Dexie, count: number, title = 'Dokument'
     const actionUuid = rowId(3, index);
     await db.table('documents').add({ localId, verbundId, storageSchemaVersion: 13, rootType: 'catalog', oscalVersion: '1.1.3', trustClass: 'class-2-local-user', documentState: 'imported', createdAt: STAMP, savedAt: STAMP, source });
     await db.table('drafts').add({ localId, savedAt: STAMP, source: { incomplete: title }, adoptionOrigins: { [rowId(4, index)]: null } });
-    await db.table('bindings').add({ fromLocalId: localId, pointer: '/catalog/metadata/title', href: title, target: { kind: 'local', localId: rowId(2, 0) } });
+    await db.table('bindings').add({ fromLocalId: localId, pointer: '/catalog/metadata/title', href: `${title} ${index}`, target: { kind: 'local', localId: rowId(2, 0) } });
     await db.table('reviewTrail').bulkAdd([
       { ...event, sequence: 1, kind: 'checkpoint', documentState: 'imported', diff: { version: 1, baseSequence: null, entries: [], truncated: false } },
       { ...event, sequence: 2, kind: 'decision', decision: 'approved', actionUuid, reason: title.slice(0, 1000) },
