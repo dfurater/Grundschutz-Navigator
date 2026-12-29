@@ -20,6 +20,10 @@ describe('isCutOffWorkspaceBackupInput', () => {
     expect(cutOff(text)).toBe(false);
   });
 
+  it.each(['{"a":', '{"a":1', '{', '{"a\\', '{"a":1}'])('wertet ein angeschnittenes Zeichen nach %j als Beschädigung', text => {
+    expect(isCutOffWorkspaceBackupInput(new Uint8Array([...new TextEncoder().encode(text), 0xc2]))).toBe(false);
+  });
+
   it('wertet ungültiges UTF-8 vor dem Ende als Beschädigung', () => {
     expect(isCutOffWorkspaceBackupInput(new Uint8Array([0x7b, 0x22, 0xff, 0x22]))).toBe(false);
   });

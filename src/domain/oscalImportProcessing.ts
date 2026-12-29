@@ -362,9 +362,12 @@ export function parseWorkspaceBackupInput(bytes: Uint8Array): Class2OscalInputRe
 
 /** Unterscheidet einen abgeschnittenen Sicherungstext von einem beschädigten; `false` auch für vollständiges JSON. */
 export function isCutOffWorkspaceBackupInput(bytes: Uint8Array): boolean {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
   let text: string;
-  // `stream` lässt ein am Ende angeschnittenes Zeichen zu; ungültige Bytes davor werfen weiterhin.
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true }); }
+  try { text = decoder.decode(bytes, { stream: true }); }
   catch { return false; }
+  // `stream` hält ein am Ende angeschnittenes Zeichen zurück. Der Platzhalter macht es sichtbar: zulässig ist es nur in einer Zeichenkette.
+  try { decoder.decode(); }
+  catch { text += '\ufffd'; }
   return new DuplicateMemberScanner(text, CLASS_2_IMPORT_LIMITS.maxDepth + WORKSPACE_BACKUP_FRAME_DEPTH).isCutOff();
 }
