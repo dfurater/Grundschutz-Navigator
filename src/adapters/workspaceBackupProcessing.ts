@@ -85,13 +85,16 @@ export function processFileBackupBytes(bytes: Uint8Array): Promise<WorkspaceResu
   return processBackupBytes(bytes, adoptAnyBackup, true);
 }
 
-/** Abgeschnittene letzte Zeile: leer, obwohl noch Teile fehlen, oder mitten in einem Wert beendet. */
+const partStart = (bytes: Uint8Array) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes.subarray(0, PART_PREFIX.length));
+
+/** Abgeschnittene letzte Zeile: leer, obwohl noch Teile fehlen, oder bis zu ihrem Ende der Anfang eines Teils. */
 function isTruncated(bytes: Uint8Array, open: boolean): boolean {
-  return bytes.length === 0 ? open : isCutOffWorkspaceBackupInput(bytes);
+  if (bytes.length === 0) return open;
+  return PART_PREFIX.startsWith(partStart(bytes)) && !bytes.includes(0x0d) && isCutOffWorkspaceBackupInput(bytes);
 }
 
 function hasPartPrefix(bytes: Uint8Array): boolean {
-  return new TextDecoder().decode(bytes.subarray(0, PART_PREFIX.length)) === PART_PREFIX && bytes.at(-1) === 0x7d && !bytes.includes(0x0d);
+  return partStart(bytes) === PART_PREFIX && bytes.at(-1) === 0x7d && !bytes.includes(0x0d);
 }
 
 /** Prüft die Zeilen einer mehrteiligen Sicherung nacheinander gegen einen gemeinsamen Zustand; `last` ist die letzte Zeile der Datei. */

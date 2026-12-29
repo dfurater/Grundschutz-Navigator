@@ -458,7 +458,7 @@ Was das Werkzeug als Dokument verlässt, ist gültiges OSCAL. Das Bündel ist au
 
 `WorkspaceStore.exportBackupFile()` und `exportVerbundBackupFile(verbundId)` liefern `{ file, multipart }`. Passt der Bestand in 32 MiB und 1 000 000 Knoten, enthält `file` bytegleich das Bündel von `exportBackup()` beziehungsweise `exportVerbundBackup()`. Andernfalls ist `multipart` wahr und `file` eine JSON-Lines-Datei. Der Gesamtexport eines neueren Speicherschemas bleibt eine Einzeldatei ohne Größengrenze.
 
-**Format.** Jede Zeile ist ein geschlossenes JSON-Objekt mit `format`, `storageSchemaVersion`, `kind` (`workspace` oder `verbund`), `backupId`, `part`, `parts` und den neun Arrays `methodikScopes`, `methodikDecisions`, `verbuende`, `documents`, `drafts`, `bindings`, `reviewTrail`, `reviewBaseline` und `workspaceMeta`. Zwischen zwei Teilen steht genau ein `\n`, am Dateiende keines; Wagenrückläufe, Leerzeilen und Teile ohne Datenzeile sind unzulässig. Die Datei beginnt mit `{"format":"gspp-workspace-part"`. Stores folgen der genannten Reihenfolge, Zeilen steigen je Store nach Primärschlüssel auf, beides auch über Teilgrenzen hinweg. Zwei Exporte desselben Bestands unterscheiden sich nur in `backupId`. Rahmen, Primärschlüssel und Zeilenfolge stehen in `src/adapters/workspaceBackupParts.ts`.
+**Format.** Jede Zeile ist ein geschlossenes JSON-Objekt mit `format`, `storageSchemaVersion`, `kind` (`workspace` oder `verbund`), `backupId`, `part`, `parts` und den neun Arrays `methodikScopes`, `methodikDecisions`, `verbuende`, `documents`, `drafts`, `bindings`, `reviewTrail`, `reviewBaseline` und `workspaceMeta`. Zwischen zwei Teilen steht genau ein `\n`, am Dateiende keines; Wagenrückläufe, Leerzeilen und Teile ohne Datenzeile sind unzulässig. Die Datei beginnt mit `{"format":"gspp-workspace-part"`. Die Arrays stehen in jedem Objekt in der genannten Reihenfolge. Über Teilgrenzen hinweg folgen Stores derselben Reihenfolge, und Zeilen steigen je Store nach Primärschlüssel auf. Zwei Exporte desselben Bestands unterscheiden sich nur in `backupId`. Rahmen, Primärschlüssel und Zeilenfolge stehen in `src/adapters/workspaceBackupParts.ts`.
 
 | Grenze | Wert | Quelle |
 | --- | --- | --- |
@@ -477,10 +477,10 @@ Was das Werkzeug als Dokument verlässt, ist gültiges OSCAL. Das Bündel ist au
 
 | Ablehnungsgrund | Diagnose |
 | --- | --- |
-| Datei endet vor dem letzten angekündigten Teil oder innerhalb einer Zeile, deren Inhalt bis dahin gültiges JSON ist; alle vollständigen Zeilen davor sind gültig | `WORKSPACE_BACKUP_INCOMPLETE` |
+| Datei endet vor dem letzten angekündigten Teil oder innerhalb einer Zeile, die bis dahin dem Formatpräfix folgt und gültiges JSON ist; alle vollständigen Zeilen davor sind gültig | `WORKSPACE_BACKUP_INCOMPLETE` |
 | `storageSchemaVersion` ist höher als die der Anwendung, auch bei einer Einzeldatei auf diesem Weg | `WORKSPACE_BACKUP_VERSION_NEWER` |
 | Vertauschte, doppelte oder gemischte Teile, verletzte Reihenfolge, fehlender Verweis, doppelte Kennung, Inhalt nach dem letzten Teil, Zeile ohne Teilrahmen, mehr als acht Teile | `WORKSPACE_BACKUP_INVALID` |
-| Kein lesbares JSON innerhalb des Teilrahmens, Zeile über 32 MiB, Datei über der Dateigrenze | `WORKSPACE_BACKUP_INPUT_REJECTED` |
+| Kein lesbares JSON innerhalb des Teilrahmens, Zeile über 32 MiB, Datei über der Dateigrenze, Datei endet spätestens nach `{"format":"gspp-workspace-` und lässt das Format offen | `WORKSPACE_BACKUP_INPUT_REJECTED` |
 | Knotengrenze eines Teils oder Quellengrenze eines Entwurfs überschritten | `WORKSPACE_BACKUP_RESOURCE_REJECTED` |
 | Ungültiges Dokument | `WORKSPACE_BACKUP_DOCUMENT_REJECTED` |
 

@@ -1,6 +1,6 @@
 import { adoptAnyBackup, adoptWorkspaceBackup, adoptVerbundBackup } from '@/adapters/workspaceBackupStructure';
 import { CLASS_2_IMPORT_LIMITS, WORKSPACE_BACKUP_FRAME_DEPTH, WORKSPACE_BACKUP_MAX_BYTES, WORKSPACE_BACKUP_MAX_PARTS } from '@/domain/class2ImportLimits.mjs';
-import { adoptPart, bundleParts, PART_PREFIX, type WorkspaceBackupPart } from '@/adapters/workspaceBackupParts';
+import { adoptPart, bundleParts, isCutOffPartPrefix, PART_PREFIX, type WorkspaceBackupPart } from '@/adapters/workspaceBackupParts';
 import { OscalSourceDecoder, type TransportLimits } from '@/domain/oscalImportTransport';
 import { rejectWorkspaceBackup, WORKSPACE_BACKUP_DIAGNOSTIC_CODES, WORKSPACE_BACKUP_WORKER_TIMEOUT_MS } from '@/adapters/workspaceBackupContract';
 import type { WorkspaceBackupFile, WorkspaceVerbundBackup, WorkspaceResult } from '@/domain/workspaceModel';
@@ -161,9 +161,11 @@ const maxFileBytes = () => WORKSPACE_BACKUP_MAX_PARTS * (WORKSPACE_BACKUP_MAX_BY
 async function parseFile(file: Blob, session: BackupWorkerSession, onProgress: BackupReadOptions['onProgress']): Promise<WorkspaceResult<WorkspaceBackupFile | WorkspaceVerbundBackup>> {
   if (file.size > maxFileBytes()) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
   try {
-    const multipart = await file.slice(0, PART_PREFIX.length).text() === PART_PREFIX;
+    const start = await file.slice(0, PART_PREFIX.length).text();
     if (session.closed) return session.closed;
-    if (multipart) return await parseParts(file, session, onProgress);
+    if (start === PART_PREFIX) return await parseParts(file, session, onProgress);
+    // `text()` entfernt eine Bytereihenfolge-Marke; nur ohne sie ist der kürzere Text schon die ganze Datei.
+    if (start.length === file.size && isCutOffPartPrefix(start)) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INCOMPLETE');
     if (file.size > WORKSPACE_BACKUP_MAX_BYTES) return rejectWorkspaceBackup('WORKSPACE_BACKUP_INPUT_REJECTED');
     const result = await session.request({ scope: 'file' }, await file.arrayBuffer(), BACKUP_TRANSPORT_LIMITS, adoptAnyBackup);
     if (result.ok) onProgress?.({ checked: 1, total: 1 });

@@ -32,6 +32,10 @@ export type WorkspaceBackupPart = PartHeader & Readonly<Record<PartStore, readon
 const HEADER_FIELDS = ['format', 'storageSchemaVersion', 'kind', 'backupId', 'part', 'parts'];
 /** Beginn jeder Zeile einer mehrteiligen Sicherung; daran erkennt der Leser das Format. */
 export const PART_PREFIX = '{"format":"gspp-workspace-part"';
+/** So beginnt auch die Einzeldatei eines Verbunds; bis hierhin bleibt das Format eines abgeschnittenen Texts offen. */
+const SHARED_PREFIX = '{"format":"gspp-workspace-';
+/** Endet eine ganze Datei innerhalb des Präfixes, aber hinter dem mit Einzeldateien gemeinsamen Anfang? */
+export const isCutOffPartPrefix = (text: string) => text.length > SHARED_PREFIX.length && text.length < PART_PREFIX.length && PART_PREFIX.startsWith(text);
 /** Erste Speicherversion, die Teile schreibt. */
 const FIRST_PART_VERSION = 13;
 /** Rahmenknoten eines Teils: Wurzel, Kopffelder und ein Array je Store. */
@@ -61,9 +65,14 @@ export function withinPartNodeLimits(part: WorkspaceBackupPart): boolean {
   return true;
 }
 
+/** Stehen die Store-Arrays auch im gelesenen Objekt in Dateireihenfolge? */
+function storesInOrder(value: object): boolean {
+  return Object.keys(value).filter(key => Object.hasOwn(PRIMARY_KEYS, key)).every((key, index) => key === PART_STORES[index]);
+}
+
 /** Geschlossener Rahmen eines Teils, ohne Blick in die Zeilen. */
 export function adoptPart(value: unknown): WorkspaceBackupPart | null {
-  if (!fields(value, [...HEADER_FIELDS, ...PART_STORES])) return null;
+  if (!fields(value, [...HEADER_FIELDS, ...PART_STORES]) || !storesInOrder(value)) return null;
   const { storageSchemaVersion: version, part, parts } = value;
   const integer = (entry: unknown, max: number): entry is number => Number.isInteger(entry) && (entry as number) >= 1 && (entry as number) <= max;
   return value.format === 'gspp-workspace-part' && (value.kind === 'workspace' || value.kind === 'verbund') && uuid(value.backupId)

@@ -345,6 +345,10 @@ describe('Wiederherstellung aus Teilen', () => {
         last().methodikScopes.push(moved);
         return join(parts);
       }],
+      ['ein Store-Array hinter einem späteren im selben Teil', INVALID, () => {
+        const { verbuende, ...part } = holding('verbuende');
+        return join(parts.map(entry => entry.part === part.part ? { ...part, verbuende } : entry));
+      }],
       ['eine Vergleichsbasis mit fremdem Hash', INVALID, () => {
         const row = holding('reviewBaseline').reviewBaseline[0] as { localId: string; stand: { contentHash: object } };
         const trail = parts.flatMap(part => part.reviewTrail).filter(entry => entry.localId === row.localId) as { stand: unknown }[];
@@ -379,6 +383,13 @@ describe('Wiederherstellung aus Teilen', () => {
         return `${text.slice(0, colon)}{${text.slice(colon + 1)}`;
       }],
       ['ein Ende innerhalb der ersten Zeile', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 60)],
+      ['ein Ende am ersten Zeichen, das Teile von Einzeldateien unterscheidet', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 27)],
+      ['ein Ende ein Zeichen vor dem vollständigen Formatpräfix', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 30)],
+      ['ein Ende mit dem vollständigen Formatpräfix', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts).slice(0, 31)],
+      ['ein Ende, vor dem das Format noch offen ist', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => join(parts).slice(0, 26)],
+      ['ein beschädigtes Formatpräfix', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => join(parts).slice(0, 30).replace('-part', '-pert')],
+      ['ein Formatpräfix hinter einer Bytereihenfolge-Marke', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => '\ufeff' + join(parts)],
+      ['ein beschädigtes Formatpräfix in der abgeschnittenen letzten Zeile', INVALID, () => join(parts).slice(0, -20).replace(/-part(?=[^\n]*$)/, '-pert')],
     ];
     it.each(rejected)('lehnt %s ab', async (_, expected, damage) => {
       const before = value(await withoutLimits(() => store.exportBackup()));
