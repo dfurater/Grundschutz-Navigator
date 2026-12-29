@@ -214,6 +214,7 @@ describe('review-policy Erzeugung', () => {
 
   it('nimmt jeden Regelschlüssel und jeden Regeltext in die Dokumentation auf', () => {
     const document = renderReviewPolicy()[0].content;
+    expect(document).toContain('`npm run review-policy:check` läuft im CI-Job `guard`');
 
     for (const rule of allRules) {
       expect(document).toContain(`### ${rule.key}`);
@@ -484,6 +485,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
       'package.json',
       'index.html',
       'scripts/verify-documented-versions.mjs',
+      'scripts/verify-coverage-report.mjs',
       'scripts/ci-scope.mjs',
       'scripts/verify-upstream-oscal.mjs',
       'scripts/verify-browser-egress.mjs',

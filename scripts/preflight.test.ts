@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { jobScopes } from '../src/test/workflowFixtures';
 import { commitOnLine, createBranchLineFixture, createFixtureRegistry, seedBothLines } from './branchLineFixtures';
 import { SCOPE_DOCS_ONLY, SCOPE_FULL, SCOPE_MANIFEST_ONLY } from './ci-scope.mjs';
 import { CI_ONLY, PREFLIGHT_STEPS, runSteps } from './preflight.mjs';
@@ -25,7 +26,15 @@ describe('preflight', () => {
     const ciScripts = listNpmScripts(workflow);
     const local = PREFLIGHT_STEPS.map((step) => step.script);
 
-    expect(ciScripts).toContain('lint');
+    const jobs = jobScopes(workflow);
+    expect(listNpmScripts(jobs.get('guard')!)).toEqual([
+      'verify-node-version', 'verify-oscal-schemas', 'review-policy:check', 'verify-documented-versions', 'lint',
+    ]);
+    expect(listNpmScripts(jobs.get('coverage')!)).toEqual(['test:coverage']);
+    expect(listNpmScripts(jobs.get('execution')!)).toEqual([
+      'test:profile-resolution', 'verify-upstream-oscal', 'test:browser', 'test:browser:egress-negative',
+      'test:browser:visual', 'build', 'check:deployment-manifest',
+    ]);
     expect(ciScripts.filter((script) => !local.includes(script)).sort()).toEqual(Object.keys(CI_ONLY).sort());
     expect(local.filter((script) => !ciScripts.includes(script))).toEqual(['check:duplication']);
   });

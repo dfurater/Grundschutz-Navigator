@@ -171,7 +171,7 @@ describe('validate lane scope wiring', () => {
 
   const validateStepNames = () => {
     const content = workflow();
-    const validateStart = content.indexOf('\n  validate:\n');
+    const validateStart = content.indexOf('\n  guard:\n');
     const sonarqubeStart = content.indexOf('\n  sonarqube:\n');
     const scope = content.slice(
       validateStart,
@@ -188,7 +188,7 @@ describe('validate lane scope wiring', () => {
   });
 
   it('keeps the expensive upstream verification off docs_only', () => {
-    expect(workflow()).toContain("steps.scope.outputs.scope != 'docs_only'");
+    expect(workflow()).toContain("needs.guard.outputs.scope != 'docs_only'");
   });
 
   it('keeps browser cache, chromium, browser tests and egress on the full scope only', () => {
@@ -197,9 +197,10 @@ describe('validate lane scope wiring', () => {
       'Install pinned Chromium for browser tests',
       'Run Chromium browser tests',
       'Verify browser egress oracle',
+      'Run visual regression in pinned Playwright container',
     ]) {
       expect(namedStep(workflow(), step), step).toContain(
-        "if: steps.scope.outputs.scope == 'full'",
+        "if: needs.guard.outputs.scope == 'full'",
       );
     }
   });
@@ -213,9 +214,10 @@ describe('validate lane scope wiring', () => {
       'Verify upstream OSCAL schemas with go-oscal',
       'Archive go-oscal SBOM',
       'Build application',
+      'Check deployment manifest',
     ]) {
       expect(namedStep(workflow(), step), step).toContain(
-        "if: steps.scope.outputs.scope != 'docs_only'",
+        "if: needs.guard.outputs.scope != 'docs_only'",
       );
     }
   });
@@ -257,7 +259,9 @@ describe('validate lane scope wiring', () => {
       'Install pinned Chromium for browser tests',
       'Run Chromium browser tests',
       'Verify browser egress oracle',
+      'Run visual regression in pinned Playwright container',
       'Build application',
+      'Check deployment manifest',
     ]) {
       expect(steps.indexOf(step), `${step} after scope`).toBeGreaterThan(scopeIndex);
     }
