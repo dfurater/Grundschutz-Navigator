@@ -260,8 +260,9 @@ class DuplicateMemberScanner {
     return true;
   }
 
+  /** Nur die vier Leerzeichen aus JSON; `\s` ließe auch U+000B oder U+00A0 zu. */
   private skipWhitespace(): void {
-    while (/\s/.test(this.text[this.position] ?? '')) this.position += 1;
+    while (/[ \t\n\r]/.test(this.text[this.position] ?? '')) this.position += 1;
   }
 
   private isDigit(value: string | undefined): boolean {

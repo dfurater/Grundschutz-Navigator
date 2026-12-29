@@ -15,6 +15,7 @@ describe('isCutOffWorkspaceBackupInput', () => {
   it.each([
     '{"a"{', '{"a":[1}', '{"a":tru_', '{"a":-x', '{"a":1.x', '{12', '{"a":1,}', '[1]]', '{"a":x',
     String.raw`{"a\x`, String.raw`{"a\u12g`, '{"a\t', '{"a":1,"a":',
+    '{"a":\u000b', '{"a":\u00a01',
   ])('wertet %j als Beschädigung', text => {
     expect(cutOff(text)).toBe(false);
   });
