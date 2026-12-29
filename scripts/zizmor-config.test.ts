@@ -8,13 +8,6 @@ import { readDefinitions } from './workflowDefinitions.mjs';
  * dateiweit (GSPP-418, Greptile-P1 auf PR #256): Eine neue Secret-Referenz auf
  * einer anderen Zeile soll unter der Gate-Persona auditor wieder feuern.
  *
- * Der Preis dieser Schärfe ist eine von Hand gepflegte Zuordnung, die jede
- * Zeilenverschiebung ungültig macht. Bis GSPP-419 fiel das erst im
- * Docker-Schritt am Ende des Jobs `validate` auf — nach Lint, Tests,
- * Browser-Tests und Build, und lokal überhaupt nur mit laufendem Docker-Daemon.
- * Die Zusammenführung der Setup-Schichten verkürzte fünf der sechs betroffenen
- * Dateien und hätte genau diesen Weg genommen.
- *
  * Dieser Guard prüft nicht, ob eine Stelle zu Recht ignoriert wird — das bleibt
  * Sache des Audits und des Cross-Reviews auf diesem Review-Policy-Pfad. Er
  * prüft, dass jeder Anker noch auf eine reale Secret-Referenz zeigt, und dass
@@ -60,11 +53,11 @@ function workflowLines(file: string): string[] {
  * Dependabot erfasst laut GitHub-Dokumentation nur `uses:`-Referenzen in
  * Repository-Syntax — Container-URLs sind ausdrücklich ausgenommen. `1.30.1`
  * veraltete deshalb lautlos. Die Digest-Erneuerung bleibt ein manueller PR
- * (dokumentiert an der `IMAGE`-Zeile in validate.yml).
+ * (siehe `IMAGE` in validate.yml).
  *
  * Dieser Guard fordert für die `IMAGE`-Zeile den Tag aus der Versionsdatei
  * plus Digest-Format — jede Abweichung dazwischen lässt ihn rot werden, statt
- * erst im Docker-Schritt am Ende von `validate` aufzufallen.
+ * erst im Docker-Schritt am Ende von `guard` aufzufallen.
  */
 
 const VERSION_PATH = '.github/zizmor.version';

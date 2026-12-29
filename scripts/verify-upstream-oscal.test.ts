@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jobScopes } from '../src/test/workflowFixtures';
 import { OFFICIAL_BSI_REPO, OFFICIAL_BSI_REPOSITORY_URL } from './security-guards.mjs';
 import { buildUpstreamManifest } from './upstream-artifacts.mjs';
 import { listOscalArtifacts, resolveSourceRegistry } from '../src/domain/sourceRegistry.mjs';
@@ -164,7 +165,8 @@ describe('SBOM-Ausgabe', () => {
 
 describe('CI-Integration', () => {
   it('führt den Korpuslauf nach dem Katalogabruf aus und archiviert seine SBOM', () => {
-    const workflow = readFileSync(resolve(process.cwd(), '.github/workflows/validate.yml'), 'utf8');
+    const jobs = jobScopes(readFileSync('.github/workflows/validate.yml', 'utf8'));
+    const workflow = jobs.get('execution')!;
     const packageJson = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'));
     const gitignore = readFileSync(resolve(process.cwd(), '.gitignore'), 'utf8');
 
@@ -173,7 +175,9 @@ describe('CI-Integration', () => {
     );
     const cacheStep = workflow.indexOf('name: Cache verified go-oscal release');
     const verifyStep = workflow.indexOf('name: Verify upstream OSCAL schemas with go-oscal');
-    expect(cacheStep).toBeGreaterThan(-1);
+    const fetchStep = workflow.indexOf('uses: $/.github/actions/fetch-pinned-catalog');
+    expect(fetchStep).toBeGreaterThan(-1);
+    expect(cacheStep).toBeGreaterThan(fetchStep);
     expect(verifyStep).toBeGreaterThan(cacheStep);
     expect(workflow.slice(cacheStep, verifyStep)).toContain(
       `key: go-oscal-${GO_OSCAL_RELEASE.tag}-linux-amd64`,

@@ -3,7 +3,7 @@
 /*
  * Lokaler Vorlauf des Pflichtchecks `validate` (GSPP-812).
  *
- * `npm run preflight` führt ausgewählte Prüfungen des Jobs aus und
+ * `npm run preflight` führt ausgewählte Prüfungen des Workflows aus und
  * läuft nach einem Fehlschlag weiter, damit ein Lauf alle Befunde nennt. Der
  * Umfang folgt `classifyChangedFiles` wie in der CI. Die Vergleichsbasis ist
  * `origin/develop`; `npm run preflight -- --base origin/main` setzt eine andere.
@@ -36,7 +36,7 @@ export const PREFLIGHT_STEPS = [
   { script: 'check:deployment-manifest', args: ['--dist', 'dist'], runs: unlessDocsOnly },
 ];
 
-/** `npm run`-Aufrufe des Jobs `validate`, die nur die CI ausführt, mit Grund. */
+/** `npm run`-Aufrufe aus `validate.yml`, die nur die CI ausführt, mit Grund. */
 export const CI_ONLY = {
   'test:profile-resolution': 'lädt den BSI-Korpus und hängt nur vom Upstream-Pin ab',
   'verify-upstream-oscal': 'lädt das go-oscal-Binary für Linux',
