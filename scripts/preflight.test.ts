@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { symlink, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -96,6 +96,16 @@ describe('preflight command', () => {
     expect(run(['--base', 'main']).status).toBe(0);
     expect(readCalls()).toEqual(scriptsFor(SCOPE_DOCS_ONLY));
     expect(readFileSync(stamp, 'utf8').trim()).toBe((await git(['rev-parse', 'HEAD^{tree}'])).stdout.trim());
+  });
+
+  it('runs the full scope for a README type change', async () => {
+    const { run, commit, work, readCalls } = await setUp();
+    const readme = join(work, 'README.md');
+    await unlink(readme);
+    await symlink('docs/a.md', readme);
+    await commit('README symlink');
+    expect(run(['--base', 'HEAD^']).status).toBe(0);
+    expect(readCalls()).toEqual(scriptsFor(SCOPE_FULL));
   });
 
   it('uses origin/develop by default and withholds the record if lint adds a file', async () => {

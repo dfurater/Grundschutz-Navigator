@@ -16,8 +16,8 @@
 import { spawnSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { SCOPE_DOCS_ONLY, SCOPE_FULL, classifyChangedFiles } from './ci-scope.mjs';
-import { getChangedFiles, runGit } from './git-changed-files.mjs';
+import { SCOPE_DOCS_ONLY, SCOPE_FULL, determineScope } from './ci-scope.mjs';
+import { runGit } from './git-changed-files.mjs';
 
 const always = () => true;
 const unlessDocsOnly = (scope) => scope !== SCOPE_DOCS_ONLY;
@@ -78,11 +78,12 @@ function main() {
   const tree = git('rev-parse', 'HEAD^{tree}');
   const startedClean = isClean();
   const scope = startedClean
-    ? classifyChangedFiles(getChangedFiles({
+    ? determineScope({
         baseSha,
         headSha: git('rev-parse', 'HEAD'),
+        fetchFn: () => undefined, // Beide Commits liegen lokal vor.
         execFile: (_command, args) => runGit(...args),
-      }))
+      }).scope
     : SCOPE_FULL;
   console.log(`Preflight gegen ${base}, Umfang ${scope}.`);
 

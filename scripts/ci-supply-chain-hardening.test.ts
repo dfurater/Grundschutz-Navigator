@@ -198,15 +198,14 @@ describe('CI supply-chain hardening', () => {
       expect(all[check]).not.toContain('continue-on-error');
     });
 
-    it('checks the manifest in validate right after the build under the same scope condition', () => {
+    it('checks the manifest in validate right after the build in the same job', () => {
       const all = steps(workflow('validate.yml'), 'execution');
       const build = stepIndex(all, 'run: npm run build');
       const check = stepIndex(all, CHECK);
-      const condition = "if: needs.guard.outputs.scope != 'docs_only'";
 
       expect(check).toBe(build + 1);
-      expect(all[build]).toContain(condition);
-      expect(all[check]).toContain(condition);
+      expect(all[build]).not.toContain('if:');
+      expect(all[check]).not.toContain('if:');
       expect(all[check]).not.toContain('continue-on-error');
     });
   });

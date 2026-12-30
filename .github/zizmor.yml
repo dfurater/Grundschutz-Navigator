@@ -57,5 +57,5 @@ rules:
       - sonar.yml:61:38
       - sonar.yml:88:28
       - update-catalog.yml:50:28
-      - validate.yml:287:38
-      - validate.yml:310:28
+      - validate.yml:308:38
+      - validate.yml:334:28
