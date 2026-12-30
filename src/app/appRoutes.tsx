@@ -127,7 +127,7 @@ export const PAGE_ROUTES: RouteObject[] = [
   lazyRoute(VERBUND_ROUTE_PATTERN, VerbundPage, { withTitle: false }, PAGE_TITLES.verbund),
   lazyRoute(STATION_ROUTE_PATTERN, VerbundPage, { withTitle: false }, PAGE_TITLES.verbund),
   lazyRoute(WORKSPACE_DOCUMENT_ROUTE_PATTERN, DocumentReferenceDetailPage, { withTitle: false }, PAGE_TITLES.workspaceDocument),
-  { path: '/mehr', element: <><PageTitle title={PAGE_TITLES.about} /><Navigate to="/about" replace /></> },
+  { path: '/mehr', element: <><PageTitle title={PAGE_TITLES.about} /><Navigate to="/about/" replace /></> },
   { path: '*', element: NOT_FOUND },
 ];
 

@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HeaderBar } from './HeaderBar';
 
@@ -19,15 +19,17 @@ describe('HeaderBar', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([
-    ['Meta+K', { metaKey: true }],
-    ['Ctrl+K', { ctrlKey: true }],
-  ])('führt %s auch ohne checkVisibility vom verborgenen Feld zur Suche', (_, modifier) => {
+    ['Meta+K', '/suche', { metaKey: true }],
+    ['Ctrl+K', '/suche', { ctrlKey: true }],
+    ['Meta+K', '/suche/', { metaKey: true }],
+    ['Ctrl+K', '/suche/', { ctrlKey: true }],
+  ])('führt %s auf %s auch ohne checkVisibility vom verborgenen Feld zur Suche', (_, path, modifier) => {
     function Location() {
       const location = useLocation();
       return <output data-testid="location">{`${location.pathname}${location.search}|${JSON.stringify(location.state)}`}</output>;
     }
     render(
-      <MemoryRouter initialEntries={['/suche?q=verfahren']}>
+      <MemoryRouter initialEntries={[`${path}?q=verfahren`]}>
         <HeaderBar />
         <Location />
         <button type="button">Außerhalb</button>
@@ -42,7 +44,7 @@ describe('HeaderBar', () => {
     expect(fireEvent.keyDown(button, { key: 'k', ...modifier })).toBe(false);
 
     expect(input).not.toHaveFocus();
-    expect(screen.getByTestId('location')).toHaveTextContent('/suche?q=verfahren|{"focusSearch":true}');
+    expect(screen.getByTestId('location')).toHaveTextContent('/suche/?q=verfahren|{"focusSearch":true}');
   });
 
   it('exposes the controlled drawer state and real menu button through its ref', () => {
@@ -87,7 +89,7 @@ describe('HeaderBar', () => {
     const obscuredControls = [
       header.querySelector('a[href="/"]')!,
       screen.getByTestId('header-search'),
-      header.querySelector('a[href="/suche"]')!,
+      header.querySelector('a[href="/suche/"]')!,
     ];
 
     expect(menuButton.closest('[inert]')).toBeNull();
@@ -150,7 +152,7 @@ describe('HeaderBar', () => {
     );
 
     const searchLink = screen.getByRole('link', { name: 'Suche' });
-    expect(searchLink).toHaveAttribute('href', '/suche');
+    expect(searchLink).toHaveAttribute('href', '/suche/');
     expect(searchLink.className).toContain('sm:hidden');
     expect(searchLink.className).toContain('focus-visible:ring-2');
     expect(screen.queryByRole('button', { name: /Katalog/ })).not.toBeInTheDocument();
@@ -198,7 +200,7 @@ describe('HeaderBar', () => {
 
     expect(wasNotPrevented).toBe(false);
     expect(searchInput).not.toHaveFocus();
-    expect(screen.getByTestId('location')).toHaveTextContent('/suche|{"focusSearch":true}');
+    expect(screen.getByTestId('location')).toHaveTextContent('/suche/|{"focusSearch":true}');
   });
 
   // Ab 640 px ist das Feld bei offener mobiler Schublade sichtbar, aber
@@ -274,16 +276,18 @@ describe('HeaderBar', () => {
     expect(fireEvent.keyDown(outsideButton, { key: 'k', ctrlKey: true })).toBe(false);
 
     expect(onUncover).not.toHaveBeenCalled();
-    expect(screen.getByTestId('location')).toHaveTextContent('/suche|{"focusSearch":true}');
+    expect(screen.getByTestId('location')).toHaveTextContent('/suche/|{"focusSearch":true}');
   });
 
-  it('hält auf der Suchseite die laufende Anfrage, wenn das Kürzel ohne sichtbares Feld fokussiert', () => {
+  it.each(['/suche', '/suche/'])('hält auf %s Anfrage und Verlauf, wenn das Kürzel ohne sichtbares Feld fokussiert', (path) => {
+    let navigate!: ReturnType<typeof useNavigate>;
     function Location() {
       const location = useLocation();
+      navigate = useNavigate();
       return <output data-testid="location">{`${location.pathname}${location.search}|${JSON.stringify(location.state)}`}</output>;
     }
     render(
-      <MemoryRouter initialEntries={['/start', '/suche?q=verfahren']} initialIndex={1}>
+      <MemoryRouter initialEntries={['/start', `${path}?q=verfahren`]} initialIndex={1}>
         <HeaderBar />
         <Location />
         <button type="button">Außerhalb</button>
@@ -295,7 +299,11 @@ describe('HeaderBar', () => {
 
     fireEvent.keyDown(outsideButton, { key: 'k', metaKey: true });
 
-    expect(screen.getByTestId('location')).toHaveTextContent('/suche?q=verfahren|{"focusSearch":true}');
+    expect(screen.getByTestId('location')).toHaveTextContent('/suche/?q=verfahren|{"focusSearch":true}');
+
+    // Ein ersetzter Verlaufseintrag führt mit einem Schritt zurück auf die Seite davor.
+    act(() => { void navigate(-1); });
+    expect(screen.getByTestId('location')).toHaveTextContent('/start|null');
   });
 
   it.each([

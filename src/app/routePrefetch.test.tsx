@@ -149,6 +149,21 @@ describe('findLazyRoutePreload', () => {
     },
   );
 
+  it.each([undefined, '/Basis'])('lädt beide Pfadvarianten einer Route unter der Basis %s zusammen einmal vor', (basename) => {
+    const preload = vi.fn(() => Promise.resolve());
+    const handle = createRoutePrefetcher(basename, (path) => {
+      const route = findLazyRoutePreload(path);
+      return route && { ...route, preload };
+    });
+    const base = basename ?? '';
+    render(<><PrefetchListeners handle={handle} /><a href={`${base}/suche`}>Alt</a><a href={`${base}/suche/`}>Kanonisch</a></>);
+
+    fireEvent.pointerOver(screen.getByText('Kanonisch'));
+    expect(preload).toHaveBeenCalledTimes(1);
+    fireEvent.pointerOver(screen.getByText('Alt'));
+    expect(preload).toHaveBeenCalledTimes(1);
+  });
+
   it('ordnet alle Vokabulardetails demselben Schlüssel zu', () => {
     expect(findLazyRoutePreload('/vokabular/a')?.key).toBe(findLazyRoutePreload('/vokabular/b')?.key);
   });

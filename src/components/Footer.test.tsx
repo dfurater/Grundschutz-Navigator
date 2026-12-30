@@ -1,7 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildVocabularyIndexPath } from '@/app/routes';
 import { useCatalog } from '@/hooks/useCatalog';
 import { Footer } from './Footer';
 
@@ -12,11 +11,11 @@ vi.mock('@/hooks/useCatalog', () => ({
 const mockedUseCatalog = vi.mocked(useCatalog);
 
 const secondaryFooterLinks = [
-  { label: 'About', href: '/about' },
-  { label: 'Vokabulare', href: buildVocabularyIndexPath() },
-  { label: 'Datenschutz', href: '/datenschutz' },
-  { label: 'Lizenzen', href: '/lizenzen' },
-  { label: 'Impressum', href: '/impressum' },
+  { label: 'About', href: '/about/' },
+  { label: 'Vokabulare', href: '/vokabular/' },
+  { label: 'Datenschutz', href: '/datenschutz/' },
+  { label: 'Lizenzen', href: '/lizenzen/' },
+  { label: 'Impressum', href: '/impressum/' },
 ] as const;
 
 function renderFooter() {
@@ -114,6 +113,7 @@ describe('Footer', () => {
     const secondaryGroup = secondaryLinks[0].parentElement;
 
     expect(sourceLink.nextElementSibling).toBe(verificationLink);
+    expect(verificationLink).toHaveAttribute('href', '/about/');
     expect(verificationLink.parentElement).toBe(informationGroup);
     expect(secondaryGroup).not.toBe(informationGroup);
     expect(informationGroup?.parentElement).toBe(secondaryGroup?.parentElement);
@@ -204,7 +204,7 @@ describe('Footer', () => {
     expect(brand.textContent).not.toMatch(/Pre-Release|v\d/);
   });
 
-  it('renders secondary footer links in the required order with their existing targets', () => {
+  it('renders secondary footer links in the required order with their canonical targets', () => {
     render(
       <MemoryRouter>
         <Footer />
