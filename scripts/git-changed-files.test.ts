@@ -120,7 +120,7 @@ it('retains a Git type change for the contract and rejects it for scope reductio
   }
 });
 
-it.each([':100644 100644 bad\0README.md\0', ':000000 100644 0000000 1234567 A\0README.md'])(
+it.each([':100644 100644 bad\0README.md\0', `:000000 100644 ${'0'.repeat(40)} ${'1'.repeat(40)} A\0README.md`])(
   'rejects malformed or truncated raw records %j', output => {
     expect(() => getChangedFiles({ baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40),
       regularOnly: true, execFile: () => output })).toThrow(GitChangedFilesError);

@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createBranchLineFixture, createFixtureRegistry } from './branchLineFixtures';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
 import docsConfig from './vitest.docs.config';
@@ -87,10 +89,10 @@ it('requires a clean guard and identical checkout before each independent catalo
   expect(guard.outputs).toEqual({ scope: '${{ steps.scope.outputs.scope }}' });
   expect(guard.steps.map(command)).toEqual([...setup, 'npm run verify-node-version',
     'npm run verify-oscal-schemas', 'npm run review-policy:check', 'npm run verify-documented-versions',
-    'node scripts/ci-scope.mjs', './node_modules/.bin/vitest run --config scripts/vitest.docs.config.ts',
+    expect.stringContaining('node "$scope_dir/ci-scope.mjs"'), './node_modules/.bin/vitest run --config scripts/vitest.docs.config.ts',
     'npm run lint', expect.stringContaining('docker run --rm --network none')]);
-  expect(docsConfig).toEqual({
-    test: { include: ['scripts/architecture-tree.test.ts', 'scripts/eslintScopeDocs.test.ts'] },
+  expect(docsConfig).toMatchObject({
+    test: { include: ['scripts/architecture-tree.test.ts', 'scripts/eslintScopeDocs.test.ts', 'src/domain/projectProps.contract.node.test.ts'] },
   });
   const audit = guard.steps.at(-1);
   expect(audit.run).toContain('${GITHUB_WORKSPACE}:/workspace:ro');
@@ -192,4 +194,32 @@ it('rejects scanner mutations that could report a green job without a green gate
   skipped.steps.at(-1).if = 'success()';
   expect(() => checkScanner(skipped)).toThrow();
   expect(() => checkScanner({ ...sonarqube, outputs: {} })).toThrow();
+});
+
+it('runs the base scope scripts even when a PR replaces the classifier', async () => {
+  const registry = createFixtureRegistry();
+  try {
+    const { work, root, commit, run } = await createBranchLineFixture(registry);
+    mkdirSync(join(work, 'scripts'));
+    for (const file of ['scripts/ci-scope.mjs', 'scripts/git-changed-files.mjs']) {
+      writeFileSync(join(work, file), readFileSync(file));
+    }
+    const base = await commit('base');
+    const scope = async (head: string) => {
+      await run('push', 'origin', 'main');
+      const output = join(root, head);
+      const result = spawnSync('bash', ['-e', '-c', guard.steps.at(-4).run], {
+        cwd: work, encoding: 'utf8',
+        env: { PATH: process.env.PATH, RUNNER_TEMP: root, GITHUB_OUTPUT: output, PR_BASE_SHA: base, PR_HEAD_SHA: head },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      return readFileSync(output, 'utf8').trim();
+    };
+    writeFileSync(join(work, 'README.md'), 'docs');
+    expect(await scope(await commit('docs'))).toBe('scope=docs_only');
+    writeFileSync(join(work, 'scripts/ci-scope.mjs'), 'throw new Error("PR classifier executed")');
+    expect(await scope(await commit('changed classifier'))).toBe('scope=full');
+  } finally {
+    await registry.cleanup();
+  }
 });

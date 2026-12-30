@@ -70,7 +70,17 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/ci-scope.mjs
+        run: |
+          # Die beiden Module aus der Basis entscheiden auch über Änderungen an sich selbst.
+          scope_dir=$(mktemp -d "$(realpath "$RUNNER_TEMP")/scope.XXXXXXXX")
+          if [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git fetch --no-tags origin "$PR_BASE_SHA" &&
+             git show "$PR_BASE_SHA:scripts/ci-scope.mjs" > "$scope_dir/ci-scope.mjs" &&
+             git show "$PR_BASE_SHA:scripts/git-changed-files.mjs" > "$scope_dir/git-changed-files.mjs"; then
+            node "$scope_dir/ci-scope.mjs"
+          else
+            echo "scope=full" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Verify documentation contracts
         if: steps.scope.outputs.scope == 'docs_only'

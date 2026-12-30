@@ -185,7 +185,8 @@ describe('validate lane scope wiring', () => {
 
   it('decides the scope once in an early step with the PR SHAs', () => {
     expect(workflow()).toContain('id: scope');
-    expect(workflow()).toContain('run: node scripts/ci-scope.mjs');
+    expect(workflow()).toContain('git show "$PR_BASE_SHA:scripts/ci-scope.mjs"');
+    expect(workflow()).toContain('git show "$PR_BASE_SHA:scripts/git-changed-files.mjs"');
     expect(workflow()).toContain('PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}');
     expect(workflow()).toContain('PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}');
   });
