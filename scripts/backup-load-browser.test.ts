@@ -47,3 +47,22 @@ it.each([[new TypeError(), 8], [new DOMException(), 9], [new Error(), 7]] as con
   vi.mocked(WorkspaceStore.open).mockRejectedValueOnce(error);
   expect(await measureBrowser('dicht')).toMatchObject({ equal: 0, errorCode });
 });
+
+it.each([3, 4])('erlaubt Restore nur nach allen vier korrekten Meldungen (%i erhalten)', async count => {
+  vi.stubGlobal('PerformanceObserver', { supportedEntryTypes: [] });
+  const restoreBackup = vi.fn(() => ({ ok: true }));
+  const file = new Blob(['1\n2\n3\n4']);
+  const store = {
+    close: vi.fn(),
+    exportBackupFile: () => ({ ok: true, value: { file } }),
+    previewRestoreFile: (_file: Blob, { onProgress }: { onProgress: (progress: { checked: number; total: number }) => void }) => {
+      for (let checked = 1; checked <= count; checked++) onProgress({ checked, total: 4 });
+      return { ok: true, value: {} };
+    },
+    restoreBackup,
+  };
+  vi.mocked(WorkspaceStore.open).mockResolvedValue({ ok: true, value: store as unknown as WorkspaceStore });
+  const metrics = await measureBrowser('dicht');
+  expect(restoreBackup).toHaveBeenCalledTimes(count === 4 ? 1 : 0);
+  expect(metrics).toMatchObject(count === 4 ? { equal: 1 } : { equal: 0, errorCode: 3 });
+});
