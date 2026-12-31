@@ -17,7 +17,7 @@ export const GROUP_ROUTE_PATTERN = '/katalog/:catalogKey/:groupId';
 export const CONTROL_ROUTE_PATTERN = '/katalog/:catalogKey/kontrolle/:altIdentifier';
 export const VOCABULARY_DETAIL_ROUTE_PATTERN = '/vokabular/:namespaceId';
 
-const VOCABULARY_INDEX_PATH = '/vokabular';
+const VOCABULARY_INDEX_PATH = '/vokabular/';
 
 function assertCatalogKey(catalogKey: CatalogKey): void {
   if (!isCatalogKey(catalogKey)) {
@@ -91,7 +91,7 @@ export function buildVocabularyIndexPath(): string {
 }
 
 export function buildVocabularyNamespacePath(routeId: string): string {
-  return `${VOCABULARY_INDEX_PATH}/${routeId}`;
+  return `${VOCABULARY_INDEX_PATH}${routeId}`;
 }
 
 export function buildVocabularyEntryPath(

@@ -317,7 +317,7 @@ function AppShellLayout() {
 
   const handleSearch = (term: string) => {
     if (term) {
-      void navigate(`/suche?q=${encodeURIComponent(term)}`);
+      void navigate(`/suche/?q=${encodeURIComponent(term)}`);
     }
   };
 

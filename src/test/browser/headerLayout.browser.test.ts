@@ -47,7 +47,7 @@ test.each([639, 640])('nutzt bei %i px ohne checkVisibility die echten Layoutbox
     flushSync(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ...modifier, bubbles: true, cancelable: true })));
     if (width < 640) {
       expect(document.activeElement).not.toBe(input);
-      await expect.poll(() => host!.querySelector('output')!.textContent).toBe('/suche|{"focusSearch":true}');
+      await expect.poll(() => host!.querySelector('output')!.textContent).toBe('/suche/|{"focusSearch":true}');
     } else {
       expect(document.activeElement).toBe(input);
       expect(host!.querySelector('output')!.textContent).toBe('/|null');
@@ -111,7 +111,7 @@ test.each([320, 375, 402, 430, 639, 640, 743, 744, 767, 768, 1024, 1440])(
     if (searchLink.checkVisibility()) {
       expect(Math.abs(searchLink.querySelector('svg')!.getBoundingClientRect().right - (width - 16))).toBeLessThanOrEqual(1);
       expect(brand.getBoundingClientRect().right).toBeLessThanOrEqual(searchLink.getBoundingClientRect().left);
-      expect(searchLink.getAttribute('href')).toBe('/suche');
+      expect(searchLink.getAttribute('href')).toBe('/suche/');
     }
 
     if (search.checkVisibility()) {

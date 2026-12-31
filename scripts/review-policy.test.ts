@@ -390,7 +390,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
         enabled: boolean;
         allow_author_approval: boolean;
         max_merge_risk: string;
-        overrides: Array<{ paths: string[]; enabled: boolean }>;
+        approve_on_skipped_review: boolean;
       };
       auto_review: { auto_pause_after_reviewed_commits: number };
       fail_commit_status: boolean;
@@ -435,11 +435,11 @@ describe('review-policy CodeRabbit-Adapter', () => {
       high_level_summary_in_walkthrough: true,
     });
     expect(config.reviews.path_filters).toEqual(['!scripts/fixtures/coderabbit-schema.v2.json']);
-    expect(config.reviews.auto_approvals).toMatchObject({
+    expect(config.reviews.auto_approvals).toEqual({
       enabled: true,
       allow_author_approval: false,
-      max_merge_risk: 'moderate',
-      overrides: [{ enabled: false }],
+      approve_on_skipped_review: false,
+      max_merge_risk: 'high',
     });
   });
 
@@ -461,18 +461,15 @@ describe('review-policy CodeRabbit-Adapter', () => {
     ]);
   });
 
-  it('gibt im Freigabe-Override dieselben Hochrisikopfade wie im Risikohinweis ohne Braces aus', () => {
-    const { auto_approvals, merge_risk_instructions } = parseConfig(renderedYaml()).reviews;
-    const [{ paths }] = auto_approvals.overrides;
-    const riskPatterns = merge_risk_instructions.split('\n')[1].split(', ');
+  it('erfasst im Risikohinweis genau die Hochrisikopfade einschließlich versteckter Dateien', () => {
+    const { merge_risk_instructions } = parseConfig(renderedYaml()).reviews;
+    const paths = merge_risk_instructions.split('\n')[1].split(', ').flatMap((pattern) => braceExpand(pattern));
 
-    expect(paths.filter((pattern) => /[{}]/.test(pattern))).toEqual([]);
-    expect(paths).toEqual(riskPatterns.flatMap((pattern) => braceExpand(pattern)));
-  });
-
-  it('schließt CI-Prüfeinstiege und Anweisungsflächen mit Punkt-Segmenten von automatischen Freigaben aus', () => {
-    const [{ paths }] = parseConfig(renderedYaml()).reviews.auto_approvals.overrides;
-    // Die Override-Pfade folgen path_filters und erfassen auch versteckte Dateien.
+    expect(paths).toEqual([
+      ...codeRabbitPolicy.highRiskPaths,
+      ...codeRabbitPolicy.highRiskFileGroups.flatMap(({ directory, extension, basenames }) =>
+        basenames.map((basename) => `${directory}/${basename}${extension}`)),
+    ]);
     const matches = (file: string) => paths.some((pattern) => minimatch(file, pattern, { dot: true, nocase: true }));
 
     expect([
@@ -517,9 +514,9 @@ describe('review-policy CodeRabbit-Adapter', () => {
     ].filter(matches)).toEqual([]);
   });
 
-  it('weist einen Freigabe-Override ohne Hochrisikopfade zurück', () => {
+  it('weist einen Risikohinweis ohne Hochrisikopfade zurück', () => {
     expect(() => assertPolicyIsWellFormed({ codeRabbit: { ...codeRabbitPolicy, highRiskPaths: [], highRiskFileGroups: [] } }))
-      .toThrow('CodeRabbit-Freigabe-Override ohne Hochrisikopfade');
+      .toThrow('CodeRabbit-Risikohinweis ohne Hochrisikopfade');
   });
 
   it('weist eine Hochrisikogruppe ohne Dateinamen zurück', () => {
@@ -537,9 +534,8 @@ describe('review-policy CodeRabbit-Adapter', () => {
     };
 
     expect(() => assertPolicyIsWellFormed({ codeRabbit })).not.toThrow();
-    const { auto_approvals, merge_risk_instructions } = parseConfig(renderedYaml({ codeRabbit })).reviews;
+    const { merge_risk_instructions } = parseConfig(renderedYaml({ codeRabbit })).reviews;
     expect(merge_risk_instructions.split('\n')[1]).toBe('scripts/ci-scope.mjs');
-    expect(auto_approvals.overrides).toEqual([{ paths: ['scripts/ci-scope.mjs'], enabled: false }]);
   });
 
   it('prüft den gesamten Risikohinweis einschließlich Globs an der Grenze von 3.000 Unicode-Codepoints', () => {

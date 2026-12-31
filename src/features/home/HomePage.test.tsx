@@ -169,7 +169,7 @@ describe('HomePage', () => {
     expect(screen.getByRole('heading', { name: 'Was ist Grundschutz++?' }))
       .toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Über das Projekt' }))
-      .toHaveAttribute('href', '/about');
+      .toHaveAttribute('href', '/about/');
   });
 
   it('does not render verification metadata in the hero when catalog verification fails', () => {
@@ -204,7 +204,7 @@ describe('HomePage', () => {
       name: 'Über das Projekt',
     });
 
-    expect(aboutLink).toHaveAttribute('href', '/about');
+    expect(aboutLink).toHaveAttribute('href', '/about/');
   });
 
   it('places the Grundschutz++ explanation before the practice register', () => {

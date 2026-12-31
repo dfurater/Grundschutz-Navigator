@@ -268,7 +268,7 @@ describe('Egress-Grenze (ADR-11 §3)', () => {
     const search = screen.getByTestId('header-search');
     fireEvent.change(search, { target: { value: 'Zugriff' } });
     fireEvent.keyDown(search, { key: 'Enter' });
-    await waitFor(() => expect(router.state.location.pathname).toBe('/suche'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/suche/'));
     expect(router.state.location.search).toBe('?q=Zugriff');
   });
 });

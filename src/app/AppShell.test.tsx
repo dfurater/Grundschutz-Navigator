@@ -458,6 +458,16 @@ describe('AppShell', () => {
     },
   );
 
+  it.each(Object.entries(STATIC_PAGE_MARKERS).filter(([path]) => path !== '/'))(
+    'rendert %s auch in kanonischer Slash-Form ohne Weiterleitung',
+    async (path, marker) => {
+      const { router } = renderAppShell([`${path}/`]);
+
+      expect(await screen.findByText(marker, { selector: 'div' })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(`${path}/`);
+    },
+  );
+
   it('covers every static page route the shell renders', () => {
     expect(STATIC_PAGE_ROUTES.map(({ path }) => path)).toEqual([
       '/',
@@ -477,10 +487,12 @@ describe('AppShell', () => {
     expectSingleDocumentTitle(`${PAGE_TITLES.vocabularies} | ${PRODUCT_TITLE}`);
   });
 
-  it('titles the /mehr redirect with its destination', () => {
-    renderAppShell(['/mehr']);
+  it('titles the /mehr redirect with its destination', async () => {
+    const { router } = renderAppShell(['/mehr']);
 
     expectSingleDocumentTitle(`${PAGE_TITLES.about} | ${PRODUCT_TITLE}`);
+    expect(await screen.findByText('About', { selector: 'div' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/about/');
   });
 
   it('registers vocabulary detail routes', async () => {
@@ -489,9 +501,11 @@ describe('AppShell', () => {
     expect(await screen.findByText('Vokabular-Detail')).toBeInTheDocument();
   });
 
-  it('uses a specific title for the general catch-all route', () => {
-    renderAppShell(['/missing']);
+  it.each(['/missing', '/missing/'])('uses a specific title for the general catch-all route at %s', (path) => {
+    const { router } = renderAppShell([path]);
 
+    expect(screen.getByRole('heading', { name: '404 — Seite nicht gefunden' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(path);
     expectSingleDocumentTitle(`${PAGE_TITLES.notFound} | ${PRODUCT_TITLE}`);
   });
 

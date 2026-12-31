@@ -317,7 +317,7 @@ test('schiebt den Footer mit der Seite und isoliert seine Links bis zur Fokus-RÃ
   expect(footer.closest('main')).toBeNull();
   window.scrollTo(0, document.documentElement.scrollHeight);
   const closedLeft = footer.getBoundingClientRect().left;
-  const link = footer.querySelector<HTMLAnchorElement>('a[href="/about"]')!;
+  const link = footer.querySelector<HTMLAnchorElement>('a[href="/about/"]')!;
   link.focus();
   expect(document.activeElement).toBe(link);
 

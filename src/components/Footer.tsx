@@ -14,11 +14,11 @@ export interface FooterProps {
 }
 
 const secondaryFooterLinks = [
-  { to: '/about', label: 'About' },
+  { to: '/about/', label: 'About' },
   { to: buildVocabularyIndexPath(), label: 'Vokabulare' },
-  { to: '/datenschutz', label: 'Datenschutz' },
-  { to: '/lizenzen', label: 'Lizenzen' },
-  { to: '/impressum', label: 'Impressum' },
+  { to: '/datenschutz/', label: 'Datenschutz' },
+  { to: '/lizenzen/', label: 'Lizenzen' },
+  { to: '/impressum/', label: 'Impressum' },
 ] as const;
 
 export function Footer({ className = '', showVerification = true }: FooterProps) {
@@ -54,7 +54,7 @@ export function Footer({ className = '', showVerification = true }: FooterProps)
           </a>
           {showVerification && verified !== undefined && (
             <Link
-              to="/about"
+              to="/about/"
               className={`inline-flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded font-medium desktop:min-h-6 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[var(--color-focus-ring)] ${verified ? 'text-[var(--color-success-text)]' : 'text-[var(--color-warning-text)]'}`}
               title="Integritätsdetails auf der Seite Über das Projekt"
             >

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, matchPath, useLocation, useNavigate } from 'react-router';
 import { FOCUS_SEARCH_STATE } from '@/app/searchFocus';
 import { dismissModalDialogs } from '@/hooks/useModalDialog';
 import { useGlobalEventListener } from '@/hooks/useGlobalEventListener';
@@ -118,9 +118,9 @@ export function HeaderBar({
     const input = inputRef.current;
     const visible = input && (input.checkVisibility?.() ?? input.getClientRects().length > 0);
     if (!visible) {
-      const onSearchPage = location.pathname === '/suche';
+      const onSearchPage = matchPath('/suche', location.pathname) !== null;
       void navigate(
-        { pathname: '/suche', search: onSearchPage ? location.search : '' },
+        { pathname: '/suche/', search: onSearchPage ? location.search : '' },
         { state: FOCUS_SEARCH_STATE, replace: onSearchPage },
       );
       return;
@@ -200,7 +200,7 @@ export function HeaderBar({
 
       {/* Unter 640 px steht die Suche als Lupe im Header; das Feld folgt erst ab sm. */}
       <Link
-        to="/suche"
+        to="/suche/"
         inert={obscured}
         className="-mr-3 flex h-11 w-11 shrink-0 items-center justify-center justify-self-end rounded text-[var(--header-text-muted)] transition-colors hover:text-[var(--header-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--header-focus-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--header-bg)] sm:hidden"
         aria-label="Suche"
