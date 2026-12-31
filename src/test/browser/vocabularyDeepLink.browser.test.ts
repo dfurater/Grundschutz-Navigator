@@ -7,10 +7,9 @@ import { afterEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { AppShell } from '@/app/AppShell';
 import { createAppRoutes } from '@/app/appRoutes';
-import { buildVocabularyRegistry } from '@/domain/vocabulary';
 import { OWN_SCROLL_AREA_QUERY } from '@/hooks/breakpointQueries';
 import { CatalogContext } from '@/state/CatalogContext';
-import { createA11yCatalogState } from './a11yCatalogState';
+import { createVocabularyCatalogState, VOCABULARY_PATH as PATH } from './vocabularyHistoryFixture';
 import '@/index.css';
 
 /**
@@ -19,39 +18,7 @@ import '@/index.css';
  * App-Kopf; die Breiten decken beide Scrollbereiche ab.
  */
 
-const PATH = '/vokabular/documentation-namespaces-effort-level';
-const LEADING_ENTRIES = 30;
-
-const row = (value: string, definition: string) => ({
-  value, definition, columns: { Aufwand: value, Definition: definition },
-});
-const fillers = (prefix: string) => Array.from({ length: LEADING_ENTRIES }, (_, index) => row(`${prefix}${index}`, 'Fülltext.'));
-
-const catalogState = {
-  ...createA11yCatalogState(),
-  vocabularyRegistry: buildVocabularyRegistry({
-    sourceCommitSha: 'snapshot-123',
-    namespaces: [{
-      source: {
-        namespace: 'https://example.com/namespaces/effort_level.csv',
-        repository: 'https://example.com/repo',
-        path: 'documentation/namespaces/effort_level.csv',
-        fileName: 'effort_level.csv',
-        routeId: 'documentation-namespaces-effort-level',
-        gitBlobSha: 'blob-effort',
-      },
-      columnOrder: ['Aufwand', 'Definition'],
-      valueColumn: 'Aufwand',
-      definitionColumn: 'Definition',
-      entries: [
-        ...fillers('vor-'),
-        row('2', `Umsetzung innerhalb einer Woche. ${'Weitere Erläuterung. '.repeat(40)}`),
-        row('3', `Erfordert mehrere Wochen. ${'Weitere Erläuterung. '.repeat(40)}`),
-        ...fillers('nach-'),
-      ],
-    }],
-  }),
-};
+const catalogState = createVocabularyCatalogState();
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
@@ -232,4 +199,64 @@ test('ein Sprung zum Hauptinhalt positioniert den Eintrag nicht erneut', async (
   await router.navigate(`${PATH}?wert=2#main-content`);
   await expectCurrent('2');
   expect(scroller().scrollTop).toBe(0);
+});
+
+/** Lädt die App mit `createBrowserRouter` in einen eigenen Frame; der Testframe selbst darf nicht navigieren. */
+async function openHistoryFrame(width: number, search: string) {
+  await page.viewport(width, 800);
+  const frame = document.createElement('iframe');
+  frame.style.cssText = `border:0;width:${width}px;height:800px`;
+  frame.src = '/src/test/browser/vocabularyHistory.html';
+  frame.name = search;
+  host = document.createElement('div');
+  host.append(frame);
+  document.body.append(host);
+  await expect.poll(() => frame.contentDocument?.querySelector('main [aria-current]'), { timeout: 10_000 }).toBeTruthy();
+  return frame.contentWindow!;
+}
+
+test.each([1440, 390])('der echte Browser-Verlauf stellt bei %i px Leseposition und Fokus wieder her', async (width) => {
+  const app = await openHistoryFrame(width, '?wert=2');
+  const area = () => (width < 744 ? app.document.scrollingElement! : app.document.querySelector('[data-page-scroll]')!);
+  const link = (value: string) => app.document.querySelector<HTMLAnchorElement>(`main a[href$="?wert=${value}"]`)!;
+  const pause = () => new Promise((resolve) => { app.setTimeout(resolve, 100); });
+  const expectEntry = async (value: string) => {
+    await expect.poll(() => [...app.document.querySelectorAll('main [aria-current]')].map((item) => item.textContent)).toEqual([value]);
+    expect(app.location.search).toBe(`?wert=${value}`);
+    await pause();
+  };
+  const scrollArea = async (top: number) => {
+    area().scrollTop = top;
+    await pause();
+    expect(area().scrollTop).toBe(top);
+  };
+
+  await expectEntry('2');
+  expect(link('2').getBoundingClientRect().top).toBeLessThan(100);
+  await scrollArea(700);
+  link('3').focus({ preventScroll: true });
+  link('3').click();
+  await expectEntry('3');
+  await scrollArea(300);
+
+  app.history.back();
+  await expectEntry('2');
+  expect(area().scrollTop).toBe(700);
+  expect(app.document.activeElement).toBe(link('2'));
+
+  app.history.forward();
+  await expectEntry('3');
+  expect(area().scrollTop).toBe(300);
+  expect(app.document.activeElement).toBe(link('3'));
+
+  // Der native Sprunglink erzeugt einen Verlaufseintrag ohne Schlüssel des Routers.
+  app.document.querySelector<HTMLAnchorElement>('a.skip-link')!.click();
+  await expect.poll(() => app.location.hash).toBe('#main-content');
+  await expectEntry('3');
+  expect(link('3').getBoundingClientRect().top).toBeGreaterThan(app.innerHeight);
+
+  app.history.back();
+  await expect.poll(() => app.location.hash).toBe('');
+  await expectEntry('3');
+  expect(area().scrollTop).toBe(300);
 });
