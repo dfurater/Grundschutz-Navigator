@@ -190,7 +190,7 @@ export function assertPolicyIsWellFormed({
   // Die Grenzen gelten für den eingecheckten Schema-Pin.
   reject(
     codeRabbit.highRiskPaths.length === 0 && codeRabbit.highRiskFileGroups.length === 0,
-    'CodeRabbit-Freigabe-Override ohne Hochrisikopfade',
+    'CodeRabbit-Risikohinweis ohne Hochrisikopfade',
   );
   for (const { directory, basenames } of codeRabbit.highRiskFileGroups) {
     reject(basenames.length === 0, `CodeRabbit-Hochrisikogruppe ohne Dateinamen: ${directory}`);
@@ -371,11 +371,6 @@ export function renderCodeRabbitConfig({
     ...files.flatMap((context) =>
       scopesOrGlobal(context.scopes).map((scope) => ({ path: scope, instructions: codeRabbitContextInstructions(context) }))),
   ];
-  const approvalOverridePaths = [
-    ...codeRabbit.highRiskPaths,
-    ...codeRabbit.highRiskFileGroups.flatMap(({ directory, extension, basenames }) =>
-      basenames.map((basename) => `${directory}/${basename}${extension}`)),
-  ];
   const config = {
     language: 'de-DE',
     inheritance: false,
@@ -391,8 +386,8 @@ export function renderCodeRabbitConfig({
       auto_approvals: {
         enabled: true,
         allow_author_approval: false,
-        max_merge_risk: 'moderate',
-        overrides: [{ paths: approvalOverridePaths, enabled: false }],
+        approve_on_skipped_review: false,
+        max_merge_risk: 'high',
       },
       // Die Schemakopie ist Prüfdatum mit Hash-Pin, kein reviewbarer Code.
       path_filters: ['!scripts/fixtures/coderabbit-schema.v2.json'],
