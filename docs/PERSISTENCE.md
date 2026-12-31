@@ -93,7 +93,7 @@ Ein abgebrochener Lauf enthält die bis dahin erfassten Werte und einen numerisc
 
 „Dicht“ enthält je Teil 32 MiB und 1 000 000 Quellknoten. „Doppelt“ enthält zusätzlich im ersten und letzten Teil jeweils 1 000 000 übrige Knoten einschließlich Rahmen. Im ersten Teil steht eine Prozessreihenfolge vor den Dokumenten, im letzten ein Prüfverlauf hinter den Entwürfen. Die Tabellenreihenfolge in `createRowSequence` lässt diese Übergänge je Datei nur einmal zu. Die mittleren Teile enthalten je vier Entwürfe mit zusammen 28 übrigen Knoten einschließlich Rahmen. Die fehlenden 999 972 Knoten lassen sich dort nicht durch `adoptionOrigins` ergänzen. Schon 999 968 UUID-Schlüssel zu je 36 Bytes überschreiten die Teilgröße. „Katalog“ enthält je Teil neun Kopien des BSI-Anwenderkatalogs aus `public/data/catalog.json` mit zusammen 712 449 Quellknoten.
 
-Die Messung verwendet einen Apple M4 Pro mit 24 GiB und den GitHub-Runner `macos-latest` mit 7 GiB. Der Messbuild setzt `worker.format` auf `es`. Die [Runner-Werte](https://github.com/dfurater/Grundschutz-Navigator/actions/runs/52888303274) gelten für IIFE-Worker und sind wegen der abweichenden Schema-Ladung nur eingeschränkt mit den ES-Modul-Werten des Mac vergleichbar. Die Referenz mit acht Teilen setzt `WORKSPACE_BACKUP_MAX_PARTS` für den Messbuild auf 8. Alle Zeitangaben sind auf Millisekunden gerundet. „Prüfung“ ist das längste Intervall bis zur nächsten Fortschrittsmeldung einschließlich Dateilesung und Worker-Transfer. „Pause“ ist in Chromium 161.0.8219.4 die längste Aufgabe laut Long Tasks API, in Firefox 162.0.1 und WebKit 27.2 der größte Abstand eines 5-ms-Timers. Dieser Näherungswert kann mehrere Aufgaben umfassen. Das Zeitfenster reicht vom Exportbeginn bis zum Ende des zweiten Exports.
+Die Messung verwendet einen Apple M4 Pro mit 24 GiB und den GitHub-Runner `macos-latest` mit 7 GiB. Der Messbuild setzt auf dem Mac und im [Runner-Lauf](https://github.com/dfurater/Grundschutz-Navigator/actions/runs/52940171781) `worker.format` auf `es`. Die Referenz mit acht Teilen setzt `WORKSPACE_BACKUP_MAX_PARTS` für den Messbuild auf 8. Alle Zeitangaben sind auf Millisekunden gerundet. „Prüfung“ ist das längste Intervall bis zur nächsten Fortschrittsmeldung einschließlich Dateilesung und Worker-Transfer. „Pause“ ist in Chromium 161.0.8219.4 die längste Aufgabe laut Long Tasks API, in Firefox 162.0.1 und WebKit 27.2 der größte Abstand eines 5-ms-Timers. Dieser Näherungswert kann mehrere Aufgaben umfassen. Das Zeitfenster reicht vom Exportbeginn bis zum Ende des zweiten Exports.
 
 Die vier Schwellen verlangen identischen Inhalt und gleiche Teilzahl nach Wiederherstellung und erneutem Export, unter 30 000 ms je Prüfung, unter 200 ms Pause und erfolgreiche sequenzielle Prüfung aller Teile mit 512 MiB Node Old Space. Der Vergleich normalisiert nur `backupId` und `workspaceMeta.savedAt`. Bei allen hier aufgeführten Messungen sind Inhalt, Teilzahl, Prüfzeit und Heap-Test in Ordnung. „Verfehlt“ bezeichnet eine Pause ab 200 ms.
 
@@ -108,15 +108,15 @@ Die vier Schwellen verlangen identischen Inhalt und gleiche Teilzahl nach Wieder
 | Mac | 4 | WebKit | dicht | 134217731 | 790 | 713 | 132 | 329 | verfehlt |
 | Mac | 4 | WebKit | doppelt | 134217731 | 1155 | 1622 | 358 | 600 | verfehlt |
 | Mac | 4 | WebKit | katalog | 132553665 | 779 | 1403 | 368 | 354 | verfehlt |
-| Runner | 4 | Chromium | dicht | 134217731 | 1249 | 1329 | 127 | 166 | eingehalten |
-| Runner | 4 | Chromium | doppelt | 134217731 | 1657 | 2421 | 297 | 343 | verfehlt |
-| Runner | 4 | Chromium | katalog | 132553665 | 2010 | 2344 | 318 | 298 | verfehlt |
-| Runner | 4 | Firefox | dicht | 134217731 | 1675 | 1635 | 995 | 444 | verfehlt |
-| Runner | 4 | Firefox | doppelt | 134217731 | 2883 | 4054 | 1431 | 630 | verfehlt |
-| Runner | 4 | Firefox | katalog | 132553665 | 3635 | 5599 | 1254 | 1205 | verfehlt |
-| Runner | 4 | WebKit | dicht | 134217731 | 3046 | 1615 | 285 | 797 | verfehlt |
-| Runner | 4 | WebKit | doppelt | 134217731 | 3693 | 6614 | 1630 | 2566 | verfehlt |
-| Runner | 4 | WebKit | katalog | 132553665 | 2783 | 5651 | 1234 | 1095 | verfehlt |
+| Runner | 4 | Chromium | dicht | 134217731 | 1889 | 1562 | 203 | 218 | verfehlt |
+| Runner | 4 | Chromium | doppelt | 134217731 | 3075 | 4003 | 676 | 603 | verfehlt |
+| Runner | 4 | Chromium | katalog | 132553665 | 3730 | 5192 | 513 | 401 | verfehlt |
+| Runner | 4 | Firefox | dicht | 134217731 | 2032 | 2655 | 750 | 496 | verfehlt |
+| Runner | 4 | Firefox | doppelt | 134217731 | 3627 | 5234 | 1410 | 760 | verfehlt |
+| Runner | 4 | Firefox | katalog | 132553665 | 3774 | 7853 | 1860 | 1782 | verfehlt |
+| Runner | 4 | WebKit | dicht | 134217731 | 3132 | 2531 | 570 | 1111 | verfehlt |
+| Runner | 4 | WebKit | doppelt | 134217731 | 3476 | 5038 | 1419 | 1903 | verfehlt |
+| Runner | 4 | WebKit | katalog | 132553665 | 3438 | 4850 | 963 | 847 | verfehlt |
 | Mac | 8 | Chromium | dicht | 268435463 | 1452 | 613 | 159 | 147 | eingehalten |
 | Mac | 8 | Chromium | doppelt | 268435463 | 1744 | 1295 | 252 | 207 | verfehlt |
 | Mac | 8 | Chromium | katalog | 265107013 | 2315 | 1372 | 422 | 401 | verfehlt |
@@ -126,15 +126,15 @@ Die vier Schwellen verlangen identischen Inhalt und gleiche Teilzahl nach Wieder
 | Mac | 8 | WebKit | dicht | 268435463 | 1517 | 711 | 265 | 585 | verfehlt |
 | Mac | 8 | WebKit | doppelt | 268435463 | 2036 | 1613 | 474 | 1101 | verfehlt |
 | Mac | 8 | WebKit | katalog | 265107013 | 1478 | 1462 | 747 | 712 | verfehlt |
-| Runner | 8 | Chromium | dicht | 268435463 | 2936 | 1445 | 368 | 445 | verfehlt |
-| Runner | 8 | Chromium | doppelt | 268435463 | 3777 | 3073 | 791 | 561 | verfehlt |
-| Runner | 8 | Chromium | katalog | 265107013 | 7307 | 4111 | 745 | 816 | verfehlt |
-| Runner | 8 | Firefox | dicht | 268435463 | 4051 | 2235 | 1410 | 864 | verfehlt |
-| Runner | 8 | Firefox | doppelt | 268435463 | 6233 | 5677 | 1962 | 876 | verfehlt |
-| Runner | 8 | Firefox | katalog | 265107013 | 9538 | 7178 | 2131 | 2088 | verfehlt |
-| Runner | 8 | WebKit | dicht | 268435463 | 5001 | 2153 | 951 | 2139 | verfehlt |
-| Runner | 8 | WebKit | doppelt | 268435463 | 6955 | 4199 | 1433 | 3321 | verfehlt |
-| Runner | 8 | WebKit | katalog | 265107013 | 3345 | 4022 | 1737 | 1527 | verfehlt |
+| Runner | 8 | Chromium | dicht | 268435463 | 6209 | 2836 | 517 | 643 | verfehlt |
+| Runner | 8 | Chromium | doppelt | 268435463 | 5791 | 4025 | 952 | 770 | verfehlt |
+| Runner | 8 | Chromium | katalog | 265107013 | 9075 | 5124 | 1057 | 912 | verfehlt |
+| Runner | 8 | Firefox | dicht | 268435463 | 5655 | 2614 | 2009 | 1487 | verfehlt |
+| Runner | 8 | Firefox | doppelt | 268435463 | 7080 | 5920 | 2988 | 1625 | verfehlt |
+| Runner | 8 | Firefox | katalog | 265107013 | 11205 | 6960 | 3201 | 3120 | verfehlt |
+| Runner | 8 | WebKit | dicht | 268435463 | 6087 | 2301 | 1163 | 2471 | verfehlt |
+| Runner | 8 | WebKit | doppelt | 268435463 | 7332 | 4752 | 1824 | 4400 | verfehlt |
+| Runner | 8 | WebKit | katalog | 265107013 | 5997 | 4651 | 2162 | 1973 | verfehlt |
 
 ### Datenbank und Stores
 
