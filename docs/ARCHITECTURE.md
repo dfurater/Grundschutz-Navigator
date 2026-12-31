@@ -1530,15 +1530,21 @@ Der Custom Pre-merge Check stammt ebenfalls aus `scripts/review-policy.rules.mjs
 
 `scripts/review-policy.test.ts` validiert die erzeugte Konfiguration netzfrei mit Ajv (Draft 2020-12) gegen `scripts/fixtures/coderabbit-schema.v2.json` und prüft vorher deren SHA-256 gegen einen Pin im Test. Schema v2 setzt auf oberster Ebene, unter `reviews` und unter `knowledge_base` `additionalProperties: false`; ein unbekannter Schlüssel lässt den Test fehlschlagen.
 
-CodeRabbit ist kein Pflicht-Check der Rulesets für `develop` und `main`. Beide Rulesets setzen in der Pull-Request-Regel `required_review_thread_resolution: true`: Jeder offene Review-Thread, also auch jeder Inline-Befund von Gitar, Greptile oder CodeRabbit, sperrt den Merge, bis er erledigt ist. `required_approving_review_count` ist `0`, weil `scripts/catalog-sync-policy.mjs` das für die Katalog-Sync-Lane auf `main` verlangt. Der Check-Run `CodeRabbit` endet bei übersprungenem Review als `skipped` und bei rate-limitiertem Review als `neutral`; GitHub wertet beide Zustände wie einen bestandenen Check, ohne dass ein Review lief. Ein bestandener Check belegt deshalb allein kein Review.
+### Pflichtchecks, Review-Threads und Review-Anforderung
 
-### Erzwungene Auslösung bei leerem Reviewumfang
+Die aktiven Rulesets `15503378` (`develop`) und `23067488` (`main`) verlangen vier Status-Checks auf einem Branch, der den Stand des Zielbranches enthält (`strict_required_status_checks_policy: true`): `validate`, `catalog-sync-guard`, `documentation-contract` und `SonarCloud Code Analysis`. Dazu kommt in beiden eine Code-Scanning-Regel für CodeQL (Stand 31.12.2026, `gh api repos/dfurater/Grundschutz-Navigator/rules/branches/<branch>`). `Greptile Review`, Gitar und `CodeRabbit` sind keine Pflicht-Checks.
 
-Greptile wendet anbieterseitige Ignore-Patterns bereits vor der Auslösung an. Bleibt danach keine Datei übrig, legt es weder Review-Lauf noch Merge-Request-Datensatz an. Das Ruleset für `main` verlangt `Greptile Review` als Pflicht-Check; dort steht ein so übersprungener Pull Request dauerhaft auf `mergeStateStatus: BLOCKED`. Das Ruleset für `develop` verlangt den Check nicht. Betroffen ist die Klasse der Diffs, die ausschließlich `package-lock.json` ändern.
+Beide Rulesets setzen in der Pull-Request-Regel `required_review_thread_resolution: true`: Jeder offene Review-Thread, also auch jeder Inline-Befund von Gitar, Greptile oder CodeRabbit, sperrt den Merge, bis er erledigt ist. `required_approving_review_count` ist `0`, weil `scripts/catalog-sync-policy.mjs` das für die Katalog-Sync-Lane auf `main` verlangt.
 
-`.github/workflows/greptile-review-nudge.yml` schließt die Lücke über eine Erwähnung: Sie bewegt Greptile zu einem echten Review auf demselben Head und stellt damit echte Reviewabdeckung her. Ein selbst gebauter Check gleichen Namens ist ausgeschlossen.
+KI-Reviews und das unabhängige Cross-Review vor dem Merge sind organisatorische Anforderungen außerhalb der Rulesets. Der Check-Run `CodeRabbit` endet bei übersprungenem Review als `skipped` und bei rate-limitiertem Review als `neutral`; GitHub wertet beide Zustände wie einen bestandenen Check, ohne dass ein Review lief. Ein bestandener Check belegt deshalb allein kein Review.
 
-Ausgelöst wird über `issue_comment`, gefiltert auf Kommentare an Pull Requests und auf `greptile-apps[bot]` als Autor. Die Bedingung für die Erwähnung ist der Zustand, der auf `main` den Merge blockiert: Auf dem frisch gelesenen Head-SHA fehlt ein Check-Run namens `Greptile Review`. Ein unsichtbarer Marker mit dem Head-SHA im eigenen Kommentar begrenzt die Erwähnung auf eine je Head. Eine `concurrency`-Gruppe je Pull Request serialisiert die Läufe, mit `cancel-in-progress: false`.
+### Greptile-Nudge (deaktiviert)
+
+`.github/workflows/greptile-review-nudge.yml` ist in GitHub Actions deaktiviert (`disabled_manually`, Stand 31.12.2026): Er setzt keine Erwähnung. Ein fehlender Check-Run `Greptile Review` blockiert den Merge nicht.
+
+Der Workflow ist für Pull Requests gebaut, die Greptile vor der Auslösung überspringt, etwa bei einem Diff, der ausschließlich `package-lock.json` ändert. Aktiviert setzt er eine Erwähnung, die Greptile zu einem echten Review auf demselben Head bewegt; einen eigenen Check gleichen Namens erzeugt er nicht.
+
+Ausgelöst wird über `issue_comment`, gefiltert auf Kommentare an Pull Requests und auf `greptile-apps[bot]` als Autor. Die Bedingung für die Erwähnung: Auf dem frisch gelesenen Head-SHA fehlt ein Check-Run namens `Greptile Review`. Ein unsichtbarer Marker mit dem Head-SHA im eigenen Kommentar begrenzt die Erwähnung auf eine je Head. Eine `concurrency`-Gruppe je Pull Request serialisiert die Läufe, mit `cancel-in-progress: false`.
 
 Der Workflow checkt den Default-Branch aus, nie den PR-Head — fremder Code läuft zu keinem Zeitpunkt. Die Job-Berechtigungen sind auf `contents`, `checks` und `pull-requests` lesend plus `issues` schreibend beschränkt. `issue_comment` feuert nur von der Fassung auf dem Default-Branch; eine Änderung am Workflow wirkt erst nach ihrem Merge.
 
