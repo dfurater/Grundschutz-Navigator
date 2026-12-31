@@ -78,20 +78,23 @@ async function roundTrip(store, metrics) {
   const timer = observer ? null : setInterval(sample, 5);
   let first, second;
   let count = 0;
+  let invalidProgress = false;
   try {
     const start = now();
     first = value(await store.exportBackupFile()).file;
     metrics.bytes = first.size;
     let last = now();
     metrics.exportMs = last - start;
-    const preview = value(await store.previewRestoreFile(first, { onProgress({ checked, total }) {
+    const preview = await store.previewRestoreFile(first, { onProgress({ checked, total }) {
       const time = now();
-      if (total !== parts || checked !== ++count) throw new Error('part count');
+      count++;
+      if (total !== parts || checked !== count) invalidProgress = true;
       metrics.checkMs = Math.max(metrics.checkMs, time - last);
       last = time;
-    } }));
+    } });
+    if (invalidProgress || (preview.ok && count !== parts)) throw new Error('part count');
     const restore = now();
-    value(await store.restoreBackup(preview));
+    value(await store.restoreBackup(value(preview)));
     metrics.restoreMs = now() - restore;
     second = value(await store.exportBackupFile()).file;
     if (observer) {
@@ -107,5 +110,5 @@ async function roundTrip(store, metrics) {
     if (timer !== null) clearInterval(timer);
   }
   metrics.counters = [];
-  metrics.equal = Number(count === parts && await equalFiles(first, second, metrics.counters));
+  metrics.equal = Number(await equalFiles(first, second, metrics.counters));
 }

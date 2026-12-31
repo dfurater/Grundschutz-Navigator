@@ -25,8 +25,18 @@ it.each([[false, 3], [true, 3], [true, 2]])('schließt Store und Zeitmessung mit
   });
   const clear = vi.spyOn(globalThis, 'clearInterval');
   const store = { close, exportBackupFile: () => ({ ok: true, value: { file: new Blob(['x']) } }),
-    previewRestoreFile: (_file: Blob, options: { onProgress: (progress: { checked: number; total: number }) => void }) =>
-      errorCode === 2 ? { ok: false, diagnostic: { code: 'WORKSPACE_QUOTA_EXCEEDED' } } : options.onProgress({ checked: 2, total: 4 }) };
+    previewRestoreFile: (_file: Blob, options: { onProgress: (progress: { checked: number; total: number }) => void }) => {
+      if (errorCode === 2) return { ok: false, diagnostic: { code: 'WORKSPACE_QUOTA_EXCEEDED' } };
+      try {
+        for (let checked = 1; checked <= 4; checked++) {
+          options.onProgress({ checked: supported ? checked : 2, total: supported ? 3 : 4 });
+          if (supported) break;
+        }
+        return { ok: true, value: {} };
+      } catch {
+        return { ok: false, diagnostic: { code: 'WORKSPACE_BACKUP_INPUT_REJECTED' } };
+      }
+    } };
   vi.mocked(WorkspaceStore.open).mockResolvedValue({ ok: true, value: store as unknown as WorkspaceStore });
   expect(await measureBrowser('dicht')).toMatchObject({ equal: 0, bytes: 1, errorCode });
   expect(close).toHaveBeenCalledOnce();
