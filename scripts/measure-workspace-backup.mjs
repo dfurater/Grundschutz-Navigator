@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { totalmem } from 'node:os';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createServer } from 'vite';
 import { WORKSPACE_BACKUP_MAX_PARTS as parts } from '../src/domain/class2ImportLimits.mjs';
 
@@ -23,7 +24,7 @@ async function heap() {
   } finally { await server.close(); }
 }
 
-if (import.meta.main) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[2] === '--heap') await heap();
   else await measure();
 }
@@ -31,8 +32,8 @@ if (import.meta.main) {
 export async function runScenario(row, execute) {
   try {
     Object.assign(row, await execute());
-  } catch {
-    row.errorCode = 1;
+  } catch (error) {
+    row.errorCode = error?.name === 'TimeoutError' ? 10 : 1;
   }
   row.checkOk = Number(!row.errorCode && row.checkMs < 30_000);
   row.mainOk = Number(!row.errorCode && row.mainMs < 200);

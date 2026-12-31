@@ -18,3 +18,10 @@ it('bewertet einen Browserabbruch ohne Übernahme von Fehlertext als Fehlschlag'
   expect(JSON.stringify(row)).not.toContain('PRIVATE_SENTINEL');
   expect(process.exitCode).toBe(1);
 });
+
+it.each([['TimeoutError', 10], ['PRIVATE_SENTINEL', 1]] as const)('klassifiziert %s ohne Freitext', async (name, errorCode) => {
+  const row = { heapOk: 1, equal: 0 };
+  await runScenario(row, vi.fn().mockRejectedValue({ name }));
+  expect(row).toMatchObject({ errorCode, checkOk: 0, mainOk: 0 });
+  expect(JSON.stringify(row)).not.toContain(name);
+});

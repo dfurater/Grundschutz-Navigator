@@ -32,3 +32,8 @@ it.each([[false, 3], [true, 3], [true, 2]])('schließt Store und Zeitmessung mit
   expect(close).toHaveBeenCalledOnce();
   expect(supported ? disconnect : clear).toHaveBeenCalled();
 });
+
+it.each([[new TypeError(), 8], [new DOMException(), 9], [new Error(), 7]] as const)('ordnet %s einem festen Code zu', async (error, errorCode) => {
+  vi.mocked(WorkspaceStore.open).mockRejectedValueOnce(error);
+  expect(await measureBrowser('dicht')).toMatchObject({ equal: 0, errorCode });
+});

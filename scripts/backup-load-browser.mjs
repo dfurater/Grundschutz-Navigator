@@ -50,7 +50,9 @@ export async function measureBrowser(scenario) {
     await new Promise(resolve => setTimeout(resolve, 0));
     await roundTrip(store, metrics);
   } catch (error) {
-    metrics.errorCode = codes.get(error?.message) ?? 7;
+    if (error instanceof TypeError) metrics.errorCode = 8;
+    else if (error instanceof DOMException) metrics.errorCode = 9;
+    else metrics.errorCode = codes.get(error?.message) ?? 7;
   } finally { store?.close(); }
   return metrics;
 }
