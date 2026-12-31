@@ -85,6 +85,57 @@ Der Katalog-Viewer wertet keine Paare aus und zeigt stets den zuletzt ausgeliefe
 
 ## 3. Speichervertrag
 
+### Lastmessung mehrteiliger Sicherungen
+
+Die Obergrenze beträgt vier Teile pro Datei (Abschnitt 11). `node scripts/measure-workspace-backup.mjs` baut die Sicherungsmodule mit Vite, nutzt für jeden Lauf ein eigenes Browserprofil und schreibt ausschließlich Messwerte und Umgebungsangaben nach `tmp/backup-load.json`. Der manuelle Workflow `.github/workflows/backup-load.yml` archiviert diese Datei sieben Tage lang. Eine verfehlte Schwelle führt zu Exitcode 1.
+
+Ein abgebrochener Lauf enthält die bis dahin erfassten Werte und einen numerischen `errorCode`. Die Codes bezeichnen einen Browserfehler (1), erschöpften Speicherplatz (2), widersprüchlichen Fortschritt (3), überschrittene Sicherungsgrenzen (4), Worker-Fehler (5), Speicherfehler (6), sonstige Messfehler (7), `TypeError` (8), `DOMException` (9) oder eine Zeitüberschreitung in Playwright (10). Fehlermeldungen aus Browser und Datenbank gelangen nicht ins Artefakt.
+
+„Dicht“ enthält je Teil 32 MiB und 1 000 000 Quellknoten. „Doppelt“ enthält zusätzlich im ersten und letzten Teil jeweils 1 000 000 übrige Knoten einschließlich Rahmen. Im ersten Teil steht eine Prozessreihenfolge vor den Dokumenten, im letzten ein Prüfverlauf hinter den Entwürfen. Die Tabellenreihenfolge in `createRowSequence` lässt diese Übergänge je Datei nur einmal zu. Die mittleren Teile enthalten je vier Entwürfe mit zusammen 28 übrigen Knoten einschließlich Rahmen. Die fehlenden 999 972 Knoten lassen sich dort nicht durch `adoptionOrigins` ergänzen. Schon 999 968 UUID-Schlüssel zu je 36 Bytes überschreiten die Teilgröße. „Katalog“ enthält je Teil neun Kopien des BSI-Anwenderkatalogs aus `public/data/catalog.json` mit zusammen 712 449 Quellknoten.
+
+Die Messung verwendet einen Apple M4 Pro mit 24 GiB und den GitHub-Runner `macos-latest` mit 7 GiB. Der Messbuild setzt auf dem Mac und im [Runner-Lauf](https://github.com/dfurater/Grundschutz-Navigator/actions/runs/52940171781) `worker.format` auf `es`. Die Referenz mit acht Teilen setzt `WORKSPACE_BACKUP_MAX_PARTS` für den Messbuild auf 8. Alle Zeitangaben sind auf Millisekunden gerundet. „Prüfung“ ist das längste Intervall bis zur nächsten Fortschrittsmeldung einschließlich Dateilesung und Worker-Transfer. „Pause“ ist in Chromium 161.0.8219.4 die längste Aufgabe laut Long Tasks API, in Firefox 162.0.1 und WebKit 27.2 der größte Abstand eines 5-ms-Timers. Dieser Näherungswert kann mehrere Aufgaben umfassen. Das Zeitfenster reicht vom Exportbeginn bis zum Ende des zweiten Exports.
+
+Die vier Schwellen verlangen identischen Inhalt und gleiche Teilzahl nach Wiederherstellung und erneutem Export, unter 30 000 ms je Prüfung, unter 200 ms Pause und erfolgreiche sequenzielle Prüfung aller Teile mit 512 MiB Node Old Space. Der Vergleich normalisiert nur `backupId` und `workspaceMeta.savedAt`. Bei allen hier aufgeführten Messungen sind Inhalt, Teilzahl, Prüfzeit und Heap-Test in Ordnung. „Verfehlt“ bezeichnet eine Pause ab 200 ms.
+
+| Gerät | Teile | Browser | Bestand | Bytes | Export | Prüfung | Restore | Pause | Schwellen |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Mac | 4 | Chromium | dicht | 134217731 | 732 | 615 | 82 | 78 | eingehalten |
+| Mac | 4 | Chromium | doppelt | 134217731 | 996 | 1334 | 178 | 187 | eingehalten |
+| Mac | 4 | Chromium | katalog | 132553665 | 1193 | 1350 | 201 | 185 | eingehalten |
+| Mac | 4 | Firefox | dicht | 134217731 | 1005 | 828 | 426 | 236 | verfehlt |
+| Mac | 4 | Firefox | doppelt | 134217731 | 1618 | 2087 | 764 | 372 | verfehlt |
+| Mac | 4 | Firefox | katalog | 132553665 | 1977 | 2232 | 532 | 470 | verfehlt |
+| Mac | 4 | WebKit | dicht | 134217731 | 790 | 713 | 132 | 329 | verfehlt |
+| Mac | 4 | WebKit | doppelt | 134217731 | 1155 | 1622 | 358 | 600 | verfehlt |
+| Mac | 4 | WebKit | katalog | 132553665 | 779 | 1403 | 368 | 354 | verfehlt |
+| Runner | 4 | Chromium | dicht | 134217731 | 1889 | 1562 | 203 | 218 | verfehlt |
+| Runner | 4 | Chromium | doppelt | 134217731 | 3075 | 4003 | 676 | 603 | verfehlt |
+| Runner | 4 | Chromium | katalog | 132553665 | 3730 | 5192 | 513 | 401 | verfehlt |
+| Runner | 4 | Firefox | dicht | 134217731 | 2032 | 2655 | 750 | 496 | verfehlt |
+| Runner | 4 | Firefox | doppelt | 134217731 | 3627 | 5234 | 1410 | 760 | verfehlt |
+| Runner | 4 | Firefox | katalog | 132553665 | 3774 | 7853 | 1860 | 1782 | verfehlt |
+| Runner | 4 | WebKit | dicht | 134217731 | 3132 | 2531 | 570 | 1111 | verfehlt |
+| Runner | 4 | WebKit | doppelt | 134217731 | 3476 | 5038 | 1419 | 1903 | verfehlt |
+| Runner | 4 | WebKit | katalog | 132553665 | 3438 | 4850 | 963 | 847 | verfehlt |
+| Mac | 8 | Chromium | dicht | 268435463 | 1452 | 613 | 159 | 147 | eingehalten |
+| Mac | 8 | Chromium | doppelt | 268435463 | 1744 | 1295 | 252 | 207 | verfehlt |
+| Mac | 8 | Chromium | katalog | 265107013 | 2315 | 1372 | 422 | 401 | verfehlt |
+| Mac | 8 | Firefox | dicht | 268435463 | 2052 | 874 | 863 | 494 | verfehlt |
+| Mac | 8 | Firefox | doppelt | 268435463 | 2661 | 2158 | 1199 | 462 | verfehlt |
+| Mac | 8 | Firefox | katalog | 265107013 | 3923 | 2261 | 1046 | 924 | verfehlt |
+| Mac | 8 | WebKit | dicht | 268435463 | 1517 | 711 | 265 | 585 | verfehlt |
+| Mac | 8 | WebKit | doppelt | 268435463 | 2036 | 1613 | 474 | 1101 | verfehlt |
+| Mac | 8 | WebKit | katalog | 265107013 | 1478 | 1462 | 747 | 712 | verfehlt |
+| Runner | 8 | Chromium | dicht | 268435463 | 6209 | 2836 | 517 | 643 | verfehlt |
+| Runner | 8 | Chromium | doppelt | 268435463 | 5791 | 4025 | 952 | 770 | verfehlt |
+| Runner | 8 | Chromium | katalog | 265107013 | 9075 | 5124 | 1057 | 912 | verfehlt |
+| Runner | 8 | Firefox | dicht | 268435463 | 5655 | 2614 | 2009 | 1487 | verfehlt |
+| Runner | 8 | Firefox | doppelt | 268435463 | 7080 | 5920 | 2988 | 1625 | verfehlt |
+| Runner | 8 | Firefox | katalog | 265107013 | 11205 | 6960 | 3201 | 3120 | verfehlt |
+| Runner | 8 | WebKit | dicht | 268435463 | 6087 | 2301 | 1163 | 2471 | verfehlt |
+| Runner | 8 | WebKit | doppelt | 268435463 | 7332 | 4752 | 1824 | 4400 | verfehlt |
+| Runner | 8 | WebKit | katalog | 265107013 | 5997 | 4651 | 2162 | 1973 | verfehlt |
+
 ### Datenbank und Stores
 
 `WorkspaceStore` hält mehrere Informationsverbünde in einer IndexedDB-Datenbank `gspp-workspace` und verwendet **Dexie** (exakter Pin in `package.json`).
@@ -431,7 +482,7 @@ Der Speicher bietet Gesamt-Backups und Verbund-Backups. Der fachliche Dokumentex
 | **Dokumentexport** | reines OSCAL-JSON, **kein** Envelope-Feld, keine Bindung, kein `derivedFrom` | Interoperabilität mit anderen OSCAL-Werkzeugen |
 | **Arbeitsbereich-Backup** | projekteigenes JSON-Bündel mit `format: "gspp-workspace"`, `methodikScopes`, `methodikDecisions`, Verbünden, Envelopes, Entwürfen, Bindungen, Prüfspur, Vergleichsbasis, `workspaceMeta` und `storageSchemaVersion` | Wiederherstellung in dieser Anwendung |
 | **Verbund-Backup** | projekteigenes JSON-Bündel mit `format: "gspp-workspace-verbund"`, `storageSchemaVersion`, genau einem Eintrag in `verbuende`, in `methodikScopes` der Zeile seines Anwendungsbereichs oder keiner, in `methodikDecisions` den Entscheidungen des mitgeführten Bereichs und den Dokumenten, Entwürfen, Bindungen, Prüfspur und Vergleichsbasis; ohne `workspaceMeta` | Wiederherstellung eines einzelnen Informationsverbunds |
-| **Mehrteilige Sicherung** | dieselben Zeilen eines Arbeitsbereich- oder Verbund-Backups, verteilt auf bis zu acht JSON-Zeilen mit `format: "gspp-workspace-part"` in einer Datei | Bestände über den Grenzen eines einzelnen Bündels |
+| **Mehrteilige Sicherung** | dieselben Zeilen eines Arbeitsbereich- oder Verbund-Backups, verteilt auf bis zu vier JSON-Zeilen mit `format: "gspp-workspace-part"` in einer Datei | Bestände über den Grenzen eines einzelnen Bündels |
 
 Was das Werkzeug als Dokument verlässt, ist gültiges OSCAL. Das Bündel ist ausdrücklich **kein** OSCAL-Dokument. Verbindlich:
 
@@ -465,13 +516,13 @@ Was das Werkzeug als Dokument verlässt, ist gültiges OSCAL. Das Bündel ist au
 | Bytes je Teil einschließlich Rahmen | 33 554 432 | `WORKSPACE_BACKUP_MAX_BYTES` |
 | Knoten in den Feldern `source` von `documents`, `drafts` und `reviewBaseline` je Teil | 1 000 000 | `CLASS_2_IMPORT_LIMITS.maxNodes` |
 | Übrige Knoten je Teil einschließlich 16 Rahmenknoten | 1 000 000 | `CLASS_2_IMPORT_LIMITS.maxNodes` |
-| Teile je Datei | 8 | `WORKSPACE_BACKUP_MAX_PARTS` |
-| Dateigröße | 268 435 463 Bytes | acht volle Teile und sieben Zeilentrenner |
+| Teile je Datei | 4 | `WORKSPACE_BACKUP_MAX_PARTS` |
+| Dateigröße | 134 217 731 Bytes | vier volle Teile und drei Zeilentrenner |
 | Prüfdauer je Teil | 120 000 ms | `WORKSPACE_BACKUP_WORKER_TIMEOUT_MS` |
 
-**Export.** `src/adapters/workspaceBackupPartExport.ts` liest den Bestand in einer Lesetransaktion zeilenweise und beginnt einen neuen Teil, sobald die nächste Zeile eine Grenze je Teil überschreitet. Eine Zeile wird nicht geteilt. Passt eine Zeile allein in keinen Teil oder braucht der Bestand mehr als acht Teile, meldet der Export `WORKSPACE_BACKUP_LIMIT_EXCEEDED`. Jede Zeile durchläuft vor der Rückgabe denselben Strukturprüfer wie beim Einlesen. `measureWorkspaceBackup(db)` und `measureVerbundBackup(db, verbundId)` laufen innerhalb einer Lesetransaktion des Aufrufers, liefern Teilanzahl, Dateibytes, Quellknoten und übrige Knoten des nächsten Exports und behalten keine Zeilen.
+**Export.** `src/adapters/workspaceBackupPartExport.ts` liest den Bestand in einer Lesetransaktion zeilenweise und beginnt einen neuen Teil, sobald die nächste Zeile eine Grenze je Teil überschreitet. Eine Zeile wird nicht geteilt. Passt eine Zeile allein in keinen Teil oder braucht der Bestand mehr als vier Teile, meldet der Export `WORKSPACE_BACKUP_LIMIT_EXCEEDED`. Jede Zeile durchläuft vor der Rückgabe denselben Strukturprüfer wie beim Einlesen. `measureWorkspaceBackup(db)` und `measureVerbundBackup(db, verbundId)` laufen innerhalb einer Lesetransaktion des Aufrufers, liefern Teilanzahl, Dateibytes, Quellknoten und übrige Knoten des nächsten Exports und behalten keine Zeilen.
 
-**Prüfung.** `previewRestoreFile(file, { signal, onProgress })` nimmt Einzeldateien und mehrteilige Sicherungen beider Arten an. Eine Datei über der Grenze von acht Teilen samt Zeilentrennern wird ohne Lesezugriff abgelehnt. Danach bestimmt das Formatpräfix das Format; für eine Einzeldatei gilt die Grenze von 32 MiB, bevor der übrige Inhalt gelesen wird. `parseBackupFile()` (`src/adapters/workspaceBackup.ts`) liest einen Teil, übergibt dessen Puffer an den Backup-Worker und liest den nächsten erst nach dem Ergebnis; der Hauptthread hält höchstens einen rohen Teil. Auch der Puffer einer Einzeldatei geht ohne Kopie an den Worker über. Ein Worker prüft alle Teile nacheinander. Sein Prüfzustand behält Kennungen, Wurzeltypen und Prüfstände, keine Quellen, und prüft damit Verweise, Reihenfolge und eindeutige Entscheidungs-IDs über alle Teile. Dokumente, Entwürfe und Vergleichsbasen durchlaufen dieselben Prüfungen wie in der Einzeldatei. Nach dem letzten Teil verlangt eine Gesamtsicherung genau eine Zeile in `workspaceMeta`; eine Verbundsicherung verlangt genau einen Verbund, bei Zuordnung genau dessen Scopezeile, sonst keine, und keine Zeile in `workspaceMeta`. `onProgress` erhält nach jedem Teil `{ checked, total }`. Ein Abbruch über `signal` beendet den Worker und meldet `WORKSPACE_OPERATION_CANCELLED`, ohne auf eine laufende Dateilesung zu warten; danach beginnt keine weitere Lesung.
+**Prüfung.** `previewRestoreFile(file, { signal, onProgress })` nimmt Einzeldateien und mehrteilige Sicherungen beider Arten an. Eine Datei über der Grenze von vier Teilen samt Zeilentrennern wird ohne Lesezugriff abgelehnt. Danach bestimmt das Formatpräfix das Format; für eine Einzeldatei gilt die Grenze von 32 MiB, bevor der übrige Inhalt gelesen wird. `parseBackupFile()` (`src/adapters/workspaceBackup.ts`) liest einen Teil, übergibt dessen Puffer an den Backup-Worker und liest den nächsten erst nach dem Ergebnis; der Hauptthread hält höchstens einen rohen Teil. Auch der Puffer einer Einzeldatei geht ohne Kopie an den Worker über. Ein Worker prüft alle Teile nacheinander. Sein Prüfzustand behält Kennungen, Wurzeltypen und Prüfstände, keine Quellen, und prüft damit Verweise, Reihenfolge und eindeutige Entscheidungs-IDs über alle Teile. Dokumente, Entwürfe und Vergleichsbasen durchlaufen dieselben Prüfungen wie in der Einzeldatei. Nach dem letzten Teil verlangt eine Gesamtsicherung genau eine Zeile in `workspaceMeta`; eine Verbundsicherung verlangt genau einen Verbund, bei Zuordnung genau dessen Scopezeile, sonst keine, und keine Zeile in `workspaceMeta`. `onProgress` erhält nach jedem Teil `{ checked, total }`. Ein Abbruch über `signal` beendet den Worker und meldet `WORKSPACE_OPERATION_CANCELLED`, ohne auf eine laufende Dateilesung zu warten; danach beginnt keine weitere Lesung.
 
 **Wiederherstellung.** Die geprüften Teile bilden ein Bündel in der Form der Einzeldatei. Vorschau, Bestätigung und die eine Schreibtransaktion sind dieselben wie bei `previewRestoreBackup(bytes)` und `previewRestoreVerbundBackup(bytes)`. Eine Ablehnung schreibt nichts.
 
@@ -479,7 +530,7 @@ Was das Werkzeug als Dokument verlässt, ist gültiges OSCAL. Das Bündel ist au
 | --- | --- |
 | Datei endet vor dem letzten angekündigten Teil oder innerhalb einer Zeile, die bis dahin dem Formatpräfix folgt und gültiges JSON ist; alle vollständigen Zeilen davor sind gültig | `WORKSPACE_BACKUP_INCOMPLETE` |
 | `storageSchemaVersion` ist höher als die der Anwendung, auch bei einer Einzeldatei auf diesem Weg | `WORKSPACE_BACKUP_VERSION_NEWER` |
-| Vertauschte, doppelte oder gemischte Teile, verletzte Reihenfolge, fehlender Verweis, doppelte Kennung, Inhalt nach dem letzten Teil, Zeile ohne Teilrahmen, mehr als acht Teile | `WORKSPACE_BACKUP_INVALID` |
+| Vertauschte, doppelte oder gemischte Teile, verletzte Reihenfolge, fehlender Verweis, doppelte Kennung, Inhalt nach dem letzten Teil, Zeile ohne Teilrahmen, mehr als vier Teile | `WORKSPACE_BACKUP_INVALID` |
 | Kein lesbares JSON innerhalb des Teilrahmens, Zeile über 32 MiB, Datei über der Dateigrenze, Datei endet spätestens nach `{"format":"gspp-workspace-` und lässt das Format offen | `WORKSPACE_BACKUP_INPUT_REJECTED` |
 | Knotengrenze eines Teils oder Quellengrenze eines Entwurfs überschritten | `WORKSPACE_BACKUP_RESOURCE_REJECTED` |
 | Ungültiges Dokument | `WORKSPACE_BACKUP_DOCUMENT_REJECTED` |
@@ -594,7 +645,7 @@ Verglichen wird ein gespeichertes Dokument vor und nach einer Speicher-Schema-Mi
 
 ### Orakel der mehrteiligen Sicherung
 
-`src/adapters/workspaceBackupParts.test.ts` führt Export, Worker-Protokoll und Wiederherstellung mit verkleinerten Grenzen im Testprozess aus. Verglichen werden die Einzeldatei an der Byte- und an der Knotengrenze mit `exportBackup()` und `exportVerbundBackup()`, die Messung mit der exportierten Datei und der erneute Export nach der Wiederherstellung mit der Ausgangsdatei bei genau vier und genau acht Teilen, dazu die Bewertung der Leitungsentscheidungen vor und nach der Wiederherstellung. *Fehlschlag,* wenn Inhalt, Aufteilung oder Bewertung abweicht, eine beschädigte Datei eine andere Diagnose als die erwartete liefert oder sich der gespeicherte Bestand nach einer Ablehnung ändert.
+`src/adapters/workspaceBackupParts.test.ts` führt Export, Worker-Protokoll und Wiederherstellung mit verkleinerten Grenzen im Testprozess aus. Verglichen werden die Einzeldatei an der Byte- und an der Knotengrenze mit `exportBackup()` und `exportVerbundBackup()`, die Messung mit der exportierten Datei und der erneute Export nach der Wiederherstellung mit der Ausgangsdatei bei drei und vier Teilen, dazu die Bewertung der Leitungsentscheidungen vor und nach der Wiederherstellung. *Fehlschlag,* wenn Inhalt, Aufteilung oder Bewertung abweicht, eine beschädigte Datei eine andere Diagnose als die erwartete liefert oder sich der gespeicherte Bestand nach einer Ablehnung ändert.
 
 `src/adapters/workspaceBackupParts.nodeBudget.test.ts` prüft dieselben Wege mit den echten Grenzen: eine Quelle mit 1 000 000 Knoten, Quellen von 10 MiB mit Umlauten, Entwürfe mit 300 000 Herkunftseinträgen und die Rücknahme einer Prozessreihenfolge an der Grenze der übrigen Knoten. `src/test/browser/workspaceBackupParts.browser.test.ts` wiederholt Export, Abbruch und Wiederherstellung mit nativer IndexedDB und Modul-Worker.
 

@@ -641,6 +641,8 @@ public/start-page.js               # Startet React nach Anwendung des App-Styles
 
 scripts/                          # Build-, CI- und Wartungsskripte
 ├── backmerge-main-to-develop.mjs     # Übernahme-Lane main → develop
+├── backup-load-browser.mjs           # Rundlauf mit IndexedDB und Backup-Worker
+├── backup-load-fixture.mjs           # Bestände für die Lastmessung
 ├── bootstrap.mjs                     # npm run setup für frische Checkouts und Worktrees
 ├── branchLineFixtures.ts             # Git-Testvorlage der Übernahme- und Release-Lane
 ├── catalog-sync-guard.mjs            # Fail-closed Prüfung von Sync-PRs
@@ -667,6 +669,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── githubApiFetch.mjs                # Gemeinsamer GitHub-JSON-Abruf der CI-Guards
 ├── greptile-review-nudge.mjs         # Greptile-Auslösung bei übersprungenem PR
 ├── guard-cli-test-helper.ts          # spawnSync-Rahmen der Guard-CLI-Tests
+├── measure-workspace-backup.mjs      # Lastmessung mit Playwright und Node
 ├── mutation-test.mjs                 # Optionaler Mutationstest: Start, Umfangsprüfung und Auswertung
 ├── oscal-domain-bridge.mjs           # Node-Brücke in src/domain/ mit @/-Auflösung
 ├── oscal-schema-vendor.mjs           # Ablageort-Vertrag der gepinnten Schemas
@@ -712,6 +715,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 │   └── setup-node-env/                   # Node aus .nvmrc plus npm ci --ignore-scripts
 ├── workflows/                        # GitHub-Actions-Workflows
 │   ├── backmerge-main-to-develop.yml     # Übernahme-PR main → develop
+│   ├── backup-load.yml                   # Lastmessung mehrteiliger Sicherungen auf macOS
 │   ├── cherry-pick-prepare.yml           # Cherry-Pick-PR develop → main
 │   ├── ci.yml                            # PR-Metadatenverträge (documentation-contract, catalog-sync-guard)
 │   ├── deploy.yml                        # GitHub Pages Deployment
@@ -822,7 +826,7 @@ Stufe 3 prüft mit `ajv` 8.20.0 gegen das gepinnte NIST-Schema der von Stufe 2 g
 
 Die Anwendung besitzt keine Dateiauswahl und keine Bearbeitungsoberfläche für eigene Dokumente. Der Klasse-1-Katalogladepfad verwendet die Integritätskette aus [INTEGRITY.md](./INTEGRITY.md).
 
-`src/adapters/workspaceStore.ts` öffnet auf ausdrücklichen Aufruf die IndexedDB-Datenbank `gspp-workspace` in Speicherversion 13 mit den Stores `methodikScopes`, `methodikDecisions`, `verbuende`, `documents`, `drafts`, `bindings`, `reviewTrail`, `reviewBaseline` und `workspaceMeta`. Die optionale `scopeId` in der Verbundzeile verbindet einen Verbund mit seinem Anwendungsbereich, das optionale `requirementPackage` mit seinem aktiven Anforderungspaket. Der Workspace-Port stellt Scope-Lesen und atomare Schreiboperationen für Anwendungsbereiche, ihre Abgrenzung und Zuordnungen bereit; Kontexteinträge schreibt `WorkspaceStore.saveScopeItem()`. Lokale Leitungsentscheidungen verweisen über `scopeId` auf den Anwendungsbereich. Das Gesamtbackup sichert alle neun Stores gemeinsam. Die Domänentypen liegen in `src/domain/workspaceModel.ts`; `LocalId`, `VerbundId` und `ScopeId` besitzen getrennte `unique symbol`-Phantommarken. Klasse 1 besitzt dort keinen Inhaltsspeicher; Bindungen enthalten ausschließlich `artifactKey`-Verweise. Der Adapter bietet atomare Schreiboperationen mit `savedAt`-Konfliktprüfung für Dokumente und Entwürfe, Prüfpunkte und Workspace-Entscheidungen, Verbund- und Dokumentlöschung, Backup und Wiederherstellung. Unbekannte Lösch-IDs melden `WORKSPACE_DOCUMENT_NOT_FOUND` oder `WORKSPACE_VERBUND_NOT_FOUND`. `src/adapters/workspaceBackup.ts` startet für die Wiederherstellung einen eigenen Modul-Worker; enthaltene Dokumente außerhalb des Zustands `draft` durchlaufen dort einzeln die Klasse-2-Kette `processClass2OscalBytes()`, und das geprüfte Bündel kehrt in quittierten Fragmenten zurück. Bestände über den Grenzen eines Bündels schreibt `src/adapters/workspaceBackupPartExport.ts` in höchstens acht Teile einer Datei; derselbe Worker prüft sie nacheinander. Speicher-Schema, Ressourcenlimits, Versionswechsel, Export- und Löschgrenzen stehen in [PERSISTENCE.md](./PERSISTENCE.md).
+`src/adapters/workspaceStore.ts` öffnet auf ausdrücklichen Aufruf die IndexedDB-Datenbank `gspp-workspace` in Speicherversion 13 mit den Stores `methodikScopes`, `methodikDecisions`, `verbuende`, `documents`, `drafts`, `bindings`, `reviewTrail`, `reviewBaseline` und `workspaceMeta`. Die optionale `scopeId` in der Verbundzeile verbindet einen Verbund mit seinem Anwendungsbereich, das optionale `requirementPackage` mit seinem aktiven Anforderungspaket. Der Workspace-Port stellt Scope-Lesen und atomare Schreiboperationen für Anwendungsbereiche, ihre Abgrenzung und Zuordnungen bereit; Kontexteinträge schreibt `WorkspaceStore.saveScopeItem()`. Lokale Leitungsentscheidungen verweisen über `scopeId` auf den Anwendungsbereich. Das Gesamtbackup sichert alle neun Stores gemeinsam. Die Domänentypen liegen in `src/domain/workspaceModel.ts`; `LocalId`, `VerbundId` und `ScopeId` besitzen getrennte `unique symbol`-Phantommarken. Klasse 1 besitzt dort keinen Inhaltsspeicher; Bindungen enthalten ausschließlich `artifactKey`-Verweise. Der Adapter bietet atomare Schreiboperationen mit `savedAt`-Konfliktprüfung für Dokumente und Entwürfe, Prüfpunkte und Workspace-Entscheidungen, Verbund- und Dokumentlöschung, Backup und Wiederherstellung. Unbekannte Lösch-IDs melden `WORKSPACE_DOCUMENT_NOT_FOUND` oder `WORKSPACE_VERBUND_NOT_FOUND`. `src/adapters/workspaceBackup.ts` startet für die Wiederherstellung einen eigenen Modul-Worker; enthaltene Dokumente außerhalb des Zustands `draft` durchlaufen dort einzeln die Klasse-2-Kette `processClass2OscalBytes()`, und das geprüfte Bündel kehrt in quittierten Fragmenten zurück. Bestände über den Grenzen eines Bündels schreibt `src/adapters/workspaceBackupPartExport.ts` in höchstens vier Teile einer Datei; derselbe Worker prüft sie nacheinander. Speicher-Schema, Ressourcenlimits, Versionswechsel, Export- und Löschgrenzen stehen in [PERSISTENCE.md](./PERSISTENCE.md).
 
 Der separate Sync-Pfad (`scripts/sync-upstream-manifest.mjs` mit `scripts/upstream-artifacts.mjs`) vergleicht die vollständigen normalisierten Trees des bisherigen und des neuen Snapshots. Neue nicht registrierte Pfade werden als `unclassified` gemeldet, ohne ihren Blob zu fetchen oder sie auszuliefern.
 

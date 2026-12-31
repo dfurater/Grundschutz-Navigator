@@ -78,3 +78,10 @@ it.skipIf(gc === null)('reports five GC-settled retained-heap samples for a cap-
   console.info(report);
   expect(samples).toHaveLength(5);
 }, 120_000);
+
+it('prüft alle maximal großen Teile nacheinander mit 512 MiB Old Space', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const output = execFileSync(process.execPath, ['--max-old-space-size=512', 'scripts/measure-workspace-backup.mjs', '--heap'], { encoding: 'utf8', timeout: 180_000, killSignal: 'SIGKILL' });
+  const { WORKSPACE_BACKUP_MAX_PARTS } = await import('@/domain/class2ImportLimits.mjs');
+  expect(Number(output.trim())).toBe(WORKSPACE_BACKUP_MAX_PARTS);
+}, 180_000);

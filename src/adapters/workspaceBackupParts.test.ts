@@ -7,11 +7,12 @@ import { exportWorkspaceBackupFile, measureVerbundBackup, measureWorkspaceBackup
 import { WORKSPACE_DATABASE_NAME, WorkspaceStore } from '@/adapters/workspaceStore';
 
 // Kleine Grenzen erreichen jede Teilanzahl ohne große Bestände; die echten Grenzen prüft `workspaceBackupParts.nodeBudget.test.ts`.
-const limits = vi.hoisted(() => ({ bytes: 0, nodes: 0 }));
+const limits = vi.hoisted(() => ({ bytes: 0, nodes: 0, parts: 0 }));
 vi.mock('@/domain/class2ImportLimits.mjs', async importOriginal => {
   const original = await importOriginal<typeof import('@/domain/class2ImportLimits.mjs')>();
   return {
     ...original,
+    get WORKSPACE_BACKUP_MAX_PARTS() { return limits.parts || original.WORKSPACE_BACKUP_MAX_PARTS; },
     get WORKSPACE_BACKUP_MAX_BYTES() { return limits.bytes || original.WORKSPACE_BACKUP_MAX_BYTES; },
     CLASS_2_IMPORT_LIMITS: { ...original.CLASS_2_IMPORT_LIMITS, get maxNodes() { return limits.nodes || original.CLASS_2_IMPORT_LIMITS.maxNodes; } },
   };
@@ -33,6 +34,7 @@ beforeEach(async () => {
   vi.stubGlobal('Worker', InProcessBackupWorker);
   limits.bytes = 0;
   limits.nodes = 0;
+  limits.parts = 0;
   ({ store, db } = await openWorkspace());
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); InProcessBackupWorker.instances.length = 0; });
@@ -112,9 +114,9 @@ describe('Formatwahl und Aufteilung', () => {
     expect((await exported()).multipart).toBe(true);
   });
 
-  it('bricht bei einer zu großen Zeile und bei mehr als acht Teilen ab', async () => {
+  it('bricht bei einer zu großen Zeile und bei mehr als vier Teilen ab', async () => {
     await seedDocuments(db, 3);
-    await fillParts(8, 24_000);
+    await fillParts(4, 24_000);
     expect((await exported()).multipart).toBe(true);
     await db.table('verbuende').add({ verbundId: rowId(8, 1), name: 'x'.repeat(limits.bytes - 700), createdAt: STAMP, savedAt: STAMP });
     expect(await store.exportBackupFile()).toMatchObject(LIMIT);
@@ -149,7 +151,25 @@ describe('Formatwahl und Aufteilung', () => {
 });
 
 describe('Wiederherstellung aus Teilen', () => {
-  it.each([[4, 10_000], [8, 6_000]])('erhält Inhalt, Aufteilung und Entscheidungszustände über genau %i Teile', async (parts, bytes) => {
+  it('weist fünf vollständige Teile aus dem Entwicklungsformat auch unter der Dateigrößengrenze ohne Bestandsänderung ab', async () => {
+    await seedDocuments(db, 3);
+    // R29: Der letzte Pages-Stand vor Einführung der Mehrteil-API (#731, nur develop) exportiert ausschließlich Einzeldateien.
+    // Deployment 8861802387: https://github.com/dfurater/Grundschutz-Navigator/actions/runs/51947196442/job/160610716099
+    // https://github.com/dfurater/Grundschutz-Navigator/blob/19b610417ee12fdfa32fbfa6170b6914c073c137/src/adapters/workspaceStore.ts#L268-L270
+    limits.parts = 8;
+    await fillParts(5, 24_000);
+    const { text } = await exported();
+    expect(lines(text)).toHaveLength(5);
+    const file = new Blob([text]);
+    value(await store.previewRestoreFile(file));
+    limits.parts = 0;
+    limits.bytes = 0;
+    const before = value(await store.exportBackup());
+    expect(await store.previewRestoreFile(file)).toMatchObject(code('WORKSPACE_BACKUP_INVALID'));
+    expect(value(await store.exportBackup())).toBe(before);
+  });
+
+  it.each([[3, 10_000], [4, 6_000]])('erhält Inhalt, Aufteilung und Entscheidungszustände über genau %i Teile', async (parts, bytes) => {
     const { scope, subjects } = await seedDecisions(store, 'Begründung '.repeat(60).trim());
     await seedDocuments(db, 3, 'Ümläut', scope);
     const states = await decisionStates(store, subjects);
@@ -159,7 +179,7 @@ describe('Wiederherstellung aus Teilen', () => {
     const before = (await exported()).text;
     // Verbund, Dokumente und Vergleichsbasen stehen in verschiedenen Teilen und verweisen aufeinander.
     const firstPart = (name: string) => lines(before).findIndex(part => part[name].length > 0);
-    if (parts === 8) expect(new Set(['verbuende', 'documents', 'reviewBaseline'].map(firstPart)).size).toBe(3);
+    if (parts === 4) expect(new Set(['verbuende', 'documents', 'reviewBaseline'].map(firstPart)).size).toBe(3);
     const databaseId = lines(before).at(-1)!.workspaceMeta[0].databaseId;
     // Leeres zweites Profil: Der Inhalt kommt vollständig aus der Datei.
     await closeWorkspace();
@@ -229,7 +249,7 @@ describe('Wiederherstellung aus Teilen', () => {
     // Der Abbruch geht der Dateigrenze und einem Lesefehler vor.
     const unreadable = new Blob([text]);
     vi.spyOn(unreadable, 'slice').mockImplementation(() => { throw new DOMException('PRIVATE_SENTINEL', 'NotReadableError'); });
-    for (const file of [new Blob([text]), new Blob([text, 'x'.repeat(8 * limits.bytes)]), unreadable]) {
+    for (const file of [new Blob([text]), new Blob([text, 'x'.repeat(4 * limits.bytes)]), unreadable]) {
       expect(await store.previewRestoreFile(file, { signal: controller.signal })).toMatchObject(code('WORKSPACE_OPERATION_CANCELLED'));
     }
     expect(await store.previewRestoreFile(unreadable)).toMatchObject(code('WORKSPACE_BACKUP_INPUT_REJECTED'));
@@ -291,7 +311,7 @@ describe('Wiederherstellung aus Teilen', () => {
     beforeEach(async () => {
       const seeded = await seedDecisions(store, 'Begründung '.repeat(60).trim());
       await seedDocuments(db, 3, 'Dokument', seeded.scope);
-      await fillParts(5, 24_000);
+      await fillParts(4, 24_000);
       parts = lines((await exported()).text);
     });
     const last = () => parts.at(-1)!;
@@ -303,7 +323,7 @@ describe('Wiederherstellung aus Teilen', () => {
       ['einen doppelten Teil', INVALID, () => join([parts[0], parts[0], ...parts.slice(1)])],
       ['Teile verschiedener Sicherungen', INVALID, () => join([parts[0], { ...parts[1], backupId: crypto.randomUUID() }, ...parts.slice(2)])],
       ['Teile verschiedener Arten', INVALID, () => join([parts[0], { ...parts[1], kind: 'verbund' }, ...parts.slice(2)])],
-      ['eine wechselnde Teilanzahl', INVALID, () => join([parts[0], { ...parts[1], parts: 6 }, ...parts.slice(2)])],
+      ['eine wechselnde Teilanzahl', INVALID, () => join([parts[0], { ...parts[1], parts: 3 }, ...parts.slice(2)])],
       ['ein beschädigtes Zeichen', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => join(parts).replace('"part":2', '"part";2')],
       ['ein Fremdfeld', INVALID, () => join([{ ...parts[0], extra: true }, ...parts.slice(1)])],
       ['ein fehlendes Store-Array', INVALID, () => join([{ ...parts[0], drafts: undefined }, ...parts.slice(1)])],
@@ -362,7 +382,7 @@ describe('Wiederherstellung aus Teilen', () => {
         return join(parts);
       }],
       ['keine Metazeile', INVALID, () => { last().workspaceMeta = []; return join(parts); }],
-      ['mehr als acht Teile', INVALID, () => join(parts.map(part => ({ ...part, parts: 9 })))],
+      ['mehr als vier Teile', INVALID, () => join(parts.map(part => ({ ...part, parts: 5 })))],
       ['einen Teil nach dem letzten', INVALID, () => join([...parts, last()])],
       ['einen Zeilenumbruch am Ende', INVALID, () => join(parts) + '\n'],
       ['eine Leerzeile', INVALID, () => [join(parts.slice(0, 1)), join(parts.slice(1))].join('\n\n')],
@@ -371,7 +391,7 @@ describe('Wiederherstellung aus Teilen', () => {
         holding('drafts').drafts[0].source = { text: 'x'.repeat(limits.bytes) };
         return join(parts);
       }],
-      ['eine Datei über der Dateigrenze', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => join(parts) + ' '.repeat(8 * limits.bytes)],
+      ['eine Datei über der Dateigrenze', 'WORKSPACE_BACKUP_INPUT_REJECTED', () => join(parts) + ' '.repeat(4 * limits.bytes)],
       ['eine neuere Speicherversion', 'WORKSPACE_BACKUP_VERSION_NEWER', () => join(parts.map(part => ({ ...part, storageSchemaVersion: 14, future: [] })))],
       ['eine ältere Speicherversion', INVALID, () => join(parts.map(part => ({ ...part, storageSchemaVersion: 12 })))],
       ['fehlende letzte Teile', 'WORKSPACE_BACKUP_INCOMPLETE', () => join(parts.slice(0, -1))],
@@ -492,7 +512,7 @@ describe('Wiederherstellung aus Teilen', () => {
 
   it('liest aus einer Datei über der Grenze aller Teile kein Byte', async () => {
     limits.bytes = 100;
-    const maximum = 8 * 101 - 1;
+    const maximum = 4 * 101 - 1;
     const file = new Blob([' '.repeat(maximum + 1)]);
     const reads = (['slice', 'text', 'arrayBuffer'] as const).map(method => vi.spyOn(file, method));
     expect(await store.previewRestoreFile(file)).toMatchObject(code('WORKSPACE_BACKUP_INPUT_REJECTED'));
