@@ -641,6 +641,8 @@ public/start-page.js               # Startet React nach Anwendung des App-Styles
 
 scripts/                          # Build-, CI- und Wartungsskripte
 ├── backmerge-main-to-develop.mjs     # Übernahme-Lane main → develop
+├── backup-load-browser.mjs           # Rundlauf mit IndexedDB und Backup-Worker
+├── backup-load-fixture.mjs           # Bestände für die Lastmessung
 ├── bootstrap.mjs                     # npm run setup für frische Checkouts und Worktrees
 ├── branchLineFixtures.ts             # Git-Testvorlage der Übernahme- und Release-Lane
 ├── catalog-sync-guard.mjs            # Fail-closed Prüfung von Sync-PRs
@@ -667,6 +669,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── githubApiFetch.mjs                # Gemeinsamer GitHub-JSON-Abruf der CI-Guards
 ├── greptile-review-nudge.mjs         # Greptile-Auslösung bei übersprungenem PR
 ├── guard-cli-test-helper.ts          # spawnSync-Rahmen der Guard-CLI-Tests
+├── measure-workspace-backup.mjs      # Lastmessung mit Playwright und Node
 ├── mutation-test.mjs                 # Optionaler Mutationstest: Start, Umfangsprüfung und Auswertung
 ├── oscal-domain-bridge.mjs           # Node-Brücke in src/domain/ mit @/-Auflösung
 ├── oscal-schema-vendor.mjs           # Ablageort-Vertrag der gepinnten Schemas
@@ -712,6 +715,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 │   └── setup-node-env/                   # Node aus .nvmrc plus npm ci --ignore-scripts
 ├── workflows/                        # GitHub-Actions-Workflows
 │   ├── backmerge-main-to-develop.yml     # Übernahme-PR main → develop
+│   ├── backup-load.yml                   # Lastmessung mehrteiliger Sicherungen auf macOS
 │   ├── cherry-pick-prepare.yml           # Cherry-Pick-PR develop → main
 │   ├── ci.yml                            # PR-Metadatenverträge (documentation-contract, catalog-sync-guard)
 │   ├── deploy.yml                        # GitHub Pages Deployment
