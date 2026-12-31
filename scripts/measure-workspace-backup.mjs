@@ -30,7 +30,7 @@ async function measure() {
   const { build } = await import('vite');
   const { chromium, firefox, webkit } = await import('playwright');
   await mkdir('tmp', { recursive: true });
-  const test = spawnSync(process.execPath, ['--max-old-space-size=512', import.meta.filename, '--heap'], { encoding: 'utf8' });
+  const test = spawnSync(process.execPath, ['--max-old-space-size=512', import.meta.filename, '--heap'], { encoding: 'utf8', timeout: 180_000, killSignal: 'SIGKILL' });
   const heapOk = Number(test.status === 0 && Number(test.stdout.trim()) === parts);
   const { output } = await build({ ...config, build: { write: false, rolldownOptions: { input: 'scripts/backup-load-browser.mjs' } } });
   const entry = output.find(asset => asset.isEntry);
