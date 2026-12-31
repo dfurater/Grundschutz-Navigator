@@ -26,6 +26,6 @@ export const CLASS_2_IMPORT_LIMITS = Object.freeze({
 /** Aggregate UTF-8 byte cap for user-triggered workspace restore. */
 export const WORKSPACE_BACKUP_MAX_BYTES = 32 * 1024 * 1024;
 /** Höchste Teilanzahl einer mehrteiligen Sicherung; jeder Teil hält für sich `WORKSPACE_BACKUP_MAX_BYTES` ein. */
-export const WORKSPACE_BACKUP_MAX_PARTS = 8;
+export const WORKSPACE_BACKUP_MAX_PARTS = 4;
 /** Bundle root -> store array -> row -> source adds three levels. */
 export const WORKSPACE_BACKUP_FRAME_DEPTH = 3;
