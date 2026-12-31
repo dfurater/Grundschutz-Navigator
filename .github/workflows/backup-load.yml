@@ -2,6 +2,8 @@ name: Backup load
 
 on:
   workflow_dispatch:
+  push:
+    branches: [gspp-847-backup-lastmessung]
 
 permissions:
   contents: read
@@ -13,6 +15,10 @@ concurrency:
 jobs:
   measure:
     name: Measure workspace backup
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: [8, 4]
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -30,13 +36,16 @@ jobs:
           github-token: ${{ github.token }}
       - name: Install browsers
         run: ./node_modules/.bin/playwright install chromium firefox webkit
+      - name: Reproduce the eight-part reference build
+        if: matrix.parts == 8
+        run: sed -i '' 's/WORKSPACE_BACKUP_MAX_PARTS = 4/WORKSPACE_BACKUP_MAX_PARTS = 8/' src/domain/class2ImportLimits.mjs
       - name: Measure round trips
         run: node scripts/measure-workspace-backup.mjs
       - name: Archive measurements
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: backup-load
+          name: backup-load-${{ matrix.parts }}
           path: tmp/backup-load.json
           if-no-files-found: error
           retention-days: 7
