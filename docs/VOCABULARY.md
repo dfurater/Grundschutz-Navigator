@@ -335,7 +335,7 @@ Detailseite für einen Namespace (`src/features/vocabularies/VocabularyNamespace
 - Einzelner Eintrag per Query-Parameter `?wert=` adressierbar (Deep-Link aus Control-Details)
 - Der Link des gewählten Eintrags trägt `aria-current="true"`; ohne gültigen `wert` ist kein Eintrag ausgezeichnet, und die Seite positioniert nichts
 - `useVocabularyReadingPosition` merkt sich je Verlaufseintrag (`location.key` und Hash) die Position des Scrollbereichs im Arbeitsspeicher: ab `md` der Bereich `[data-page-scroll]`, darunter das Dokument. Ein Eintrag mit gemerkter Position öffnet dort, auch wenn der Begriff an dieser Stelle nicht sichtbar ist
-- Ohne gemerkte Position beginnt die Ansicht am gewählten Eintrag unterhalb des App-Kopfs, soweit die Seitenlänge es zulässt; eine Auswahl in der stehenden Liste scrollt nur, wenn Begriff oder Definition nicht vollständig sichtbar sind
+- Ohne gemerkte Position beginnt die Ansicht am gewählten Eintrag unterhalb des App-Kopfs, soweit die Seitenlänge es zulässt; eine Auswahl in der stehenden Liste scrollt nur, wenn der Eintrag mit Definition, Zusatzspalten und Quellenzeile nicht vollständig sichtbar ist. Wechselt nur der Hash, etwa durch den Sprunglink `#main-content`, bleibt die Position stehen
 - Browser-Zurück und -Vorwärts setzen den Fokus auf den gewählten Eintrag, wenn er noch auf dem Link des vorigen Eintrags liegt; Direktaufruf, Scrollen und Fokus auf anderen Elementen lösen keinen Fokuswechsel aus
 - Definition und weitere nichtleere Spalten werden für den aktiven Eintrag mit `InlineVocabularyEntryDetails` direkt unter der Listenzeile eingeblendet, ohne Breitenbeschränkung (nutzt die volle Kartenbreite)
 - Reihenfolge der Zusatzspalten folgt `columnOrder`

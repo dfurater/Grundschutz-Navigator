@@ -21,7 +21,8 @@ function scrollerOf(link: HTMLElement): Element | null {
  * - Hat der Verlaufseintrag eine gemerkte Position, gilt sie, auch wenn der
  *   Begriff dort nicht sichtbar ist.
  * - Sonst beginnt die Ansicht am Eintrag. Eine Auswahl in der stehenden Liste
- *   scrollt nur so weit, bis Begriff und Beginn der Definition sichtbar sind.
+ *   scrollt nur, wenn der Eintrag samt Details nicht vollständig sichtbar ist;
+ *   ein reiner Hashwechsel lässt die Position stehen.
  * - Zurück und Vorwärts geben den Fokus nur weiter, wenn er noch auf dem Link
  *   des vorigen Eintrags liegt.
  */
