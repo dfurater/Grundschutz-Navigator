@@ -435,6 +435,7 @@ src/                              # Anwendungsquellcode
 │   ├── vocabularies/                 # Vokabular-Seiten
 │   │   ├── VocabularyEntryCard.tsx       # Karte eines Vokabulareintrags
 │   │   ├── VocabularyNamespacePage.tsx   # Einträge eines Namespace
+│   │   ├── useVocabularyReadingPosition.ts # Leseposition und Fokus je Verlaufseintrag
 │   │   ├── VocabularyOverviewPage.tsx    # Übersicht aller Vokabulare
 │   │   └── vocabularyTitle.ts            # Anzeigetitel je Vokabulardatei
 │   ├── vocabulary/                   # Vokabular-Anzeige-Helpers

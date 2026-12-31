@@ -5,6 +5,7 @@ import { PAGE_TITLES, TITLE_PARENT_SEPARATOR } from '@/app/pageTitles';
 import { buildVocabularySourceUrl, getVocabularyNamespaceByRouteId } from '@/domain/vocabulary';
 import type { VocabularyEntry, VocabularyNamespace } from '@/domain/models';
 import { useCatalog } from '@/hooks/useCatalog';
+import { useVocabularyReadingPosition } from './useVocabularyReadingPosition';
 import { getVocabularyTitle } from './vocabularyTitle';
 
 function getEntryTermLabel(
@@ -77,6 +78,12 @@ export function VocabularyNamespacePage() {
   const { namespaceId } = useParams<{ namespaceId: string }>();
   const [searchParams] = useSearchParams();
   const { vocabularyRegistry, loading, error } = useCatalog();
+  const namespace = loading || error ? null : getVocabularyNamespaceByRouteId(vocabularyRegistry, namespaceId);
+  const selectedValue = searchParams.get('wert');
+  const selectedEntry = selectedValue
+    ? namespace?.entriesByValue.get(selectedValue)
+    : null;
+  const selectedLinkRef = useVocabularyReadingPosition(namespace?.source.routeId, selectedEntry?.value);
 
   if (loading) {
     return (
@@ -104,8 +111,6 @@ export function VocabularyNamespacePage() {
     );
   }
 
-  const namespace = getVocabularyNamespaceByRouteId(vocabularyRegistry, namespaceId);
-
   if (!namespace) {
     return (
       <>
@@ -125,11 +130,6 @@ export function VocabularyNamespacePage() {
       </>
     );
   }
-
-  const selectedValue = searchParams.get('wert');
-  const selectedEntry = selectedValue
-    ? namespace.entriesByValue.get(selectedValue)
-    : null;
 
   // Überschrift und Dokumenttitel tragen denselben kuratierten Namen wie der
   // Verweis in der Übersicht; der rohe Dateiname bleibt über den Quellpfad sichtbar.
@@ -180,9 +180,11 @@ export function VocabularyNamespacePage() {
               const termLabel = getEntryTermLabel(namespace, entry);
 
               return (
-                <div key={entry.value}>
+                <div key={entry.value} className="scroll-mt-16 md:scroll-mt-2">
                   <Link
+                    ref={isActive ? selectedLinkRef : undefined}
                     to={buildVocabularyEntryPath(namespace.source.routeId, entry.value)}
+                    aria-current={isActive ? 'true' : undefined}
                     className={`block border-l-2 px-4 py-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus-ring)] ${
                       isActive
                         ? 'border-[var(--color-accent-default)] bg-[var(--color-accent-soft)] font-medium text-[var(--color-text-primary)]'
