@@ -8,7 +8,7 @@ import { WORKSPACE_BACKUP_MAX_PARTS as parts } from '../src/domain/class2ImportL
 const config = { configFile: false, publicDir: false, envFile: false, logLevel: 'error', resolve: { alias: { '@': resolve('src') } } };
 
 async function heap() {
-  const server = await createServer({ ...config, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  const server = await createServer({ ...config, server: { middlewareMode: true, ws: false, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
   try {
     const { densePart } = await server.ssrLoadModule('/scripts/backup-load-fixture.mjs');
     const { createPartsProcessor } = await server.ssrLoadModule('/src/adapters/workspaceBackupProcessing.ts');
@@ -32,7 +32,7 @@ async function measure() {
   await mkdir('tmp', { recursive: true });
   const test = spawnSync(process.execPath, ['--max-old-space-size=512', import.meta.filename, '--heap'], { encoding: 'utf8', timeout: 180_000, killSignal: 'SIGKILL' });
   const heapOk = Number(test.status === 0 && Number(test.stdout.trim()) === parts);
-  const { output } = await build({ ...config, build: { write: false, rolldownOptions: { input: 'scripts/backup-load-browser.mjs' } } });
+  const { output } = await build({ ...config, worker: { format: 'es' }, build: { write: false, rolldownOptions: { input: 'scripts/backup-load-browser.mjs' } } });
   const entry = output.find(asset => asset.isEntry);
   const results = [];
   for (const engine of [chromium, firefox, webkit]) {

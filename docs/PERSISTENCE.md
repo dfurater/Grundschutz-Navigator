@@ -91,21 +91,21 @@ Die Obergrenze beträgt vier Teile pro Datei (Abschnitt 11). `node scripts/measu
 
 „Dicht“ enthält je Teil 32 MiB und 1 000 000 Quellknoten. „Doppelt“ enthält zusätzlich im ersten und letzten Teil jeweils 1 000 000 übrige Knoten einschließlich Rahmen. Im ersten Teil steht eine Prozessreihenfolge vor den Dokumenten, im letzten ein Prüfverlauf hinter den Entwürfen. Die Tabellenreihenfolge in `createRowSequence` lässt diese Übergänge je Datei nur einmal zu. Die mittleren Teile enthalten je vier Entwürfe mit zusammen 28 übrigen Knoten einschließlich Rahmen. Die fehlenden 999 972 Knoten lassen sich dort nicht durch `adoptionOrigins` ergänzen. Schon 999 968 UUID-Schlüssel zu je 36 Bytes überschreiten die Teilgröße. „Katalog“ enthält je Teil neun Kopien des BSI-Anwenderkatalogs aus `public/data/catalog.json` mit zusammen 712 449 Quellknoten.
 
-Die Messung verwendet einen Apple M4 Pro mit 24 GiB und den GitHub-Runner `macos-latest` mit 7 GiB. Die Referenz mit acht Teilen setzt `WORKSPACE_BACKUP_MAX_PARTS` für den Messbuild auf 8. Alle Zeitangaben sind auf Millisekunden gerundet. „Prüfung“ ist das längste Intervall bis zur nächsten Fortschrittsmeldung einschließlich Dateilesung und Worker-Transfer. „Pause“ ist in Chromium 161.0.8219.4 die längste Aufgabe laut Long Tasks API, in Firefox 162.0.1 und WebKit 27.2 der größte Abstand eines 5-ms-Timers. Dieser Näherungswert kann mehrere Aufgaben umfassen. Das Zeitfenster reicht vom Exportbeginn bis zum Ende des zweiten Exports.
+Die Messung verwendet einen Apple M4 Pro mit 24 GiB und den GitHub-Runner `macos-latest` mit 7 GiB. Der Messbuild des Mac verwendet ES-Module für die Worker wie die Anwendung. Die vorläufigen Runner-Werte stammen aus [Lauf 52888303274](https://github.com/dfurater/Grundschutz-Navigator/actions/runs/52888303274) mit dem Vite-Standardformat IIFE und sind wegen der abweichenden Schema-Ladung nur eingeschränkt vergleichbar. Die Referenz mit acht Teilen setzt `WORKSPACE_BACKUP_MAX_PARTS` für den Messbuild auf 8. Alle Zeitangaben sind auf Millisekunden gerundet. „Prüfung“ ist das längste Intervall bis zur nächsten Fortschrittsmeldung einschließlich Dateilesung und Worker-Transfer. „Pause“ ist in Chromium 161.0.8219.4 die längste Aufgabe laut Long Tasks API, in Firefox 162.0.1 und WebKit 27.2 der größte Abstand eines 5-ms-Timers. Dieser Näherungswert kann mehrere Aufgaben umfassen. Das Zeitfenster reicht vom Exportbeginn bis zum Ende des zweiten Exports.
 
 Die vier Schwellen verlangen identischen Inhalt und gleiche Teilzahl nach Wiederherstellung und erneutem Export, unter 30 000 ms je Prüfung, unter 200 ms Pause und erfolgreiche sequenzielle Prüfung aller Teile mit 512 MiB Node Old Space. Der Vergleich normalisiert nur `backupId` und `workspaceMeta.savedAt`. Bei allen hier aufgeführten Messungen sind Inhalt, Teilzahl, Prüfzeit und Heap-Test in Ordnung. „Verfehlt“ bezeichnet eine Pause ab 200 ms.
 
 | Gerät | Teile | Browser | Bestand | Bytes | Export | Prüfung | Restore | Pause | Schwellen |
 | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Mac | 4 | Chromium | dicht | 134217731 | 739 | 685 | 84 | 78 | eingehalten |
-| Mac | 4 | Chromium | doppelt | 134217731 | 1026 | 1352 | 191 | 195 | eingehalten |
-| Mac | 4 | Chromium | katalog | 132553665 | 1187 | 1433 | 204 | 191 | eingehalten |
-| Mac | 4 | Firefox | dicht | 134217731 | 1075 | 882 | 443 | 245 | verfehlt |
-| Mac | 4 | Firefox | doppelt | 134217731 | 1662 | 2205 | 862 | 361 | verfehlt |
-| Mac | 4 | Firefox | katalog | 132553665 | 2061 | 2354 | 548 | 479 | verfehlt |
-| Mac | 4 | WebKit | dicht | 134217731 | 836 | 802 | 131 | 317 | verfehlt |
-| Mac | 4 | WebKit | doppelt | 134217731 | 1202 | 1751 | 360 | 629 | verfehlt |
-| Mac | 4 | WebKit | katalog | 132553665 | 788 | 1467 | 381 | 360 | verfehlt |
+| Mac | 4 | Chromium | dicht | 134217731 | 732 | 615 | 82 | 78 | eingehalten |
+| Mac | 4 | Chromium | doppelt | 134217731 | 996 | 1334 | 178 | 187 | eingehalten |
+| Mac | 4 | Chromium | katalog | 132553665 | 1193 | 1350 | 201 | 185 | eingehalten |
+| Mac | 4 | Firefox | dicht | 134217731 | 1005 | 828 | 426 | 236 | verfehlt |
+| Mac | 4 | Firefox | doppelt | 134217731 | 1618 | 2087 | 764 | 372 | verfehlt |
+| Mac | 4 | Firefox | katalog | 132553665 | 1977 | 2232 | 532 | 470 | verfehlt |
+| Mac | 4 | WebKit | dicht | 134217731 | 790 | 713 | 132 | 329 | verfehlt |
+| Mac | 4 | WebKit | doppelt | 134217731 | 1155 | 1622 | 358 | 600 | verfehlt |
+| Mac | 4 | WebKit | katalog | 132553665 | 779 | 1403 | 368 | 354 | verfehlt |
 | Runner | 4 | Chromium | dicht | 134217731 | 1249 | 1329 | 127 | 166 | eingehalten |
 | Runner | 4 | Chromium | doppelt | 134217731 | 1657 | 2421 | 297 | 343 | verfehlt |
 | Runner | 4 | Chromium | katalog | 132553665 | 2010 | 2344 | 318 | 298 | verfehlt |
@@ -115,15 +115,15 @@ Die vier Schwellen verlangen identischen Inhalt und gleiche Teilzahl nach Wieder
 | Runner | 4 | WebKit | dicht | 134217731 | 3046 | 1615 | 285 | 797 | verfehlt |
 | Runner | 4 | WebKit | doppelt | 134217731 | 3693 | 6614 | 1630 | 2566 | verfehlt |
 | Runner | 4 | WebKit | katalog | 132553665 | 2783 | 5651 | 1234 | 1095 | verfehlt |
-| Mac | 8 | Chromium | dicht | 268435463 | 1441 | 653 | 156 | 151 | eingehalten |
-| Mac | 8 | Chromium | doppelt | 268435463 | 1726 | 1353 | 254 | 190 | eingehalten |
-| Mac | 8 | Chromium | katalog | 265107013 | 2344 | 1395 | 403 | 382 | verfehlt |
-| Mac | 8 | Firefox | dicht | 268435463 | 2100 | 884 | 873 | 484 | verfehlt |
-| Mac | 8 | Firefox | doppelt | 268435463 | 2675 | 2166 | 1218 | 471 | verfehlt |
-| Mac | 8 | Firefox | katalog | 265107013 | 3952 | 2395 | 1048 | 921 | verfehlt |
-| Mac | 8 | WebKit | dicht | 268435463 | 1529 | 798 | 262 | 587 | verfehlt |
-| Mac | 8 | WebKit | doppelt | 268435463 | 1827 | 1678 | 475 | 1120 | verfehlt |
-| Mac | 8 | WebKit | katalog | 265107013 | 1473 | 1457 | 775 | 729 | verfehlt |
+| Mac | 8 | Chromium | dicht | 268435463 | 1452 | 613 | 159 | 147 | eingehalten |
+| Mac | 8 | Chromium | doppelt | 268435463 | 1744 | 1295 | 252 | 207 | verfehlt |
+| Mac | 8 | Chromium | katalog | 265107013 | 2315 | 1372 | 422 | 401 | verfehlt |
+| Mac | 8 | Firefox | dicht | 268435463 | 2052 | 874 | 863 | 494 | verfehlt |
+| Mac | 8 | Firefox | doppelt | 268435463 | 2661 | 2158 | 1199 | 462 | verfehlt |
+| Mac | 8 | Firefox | katalog | 265107013 | 3923 | 2261 | 1046 | 924 | verfehlt |
+| Mac | 8 | WebKit | dicht | 268435463 | 1517 | 711 | 265 | 585 | verfehlt |
+| Mac | 8 | WebKit | doppelt | 268435463 | 2036 | 1613 | 474 | 1101 | verfehlt |
+| Mac | 8 | WebKit | katalog | 265107013 | 1478 | 1462 | 747 | 712 | verfehlt |
 | Runner | 8 | Chromium | dicht | 268435463 | 2936 | 1445 | 368 | 445 | verfehlt |
 | Runner | 8 | Chromium | doppelt | 268435463 | 3777 | 3073 | 791 | 561 | verfehlt |
 | Runner | 8 | Chromium | katalog | 265107013 | 7307 | 4111 | 745 | 816 | verfehlt |
@@ -643,7 +643,7 @@ Verglichen wird ein gespeichertes Dokument vor und nach einer Speicher-Schema-Mi
 
 ### Orakel der mehrteiligen Sicherung
 
-`src/adapters/workspaceBackupParts.test.ts` führt Export, Worker-Protokoll und Wiederherstellung mit verkleinerten Grenzen im Testprozess aus. Verglichen werden die Einzeldatei an der Byte- und an der Knotengrenze mit `exportBackup()` und `exportVerbundBackup()`, die Messung mit der exportierten Datei und der erneute Export nach der Wiederherstellung mit der Ausgangsdatei bei vier Teilen mit zwei unterschiedlichen Bytegrenzen, dazu die Bewertung der Leitungsentscheidungen vor und nach der Wiederherstellung. *Fehlschlag,* wenn Inhalt, Aufteilung oder Bewertung abweicht, eine beschädigte Datei eine andere Diagnose als die erwartete liefert oder sich der gespeicherte Bestand nach einer Ablehnung ändert.
+`src/adapters/workspaceBackupParts.test.ts` führt Export, Worker-Protokoll und Wiederherstellung mit verkleinerten Grenzen im Testprozess aus. Verglichen werden die Einzeldatei an der Byte- und an der Knotengrenze mit `exportBackup()` und `exportVerbundBackup()`, die Messung mit der exportierten Datei und der erneute Export nach der Wiederherstellung mit der Ausgangsdatei bei drei und vier Teilen, dazu die Bewertung der Leitungsentscheidungen vor und nach der Wiederherstellung. *Fehlschlag,* wenn Inhalt, Aufteilung oder Bewertung abweicht, eine beschädigte Datei eine andere Diagnose als die erwartete liefert oder sich der gespeicherte Bestand nach einer Ablehnung ändert.
 
 `src/adapters/workspaceBackupParts.nodeBudget.test.ts` prüft dieselben Wege mit den echten Grenzen: eine Quelle mit 1 000 000 Knoten, Quellen von 10 MiB mit Umlauten, Entwürfe mit 300 000 Herkunftseinträgen und die Rücknahme einer Prozessreihenfolge an der Grenze der übrigen Knoten. `src/test/browser/workspaceBackupParts.browser.test.ts` wiederholt Export, Abbruch und Wiederherstellung mit nativer IndexedDB und Modul-Worker.
 

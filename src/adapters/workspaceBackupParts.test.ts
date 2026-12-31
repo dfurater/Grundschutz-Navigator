@@ -7,11 +7,12 @@ import { exportWorkspaceBackupFile, measureVerbundBackup, measureWorkspaceBackup
 import { WORKSPACE_DATABASE_NAME, WorkspaceStore } from '@/adapters/workspaceStore';
 
 // Kleine Grenzen erreichen jede Teilanzahl ohne große Bestände; die echten Grenzen prüft `workspaceBackupParts.nodeBudget.test.ts`.
-const limits = vi.hoisted(() => ({ bytes: 0, nodes: 0 }));
+const limits = vi.hoisted(() => ({ bytes: 0, nodes: 0, parts: 0 }));
 vi.mock('@/domain/class2ImportLimits.mjs', async importOriginal => {
   const original = await importOriginal<typeof import('@/domain/class2ImportLimits.mjs')>();
   return {
     ...original,
+    get WORKSPACE_BACKUP_MAX_PARTS() { return limits.parts || original.WORKSPACE_BACKUP_MAX_PARTS; },
     get WORKSPACE_BACKUP_MAX_BYTES() { return limits.bytes || original.WORKSPACE_BACKUP_MAX_BYTES; },
     CLASS_2_IMPORT_LIMITS: { ...original.CLASS_2_IMPORT_LIMITS, get maxNodes() { return limits.nodes || original.CLASS_2_IMPORT_LIMITS.maxNodes; } },
   };
@@ -33,6 +34,7 @@ beforeEach(async () => {
   vi.stubGlobal('Worker', InProcessBackupWorker);
   limits.bytes = 0;
   limits.nodes = 0;
+  limits.parts = 0;
   ({ store, db } = await openWorkspace());
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); InProcessBackupWorker.instances.length = 0; });
@@ -149,7 +151,22 @@ describe('Formatwahl und Aufteilung', () => {
 });
 
 describe('Wiederherstellung aus Teilen', () => {
-  it.each([[4, 10_000], [4, 6_000]])('erhält Inhalt, Aufteilung und Entscheidungszustände über genau %i Teile', async (parts, bytes) => {
+  it('weist fünf vollständige Teile aus dem Entwicklungsformat auch unter der Dateigrößengrenze ohne Bestandsänderung ab', async () => {
+    await seedDocuments(db, 3);
+    limits.parts = 8;
+    await fillParts(5, 24_000);
+    const { text } = await exported();
+    expect(lines(text)).toHaveLength(5);
+    const file = new Blob([text]);
+    value(await store.previewRestoreFile(file));
+    limits.parts = 0;
+    limits.bytes = 0;
+    const before = value(await store.exportBackup());
+    expect(await store.previewRestoreFile(file)).toMatchObject(code('WORKSPACE_BACKUP_INVALID'));
+    expect(value(await store.exportBackup())).toBe(before);
+  });
+
+  it.each([[3, 10_000], [4, 6_000]])('erhält Inhalt, Aufteilung und Entscheidungszustände über genau %i Teile', async (parts, bytes) => {
     const { scope, subjects } = await seedDecisions(store, 'Begründung '.repeat(60).trim());
     await seedDocuments(db, 3, 'Ümläut', scope);
     const states = await decisionStates(store, subjects);
@@ -159,7 +176,7 @@ describe('Wiederherstellung aus Teilen', () => {
     const before = (await exported()).text;
     // Verbund, Dokumente und Vergleichsbasen stehen in verschiedenen Teilen und verweisen aufeinander.
     const firstPart = (name: string) => lines(before).findIndex(part => part[name].length > 0);
-    if (bytes === 6_000) expect(new Set(['verbuende', 'documents', 'reviewBaseline'].map(firstPart)).size).toBe(3);
+    if (parts === 4) expect(new Set(['verbuende', 'documents', 'reviewBaseline'].map(firstPart)).size).toBe(3);
     const databaseId = lines(before).at(-1)!.workspaceMeta[0].databaseId;
     // Leeres zweites Profil: Der Inhalt kommt vollständig aus der Datei.
     await closeWorkspace();
