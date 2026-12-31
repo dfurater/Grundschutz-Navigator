@@ -1,0 +1,42 @@
+name: Backup load
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    name: Measure workspace backup
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js and install dependencies
+        uses: $/.github/actions/setup-node-env
+      - name: Verify schemas
+        run: npm run verify-oscal-schemas
+      - name: Fetch pinned catalogs
+        uses: $/.github/actions/fetch-pinned-catalog
+        with:
+          github-token: ${{ github.token }}
+      - name: Install browsers
+        run: ./node_modules/.bin/playwright install chromium firefox webkit
+      - name: Measure round trips
+        run: node scripts/measure-workspace-backup.mjs
+      - name: Archive measurements
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backup-load
+          path: tmp/backup-load.json
+          if-no-files-found: error
+          retention-days: 7
