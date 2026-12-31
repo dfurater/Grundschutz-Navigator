@@ -397,6 +397,7 @@ export function renderCodeRabbitConfig({
         base_branches: ['^develop$', '^main$'],
         auto_pause_after_reviewed_commits: 0,
       },
+      slop_detection: codeRabbit.slopDetection,
       pre_merge_checks: { custom_checks: [codeRabbit.acceptanceCriteriaCheck] },
       path_instructions: pathInstructions,
     },
