@@ -1532,7 +1532,9 @@ Der Custom Pre-merge Check stammt ebenfalls aus `scripts/review-policy.rules.mjs
 
 ### Pflichtchecks, Review-Threads und Review-Anforderung
 
-Die aktiven Rulesets `15503378` (`develop`) und `23067488` (`main`) verlangen vier Status-Checks auf einem Branch, der den Stand des Zielbranches enthält (`strict_required_status_checks_policy: true`): `validate`, `catalog-sync-guard`, `documentation-contract` und `SonarCloud Code Analysis`. Dazu kommt in beiden eine Code-Scanning-Regel für CodeQL (Stand 31.12.2026, `gh api repos/dfurater/Grundschutz-Navigator/rules/branches/<branch>`). `Greptile Review`, Gitar und `CodeRabbit` sind keine Pflicht-Checks.
+Die aktiven Rulesets `15503378` (`develop`) und `23067488` (`main`) verlangen die drei GitHub-Actions-Checks `validate`, `catalog-sync-guard` und `documentation-contract`. Nur `main` verlangt zusätzlich den App-Check `SonarCloud Code Analysis`. Auf `develop` setzt `validate` bei Pull Requests mit `full` oder `manifest_only` ein bestandenes Sonar-Quality-Gate voraus. Bei `docs_only` entfällt der Scan.
+
+Beide Rulesets verlangen einen aktuellen Branch (`strict_required_status_checks_policy: true`) und enthalten eine Code-Scanning-Regel für CodeQL (Stand 31.12.2026, `gh api repos/dfurater/Grundschutz-Navigator/rules/branches/<branch>`). `Greptile Review`, Gitar und `CodeRabbit` sind keine Pflicht-Checks.
 
 Beide Rulesets setzen in der Pull-Request-Regel `required_review_thread_resolution: true`: Jeder offene Review-Thread, also auch jeder Inline-Befund von Gitar, Greptile oder CodeRabbit, sperrt den Merge, bis er erledigt ist. `required_approving_review_count` ist `0`, weil `scripts/catalog-sync-policy.mjs` das für die Katalog-Sync-Lane auf `main` verlangt.
 
