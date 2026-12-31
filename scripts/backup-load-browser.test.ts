@@ -1,0 +1,34 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { WorkspaceStore } from '@/adapters/workspaceStore';
+import { equalFiles, measureBrowser } from './backup-load-browser.mjs';
+
+vi.mock('dexie', () => ({ default: class { open() {} close() {} } }));
+vi.mock('@/adapters/workspaceStore', () => ({ WorkspaceStore: { open: vi.fn() }, WORKSPACE_DATABASE_NAME: 'test' }));
+vi.mock('./backup-load-fixture.mjs', () => ({ seed: vi.fn(), budget: () => ({}) }));
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('erkennt gleich lange Änderungen und fehlende Teile', async () => {
+  const file = (values: number[]) => new Blob([values.map(n => JSON.stringify({ n })).join('\n')]);
+  const original = file([1, 2, 3, 4]);
+  expect(await equalFiles(original, original, [])).toBe(true);
+  expect(await equalFiles(original, file([1, 2, 0, 4]), [])).toBe(false);
+  expect(await equalFiles(original, file([1, 2, 3]), [])).toBe(false);
+});
+
+it.each([[false, 3], [true, 3], [true, 2]])('schließt Store und Zeitmessung mit Observer %s bei Fehler %i', async (supported, errorCode) => {
+  const close = vi.fn();
+  const disconnect = vi.fn();
+  vi.stubGlobal('PerformanceObserver', class {
+    static supportedEntryTypes = supported ? ['longtask'] : [];
+    observe() {}
+    disconnect = disconnect;
+  });
+  const clear = vi.spyOn(globalThis, 'clearInterval');
+  const store = { close, exportBackupFile: () => ({ ok: true, value: { file: new Blob(['x']) } }),
+    previewRestoreFile: (_file: Blob, options: { onProgress: (progress: { checked: number; total: number }) => void }) =>
+      errorCode === 2 ? { ok: false, diagnostic: { code: 'WORKSPACE_QUOTA_EXCEEDED' } } : options.onProgress({ checked: 2, total: 4 }) };
+  vi.mocked(WorkspaceStore.open).mockResolvedValue({ ok: true, value: store as unknown as WorkspaceStore });
+  expect(await measureBrowser('dicht')).toMatchObject({ equal: 0, bytes: 1, errorCode });
+  expect(close).toHaveBeenCalledOnce();
+  expect(supported ? disconnect : clear).toHaveBeenCalled();
+});

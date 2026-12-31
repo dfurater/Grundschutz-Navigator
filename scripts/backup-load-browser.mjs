@@ -19,7 +19,7 @@ async function line(file, start) {
   return { content, bytes: bytes.length, next: start + bytes.length + (end < 0 ? 0 : 1) };
 }
 
-async function equalFiles(first, second, counters) {
+export async function equalFiles(first, second, counters) {
   if (first.size !== second.size) return false;
   let start = 0;
   for (let i = 0; i < parts; i++) {
@@ -32,14 +32,34 @@ async function equalFiles(first, second, counters) {
   return start === first.size;
 }
 
-globalThis.measure = async scenario => {
-  const store = value(await WorkspaceStore.open());
-  const db = new Dexie(WORKSPACE_DATABASE_NAME);
-  await db.open();
-  await seed(db, scenario);
-  db.close();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const metrics = { parts, bytes: 0, exportMs: 0, checkMs: 0, restoreMs: 0, mainMs: 0, equal: 0 };
+const codes = new Map([
+  ['WORKSPACE_QUOTA_EXCEEDED', 2], ['part count', 3], ['WORKSPACE_BACKUP_LIMIT_EXCEEDED', 4],
+  ['WORKSPACE_BACKUP_WORKER_FAILURE', 5], ['WORKSPACE_STORAGE_FAILED', 6],
+]);
+
+export async function measureBrowser(scenario) {
+  const metrics = { parts, equal: 0 };
+  let store;
+  try {
+    store = value(await WorkspaceStore.open());
+    const db = new Dexie(WORKSPACE_DATABASE_NAME);
+    try {
+      await db.open();
+      await seed(db, scenario);
+    } finally { db.close(); }
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await roundTrip(store, metrics);
+  } catch (error) {
+    metrics.errorCode = codes.get(error?.message) ?? 7;
+  } finally { store?.close(); }
+  return metrics;
+}
+
+globalThis.measure = measureBrowser;
+
+async function roundTrip(store, metrics) {
+  metrics.mainMs = 0;
+  metrics.checkMs = 0;
   const now = () => performance.now();
   function record(entries) {
     for (const entry of entries) metrics.mainMs = Math.max(metrics.mainMs, entry.duration);
@@ -54,34 +74,36 @@ globalThis.measure = async scenario => {
     tick = time;
   }
   const timer = observer ? null : setInterval(sample, 5);
-  const start = now();
-  const first = value(await store.exportBackupFile()).file;
-  metrics.bytes = first.size;
-  let last = now();
-  metrics.exportMs = last - start;
+  let first, second;
   let count = 0;
-  const preview = value(await store.previewRestoreFile(first, { onProgress({ checked, total }) {
-    const time = now();
-    if (total !== parts || checked !== ++count) throw new Error('part count');
-    metrics.checkMs = Math.max(metrics.checkMs, time - last);
-    last = time;
-  } }));
-  const restore = now();
-  value(await store.restoreBackup(preview));
-  metrics.restoreMs = now() - restore;
-  const second = value(await store.exportBackupFile()).file;
-  if (observer) {
-    await new Promise(resolve => setTimeout(resolve, 0));
-    record(observer.takeRecords());
-    observer.disconnect();
-    metrics.longTaskApi = 1;
-  } else {
-    sample();
-    clearInterval(timer);
-    metrics.longTaskApi = 0;
+  try {
+    const start = now();
+    first = value(await store.exportBackupFile()).file;
+    metrics.bytes = first.size;
+    let last = now();
+    metrics.exportMs = last - start;
+    const preview = value(await store.previewRestoreFile(first, { onProgress({ checked, total }) {
+      const time = now();
+      if (total !== parts || checked !== ++count) throw new Error('part count');
+      metrics.checkMs = Math.max(metrics.checkMs, time - last);
+      last = time;
+    } }));
+    const restore = now();
+    value(await store.restoreBackup(preview));
+    metrics.restoreMs = now() - restore;
+    second = value(await store.exportBackupFile()).file;
+    if (observer) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      record(observer.takeRecords());
+      metrics.longTaskApi = 1;
+    } else {
+      sample();
+      metrics.longTaskApi = 0;
+    }
+  } finally {
+    observer?.disconnect();
+    if (timer !== null) clearInterval(timer);
   }
-  store.close();
   metrics.counters = [];
   metrics.equal = Number(count === parts && await equalFiles(first, second, metrics.counters));
-  return metrics;
-};
+}

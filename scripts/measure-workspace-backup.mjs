@@ -23,8 +23,21 @@ async function heap() {
   } finally { await server.close(); }
 }
 
-if (process.argv[2] === '--heap') await heap();
-else await measure();
+if (import.meta.main) {
+  if (process.argv[2] === '--heap') await heap();
+  else await measure();
+}
+
+export async function runScenario(row, execute) {
+  try {
+    Object.assign(row, await execute());
+  } catch {
+    row.errorCode = 1;
+  }
+  row.checkOk = Number(!row.errorCode && row.checkMs < 30_000);
+  row.mainOk = Number(!row.errorCode && row.mainMs < 200);
+  if (!(row.equal && row.heapOk && row.checkOk && row.mainOk)) process.exitCode = 1;
+}
 
 async function measure() {
   const { build } = await import('vite');
@@ -39,22 +52,18 @@ async function measure() {
     const browser = await engine.launch();
     try {
       for (const scenario of ['dicht', 'doppelt', 'katalog']) {
-        const page = await browser.newPage();
         const row = { browser: engine.name(), version: browser.version(), ram: totalmem(), scenario, parts, heapOk, equal: 0 };
-        try {
-          Object.assign(row, await run(page, output, entry, scenario));
-        } catch (error) {
-          console.error(error.name);
-        } finally { await page.close(); }
-        row.checkOk = Number(row.checkMs < 30_000);
-        row.mainOk = Number(row.mainMs < 200);
+        await runScenario(row, async () => {
+          const page = await browser.newPage();
+          try { return await run(page, output, entry, scenario); }
+          finally { await page.close(); }
+        });
         results.push(row);
         console.log(row);
         await writeFile('tmp/backup-load.json', JSON.stringify(results, null, 2));
       }
     } finally { await browser.close(); }
   }
-  if (results.some(row => !(row.equal && row.heapOk && row.checkOk && row.mainOk))) process.exitCode = 1;
 }
 
 async function run(page, output, entry, scenario) {
