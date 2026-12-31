@@ -393,6 +393,7 @@ describe('review-policy CodeRabbit-Adapter', () => {
         approve_on_skipped_review: boolean;
       };
       auto_review: { auto_pause_after_reviewed_commits: number };
+      slop_detection: { enabled: boolean; include_all_authors: boolean };
       fail_commit_status: boolean;
       review_details: boolean;
       high_level_summary: boolean;
@@ -440,6 +441,13 @@ describe('review-policy CodeRabbit-Adapter', () => {
       allow_author_approval: false,
       approve_on_skipped_review: false,
       max_merge_risk: 'high',
+    });
+  });
+
+  it('warnt per Anti-Slop auch bei PRs eigener Autoren, ohne Label', () => {
+    expect(parseConfig(renderedYaml()).reviews.slop_detection).toEqual({
+      enabled: true,
+      include_all_authors: true,
     });
   });
 

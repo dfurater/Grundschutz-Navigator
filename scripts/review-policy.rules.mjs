@@ -21,7 +21,7 @@
 /** @typedef {{ key: string, scopes: string[], body: string }} ReviewRule */
 /** @typedef {{ path: string, description: string, scopes: string[] }} FileContext */
 
-/** Risikohinweise und Warncheck für den CodeRabbit-Adapter. */
+/** Risikohinweise, Anti-Slop und Warncheck für den CodeRabbit-Adapter. */
 export const codeRabbitPolicy = {
   highRiskPaths: [
     'docs/REVIEW_INVARIANTS.md',
@@ -185,6 +185,8 @@ export const codeRabbitPolicy = {
     },
   ],
   mergeRiskGuidance: 'Reine Dokumentationsänderungen unter docs/** oder in README.md weisen auf niedriges Risiko hin. Die Einstufung für Pfade aus der Hochrisikoliste und für Änderungen an den beschriebenen Prüfverträgen in docs/ARCHITECTURE.md hat Vorrang.',
+  // Nur Warnung: kein `label`. Eigene PR-Autoren sind ausdrücklich eingeschlossen.
+  slopDetection: { enabled: true, include_all_authors: true },
   acceptanceCriteriaCheck: {
     name: 'Akzeptanzkriterien im PR-Body',
     mode: 'warning',
