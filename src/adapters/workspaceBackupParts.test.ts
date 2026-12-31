@@ -153,6 +153,9 @@ describe('Formatwahl und Aufteilung', () => {
 describe('Wiederherstellung aus Teilen', () => {
   it('weist fünf vollständige Teile aus dem Entwicklungsformat auch unter der Dateigrößengrenze ohne Bestandsänderung ab', async () => {
     await seedDocuments(db, 3);
+    // R29: Der letzte Pages-Stand vor Einführung der Mehrteil-API (#731, nur develop) exportiert ausschließlich Einzeldateien.
+    // Deployment 8861802387: https://github.com/dfurater/Grundschutz-Navigator/actions/runs/51947196442/job/160610716099
+    // https://github.com/dfurater/Grundschutz-Navigator/blob/19b610417ee12fdfa32fbfa6170b6914c073c137/src/adapters/workspaceStore.ts#L268-L270
     limits.parts = 8;
     await fillParts(5, 24_000);
     const { text } = await exported();
