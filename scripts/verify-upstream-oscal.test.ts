@@ -1,3 +1,4 @@
+import { jobScopes } from '../src/test/workflowFixtures';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -159,7 +160,10 @@ describe('SBOM-Ausgabe', () => {
 
 describe('CI-Integration', () => {
   it('führt den Korpuslauf nach dem Katalogabruf aus und archiviert seine SBOM', () => {
-    const workflow = readFileSync(resolve(process.cwd(), '.github/workflows/validate.yml'), 'utf8');
+    const workflow = jobScopes(readFileSync('.github/workflows/validate.yml', 'utf8')).get('execution')!;
+    const fetch = workflow.indexOf('uses: $/.github/actions/fetch-pinned-catalog');
+    expect(fetch).toBeGreaterThan(-1);
+    expect(workflow.indexOf('run: npm run verify-upstream-oscal')).toBeGreaterThan(fetch);
     const packageJson = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'));
     const gitignore = readFileSync(resolve(process.cwd(), '.gitignore'), 'utf8');
 

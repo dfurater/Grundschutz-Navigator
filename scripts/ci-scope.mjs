@@ -1,41 +1,7 @@
 #!/usr/bin/env node
 
-/*
- * Scope-Entscheider für Step-Skips im Job `validate` (GSPP-427).
- *
- * Genau ein Step direkt hinter Lint schreibt genau einen Wert nach `GITHUB_OUTPUT`:
- * `full`, `docs_only` oder `manifest_only`. Die Position hinter Lint ist
- * Fail-fast-Vorgabe (GSPP-424): Der Entscheider führt selbst `git fetch` aus
- * und ist damit Netz — vor Lint zöge jeder Lint-Fehler erst ins Netz. Danach bleiben die Bedingungen
- * klein und überprüfbar (Codex-Empfehlung zu GSPP-427):
- *
- * - Profilauflösung, go-oscal und Build: `scope != 'docs_only'`
- * - Browser-Cache, Chromium, Browser-Tests und Egress-Nachweis:
- *   `scope == 'full'`
- * - Fetch, Coverage, Lint, Schema-, Policy-, Versions- und zizmor-Gates: immer
- *
- * Prädikate (entschieden, keine Implementierungsfrage mehr):
- *
- * - `docs_only`: nicht-leere Änderung, vollständig in
- *   `{README.md, docs/**, LICENSE, NOTICE}` — go-oscal und
- *   Profilauflösung verifizieren Upstream-Bytes gegen Manifest + Register,
- *   von denen sich keines ändert.
- * - `manifest_only`: exakt `{upstream-manifest.json}` — der Pin wechselt,
- *   also messen Fetch, Profilauflösung, go-oscal und Build gegen den neuen
- *   Pin; nur Browser-Tests und Egress-Nachweis entfallen.
- * - sonst: `full` (Volllauf).
- *
- * Base-/Head-Fetch und Diff laufen innerhalb dieses Entscheiders: Schlüge
- * einer davon in einem separaten Step fehl, bräche der Job vor dem verlangten
- * Volllauf ab. Hier setzt der Entscheider stattdessen `scope=full` und läuft
- * weiter — fail-closed (Volllauf statt Skip) bei jedem Fetch-/Diff-Fehler.
- * Der `validate`-Checkout ist flach (Depth 1, Merge-Commit ohne Historie),
- * deshalb ist der explizite Fetch Pflichtbestandteil — und er holt Base- wie
- * Head-Commit samt Historie: Ohne das Head-Objekt und ohne begehbare
- * Vorfahren fände der Drei-Punkt-Diff keine Merge-Basis und fiele stets auf
- * `full` zurück (Greptile-P2 auf PR #273, T-Rex-verifiziert). Beide Fetches
- * laufen ohne Credentials wie in `ci.yml` (öffentlicher Lesegriff).
- */
+// Der flache Guard-Checkout braucht beide Historien für den Drei-Punkt-Diff.
+// Bei fehlenden SHAs (manueller Start), Fetch- oder Diff-Fehlern gilt full.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -49,12 +15,9 @@ export const SCOPE_MANIFEST_ONLY = 'manifest_only';
 const MANIFEST_PATH = 'upstream-manifest.json';
 
 function isDocsOnlyPath(file) {
-  return (
-    file === 'README.md' ||
-    file === 'LICENSE' ||
-    file === 'NOTICE' ||
-    file.startsWith('docs/')
-  );
+  if (file === 'README.md') return true;
+  if (!file.startsWith('docs/') || file === 'docs/REVIEW_INVARIANTS.md') return false;
+  return file.endsWith('.md') || (file.startsWith('docs/assets/') && file.endsWith('.png'));
 }
 
 export function classifyChangedFiles(changedFiles) {
@@ -87,7 +50,8 @@ export function determineScope({
   baseSha,
   headSha,
   fetchFn = fetchScopeCommits,
-  diffFn = ({ baseSha: base, headSha: head }) => getChangedFiles({ baseSha: base, headSha: head }),
+  execFile = execFileSync,
+  diffFn = (refs) => getChangedFiles({ ...refs, regularOnly: true, execFile }),
 } = {}) {
   try {
     fetchFn({ baseSha, headSha });

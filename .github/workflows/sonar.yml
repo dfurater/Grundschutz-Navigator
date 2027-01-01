@@ -6,7 +6,7 @@ name: SonarQube
 #
 # Diese Datei traegt seit GSPP-416 allein den Push-Pfad und damit die Messung
 # der beiden langlebigen Branches. Die Pull-Request-Analyse liegt im Job
-# `sonarqube` in `validate.yml`: Sie braucht den Coverage-Report aus `validate`,
+# `sonarqube` in `validate.yml`: Sie braucht den Coverage-Report aus `coverage`,
 # und nur ein Job desselben Workflows kann ihn uebernehmen. Ein Pull Request
 # erzeugt damit genau einen vollstaendigen Suite-Lauf statt zweier.
 #
