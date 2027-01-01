@@ -166,7 +166,7 @@ export function PreviewTable({ preview }: Readonly<{ preview: RestorePreview }>)
         <tr className="border-b border-[var(--color-border-subtle)] text-xs font-semibold text-[var(--color-text-secondary)]">
           <th scope="col" className="py-2 text-left">Bestandteil</th>
           <th scope="col" className="py-2 pl-3 text-right">Aus der Datei</th>
-          <th scope="col" className="py-2 pl-3 text-right">Heute · wird ersetzt</th>
+          <th scope="col" className="py-2 pl-3 text-right">{replacesTarget(preview) ? 'Heute · wird ersetzt' : 'Heute'}</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-[var(--color-border-subtle)]">
@@ -354,13 +354,14 @@ export function PreviewBody({ preview, verbundCount, phase, quota, writable, bac
       ['Andere Verbünde', `${verbundCount - (preview.existingVerbund ? 1 : 0)} · bleiben unverändert`],
     ];
   const target = preview.kind === 'workspace' ? 'gesamter Bestand' : preview.existingVerbund?.name ?? preview.name;
-  let confirmLabel = 'Gesamten Bestand ersetzen';
-  if (preview.kind === 'verbund') confirmLabel = replaces ? `„${preview.name}“ ersetzen` : `„${preview.name}“ wiederherstellen`;
+  const subject = preview.kind === 'workspace' ? 'Gesamten Bestand' : `„${preview.name}“`;
+  const confirmLabel = `${subject} ${replaces ? 'ersetzen' : 'wiederherstellen'}`;
   return (
     <>
+      {replaces && <p className="wrap-anywhere text-balance rounded-md bg-[var(--color-danger-surface)] px-3 py-2 text-sm font-semibold text-[var(--color-danger-text)]">{replacementText(preview)}</p>}
       <Facts rows={facts} />
       <PreviewTable preview={preview} />
-      <p className="wrap-anywhere text-sm font-semibold text-[var(--color-text-primary)]">{replacementText(preview)}</p>
+      {!replaces && <p className="wrap-anywhere text-sm font-semibold text-[var(--color-text-primary)]">{replacementText(preview)}</p>}
       {running && <Message tone="status" title="Wiederherstellung läuft…">Alle Aktionen sind bis zum Abschluss gesperrt.</Message>}
       {phase === 'write-failed' && (
         <Message tone="alert" title={quota ? 'Speicher voll' : 'Speicher nicht verfügbar'}>Die Wiederherstellung wurde nicht gespeichert. {SAVED_INPUTS_NOTICE}</Message>
