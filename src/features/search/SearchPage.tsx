@@ -205,10 +205,10 @@ export function SearchPage() {
               Suchergebnisse
             </h1>
             {query && !isLoading && (
-              <p className="type-secondary mt-1">
-                {hasHiddenResults
-                  ? `${displayedResultCount} von ${totalResults} Ergebnissen`
-                  : `${totalResults} Ergebnis${resultCountSuffix}`}{' '}
+              <p className="type-secondary mt-1 wrap-anywhere">
+                {hasHiddenResults ? (
+                  <span id="search-result-count">{displayedResultCount} von {totalResults} Ergebnissen</span>
+                ) : `${totalResults} Ergebnis${resultCountSuffix}`}{' '}
                 für{' '}
                 <span className="font-medium text-[var(--color-text-secondary)]">"{query}"</span>
               </p>
@@ -302,7 +302,7 @@ export function SearchPage() {
                 type="button"
                 variant="secondary"
                 onClick={handleShowMoreResults}
-                aria-label={`Weitere Suchergebnisse anzeigen. ${displayedResultCount} von ${totalResults} sichtbar.`}
+                aria-describedby="search-result-count"
               >
                 Weitere Ergebnisse anzeigen
               </Button>
@@ -314,11 +314,8 @@ export function SearchPage() {
       {/* No results */}
       {!isLoading && query && results.length === 0 && (
         <div className="flex-1 text-center p-8">
-          <p className="text-[var(--color-text-secondary)]">
-            Keine Ergebnisse für "{query}" gefunden.
-          </p>
-          <p className="type-secondary mt-1">
-            Versuchen Sie einen anderen Suchbegriff.
+          <p className="type-secondary">
+            Suchen Sie nach ID, Titel oder Stichwort.
           </p>
         </div>
       )}

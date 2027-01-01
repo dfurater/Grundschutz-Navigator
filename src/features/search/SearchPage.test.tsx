@@ -316,7 +316,7 @@ describe('SearchPage', () => {
       expect(within(desktop).queryByText('ASST.1.51')).not.toBeInTheDocument();
 
       fireEvent.click(
-        screen.getByRole('button', { name: /Weitere Suchergebnisse anzeigen/ }),
+        screen.getByRole('button', { name: 'Weitere Ergebnisse anzeigen' }),
       );
 
       expect(screen.getByText(/51 Ergebnisse für/)).toBeInTheDocument();
@@ -327,7 +327,7 @@ describe('SearchPage', () => {
       expect(within(desktop).getByText('ASST.1.51')).toBeInTheDocument();
       expect(
         screen.queryByRole('button', {
-          name: /Weitere Suchergebnisse anzeigen/,
+          name: 'Weitere Ergebnisse anzeigen',
         }),
       ).not.toBeInTheDocument();
     });
@@ -531,7 +531,7 @@ describe('SearchPage', () => {
       expect(screen.getByText('51 ausgewählt')).toBeInTheDocument();
 
       fireEvent.click(
-        screen.getByRole('button', { name: /Weitere Suchergebnisse anzeigen/ }),
+        screen.getByRole('button', { name: 'Weitere Ergebnisse anzeigen' }),
       );
       revealLastRow(desktop);
 
@@ -745,7 +745,7 @@ describe('SearchPage', () => {
 
       // Desktop: weitere Ergebnisse nachladen und nach ID sortieren
       fireEvent.click(
-        screen.getByRole('button', { name: /Weitere Suchergebnisse anzeigen/ }),
+        screen.getByRole('button', { name: 'Weitere Ergebnisse anzeigen' }),
       );
       let desktop = screen.getByTestId('search-results-desktop');
       await user.click(within(desktop).getByRole('button', { name: /ID/ }));
