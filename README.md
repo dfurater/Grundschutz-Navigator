@@ -74,7 +74,7 @@ Für Pull Requests nach `develop` und `main` verlangen die GitHub-Rulesets die e
 - [`validate`](.github/workflows/validate.yml) prüft Node-Version, OSCAL-Schemas, Review-Regeln und dokumentierte Versionen. Bei [reinen Dokumentationsänderungen](docs/ARCHITECTURE.md#ci-pipeline) (`docs_only`) prüft der Guard zusätzlich den Verzeichnisbaum, die dokumentierten ESLint-Regeln und die Verträge der projekteigenen OSCAL-Properties.
 - Bei `full` und `manifest_only` laufen außerdem Lint, zizmor, Tests mit festen Coverage-Mindestwerten, Produktions-Build, Manifestprüfung und SonarQube. Browser-Tests mit Netzwerksperre laufen nur bei `full`.
 - `documentation-contract` und `catalog-sync-guard` ([ci.yml](.github/workflows/ci.yml)): Jede Codeänderung muss angeben, ob und wo sie die Dokumentation anpasst; Änderungen am Datenstand des BSI werden gegen die Quelle geprüft.
-- Bei Code- und Manifeständerungen verlangt `validate` ein bestandenes SonarQube Quality Gate. Bei Forks entfällt der Scan und der fehlende Nachweis blockiert diese PRs. Auf `main` bleibt der separate Sonar-Check bei reinen Doku-PRs ausstehend.
+- Bei Code- und Manifeständerungen verlangt `validate` ein bestandenes SonarQube Quality Gate. Bei Forks entfällt der Scan und der fehlende Nachweis blockiert diese PRs. Solange `main-release` den separaten Sonar-Check verlangt, bleiben reine Doku-PRs nach `main` auch bei erfolgreichem `validate` für den Merge gesperrt. Der Doku-Lauf startet keinen Scanner, der diesen Check liefern könnte.
 - CodeQL über das Code Scanning von GitHub, als Regel im Ruleset von `develop` und `main`.
 - `Greptile Review`: ein automatisches Code-Review.
 

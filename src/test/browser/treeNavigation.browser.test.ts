@@ -11,6 +11,7 @@ import { CatalogContext } from '@/state/CatalogContext';
 import { createInitialState, projectPublicState } from '@/state/catalogReducer';
 import type { Catalog } from '@/domain/models';
 import { ENTRY_CATALOG_KEY } from '@/domain/sourceRegistry';
+import { groupDisplayId } from '@/domain/identifierDisplay';
 import '@/index.css';
 
 let root: Root | undefined;
@@ -159,7 +160,7 @@ test('Chromium: realer BSI-Katalog navigiert sichtbare Praktiken und Themen am D
   expect(document.activeElement).toBe(rows()[1]);
   await userEvent.keyboard('{Home}{ArrowRight}{ArrowRight}');
   const child = document.activeElement as HTMLButtonElement;
-  expect(child.dataset.testid).toBe(`tree-item-${catalog.practices[0].topics[0].id}`);
+  expect(child.dataset.testid).toBe(`tree-item-${groupDisplayId(catalog.practices[0].topics[0])}`);
   expect(tabstops()).toEqual([child]);
   await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{End}');
   expect(document.activeElement).toBe(rows().at(-1));

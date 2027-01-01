@@ -41,6 +41,7 @@ function expectedRecord(file) {
   ].join('\n');
 }
 
+// Die Reporter json und lcov in vite.config.ts schreiben beide Berichte im selben test:coverage-Lauf.
 const files = JSON.parse(readFileSync('coverage/coverage-final.json', 'utf8'));
 const remaining = new Map();
 for (const [path, file] of Object.entries(files)) {

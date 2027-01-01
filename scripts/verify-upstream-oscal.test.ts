@@ -163,14 +163,13 @@ describe('CI-Integration', () => {
     const workflow = jobScopes(readFileSync('.github/workflows/validate.yml', 'utf8')).get('execution')!;
     const fetch = workflow.indexOf('uses: $/.github/actions/fetch-pinned-catalog');
     expect(fetch).toBeGreaterThan(-1);
-    expect(workflow.indexOf('run: npm run verify-upstream-oscal')).toBeGreaterThan(fetch);
     const packageJson = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'));
     const gitignore = readFileSync(resolve(process.cwd(), '.gitignore'), 'utf8');
 
     expect(packageJson.scripts['verify-upstream-oscal']).toBe(
       'node scripts/verify-upstream-oscal.mjs',
     );
-    expect(workflow).toContain('run: npm run verify-upstream-oscal');
+    expect(workflow.indexOf('run: npm run verify-upstream-oscal')).toBeGreaterThan(fetch);
     expect(workflow).toContain('GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.2_Linux_amd64.sbom');
     const sbomUploadStep = workflow.match(
       /^ {6}- name: Archive go-oscal SBOM\n((?: {8}.*\n)*)/m,
