@@ -1,6 +1,6 @@
 import { createElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, expect, test } from 'vitest';
+import { createRoot } from 'react-dom/client';
+import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { parseCatalog } from '@/adapters/oscalAdapter';
 import { CatalogContext } from '@/state/CatalogContext';
@@ -26,20 +26,16 @@ state.catalog = parseCatalog({
   }],
 }, { catalogKey: state.catalog!.catalogKey });
 
-let host: HTMLDivElement;
-let root: Root;
-
-afterEach(() => {
-  root.unmount();
-  host.remove();
-});
-
 async function renderSearch(width: number, query: string) {
   await page.viewport(width, 900);
-  host = document.createElement('div');
+  const host = document.createElement('div');
   host.id = 'root';
+  const root = createRoot(host);
+  onTestFinished(() => {
+    root.unmount();
+    host.remove();
+  });
   document.body.append(host);
-  root = createRoot(host);
   root.render(createElement(CatalogContext.Provider, { value: state },
     appShellAt('/suche')));
   await expect.poll(() => host.querySelector('main h1')).toBeTruthy();
@@ -73,10 +69,13 @@ test.each([320, 390, 1440])('Weitere Ergebnisse per Enter bei %i px', async (wid
   await expect.element(more).toBeVisible();
   for (const count of [50, 100, 101]) {
     if (width === 1440) {
-      expect(main.querySelector('[role="grid"]')).toHaveAttribute('aria-rowcount', String(count + 1));
+      await expect.poll(() => main.querySelector('[role="grid"]')?.getAttribute('aria-rowcount'))
+        .toBe(String(count + 1));
     } else {
-      const rows = main.querySelectorAll<HTMLElement>('[data-control-row]');
-      expect(Array.from(rows, (row) => row.dataset.controlRow)).toEqual(ids.slice(0, count));
+      await expect.poll(() => Array.from(
+        main.querySelectorAll<HTMLElement>('[data-control-row]'),
+        (row) => row.dataset.controlRow,
+      )).toEqual(ids.slice(0, count));
     }
     expect(main.querySelector('h1 + p')?.textContent).toContain('für "Passwort"');
     if (count === 101) break;
