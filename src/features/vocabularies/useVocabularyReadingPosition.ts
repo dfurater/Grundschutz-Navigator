@@ -6,6 +6,9 @@ import { useGlobalEventListener } from '@/hooks/useGlobalEventListener';
 /** Leseposition je Verlaufseintrag; gilt bis zum Neuladen der Anwendung. */
 const readingPositions = new Map<string, number>();
 
+/** Zählt die Einträge nativer Sprungziele; mit dem Startzeitpunkt der Seite auch nach dem Neuladen eindeutig. */
+let nativeEntryCount = 0;
+
 /** Ab `md` scrollt der Seiteninhalt (`PageScroll`), darunter das Dokument. */
 function scrollerOf(link: HTMLElement): Element | null {
   return globalThis.matchMedia?.(OWN_SCROLL_AREA_QUERY).matches
@@ -17,12 +20,16 @@ function scrollerOf(link: HTMLElement): Element | null {
  * Native Sprungziele wie `#main-content` legen Einträge ohne Zustand an, die React
  * Router alle unter dem Schlüssel `default` führt. Der Eintrag erhält deshalb einen
  * eigenen Schlüssel, den der Router bei Zurück und Vorwärts als `location.key` liefert.
+ * Bis dahin bleibt `location.key` auf `default`, maßgeblich ist `history.state`.
  */
 function historyKeyOf(location: Location): string {
   if (!location.hash || location.key !== 'default') return location.key;
-  const key = crypto.randomUUID();
+  const { history } = globalThis;
+  if (history.state?.key) return history.state.key;
+  nativeEntryCount += 1;
+  const key = `${performance.timeOrigin}-${nativeEntryCount}`;
   // `idx: null` entspricht für den Router einem Eintrag ohne Zustand.
-  globalThis.history.replaceState({ idx: null, ...globalThis.history.state, key }, '');
+  history.replaceState({ idx: null, ...history.state, key }, '');
   return key;
 }
 

@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { createBrowserRouter, createMemoryRouter, useSearchParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useVocabularyReadingPosition } from './useVocabularyReadingPosition';
 
 /** jsdom hat kein Layout: Die Scrollfläche ist gestellt, die Geometrie prüft `vocabularyDeepLink.browser.test.ts`. */
@@ -10,10 +11,12 @@ const scrollIntoView = vi.fn();
 
 function EntryList() {
   const [searchParams] = useSearchParams();
-  const value = VALUES.find((candidate) => candidate === searchParams.get('wert'));
+  const [loaded, setLoaded] = useState(true);
+  const value = loaded ? VALUES.find((candidate) => candidate === searchParams.get('wert')) : undefined;
   const selectedRef = useVocabularyReadingPosition('liste', value);
   return (
     <div data-page-scroll data-testid="inhalt">
+      <button type="button" onClick={() => setLoaded(!loaded)}>Liste laden</button>
       {VALUES.map((candidate) => (
         <div key={candidate}>
           <a href={`?wert=${candidate}`} ref={candidate === value ? selectedRef : undefined}>{candidate}</a>
@@ -37,6 +40,23 @@ function openList(search: string) {
 function scrollTo(scroller: Element, top: number) {
   scroller.scrollTop = top;
   fireEvent.scroll(scroller);
+}
+
+/** Legt wie der Browser beim Sprunglink einen Eintrag ohne Zustand an; React Router führt alle unter dem Schlüssel `default`. */
+function pushNativeEntry(url: string) {
+  globalThis.history.pushState(null, '', url);
+  globalThis.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+function openInBrowserHistory(url: string) {
+  pushNativeEntry(url);
+  const router = createBrowserRouter([{ path: '/liste', element: <EntryList /> }]);
+  onTestFinished(() => {
+    router.dispose();
+    globalThis.history.replaceState(null, '', '/');
+  });
+  render(<RouterProvider router={router} />);
+  return router;
 }
 
 describe('useVocabularyReadingPosition', () => {
@@ -110,25 +130,34 @@ describe('useVocabularyReadingPosition', () => {
   });
 
   it('merkt sich für jeden nativen Sprung eine eigene Position', async () => {
-    // Native Hash-Einträge haben keinen Zustand; React Router führt sie alle unter dem Schlüssel `default`.
-    globalThis.history.pushState(null, '', '/liste?wert=a#main-content');
-    const router = createBrowserRouter([{ path: '/liste', element: <EntryList /> }]);
-    render(<RouterProvider router={router} />);
+    const router = openInBrowserHistory('/liste?wert=a#main-content');
     scrollTo(document.documentElement, 200);
 
     await act(async () => { await router.navigate('/liste?wert=b'); });
-    await act(async () => {
-      globalThis.history.pushState(null, '', '/liste?wert=b#main-content');
-      globalThis.dispatchEvent(new PopStateEvent('popstate'));
-    });
+    await act(async () => { pushNativeEntry('/liste?wert=b#main-content'); });
     scrollTo(document.documentElement, 600);
 
     await act(async () => { await router.navigate(-2); });
     await waitFor(() => expect(document.documentElement.scrollTop).toBe(200));
     await act(async () => { await router.navigate(2); });
     await waitFor(() => expect(document.documentElement.scrollTop).toBe(600));
-    router.dispose();
-    globalThis.history.replaceState(null, '', '/');
+  });
+
+  it('behält die Position eines nativen Sprungs, wenn die Liste im selben Eintrag neu lädt', async () => {
+    openInBrowserHistory('/liste?wert=a#main-content');
+    scrollTo(document.documentElement, 200);
+    const reload = () => fireEvent.click(screen.getByRole('button', { name: 'Liste laden' }));
+
+    reload();
+    scrollTo(document.documentElement, 0);
+    reload();
+    expect(document.documentElement.scrollTop).toBe(200);
+  });
+
+  it('zeigt einen nativen Sprung auch ohne sicheren Kontext, dem crypto.randomUUID fehlt', () => {
+    vi.stubGlobal('crypto', {});
+    openInBrowserHistory('/liste?wert=a#main-content');
+    expect(screen.getByRole('link', { name: 'a' })).toBeInTheDocument();
   });
 
   it('verwendet ab md die Scrollfläche der Seite', async () => {
