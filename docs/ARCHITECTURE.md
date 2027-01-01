@@ -435,6 +435,7 @@ src/                              # Anwendungsquellcode
 │   ├── vocabularies/                 # Vokabular-Seiten
 │   │   ├── VocabularyEntryCard.tsx       # Karte eines Vokabulareintrags
 │   │   ├── VocabularyNamespacePage.tsx   # Einträge eines Namespace
+│   │   ├── useVocabularyReadingPosition.ts # Leseposition und Fokus je Verlaufseintrag
 │   │   ├── VocabularyOverviewPage.tsx    # Übersicht aller Vokabulare
 │   │   └── vocabularyTitle.ts            # Anzeigetitel je Vokabulardatei
 │   ├── vocabulary/                   # Vokabular-Anzeige-Helpers
@@ -608,7 +609,10 @@ src/                              # Anwendungsquellcode
 │   │   ├── methodikDecisionFixtures.ts   # Synthetischer Bereich mit Rollen, Beleg und Risikodaten für v11 und v12
 │   │   ├── mobileDrawerHarness.ts        # App-Shell-Aufbau der Drawer-Browser-Tests
 │   │   ├── tabletCatalogFixture.ts       # Katalogzustand mit langer Liste und vollen Details für Tablet-Prüfungen
-│   │   └── workspaceStoreFixtures.ts    # Gemeinsame Speicherfixtures und Verbindungsbereinigung
+│   │   ├── workspaceStoreFixtures.ts    # Gemeinsame Speicherfixtures und Verbindungsbereinigung
+│   │   ├── vocabularyHistory.html        # Einstiegsseite des Frames mit echtem Browser-Verlauf
+│   │   ├── vocabularyHistoryApp.ts       # App-Shell mit Browser-Router für diesen Frame
+│   │   └── vocabularyHistoryFixture.ts   # Katalogzustand mit langer Begriffsliste
 │   ├── fixtures/                     # Testfixtures, darunter der NIST-Orakelkorpus
 │   ├── catalogState.ts               # Sammlungsfelder des CatalogState für Komponententests
 │   ├── deviceProfile.ts              # Geräte aus Breite und Touch für Komponententests der Breakpoint-Abos

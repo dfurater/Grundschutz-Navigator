@@ -149,6 +149,8 @@ describe('VocabularyNamespacePage', () => {
     expect(nextLink).toHaveClass('border-transparent');
     expect(nextLink.className).toContain('hover:border-[var(--color-border-default)]');
     expect(nextLink.className).toContain('hover:bg-[var(--color-surface-subtle)]');
+    expect(activeLink).toHaveAttribute('aria-current', 'true');
+    expect(document.querySelectorAll('[aria-current]')).toHaveLength(1);
     expect(screen.queryByRole('link', { name: 'Vokabularseite öffnen' })).not.toBeInTheDocument();
     expectSingleDocumentTitle('Aufwandsstufen | Vokabulare | Grundschutz++ Navigator');
   });
@@ -189,11 +191,11 @@ describe('VocabularyNamespacePage', () => {
     expectSingleDocumentTitle('Vokabulare | Grundschutz++ Navigator');
   });
 
-  it('keeps a concise inline hint when no value is selected yet', () => {
+  it.each(['', '?wert=', '?wert=99'])('keeps a concise inline hint without a current entry when no valid value is selected (%j)', (search) => {
     mockedUseCatalog.mockReturnValue(makeCatalogState());
 
     render(
-      <MemoryRouter initialEntries={['/vokabular/documentation-namespaces-effort-level']}>
+      <MemoryRouter initialEntries={[`/vokabular/documentation-namespaces-effort-level${search}`]}>
         <Routes>
           <Route path="/vokabular/:namespaceId" element={<VocabularyNamespacePage />} />
         </Routes>
@@ -203,6 +205,7 @@ describe('VocabularyNamespacePage', () => {
     expect(
       screen.getByText(/definition direkt unter dem eintrag anzuzeigen/i),
     ).toBeInTheDocument();
+    expect(document.querySelector('[aria-current]')).toBeNull();
     expect(screen.queryByText('In der Regel ist die Umsetzung innerhalb einer Woche moeglich.')).not.toBeInTheDocument();
   });
 
