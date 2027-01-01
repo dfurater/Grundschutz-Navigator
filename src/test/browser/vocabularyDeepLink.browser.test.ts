@@ -261,7 +261,7 @@ test.each([1440, 390])('der echte Browser-Verlauf stellt bei %i px Leseposition 
   expect(area().scrollTop).toBe(300);
 });
 
-test.each([1440, 390])('ein wiederholter nativer Sprunglink übernimmt bei %i px keine Position eines früheren Sprungs', async (width) => {
+test.each([1440, 390])('native Sprunglinks behalten bei %i px im Verlauf je eine eigene Leseposition', async (width) => {
   const app = await openHistoryFrame(width, '?wert=2');
   const ownArea = width >= 744;
   const area = () => (ownArea ? app.document.querySelector('[data-page-scroll]')! : app.document.scrollingElement!);
@@ -283,4 +283,16 @@ test.each([1440, 390])('ein wiederholter nativer Sprunglink übernimmt bei %i px
   await expect.poll(() => app.location.search + app.location.hash).toBe('?wert=3');
   await pause();
   await jumpFrom(600);
+  area().scrollTop = 450;
+  await pause();
+
+  const goTo = async (delta: number, entry: string, top: number) => {
+    app.history.go(delta);
+    await expect.poll(() => app.location.search + app.location.hash).toBe(entry);
+    await pause();
+    expect(area().scrollTop).toBe(top);
+  };
+  await goTo(-1, '?wert=3', 600);
+  await goTo(-1, '?wert=2#main-content', 200);
+  await goTo(2, '?wert=3#main-content', 450);
 });

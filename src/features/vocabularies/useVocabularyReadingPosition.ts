@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { useLocation, useNavigationType } from 'react-router';
+import { useLocation, useNavigationType, type Location } from 'react-router';
 import { OWN_SCROLL_AREA_QUERY } from '@/hooks/breakpointQueries';
 import { useGlobalEventListener } from '@/hooks/useGlobalEventListener';
 
@@ -11,6 +11,19 @@ function scrollerOf(link: HTMLElement): Element | null {
   return globalThis.matchMedia?.(OWN_SCROLL_AREA_QUERY).matches
     ? link.closest('[data-page-scroll]')
     : document.scrollingElement;
+}
+
+/**
+ * Native Sprungziele wie `#main-content` legen Einträge ohne Zustand an, die React
+ * Router alle unter dem Schlüssel `default` führt. Der Eintrag erhält deshalb einen
+ * eigenen Schlüssel, den der Router bei Zurück und Vorwärts als `location.key` liefert.
+ */
+function historyKeyOf(location: Location): string {
+  if (!location.hash || location.key !== 'default') return location.key;
+  const key = crypto.randomUUID();
+  // `idx: null` entspricht für den Router einem Eintrag ohne Zustand.
+  globalThis.history.replaceState({ idx: null, ...globalThis.history.state, key }, '');
+  return key;
 }
 
 /**
@@ -47,10 +60,8 @@ export function useVocabularyReadingPosition(routeId: string | undefined, value:
     const scroller = link && scrollerOf(link);
     if (!scroller) return;
 
-    // Native Sprungziele wie `#main-content` teilen sich im Router den Schlüssel `default`;
-    // eine gemerkte Position ließe sich keinem einzelnen Eintrag zuordnen.
-    const historyKey = location.hash && location.key === 'default' ? null : location.key;
-    const position = historyKey === null ? undefined : readingPositions.get(historyKey);
+    const historyKey = historyKeyOf(location);
+    const position = readingPositions.get(historyKey);
     if (position !== undefined) {
       scroller.scrollTop = position;
     } else if (!location.hash || shown?.link !== link) {

@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createMemoryRouter, parsePath, useSearchParams } from 'react-router';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createBrowserRouter, createMemoryRouter, useSearchParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVocabularyReadingPosition } from './useVocabularyReadingPosition';
@@ -23,9 +23,9 @@ function EntryList() {
   );
 }
 
-function openList(search: string, key: string = crypto.randomUUID()) {
+function openList(search: string) {
   const router = createMemoryRouter([{ path: '/liste', element: <EntryList /> }], {
-    initialEntries: [{ ...parsePath(`/liste${search}`), key }],
+    initialEntries: [{ pathname: '/liste', search, key: crypto.randomUUID() }],
   });
   render(<RouterProvider router={router} />);
   return {
@@ -109,16 +109,26 @@ describe('useVocabularyReadingPosition', () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
-  it('merkt sich für native Sprungziele ohne eigenen Schlüssel keine Position', async () => {
-    // Native Hash-Einträge führt React Router alle unter dem Schlüssel `default`.
-    const openNativeJump = () => openList('?wert=a#main-content', 'default');
-    openNativeJump();
+  it('merkt sich für jeden nativen Sprung eine eigene Position', async () => {
+    // Native Hash-Einträge haben keinen Zustand; React Router führt sie alle unter dem Schlüssel `default`.
+    globalThis.history.pushState(null, '', '/liste?wert=a#main-content');
+    const router = createBrowserRouter([{ path: '/liste', element: <EntryList /> }]);
+    render(<RouterProvider router={router} />);
     scrollTo(document.documentElement, 200);
-    cleanup();
 
-    document.documentElement.scrollTop = 600;
-    openNativeJump();
-    expect(document.documentElement.scrollTop).toBe(600);
+    await act(async () => { await router.navigate('/liste?wert=b'); });
+    await act(async () => {
+      globalThis.history.pushState(null, '', '/liste?wert=b#main-content');
+      globalThis.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    scrollTo(document.documentElement, 600);
+
+    await act(async () => { await router.navigate(-2); });
+    await waitFor(() => expect(document.documentElement.scrollTop).toBe(200));
+    await act(async () => { await router.navigate(2); });
+    await waitFor(() => expect(document.documentElement.scrollTop).toBe(600));
+    router.dispose();
+    globalThis.history.replaceState(null, '', '/');
   });
 
   it('verwendet ab md die Scrollfläche der Seite', async () => {
