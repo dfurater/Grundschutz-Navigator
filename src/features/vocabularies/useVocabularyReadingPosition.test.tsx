@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createMemoryRouter, useSearchParams } from 'react-router';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createMemoryRouter, parsePath, useSearchParams } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVocabularyReadingPosition } from './useVocabularyReadingPosition';
@@ -23,9 +23,9 @@ function EntryList() {
   );
 }
 
-function openList(search: string) {
+function openList(search: string, key: string = crypto.randomUUID()) {
   const router = createMemoryRouter([{ path: '/liste', element: <EntryList /> }], {
-    initialEntries: [{ pathname: '/liste', search, key: crypto.randomUUID() }],
+    initialEntries: [{ ...parsePath(`/liste${search}`), key }],
   });
   render(<RouterProvider router={router} />);
   return {
@@ -107,6 +107,18 @@ describe('useVocabularyReadingPosition', () => {
     scrollIntoView.mockClear();
     await select('?wert=a#main-content');
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('merkt sich für native Sprungziele ohne eigenen Schlüssel keine Position', async () => {
+    // Native Hash-Einträge führt React Router alle unter dem Schlüssel `default`.
+    const openNativeJump = () => openList('?wert=a#main-content', 'default');
+    openNativeJump();
+    scrollTo(document.documentElement, 200);
+    cleanup();
+
+    document.documentElement.scrollTop = 600;
+    openNativeJump();
+    expect(document.documentElement.scrollTop).toBe(600);
   });
 
   it('verwendet ab md die Scrollfläche der Seite', async () => {

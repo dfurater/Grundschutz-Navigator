@@ -260,3 +260,27 @@ test.each([1440, 390])('der echte Browser-Verlauf stellt bei %i px Leseposition 
   await expectEntry('3');
   expect(area().scrollTop).toBe(300);
 });
+
+test.each([1440, 390])('ein wiederholter nativer Sprunglink übernimmt bei %i px keine Position eines früheren Sprungs', async (width) => {
+  const app = await openHistoryFrame(width, '?wert=2');
+  const ownArea = width >= 744;
+  const area = () => (ownArea ? app.document.querySelector('[data-page-scroll]')! : app.document.scrollingElement!);
+  const pause = () => new Promise((resolve) => { app.setTimeout(resolve, 100); });
+  const jumpFrom = async (top: number) => {
+    area().scrollTop = top;
+    await pause();
+    app.document.querySelector<HTMLAnchorElement>('a.skip-link')!.click();
+    await expect.poll(() => app.location.hash).toBe('#main-content');
+    await pause();
+    // Ab `md` steht der Hauptinhalt schon im Bild, darunter scrollt das Dokument zu seiner Oberkante unter dem 56 px hohen App-Kopf.
+    expect(area().scrollTop).toBe(ownArea ? top : 56);
+  };
+
+  await jumpFrom(700);
+  area().scrollTop = 200;
+  await pause();
+  app.document.querySelector<HTMLAnchorElement>('main a[href$="?wert=3"]')!.click();
+  await expect.poll(() => app.location.search + app.location.hash).toBe('?wert=3');
+  await pause();
+  await jumpFrom(600);
+});

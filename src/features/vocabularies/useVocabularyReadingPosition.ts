@@ -47,9 +47,10 @@ export function useVocabularyReadingPosition(routeId: string | undefined, value:
     const scroller = link && scrollerOf(link);
     if (!scroller) return;
 
-    // Ein Sprungziel wie `#main-content` ist ein eigener Eintrag, im Browser aber ohne eigenen Schlüssel.
-    const historyKey = `${location.key}${location.hash}`;
-    const position = readingPositions.get(historyKey);
+    // Native Sprungziele wie `#main-content` teilen sich im Router den Schlüssel `default`;
+    // eine gemerkte Position ließe sich keinem einzelnen Eintrag zuordnen.
+    const historyKey = location.hash && location.key === 'default' ? null : location.key;
+    const position = historyKey === null ? undefined : readingPositions.get(historyKey);
     if (position !== undefined) {
       scroller.scrollTop = position;
     } else if (!location.hash || shown?.link !== link) {
@@ -61,8 +62,8 @@ export function useVocabularyReadingPosition(routeId: string | undefined, value:
       link.focus({ preventScroll: true });
     }
 
-    readingPositions.set(historyKey, scroller.scrollTop);
     recordingKeyRef.current = historyKey;
+    recordPosition();
     return () => { recordingKeyRef.current = null; };
   }, [location, navigationType, routeId, value]);
 
