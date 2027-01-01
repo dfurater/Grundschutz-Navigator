@@ -1406,7 +1406,7 @@ Das Deployment erfolgt automatisch via GitHub Actions bei Push auf `main` (`.git
 2. Alle materialisierten Registry-Artefakte werden gegen den BSI-Snapshot validiert; nur `supported`-Daten werden ausgeliefert (`npm run fetch-catalog`)
 3. Tests laufen mit Coverage (`npm run test:coverage`)
 4. App wird gebaut mit Impressum-Secrets; letzter Build-Schritt ist das Prüfsummen-Manifest `dist/SHA256SUMS` über alle veröffentlichten Dateien
-5. `npm run check:deployment-manifest -- --dist dist` prüft, dass das Manifest den fertigen Bestand bytegenau bindet; derselbe Schritt läuft im Pflichtcheck `validate`
+5. `npm run check:deployment-manifest -- --dist dist` prüft, dass das Manifest den fertigen Bestand bytegenau bindet; derselbe Schritt läuft im Job `execution`
 6. CycloneDX-App-SBOM der produktiven npm-Abhängigkeiten wird lockfile-basiert erzeugt (`npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx --sbom-type=application` nach `$RUNNER_TEMP`; nicht unter `dist/`, keine Pages-Auslieferung) und SLSA-Provenance wird generiert — zwei getrennte Attestierungen mit `dist/SHA256SUMS` als einzigem Subject, weil `sbom-path` am Provenance-Schritt dessen Modus ersetzen würde und `actions/attest` mehr als 1.024 Dateien je Subject ablehnt
 7. Deployment auf GitHub Pages mit `include-hidden-files: true` am Upload-Schritt: Das Paket enthält alle Dateien aus `dist/` außer Pfadkomponenten `.git` und `.github`, also auch `.well-known/security.txt` und das Manifest
 
@@ -1420,7 +1420,7 @@ Eine einzelne Live-Datei prüft `npm run verify:deployment` gegen beide Attestie
 
 Setup und Installation stehen in Composite Actions unter `.github/actions/`, nicht als wortgleiche Blöcke in den Workflows. `setup-node-env` richtet Node ein und installiert; `fetch-pinned-catalog` liest die gepinnte Snapshot-SHA aus `upstream-manifest.json` und holt den Katalog von genau diesem Stand. Die Jobs `coverage`, `execution`, `build-and-deploy` und der Push-Pfad in `sonar.yml` rufen beide auf.
 
-Die Aufrufer referenzieren beide Actions über die self-repository-Syntax `$/` statt über das arbeitsbereichsrelative `./`. `$/` löst auf das Repository im gerade ausgeführten Commit auf; `./` könnte eine Action laden, die ein vorheriger Schritt erst hineinkopiert hat. Der zizmor-Audit `self-repository` im Pflichtcheck `validate` erzwingt diese Form.
+Die Aufrufer referenzieren beide Actions über die self-repository-Syntax `$/` statt über das arbeitsbereichsrelative `./`. `$/` löst auf das Repository im gerade ausgeführten Commit auf; `./` könnte eine Action laden, die ein vorheriger Schritt erst hineinkopiert hat. Der zizmor-Audit `self-repository` im Job `guard` erzwingt diese Form.
 
 Der Checkout bleibt außerhalb der Actions, weil `ref`, `fetch-depth` und Zweck des Klons je Job abweichen. Zwei Aufrufer bleiben bei einer eigenen Fassung: `greptile-review-nudge` installiert nicht; `update-catalog` fordert mit `BSI_SNAPSHOT_SHA: latest` den neuesten Upstream-Stand an, weil es den Pin fortschreibt statt ihn zu lesen.
 
