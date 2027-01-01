@@ -1,4 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+
+import { createBranchLineFixture, createFixtureRegistry } from './branchLineFixtures';
+import { mkdir, readFile, rename, symlink, unlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,9 +26,7 @@ describe('classifyChangedFiles', () => {
     [['README.md']],
     [['docs/ARCHITECTURE.md']],
     [['docs/nested/DETAIL.md']],
-    [['LICENSE']],
-    [['NOTICE']],
-    [['README.md', 'docs/ARCHITECTURE.md', 'LICENSE', 'NOTICE']],
+    [['README.md', 'docs/assets/screen.png', 'docs/assets/sub/screen.png']],
   ])('classifies %j as docs_only', (changedFiles) => {
     expect(classifyChangedFiles(changedFiles)).toBe(SCOPE_DOCS_ONLY);
   });
@@ -35,6 +36,8 @@ describe('classifyChangedFiles', () => {
   });
 
   it.each([
+    [['LICENSE']], [['NOTICE']], [['docs/REVIEW_INVARIANTS.md']], [['docs/a.png']],
+    [['docs/assets/a.svg']], [['docs/a.md', '.github/workflows/validate.yml']],
     [['src/domain/models.ts']],
     [['README.md', 'src/main.tsx']],
     [['upstream-manifest.json', 'README.md']],
@@ -171,7 +174,7 @@ describe('validate lane scope wiring', () => {
 
   const validateStepNames = () => {
     const content = workflow();
-    const validateStart = content.indexOf('\n  validate:\n');
+    const validateStart = content.indexOf('\n  guard:\n');
     const sonarqubeStart = content.indexOf('\n  sonarqube:\n');
     const scope = content.slice(
       validateStart,
@@ -182,13 +185,14 @@ describe('validate lane scope wiring', () => {
 
   it('decides the scope once in an early step with the PR SHAs', () => {
     expect(workflow()).toContain('id: scope');
-    expect(workflow()).toContain('run: node scripts/ci-scope.mjs');
+    expect(workflow()).toContain('git show "$PR_BASE_SHA:scripts/ci-scope.mjs"');
+    expect(workflow()).toContain('git show "$PR_BASE_SHA:scripts/git-changed-files.mjs"');
     expect(workflow()).toContain('PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}');
     expect(workflow()).toContain('PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}');
   });
 
   it('keeps the expensive upstream verification off docs_only', () => {
-    expect(workflow()).toContain("steps.scope.outputs.scope != 'docs_only'");
+    expect(workflow()).toContain("needs.guard.outputs.scope != 'docs_only'");
   });
 
   it('keeps browser cache, chromium, browser tests and egress on the full scope only', () => {
@@ -197,9 +201,10 @@ describe('validate lane scope wiring', () => {
       'Install pinned Chromium for browser tests',
       'Run Chromium browser tests',
       'Verify browser egress oracle',
+      'Run visual regression in pinned Playwright container',
     ]) {
       expect(namedStep(workflow(), step), step).toContain(
-        "if: steps.scope.outputs.scope == 'full'",
+        "if: needs.guard.outputs.scope == 'full'",
       );
     }
   });
@@ -213,10 +218,9 @@ describe('validate lane scope wiring', () => {
       'Verify upstream OSCAL schemas with go-oscal',
       'Archive go-oscal SBOM',
       'Build application',
+      'Check deployment manifest',
     ]) {
-      expect(namedStep(workflow(), step), step).toContain(
-        "if: steps.scope.outputs.scope != 'docs_only'",
-      );
+      expect(namedStep(workflow(), step), step).not.toContain('if:');
     }
   });
 
@@ -232,34 +236,38 @@ describe('validate lane scope wiring', () => {
     expect(triggers).not.toContain('paths');
   });
 
-  // Codex-Review zu GSPP-427 (P1): Der Entscheider führt zweimal `git fetch`
-  // aus und ist damit der erste Netzschritt — vor Lint zöge jeder Lint-Fehler
-  // erst ins Netz, bevor er fail-fast abbricht (GSPP-424-Regression). Er steht
-  // deshalb direkt hinter Lint; alle seine Konsumenten liegen später, daher
-  // bleibt die Scope-Semantik unverändert.
-  it('runs the scope decider directly behind Lint and before every consumer', () => {
+  it('decides once before lint and catalog fetch', () => {
     const steps = validateStepNames();
-    const lintIndex = steps.indexOf('Lint');
-    const scopeIndex = steps.indexOf('Determine CI scope for step skips');
-    const fetchIndex = steps.indexOf('Read the pinned snapshot and fetch the BSI catalog');
-
-    expect(lintIndex, 'Lint step').toBeGreaterThan(-1);
-    expect(scopeIndex, 'scope step').toBeGreaterThan(-1);
-    expect(fetchIndex, 'fetch step').toBeGreaterThan(-1);
-    expect(scopeIndex, 'scope directly behind Lint (GSPP-424 fail-fast)').toBe(lintIndex + 1);
-    expect(fetchIndex, 'fetch after scope').toBeGreaterThan(scopeIndex);
-
-    for (const step of [
-      'Resolve all BSI profiles deterministically (mandatory build-time corpus)',
-      'Verify upstream OSCAL schemas with go-oscal',
-      'Archive go-oscal SBOM',
-      'Restore Playwright browser cache',
-      'Install pinned Chromium for browser tests',
-      'Run Chromium browser tests',
-      'Verify browser egress oracle',
-      'Build application',
-    ]) {
-      expect(steps.indexOf(step), `${step} after scope`).toBeGreaterThan(scopeIndex);
-    }
+    const scope = 'Determine CI scope for step skips';
+    expect(steps.filter(name => name === scope)).toHaveLength(1);
+    expect(steps.indexOf(scope)).toBeLessThan(steps.indexOf('Lint'));
+    expect(steps.indexOf(scope)).toBeLessThan(steps.indexOf('Read the pinned snapshot and fetch the BSI catalog'));
   });
+});
+
+it('checks the complete Git diff including moves, symlinks and later code commits', async () => {
+  const registry = createFixtureRegistry();
+  try {
+    const { work, commit } = await createBranchLineFixture(registry);
+    await mkdir(resolve(work, 'docs/assets'), { recursive: true });
+    await mkdir(resolve(work, 'src'));
+    await writeFile(resolve(work, 'src/x'), 'x');
+    const baseSha = await commit('base');
+    const scope = async (message: string) => determineScope({
+      baseSha, headSha: await commit(message), fetchFn: vi.fn(),
+      execFile: (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: work, encoding: 'utf8' }),
+    }).scope;
+    await writeFile(resolve(work, 'README.md'), 'read');
+    await writeFile(resolve(work, 'docs/assets/a.png'), 'png');
+    expect(await scope('docs')).toBe(SCOPE_DOCS_ONLY);
+    await symlink('../README.md', resolve(work, 'docs/link.md'));
+    expect(await scope('symlink')).toBe(SCOPE_FULL);
+    await rename(resolve(work, 'src/x'), resolve(work, 'docs/x.md'));
+    await unlink(resolve(work, 'docs/link.md'));
+    expect(await scope('move')).toBe(SCOPE_FULL);
+    await writeFile(resolve(work, 'src/x'), 'code');
+    expect(await scope('code')).toBe(SCOPE_FULL);
+  } finally {
+    await registry.cleanup();
+  }
 });

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "setup": "node scripts/bootstrap.mjs",
+    "preflight": "node scripts/preflight.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",

@@ -192,6 +192,7 @@ describe('review-policy Erzeugung', () => {
 
   it('nimmt jeden Regelschlüssel und jeden Regeltext in die Dokumentation auf', () => {
     const document = renderReviewPolicy()[0].content;
+    expect(document).toContain('`npm run review-policy:check` läuft im CI-Job `guard`');
 
     for (const rule of allRules) {
       expect(document).toContain(`### ${rule.key}`);
@@ -599,4 +600,13 @@ describe('review-policy Guard gegen erzwungen versionierte Anweisungsflächen', 
   it('bestätigt, dass in diesem Repository keine dieser Flächen versioniert ist', async () => {
     await expect(checkReviewPolicy({ repoRoot: REPO_ROOT })).resolves.toHaveLength(4);
   });
+});
+
+it('keeps the docs exception narrow and requires measured gates on code', () => {
+  const rule = (id: string) => scopedRules.find(entry => entry.key.startsWith(id))?.body;
+  expect(rule('R21-')).toContain('vor Lint');
+  for (const term of ['docs_only', 'docs/REVIEW_INVARIANTS.md', 'full', 'manifest_only',
+    'sonar.qualitygate.wait=true', 'sonar.qualitygate.timeout=300', 'positiven Gate-Nachweis']) {
+    expect(rule('R23-')).toContain(term);
+  }
 });

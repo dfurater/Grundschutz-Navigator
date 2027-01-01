@@ -108,7 +108,7 @@ jobs:
       # Prüfsummen-Manifest `dist/SHA256SUMS`. Es bindet jede veröffentlichte
       # Datei; diese Prüfung stellt vor dem Attestieren sicher, dass es den
       # fertigen Bestand bytegenau beschreibt. Derselbe Schritt läuft in
-      # `validate`.
+      # `execution` in validate.yml.
       - name: Check deployment manifest
         run: npm run check:deployment-manifest -- --dist dist
 

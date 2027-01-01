@@ -1,32 +1,7 @@
 name: Validate
 
-# Trägt den Job `validate` seit GSPP-415. Er liest weder Titel noch Body des
-# Pull Requests und hat bei einer reinen Metadaten-Änderung nichts zu prüfen;
-# `ci.yml` löste ihn dennoch bei jedem `edited`-Ereignis vollständig aus — mit
-# Schema-Verifikation, Katalog-Fetch, go-oscal-Lauf, Lint, Tests,
-# Chromium-Download, Browser-Tests und Build.
-#
-# Die Entkopplung geschieht über eine eigene Ereignisliste ohne `edited` und
-# nicht über ein Job-`if` im bestehenden Workflow. Ein per `if` übersprungener
-# Job meldet den Status `Success` und erzeugt dabei einen neuen Check-Run unter
-# demselben Namen. Da GitHub je Kontext den jüngsten Check-Run wertet, ersetzte
-# eine bloße Body-Bearbeitung ein fehlgeschlagenes `validate` auf unverändertem
-# Head durch einen Erfolg — der Pflichtcheck ließe sich so umgehen. Ohne
-# abonniertes `edited` entsteht überhaupt kein Lauf und damit kein neuer
-# Check-Run; das reale Ergebnis des letzten Code-Laufs bleibt stehen.
-#
-# Der Jobname bleibt `validate`, weil beide Rulesets (`develop`,
-# `main-release`) ihn namentlich als Required Status Check fordern. Der
-# Kontextname eines Actions-Checks ist der Jobname, nicht die Workflow-Datei;
-# die Verschiebung ist für die Rulesets deshalb folgenlos.
-#
-# `edited` deckt neben Titel und Body auch den Wechsel des Base-Branches ab.
-# Auch dieser löst hier keinen Lauf aus, und das ist richtig: Die Schritte
-# dieses Jobs prüfen allein den Head-Stand und kennen den Base nicht. Die
-# base-abhängigen Prüfungen liegen in `documentation-contract` und
-# `catalog-sync-guard`, die in `ci.yml` verbleiben und auf `edited` weiter
-# urteilen.
-
+# Nur ci.yml prüft Metadaten bei edited. Der Pflichtcheck validate bleibt
+# bei Titel- und Textänderungen an den letzten Code-Lauf gebunden.
 on:
   pull_request:
     branches: [main, develop]
@@ -45,9 +20,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  validate:
+  guard:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
 
     steps:
       - name: Checkout
@@ -58,10 +35,6 @@ jobs:
       - name: Setup Node.js and install dependencies
         uses: $/.github/actions/setup-node-env
 
-      # Hält die Node-Version an genau einer Stelle: `.nvmrc` speist jedes
-      # Setup, und dieser Guard prüft sie gegen `engines.node` in package.json
-      # und verbietet ein erneutes Literal in Workflows und Actions (GSPP-419).
-      # Netzfrei und fail-closed wie die übrigen Guards dieses Jobs.
       - name: Verify the single Node version source
         run: npm run verify-node-version
 
@@ -91,44 +64,94 @@ jobs:
       - name: Verify documented versions against installed state
         run: npm run verify-documented-versions
 
-      # Fail-fast seit GSPP-424: Lint läuft vor dem ersten Netzschritt
-      # (`fetch-pinned-catalog`). Jeder Lint-Fehler kostete zuvor erst
-      # Katalog-Fetch, Binary-Download und Korpuslauf. Netzfrei wie die
-      # übrigen Guards dieser Stufe.
-      - name: Lint
-        run: npm run lint
-
-      # Scope-Entscheider für Step-Skips (GSPP-427, Codex-Empfehlung): Genau
-      # ein Step direkt hinter Lint schreibt genau einen Wert nach
-      # `GITHUB_OUTPUT` — `full`, `docs_only` oder `manifest_only`. Der
-      # Entscheider steht hinter Lint, weil er selbst Netz ausführt (Base-
-      # und Head-Fetch via `git fetch`): Vor Lint zöge jeder Lint-Fehler erst
-      # ins Netz, bevor er fail-fast abbricht — der durch GSPP-424 beseitigte
-      # Ablauf. Kein Workflow-`paths`-Filter (GSPP-415-Eigenschaft: ein per
-      # `if` übersprungener Job meldete `Success` mit neuem Check-Run und
-      # verdeckte das reale Ergebnis), kein neuer Job (neuer Jobname wäre ein
-      # neuer Check-Kontext außerhalb beider Rulesets) und keine
-      # Drittanbieter-Changed-Files-Action. Base-Fetch und Diff laufen
-      # innerhalb des Entscheiders (`scripts/ci-scope.mjs`): Jeder
-      # Fetch-/Diff-Fehler setzt fail-closed `scope=full` statt den Job vor dem
-      # verlangten Volllauf abzubrechen. Der Checkout bleibt flach
-      # (Merge-Commit ohne Historie); Base- wie Head-Commit werden samt
-      # Historie gezielt geholt, weil der Drei-Punkt-Diff sonst keine
-      # Merge-Basis findet und stets auf `full` zurückfiele. Leere SHAs (etwa
-      # `workflow_dispatch`) fallen ebenfalls auf `full` zurück.
-      #
-      # Skip-Matrix: Profilauflösung, go-oscal und Build laufen bei
-      # `scope != 'docs_only'`; Browser-Cache, Chromium-Installation,
-      # Browser-Tests und Egress-Nachweis laufen nur bei `scope == 'full'`;
-      # Fetch, Coverage, Lint, Schema-, Policy-, Versions- und zizmor-Gates
-      # laufen immer. Alle Konsumenten des Scope-Werts liegen später, daher
-      # ändert die Position hinter Lint nichts an der Scope-Semantik.
+      # Fetch-/Diff-Fehler und manueller Dispatch ergeben full.
       - name: Determine CI scope for step skips
         id: scope
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/ci-scope.mjs
+        run: |
+          # Die beiden Module aus der Basis entscheiden auch über Änderungen an sich selbst.
+          scope_dir=$(mktemp -d "$(realpath "$RUNNER_TEMP")/scope.XXXXXXXX")
+          if [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git fetch --no-tags origin "$PR_BASE_SHA" &&
+             git show "$PR_BASE_SHA:scripts/ci-scope.mjs" > "$scope_dir/ci-scope.mjs" &&
+             git show "$PR_BASE_SHA:scripts/git-changed-files.mjs" > "$scope_dir/git-changed-files.mjs"; then
+            node "$scope_dir/ci-scope.mjs"
+          else
+            echo "scope=full" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify documentation contracts
+        if: steps.scope.outputs.scope == 'docs_only'
+        run: ./node_modules/.bin/vitest run --config scripts/vitest.docs.config.ts
+
+      - name: Lint
+        if: steps.scope.outputs.scope != 'docs_only'
+        run: npm run lint
+
+      - name: Audit workflows with zizmor
+        if: steps.scope.outputs.scope != 'docs_only'
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/zizmorcore/zizmor:1.30.1@sha256:a2eb396d886c053073405c7a980f2139ba2248ec172243cfa3841e57196e8101"
+          docker pull "$IMAGE"
+          docker run --rm --network none \
+            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
+            --workdir /workspace \
+            "$IMAGE" --offline --persona auditor --config .github/zizmor.yml .
+
+  coverage:
+    needs: guard
+    if: needs.guard.outputs.scope != 'docs_only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.report.outputs.digest }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install dependencies
+        uses: $/.github/actions/setup-node-env
+
+      - name: Read the pinned snapshot and fetch the BSI catalog
+        uses: $/.github/actions/fetch-pinned-catalog
+        with:
+          github-token: ${{ github.token }}
+
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
+      - name: Verify LCOV against the JSON report
+        id: report
+        run: node scripts/verify-coverage-report.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Archive coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+
+  execution:
+    needs: guard
+    if: needs.guard.outputs.scope != 'docs_only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install dependencies
+        uses: $/.github/actions/setup-node-env
 
       - name: Read the pinned snapshot and fetch the BSI catalog
         uses: $/.github/actions/fetch-pinned-catalog
@@ -136,11 +159,9 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Resolve all BSI profiles deterministically (mandatory build-time corpus)
-        if: steps.scope.outputs.scope != 'docs_only'
         run: npm run test:profile-resolution
 
       - name: Verify upstream OSCAL schemas with go-oscal
-        if: steps.scope.outputs.scope != 'docs_only'
         env:
           GO_OSCAL_SBOM_OUTPUT: ${{ runner.temp }}/sbom_go-oscal_v0.7.2_Linux_amd64.sbom
         run: npm run verify-upstream-oscal
@@ -149,7 +170,6 @@ jobs:
       # `if-no-files-found: error` ließe den Scope-Lauf fehlschlagen, der den
       # Lauf gerade einsparen sollte.
       - name: Archive go-oscal SBOM
-        if: steps.scope.outputs.scope != 'docs_only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-oscal-v0.7.2-sbom-linux-amd64
@@ -161,26 +181,6 @@ jobs:
           # Coverage bleibt bei 7 Tagen.
           retention-days: 14
 
-      # Seit GSPP-416 der einzige vollstaendige jsdom-Suite-Lauf eines
-      # Pull Requests. `--coverage` setzt dabei die in vite.config.ts gepinnten
-      # Schwellen im Pflichtcheck durch: Eine Unterschreitung faerbt `validate`
-      # rot, statt erst den nachgelagerten Scanner-Job ausfallen zu lassen und
-      # den Required Check `SonarCloud Code Analysis` als pending stehen zu
-      # lassen.
-      - name: Run tests with coverage
-        run: npm run test:coverage
-
-      # Der Report wandert als Artefakt in den Job `sonarqube`, statt dort ein
-      # zweites Mal berechnet zu werden. Die Pfade in lcov.info sind relativ zur
-      # Repository-Wurzel und damit im Zieljob unveraendert aufloesbar.
-      - name: Archive coverage report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-lcov
-          path: coverage/lcov.info
-          if-no-files-found: error
-          retention-days: 7
-
       # Seit GSPP-424 gecacht: Das Chromium aus der gepinnten
       # `playwright`-Installation liegt unter `~/.cache/ms-playwright`
       # (GitHub-`ubuntu`-Defaultpfad). Der Lockfile-Hash ist der korrekte
@@ -190,7 +190,7 @@ jobs:
       # `playwright install chromium` bleibt idempotent und lädt nur bei
       # Cache-Miss nach.
       - name: Restore Playwright browser cache
-        if: steps.scope.outputs.scope == 'full'
+        if: needs.guard.outputs.scope == 'full'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -199,15 +199,15 @@ jobs:
             playwright-${{ runner.os }}-
 
       - name: Install pinned Chromium for browser tests
-        if: steps.scope.outputs.scope == 'full'
+        if: needs.guard.outputs.scope == 'full'
         run: ./node_modules/.bin/playwright install chromium
 
       - name: Run Chromium browser tests
-        if: steps.scope.outputs.scope == 'full'
+        if: needs.guard.outputs.scope == 'full'
         run: npm run test:browser
 
       - name: Verify browser egress oracle
-        if: steps.scope.outputs.scope == 'full'
+        if: needs.guard.outputs.scope == 'full'
         run: npm run test:browser:egress-negative
 
       # GSPP-533: Die Screenshot-Referenzen entstehen im per Digest gepinnten
@@ -216,13 +216,13 @@ jobs:
       # (rund 1 % abweichende Pixel je Ansicht); im Schritt darüber bleibt die
       # Testdatei deshalb aus.
       - name: Run visual regression in pinned Playwright container
-        if: steps.scope.outputs.scope == 'full'
+        if: needs.guard.outputs.scope == 'full'
         run: npm run test:browser:visual
 
       # Ist- und Differenzbilder eines fehlgeschlagenen Vergleichs; der
       # Container schreibt sie nur bei Fehlschlag nach `.vitest/visual-regression/`.
       - name: Archive visual regression failures
-        if: failure() && steps.scope.outputs.scope == 'full'
+        if: failure() && needs.guard.outputs.scope == 'full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-regression-failures
@@ -234,75 +234,47 @@ jobs:
       # wechselt der Pin, und erst der Build beweist, dass die neuen Bytes
       # kompilieren und bündeln (Greptile-P1 auf PR #273).
       - name: Build application
-        if: steps.scope.outputs.scope != 'docs_only'
         run: npm run build
 
       # GSPP-465: Derselbe Manifest-Check wie im Deploy vor dem Attestieren.
       # Ein Build, dessen `dist/SHA256SUMS` nicht jede veröffentlichte Datei
       # bytegenau bindet, wäre nicht verifizierbar und fällt schon hier.
       - name: Check deployment manifest
-        if: steps.scope.outputs.scope != 'docs_only'
         run: npm run check:deployment-manifest -- --dist dist
 
-      # GSPP-418: zizmor als Pflichtanteil des Required Checks `validate`.
-      # Kein eigener Job: Ein neuer Jobname wäre ein neuer Check-Kontext, der in
-      # keinem Ruleset steht und damit keinen Merge blockierte (Claude-Review zu
-      # GSPP-418, Befund 2); er ließe sich auch nicht nachträglich erzwingen,
-      # ohne die Catalog-Sync-Lane stillzulegen — deren PRs zweigen von `main`
-      # ab und führen diese Workflow-Fassung nicht (vgl. `ci.yml`,
-      # release-tree-guard). Als Schritte dieses Jobs lässt ein roter Audit
-      # `validate` fehlschlagen, der in beiden Rulesets Pflichtcheck ist.
-      # Bezugsweg (Befund 7, Greptile-P2 auf PR #256): Image direkt per Digest,
-      # ohne Action-Wrapper — der Wrapper übergibt nur `--no-online-audits`
-      # (schwächer als `--offline`) und reicht immer GH_TOKEN durch. Hier läuft
-      # das Digest-gepinnte Image
-      # (ghcr.io/zizmorcore/zizmor:1.30.1@sha256:a2eb396d886c053073405c7a980f2139ba2248ec172243cfa3841e57196e8101,
-      # vgl. support/versions der Action) mit `--offline`, `--network none`,
-      # ohne Token und mit Read-only-Mount: kein Netz, kein Credential, kein
-      # Installer. Persona auditor (nicht pedantic): Die Regel
-      # `secrets-outside-env` feuert unter pedantic nie — verifiziert
-      # 2026-09-19 per Injektionstest (TEST_SECRET blieb unter pedantic grün,
-      # schlägt unter auditor mit Zeilen-Config an). Der Auditor-Delta
-      # gegenüber pedantic sind exakt die 8 Stellen in `.github/zizmor.yml`;
-      # mit den Zeilen-Ignores ist auditor grün und meldet jedes neue Secret.
-      # Plain-Output (kein SARIF — SARIF exitt immer 0 und taugt nicht als
-      # Blockiergate): Befunde lassen `validate` fehlschlagen, Pflichtcheck.
-      # Versionsquelle ist `.github/zizmor.version` (nur der Tag; Guard in
-      # `scripts/zizmor-config.test.ts` fordert ihn in der `IMAGE`-Zeile plus
-      # Digest-Format). Dependabot pflegt keine Container-URLs — nur `uses:` in
-      # Repository-Syntax — und sieht `run:`-Blöcke ohnehin nicht: Tag- und
-      # Digest-Erneuerung laufen als manueller PR (Version anheben, Digest per
-      # `docker pull` + `docker images --digests` bestimmen, `IMAGE`-Zeile
-      # nachziehen).
-      - name: Audit workflows with zizmor
+  # Ein übersprungener Pflichtjob könnte Erfolg melden. Alle Ergebnisse
+  # einschließlich fehlender Outputs deshalb explizit prüfen.
+  validate:
+    needs: [guard, coverage, execution, sonarqube]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all lanes and a known scope
+        env:
+          EVENT: ${{ github.event_name }}
+          SONAR: ${{ needs.sonarqube.result }}
+          GATE: ${{ needs.sonarqube.outputs.gate }}
+          GUARD: ${{ needs.guard.result }}
+          COVERAGE: ${{ needs.coverage.result }}
+          EXECUTION: ${{ needs.execution.result }}
+          SCOPE: ${{ needs.guard.outputs.scope }}
         run: |
-          set -euo pipefail
-          IMAGE="ghcr.io/zizmorcore/zizmor:1.30.1@sha256:a2eb396d886c053073405c7a980f2139ba2248ec172243cfa3841e57196e8101"
-          docker pull "$IMAGE"
-          docker run --rm --network none \
-            --volume "${GITHUB_WORKSPACE}:/workspace:ro" \
-            --workdir /workspace \
-            "$IMAGE" --offline --persona auditor --config .github/zizmor.yml .
+          [[ "$GUARD" == success && (
+            ( "$EVENT" == pull_request && "$SCOPE" == docs_only &&
+              "$COVERAGE" == skipped && "$EXECUTION" == skipped && "$SONAR" == skipped && -z "$GATE" ) ||
+            ( "$COVERAGE" == success && "$EXECUTION" == success && (
+              ( "$EVENT" == pull_request && ( "$SCOPE" == full || "$SCOPE" == manifest_only ) &&
+                "$SONAR" == success && "$GATE" == passed ) ||
+              ( "$EVENT" == workflow_dispatch && "$SCOPE" == full && "$SONAR" == skipped && -z "$GATE" )
+            ) )
+          ) ]]
 
-  # Der Scanner liegt seit GSPP-416 in dieser Datei statt in `sonar.yml`, weil
-  # nur ein Job desselben Workflows den Coverage-Report aus `validate`
-  # uebernehmen kann. `sonar.yml` behaelt den Push-Pfad fuer `main` und
-  # `develop` und misst dort weiter beide langlebigen Branches.
-  #
-  # Der Required Status Check heisst `SonarCloud Code Analysis` und wird von der
-  # SonarQubeCloud-App gesetzt, nicht vom Namen dieses Jobs; die Verschiebung
-  # laesst beide Rulesets unberuehrt. Faellt `validate`, laeuft dieser Job nicht
-  # — der Pull Request ist dann bereits durch den roten Pflichtcheck blockiert.
   sonarqube:
     name: SonarQube Scan
-    needs: validate
-    # Nur Pull Requests. `workflow_dispatch` loest in dieser Datei den Job
-    # `validate` aus, und ohne diese Bedingung liefe der Scanner mit: Er wuerde
-    # den Ref des Dispatch als Branch analysieren und damit eine Messung
-    # erzeugen, die es vor GSPP-416 nicht gab — die Branchanalyse gehoert
-    # allein dem Push-Pfad in `sonar.yml`. Die Bedingung nimmt keiner
-    # Pull-Request-Klasse die Analyse; sie haelt den manuellen Lauf von einer
-    # Klasse fern, die SonarQube nie gemessen hat.
+    needs: coverage
+    outputs:
+      gate: ${{ steps.proof.outputs.gate }}
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -336,8 +308,24 @@ jobs:
           name: coverage-lcov
           path: coverage
 
-      - name: SonarQube Scan
+      - name: Verify downloaded LCOV digest
         if: steps.token.outputs.available == 'true'
+        env:
+          EXPECTED: ${{ needs.coverage.outputs.digest }}
+        run: |
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  coverage/lcov.info\n' "$EXPECTED" | shasum -a 256 -c -
+
+      - name: SonarQube Scan
+        id: scan
+        if: github.event.pull_request.head.repo.full_name == github.repository && steps.token.outputs.available == 'true'
         uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
+        with:
+          args: -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_CI }}
+
+      - name: Record successful quality gate
+        id: proof
+        if: steps.scan.outcome == 'success'
+        run: echo "gate=passed" >> "$GITHUB_OUTPUT"

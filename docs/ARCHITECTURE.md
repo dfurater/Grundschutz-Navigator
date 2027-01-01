@@ -73,13 +73,13 @@ Als reiner Tokenbezug gilt genau ein `var(--…)`, wahlweise mit Typhinweis (`le
 | Control-Detail | Kontrollüberschrift, Anforderung und Umsetzungshinweise |
 | Mobiles Filter-/Export-Sheet | Geöffneter benannter Dialog mit geprüftem Tab-Umlauf in `modalDialogs.browser.test.ts` |
 
-`src/test/browser/axeAssertions.ts` prüft standardmäßig die Axe-Tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` und `wcag22aa` ohne Ausnahmen für einzelne Regeln. Die vollständigen Seitenzustände sowie die Sheet- und Tablet-Panel-Scans verwenden den Helper mit `scope: all` und allen standardmäßig aktiven Axe-Regeln. Jeder Verstoß erzeugt einen Fehler mit Zustandsname, Regel-ID, DOM-Ziel, HTML-Ausschnitt und Axe-Fehlerbeschreibung. `axeAssertions.browser.test.ts` bestätigt an einem absichtlich unbenannten Button, dass der Helper mit `button-name`, Zustand und Selektor ablehnt. Die Tests laufen über `npm run test:browser` im CI-Job `validate` mit dem Egress-Guard; Axe benötigt keinen externen Analysedienst.
+`src/test/browser/axeAssertions.ts` prüft standardmäßig die Axe-Tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` und `wcag22aa` ohne Ausnahmen für einzelne Regeln. Die vollständigen Seitenzustände sowie die Sheet- und Tablet-Panel-Scans verwenden den Helper mit `scope: all` und allen standardmäßig aktiven Axe-Regeln. Jeder Verstoß erzeugt einen Fehler mit Zustandsname, Regel-ID, DOM-Ziel, HTML-Ausschnitt und Axe-Fehlerbeschreibung. `axeAssertions.browser.test.ts` bestätigt an einem absichtlich unbenannten Button, dass der Helper mit `button-name`, Zustand und Selektor ablehnt. Die Tests laufen über `npm run test:browser` im CI-Job `execution` mit dem Egress-Guard; Axe benötigt keinen externen Analysedienst.
 
 Die Zustands-Scans prüfen die jeweils gerenderten DOM-Teilbäume einschließlich der Best-Practice-Regeln `landmark-contentinfo-is-top-level`, `landmark-unique` und `empty-table-header`. Die automatische Regelprüfung belegt keine vollständige WCAG-Konformität. Tastaturbedienung, logische Fokus- und Lesereihenfolge, sichtbarer Fokus, Fokus-Rückkehr sowie Screenreader-Ansagen und Verständlichkeit benötigen ergänzende manuelle Prüfungen; die Browser-Interaktionstests prüfen ausgewählte Tastatur-/Fokusverträge in Chromium. Native Screenreader und weitere Browser-/Gerätekombinationen laufen nicht in dieser Lane.
 
 `TreeNav` trennt Kürzel, Titel und Zähler durch Textleerzeichen; das `aria-label` enthält dieselbe durch Leerzeichen getrennte Wortfolge. Die Desktop-Zustandsprüfungen erfassen diese Kombination mit der WCAG-Regel `label-content-name-mismatch`.
 
-Ob der Vertrag nach einem Versions-Bump noch gilt, prüft `npm run verify-documented-versions` als Pflichtschritt im CI-Job `validate`. Der Guard verlangt exakte Pins in `package.json`, identische Pins für das Vitest-Trio, die zur `playwright`-Auflösung gehörende `playwright-core`-Version samt Chromium-Eintrag und einen Abschnitt ohne Versionsliteral. Er ist netzfrei und fail-closed: Eine nicht auffindbare Überschrift, Kopfzeile, Tabellenzeile oder Satzform lässt ihn ebenso fehlschlagen wie ein verletzter Vertragspunkt. Er ergänzt den PR-Dokumentationsvertrag aus `scripts/pr-documentation-contract.mjs`, der nur bei Änderungen unter `src/` greift und Dependency-PRs deshalb nicht erfasst.
+Ob der Vertrag nach einem Versions-Bump noch gilt, prüft `npm run verify-documented-versions` als Pflichtschritt im CI-Job `guard`. Der Guard verlangt exakte Pins in `package.json`, identische Pins für das Vitest-Trio, die zur `playwright`-Auflösung gehörende `playwright-core`-Version samt Chromium-Eintrag und einen Abschnitt ohne Versionsliteral. Er ist netzfrei und fail-closed: Eine nicht auffindbare Überschrift, Kopfzeile, Tabellenzeile oder Satzform lässt ihn ebenso fehlschlagen wie ein verletzter Vertragspunkt. Er ergänzt den PR-Dokumentationsvertrag aus `scripts/pr-documentation-contract.mjs`, der nur bei Änderungen unter `src/` greift und Dependency-PRs deshalb nicht erfasst.
 
 Der Referenztest in `src/test/browser/indexedDb.browser.test.ts` legt eine IndexedDB-Datenbank an, schreibt und liest einen Datensatz, löscht die Datenbank und prüft anschließend ihre Abwesenheit über `indexedDB.databases()`. Ein durch eine noch offene Verbindung blockiertes `deleteDatabase()` wartet bis zu zwei Sekunden auf deren Schließen und lehnt danach mit einem erklärenden Fehler ab.
 
@@ -93,7 +93,7 @@ Jeder innere Lauf **muss** mit genau einem Marker fehlschlagen, der zum ausgewä
 
 Die Hook-Grenze erfasst keine Browser-Aufgabe, die erst *nach* Ende des Tests einen Request startet. Dafür ist eine veränderte Testlaufzeit-Architektur erforderlich, kein Timeout.
 
-`src/test/browser/visualRegression.browser.test.ts` vergleicht Katalogliste, Control-Detail, Filter (Desktop: Filterpanel mit aktivem Aufwandsfilter, Mobil: geöffnetes Filter-Sheet) und Suchergebnisse bei 1440 × 900 und 390 × 844 px mit Referenzbildern `…-chromium-linux.png` unter `src/test/browser/__screenshots__/visualRegression.browser.test.ts/`. Die Ansichten rendern den synthetischen Katalog aus `a11yCatalogState.ts` mit den selbst gehosteten Schriften aus `public/fonts/`; Animationen sind für die Aufnahme abgeschaltet. Die Datei läuft nur, wenn `GSPP_VISUAL_REGRESSION=1` gesetzt ist (`provide` in `vitest.browser.config.ts`); in `npm run test:browser` bleibt sie übersprungen. `scripts/visual-regression.mjs` startet sie im Docker-Image `mcr.microsoft.com/playwright`, gepinnt per Digest auf die `playwright`-Version aus `package-lock.json`: `npm run test:browser:visual` vergleicht (Schritt im CI-Job `validate`), `npm run test:browser:update-references` schreibt die Referenzen neu. Das Skript bricht ab, wenn Lockfile-Version und Pin auseinanderlaufen. Das Skript ruft den Docker-Client nur an festen Pfaden auf (`/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`), nicht über `PATH`. Der Container liest den Checkout nur lesend und installiert die Abhängigkeiten in einer eigenen Kopie; der Update-Modus bindet das Referenzverzeichnis beschreibbar ein, der Prüfmodus nur `.vitest/visual-regression/`, wohin er bei einem Fehlschlag Ist- und Differenzbilder kopiert. Im CI-Job `validate` lädt der Schritt „Archive visual regression failures“ dieses Verzeichnis nach einem Fehlschlag als Artefakt `visual-regression-failures` hoch. Chromium auf dem GitHub-Runner rastert Schrift anders als im Image (rund 1 % abweichende Pixel je Ansicht), deshalb laufen Erzeugung und Vergleich im selben Image. `.gitignore` lässt in diesem Verzeichnis nur `*-chromium-linux.png` zu.
+`src/test/browser/visualRegression.browser.test.ts` vergleicht Katalogliste, Control-Detail, Filter (Desktop: Filterpanel mit aktivem Aufwandsfilter, Mobil: geöffnetes Filter-Sheet) und Suchergebnisse bei 1440 × 900 und 390 × 844 px mit Referenzbildern `…-chromium-linux.png` unter `src/test/browser/__screenshots__/visualRegression.browser.test.ts/`. Die Ansichten rendern den synthetischen Katalog aus `a11yCatalogState.ts` mit den selbst gehosteten Schriften aus `public/fonts/`; Animationen sind für die Aufnahme abgeschaltet. Die Datei läuft nur, wenn `GSPP_VISUAL_REGRESSION=1` gesetzt ist (`provide` in `vitest.browser.config.ts`); in `npm run test:browser` bleibt sie übersprungen. `scripts/visual-regression.mjs` startet sie im Docker-Image `mcr.microsoft.com/playwright`, gepinnt per Digest auf die `playwright`-Version aus `package-lock.json`: `npm run test:browser:visual` vergleicht (Schritt im CI-Job `execution`), `npm run test:browser:update-references` schreibt die Referenzen neu. Das Skript bricht ab, wenn Lockfile-Version und Pin auseinanderlaufen. Das Skript ruft den Docker-Client nur an festen Pfaden auf (`/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`), nicht über `PATH`. Der Container liest den Checkout nur lesend und installiert die Abhängigkeiten in einer eigenen Kopie; der Update-Modus bindet das Referenzverzeichnis beschreibbar ein, der Prüfmodus nur `.vitest/visual-regression/`, wohin er bei einem Fehlschlag Ist- und Differenzbilder kopiert. Im CI-Job `execution` lädt der Schritt „Archive visual regression failures“ dieses Verzeichnis nach einem Fehlschlag als Artefakt `visual-regression-failures` hoch. Chromium auf dem GitHub-Runner rastert Schrift anders als im Image (rund 1 % abweichende Pixel je Ansicht), deshalb laufen Erzeugung und Vergleich im selben Image. `.gitignore` lässt in diesem Verzeichnis nur `*-chromium-linux.png` zu.
 
 Die Browser-Lane erzeugt keine Coverage-Ausgabe. Die verbindlichen V8-Coverage-Schwellen bleiben ausschließlich in der jsdom-Lane (`npm run test:coverage`): Lines 87, Branches 77, Functions 88, Statements 85 (`vite.config.ts`).
 
@@ -417,7 +417,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── check-seo-titles.mjs              # Titelvertrag der gebauten HTML-Auslieferung
 ├── cherry-pick-prepare.mjs           # Cherry-Pick-PR develop → main und Guard-CLI
 ├── cherry-pick-verify.mjs            # Prüfung der Cherry-Pick-Lane für Guard, Vorbereitung und Übernahme
-├── ci-scope.mjs                      # Scope-Entscheider für Step-Skips im Job validate
+├── ci-scope.mjs                      # Klassifiziert den Drei-Punkt-Diff im Guard
 ├── companion-artifacts.mjs           # Entdeckung, Schlüssel und Lifecycle der Begleitartefakte
 ├── contentHashes.d.mts             # Typen der SHA-256- und Git-Blob-Helfer
 ├── contentHashes.mjs               # SHA-256 und Git-Blob-IDs für Node-Skripte
@@ -433,6 +433,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── oscal-schema-vendor.mjs           # Ablageort-Vertrag der gepinnten Schemas
 ├── pr-documentation-contract.mjs     # Dokumentationsvertrag im PR-Body
 ├── profileResolutionCorpusOracle.ts  # Vergleichsorakel des Bauzeitlaufs
+├── preflight.mjs                    # Lokaler Vorlauf der CI-Prüfungen
 ├── regularFileRead.mjs               # Symlink-sicheres Lesen regulärer Dateien (async und sync)
 ├── release-prepare.mjs               # Release-PR aus einem Vorbereitungsbranch
 ├── review-policy.mjs                 # Generator, Drift-Guard und CLI der Review-Policy
@@ -452,6 +453,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── upstream-corpus-cache.mjs         # Korpus-Cache des Bauzeitlaufs
 ├── verify-browser-egress.mjs         # Negativläufe des Browser-Egress-Guards
 ├── verify-catalog-deploy.mjs         # Post-Merge-Deploy bestätigen oder Fallback freigeben
+├── verify-coverage-report.mjs       # LCOV-Abgleich und SHA-256 für den Scan
 ├── verify-documented-versions.mjs    # Toolchain-Vertrag der Browser-Testlane
 ├── verify-node-version.mjs           # .nvmrc gegen engines.node und gegen Versionsliterale prüfen
 ├── verify-oscal-schemas.mjs          # Netzfreie Integritätsprüfung der Schemas
@@ -459,6 +461,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── verifyDeployment.mjs              # Prüfbefehl für eine Live-Datei gegen das attestierte Manifest
 ├── visual-regression.mjs            # Visuelle Regression im gepinnten Playwright-Container
 ├── vitest.corpus.config.ts           # Vitest-Lane des Bauzeitlaufs
+├── vitest.docs.config.ts            # Doku-Verträge ohne Katalog-Setup
 ├── vocabulary-utils.mjs              # CSV-/Namespace-Hilfsfunktionen
 └── workflowDefinitions.mjs           # Gemeinsame Sammlung der Workflow- und Action-Definitionen
 
@@ -480,7 +483,7 @@ scripts/                          # Build-, CI- und Wartungsskripte
 ├── dependabot.yml                    # Dependabot-Update-Gruppen
 ├── pull_request_template.md          # PR-Vorlage mit Dokumentationsvertrag
 ├── zizmor.version                    # Gepinnte zizmor-Version des Workflow-Audits
-└── zizmor.yml                        # Audit-Konfiguration von zizmor im Job validate
+└── zizmor.yml                        # Audit-Konfiguration von zizmor im Job guard
 
 upstream-manifest.json            # Gepinnter Upstream-Snapshot (Manifest v2)
 .nvmrc                            # Einzige Quelle der Node-Version (gegen engines.node geprüft)
@@ -956,13 +959,15 @@ Die Impressum-Werte kommen lokal aus `.env.local` (nicht committet, siehe `.env.
 
 ## CI-Pipeline
 
-Die Pull-Request-Prüfung liegt in zwei Workflows mit unterschiedlichen Ereignislisten. `.github/workflows/ci.yml` führt `documentation-contract` und `catalog-sync-guard`; beide urteilen über die Pull-Request-Metadaten und abonnieren deshalb zusätzlich `edited`. `.github/workflows/validate.yml` führt `validate` (Schema-Verifikation, Node-Versionsquelle, Lint vor dem ersten Netzschritt, Scope-Entscheider direkt hinter Lint, Katalog-Fetch, Profilauflösung, go-oscal-Lauf, Tests mit Coverage, Playwright-Cache mit Browser-Tests, Build und als letzte Schritte desselben Jobs den zizmor-Audit) und abonniert `edited` nicht.
+`.github/workflows/ci.yml` prüft mit `documentation-contract` und `catalog-sync-guard` auch bei `edited` die PR-Metadaten. `.github/workflows/validate.yml` startet bei `opened`, `reopened` und `synchronize` für PRs nach `main` und `develop` sowie bei `workflow_dispatch`. Der Job `guard` prüft Node-Version, OSCAL-Schemas, Review-Policy und dokumentierte Versionen. Vor Lint lädt der Guard `scripts/ci-scope.mjs` und `scripts/git-changed-files.mjs` aus dem Base-Commit in ein temporäres Verzeichnis. Der Scope-Entscheider holt Base und Head samt Historie und wertet einmal den Drei-Punkt-Diff mit Dateimodi und beiden Pfaden jeder Umbenennung aus.
 
-Ohne abonniertes `edited` entsteht bei einer Titel- oder Body-Bearbeitung kein neuer Lauf und damit kein neuer Check-Run; das Ergebnis des letzten Code-Laufs bleibt stehen. Step-Skips innerhalb des einen Jobs erzeugen keine neuen Check-Runs; der Pflichtcheck bleibt genau dieser Lauf.
+Für `docs_only` muss der Diff mindestens eine Änderung enthalten und auf reguläre Dateien in `README.md`, `docs/**/*.md` und `docs/assets/**/*.png` einschließlich direkter Kinder begrenzt sein. `docs/REVIEW_INVARIANTS.md`, Typwechsel, Symlinks, leere oder fehlerhafte Diffs, Fetch-Fehler und manuelle Starts ergeben `full`. Nur die alleinige Änderung der regulären Datei `upstream-manifest.json` ergibt `manifest_only`. Alle übrigen Änderungen ergeben `full`.
 
-Der Scope-Entscheider (`scripts/ci-scope.mjs`) schreibt genau einen Wert nach `GITHUB_OUTPUT` (`full`, `docs_only` oder `manifest_only`). Er läuft direkt hinter Lint. Profilauflösung, go-oscal und Build entfallen bei `docs_only` (Upstream-Bytes gegen Manifest + Register ändern sich nicht); bei `manifest_only` misst der Pin-Wechsel Fetch, Profilauflösung, go-oscal und Build gegen den neuen Pin, nur Browser-Cache, Chromium-Installation, Browser-Tests und Egress-Nachweis entfallen. Fetch, Coverage, Lint, Schema-, Policy-, Versions- und zizmor-Gates laufen immer. Der Entscheider holt Base- wie Head-Commit samt Historie in den flachen Checkout, weil der Drei-Punkt-Diff sonst keine Merge-Basis findet; jeder Fetch-/Diff-Fehler fällt fail-closed auf `full` zurück.
+Bei `docs_only` prüft der Guard mit `scripts/vitest.docs.config.ts` ohne Katalog-Setup zusätzlich `scripts/architecture-tree.test.ts`, `scripts/eslintScopeDocs.test.ts` und `src/domain/projectProps.contract.node.test.ts`. Bei `full` und `manifest_only` führt er Lint und den Offline-Audit mit zizmor aus. Danach starten `coverage` und `execution` parallel mit je einem Checkout desselben Commits, Node-Setup und gepinntem Katalogabruf. In `execution` laufen Profilauflösung, go-oscal samt SBOM-Archivierung, Build und Manifestprüfung. Nur bei `full` führt `execution` Browser-Cache, Chromium-Installation, Browser-Tests, Egress-Nachweis und visuellen Vergleich aus und archiviert bei Fehlern verfügbare Vergleichsbilder.
 
-Die Jobnamen `validate` und `catalog-sync-guard` sind die vom Preflight erwarteten Required Status Checks (`REQUIRED_CHECKS` in `scripts/catalog-sync-policy.mjs`). Der zizmor-Audit läuft als Schritte im Job `validate` statt als eigener Job, damit ein roter Audit `validate` fehlschlagen lässt.
+Der Pflichtcheck `validate` wertet mit `always()` vier direkte Abhängigkeiten aus. Er verlangt einen erfolgreichen Guard und für Doku-PRs drei übersprungene Jobs. Bei Code- und Manifest-PRs müssen `coverage`, `execution` und `sonarqube` erfolgreich sein und der Gate-Nachweis vorliegen. Beim manuellen Volllauf müssen beide Produktjobs erfolgreich und `sonarqube` übersprungen sein. Jede andere Kombination blockiert.
+
+`npm run preflight -- --base origin/main` prüft lokal Node-Version, OSCAL-Schemas, Review-Policy, dokumentierte Versionen, Lint und Tests mit Coverage. Bei `full` kommen Browser-Tests hinzu, bei `full` und `manifest_only` Build und Manifestprüfung. Nur bei erfolgreichem Lauf auf durchgehend sauberem, unverändertem Git-Tree schreibt das Skript dessen Hash in `preflight-tree` im Git-Verzeichnis.
 
 Beide Workflows tragen eine `concurrency`-Gruppe je `github.ref` und brechen überholte Pull-Request-Läufe ab (`cancel-in-progress` nur für Pull-Request-Läufe; ein laufender manueller `workflow_dispatch` wird nicht abgebrochen).
 
@@ -974,7 +979,7 @@ Das Deployment erfolgt automatisch via GitHub Actions bei Push auf `main` (`.git
 2. Alle materialisierten Registry-Artefakte werden gegen den BSI-Snapshot validiert; nur `supported`-Daten werden ausgeliefert (`npm run fetch-catalog`)
 3. Tests laufen mit Coverage (`npm run test:coverage`)
 4. App wird gebaut mit Impressum-Secrets; letzter Build-Schritt ist das Prüfsummen-Manifest `dist/SHA256SUMS` über alle veröffentlichten Dateien
-5. `npm run check:deployment-manifest -- --dist dist` prüft, dass das Manifest den fertigen Bestand bytegenau bindet; derselbe Schritt läuft im Pflichtcheck `validate`
+5. `npm run check:deployment-manifest -- --dist dist` prüft, dass das Manifest den fertigen Bestand bytegenau bindet; derselbe Schritt läuft im Job `execution`
 6. CycloneDX-App-SBOM der produktiven npm-Abhängigkeiten wird lockfile-basiert erzeugt (`npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx --sbom-type=application` nach `$RUNNER_TEMP`; nicht unter `dist/`, keine Pages-Auslieferung) und SLSA-Provenance wird generiert — zwei getrennte Attestierungen mit `dist/SHA256SUMS` als einzigem Subject, weil `sbom-path` am Provenance-Schritt dessen Modus ersetzen würde und `actions/attest` mehr als 1.024 Dateien je Subject ablehnt
 7. Deployment auf GitHub Pages mit `include-hidden-files: true` am Upload-Schritt: Das Paket enthält alle Dateien aus `dist/` außer Pfadkomponenten `.git` und `.github`, also auch `.well-known/security.txt` und das Manifest
 
@@ -986,19 +991,19 @@ Eine einzelne Live-Datei prüft `npm run verify:deployment` gegen beide Attestie
 
 ### Gemeinsame Setup-Schicht
 
-Setup und Installation stehen in Composite Actions unter `.github/actions/`, nicht als wortgleiche Blöcke in den Workflows. `setup-node-env` richtet Node ein und installiert; `fetch-pinned-catalog` liest die gepinnte Snapshot-SHA aus `upstream-manifest.json` und holt den Katalog von genau diesem Stand. Die drei Jobs, die gegen den Pin bauen — `validate`, `build-and-deploy` und der Push-Pfad in `sonar.yml` — rufen beide auf.
+Die Composite Action `setup-node-env` unter `.github/actions/` richtet Node ein und installiert die Abhängigkeiten. `fetch-pinned-catalog` liest die Snapshot-SHA aus `upstream-manifest.json` und holt den Katalog von diesem Stand. Die Jobs `coverage`, `execution`, `build-and-deploy` und der Push-Job in `sonar.yml` rufen beide Actions auf.
 
-Die Aufrufer referenzieren beide Actions über die self-repository-Syntax `$/` statt über das arbeitsbereichsrelative `./`. `$/` löst auf das Repository im gerade ausgeführten Commit auf; `./` könnte eine Action laden, die ein vorheriger Schritt erst hineinkopiert hat. Der zizmor-Audit `self-repository` im Pflichtcheck `validate` erzwingt diese Form.
+Die Aufrufer referenzieren beide Actions über die self-repository-Syntax `$/` statt über das arbeitsbereichsrelative `./`. `$/` löst auf das Repository im gerade ausgeführten Commit auf; `./` könnte eine Action laden, die ein vorheriger Schritt erst hineinkopiert hat. Der zizmor-Audit `self-repository` im Job `guard` erzwingt diese Form.
 
 Der Checkout bleibt außerhalb der Actions, weil `ref`, `fetch-depth` und Zweck des Klons je Job abweichen. Zwei Aufrufer bleiben bei einer eigenen Fassung: `greptile-review-nudge` installiert nicht; `update-catalog` fordert mit `BSI_SNAPSHOT_SHA: latest` den neuesten Upstream-Stand an, weil es den Pin fortschreibt statt ihn zu lesen.
 
-Die Node-Version steht ausschließlich in `.nvmrc`. Jedes Setup liest sie über `node-version-file`. `scripts/verify-node-version.mjs` prüft sie gegen `engines.node` aus `package.json` und verbietet Versionsliterale in Workflows und Actions. Der Guard läuft hinter dem Setup-Schritt, ist netzfrei und fail-closed und läuft als `npm run verify-node-version` im Job `validate`.
+Die Node-Version steht ausschließlich in `.nvmrc`. Jedes Setup liest sie über `node-version-file`. `scripts/verify-node-version.mjs` prüft sie gegen `engines.node` aus `package.json` und verbietet Versionsliterale in Workflows und Actions. Der Guard läuft hinter dem Setup-Schritt, ist netzfrei und fail-closed und läuft als `npm run verify-node-version` im Job `guard`.
 
 `scripts/workflowDefinitions.mjs` trägt die gemeinsame Sammlung aus Workflow- und Action-Definitionen. Die Guards, die am Vorkommen statt an einer Dateiliste hängen — Action-Pinning, `npm ci --ignore-scripts`, `persist-credentials: false`, kein `npx`/`npm exec` —, lesen ihr Prüfgut daraus.
 
 ### Ausführungsumgebung und Berechtigungen
 
-Wo Abhängigkeiten installiert werden, geschieht es mit `npm ci --ignore-scripts` — an genau einer Stelle, in `.github/actions/setup-node-env`. Der Coverage-Lauf des Deploy-Workflows ruft Vitest über `npm run test:coverage` auf. Kein Workflow ruft ein Binary über `npx` oder `npm exec` auf. Der zizmor-Audit im Job `validate` lässt das Image direkt per Digest laufen (`ghcr.io/zizmorcore/zizmor:1.30.1@sha256:a2eb396d886c053073405c7a980f2139ba2248ec172243cfa3841e57196e8101`) — per `docker pull` plus `docker run --network none` mit `--offline`, `--persona auditor`, Config `.github/zizmor.yml`, ohne Token und mit Read-only-Mount. Alle Actions sind per SHA gepinnt (erzwungen über `scripts/workflow-action-pinning.test.ts`, das auch die Composite Actions unter `.github/actions/` erfasst); der Digest ist der Pin des Binaries. Plain-Output mit Exit non-zero bei Befunden ist das Blockiergate (SARIF exitt immer 0).
+Wo Abhängigkeiten installiert werden, geschieht es mit `npm ci --ignore-scripts` — an genau einer Stelle, in `.github/actions/setup-node-env`. Der Coverage-Lauf des Deploy-Workflows ruft Vitest über `npm run test:coverage` auf. Kein Workflow ruft ein Binary über `npx` oder `npm exec` auf. Der zizmor-Audit im Job `guard` lässt das Image direkt per Digest laufen (`ghcr.io/zizmorcore/zizmor:1.30.1@sha256:a2eb396d886c053073405c7a980f2139ba2248ec172243cfa3841e57196e8101`) — per `docker pull` plus `docker run --network none` mit `--offline`, `--persona auditor`, Config `.github/zizmor.yml`, ohne Token und mit Read-only-Mount. Alle Actions sind per SHA gepinnt (erzwungen über `scripts/workflow-action-pinning.test.ts`, das auch die Composite Actions unter `.github/actions/` erfasst); der Digest ist der Pin des Binaries. Plain-Output mit Exit non-zero bei Befunden ist das Blockiergate (SARIF exitt immer 0).
 
 Die Standardberechtigung des Deploy-Workflows beschränkt sich auf `contents: read`. Schreibrechte für GitHub Pages, OIDC, Attestations und Artefaktmetadaten besitzt ausschließlich der Job `build-and-deploy`; der vorgeschaltete `idempotency_guard` hat nur Lesezugriffe.
 
@@ -1074,7 +1079,7 @@ Ein Cherry-Pick-PR zweigt von `main` ab und führt `ci.yml` und `scripts/cherry-
 
 Gitar und Greptile prüfen dieses Repository parallel. Regeln sind versioniert, haben genau eine Autorenquelle, und alles Weitere wird daraus deterministisch erzeugt.
 
-Die Autorenquelle besteht aus zwei Dateien: `scripts/review-policy.rules.mjs` trägt die Regeltabelle als reine Daten — Regel-ID, Scope und Regeltext. `scripts/review-policy.mjs` trägt Generator, Drift-Guard und CLI. Erzeugt werden vier Adapter: `docs/REVIEW_INVARIANTS.md`, `.gitar/review/invarianten.md`, `.greptile/config.json` und `.greptile/files.json`. `npm run review-policy` erzeugt neu, `npm run review-policy:check` schlägt bei jeder manuellen Abweichung fehl und läuft als Pflichtschritt im CI-Job `validate`.
+Die Autorenquelle besteht aus zwei Dateien: `scripts/review-policy.rules.mjs` trägt die Regeltabelle als reine Daten — Regel-ID, Scope und Regeltext. `scripts/review-policy.mjs` trägt Generator, Drift-Guard und CLI. Erzeugt werden vier Adapter: `docs/REVIEW_INVARIANTS.md`, `.gitar/review/invarianten.md`, `.greptile/config.json` und `.greptile/files.json`. `npm run review-policy` erzeugt neu, `npm run review-policy:check` schlägt bei jeder manuellen Abweichung fehl und läuft als Pflichtschritt im CI-Job `guard`.
 
 Der Guard prüft neben der Byte-Gleichheit der erzeugten Dateien, dass keine Anweisungsfläche an der Autorenquelle vorbei existiert: Dateien unter den von den Reviewern gelesenen Verzeichnissen (`.gitar`, `.greptile`, `.cursor` in jeder Verzeichnistiefe, `.github/skills` an der Wurzel) sowie die Einzeldateien `.cursorrules` und `greptile.json` (ebenfalls in jeder Tiefe), die nicht aus dem Generator stammen, sind Drift. Ein von Hand angelegtes `.greptile/rules.md` fällt damit auf. Aufgezählt wird die Fläche über `git ls-files --cached --others --exclude-standard`, also genau die Menge der Pfade, die im PR-Head landen können. Ist der Index nicht lesbar, schlägt der Guard fehl.
 
@@ -1100,13 +1105,13 @@ Der Workflow checkt den Default-Branch aus, nie den PR-Head — fremder Code lä
 
 ### `sonar-project.properties`
 
-SonarQube Cloud analysiert dieses Repository per CI-Analyse. `.github/workflows/sonar.yml` startet den Scanner bei jedem Push nach `main` und `develop`. Für Pull Requests liegt er als Job `sonarqube` in `.github/workflows/validate.yml`: Er hängt über `needs: validate` am Pflichtcheck und lädt dessen `coverage/lcov.info` als Artefakt herunter, statt die Suite ein zweites Mal zu rechnen. Der Required Status Check heißt `SonarCloud Code Analysis` und wird von der SonarQubeCloud-App gesetzt, nicht vom Namen des Jobs.
+`.github/workflows/sonar.yml` startet den Scanner bei jedem Push nach `main` und `develop`. Für Pull Requests mit `full` oder `manifest_only` wartet `sonarqube` in `.github/workflows/validate.yml` nur auf `coverage`. Vor dem Upload prüft `scripts/verify-coverage-report.mjs` für jeden Quellpfad die Zeilen, Funktionen, Zweige und Summen in `coverage/lcov.info` gegen `coverage/coverage-final.json`. Der Job übergibt den SHA-256-Wert als Output. Der Scan prüft die heruntergeladene Datei aus dem Artefakt `coverage-lcov` desselben Laufs gegen diesen Wert. Der PR-Scanner wartet mit `-Dsonar.qualitygate.wait=true` und `-Dsonar.qualitygate.timeout=300` bis zu 300 Sekunden auf das Quality Gate. Nur nach erfolgreichem Scan schreibt der Schritt `proof` den Job-Output `gate=passed`.
 
-Weil der Coverage-Lauf damit im Pflichtcheck `validate` liegt, greifen dort auch die in `vite.config.ts` gepinnten Vitest-Schwellen. Die Analyseparameter umfassen Projektschlüssel und Organisation, den lcov-Pfad (`coverage/lcov.info`, erzeugt durch `npm run test:coverage`) sowie eine Duplikatsausnahme: `sonar.cpd.exclusions=scripts/review-policy.rules.mjs`.
+Im Job `coverage` gelten die Schwellen aus `vite.config.ts`. Die Analyseparameter in `sonar-project.properties` umfassen Projektschlüssel, Organisation, den LCOV-Pfad `coverage/lcov.info` und die Duplikatsausnahme `sonar.cpd.exclusions=scripts/review-policy.rules.mjs`.
 
 Der Grund ist eine Eigenschaft der Copy-Paste-Erkennung: CPD normalisiert Literale, und die strukturgleichen Tabelleneinträge werden dadurch zwangsläufig als Duplikat gemeldet, ohne dass Verhalten kopiert wäre. Weil `sonar.cpd.exclusions` ausschließlich dateiweit greift, liegen Datentabelle und Generator in getrennten Dateien; Generator, Drift-Guard und CLI bleiben so in der Duplikatsprüfung. Ausgenommen ist allein die Duplikatsmessung auf der Datentabelle.
 
-Die Datei wirkt aus dem PR-Head heraus. Ein PR könnte sich damit selbst eine Gate-Ausnahme erteilen, weshalb sie in `AGENTS.md` zu den Review-Policy-Pfaden zählt: Wer sie anfasst, braucht ein Agenten-Cross-Review. Dasselbe gilt für `.github/workflows/sonar.yml`, `.github/workflows/validate.yml` und `scripts/sonar-token-guard.mjs`. Ob die Analyse überhaupt läuft, entscheidet in beiden Workflows `scripts/sonar-token-guard.mjs`: Fehlt das Secret bei einem Fork-Beitrag, überspringt der Guard die Analyse mit einer sichtbaren Notice; fehlt es im eigenen Repository, schlägt der Lauf fehl.
+Der Token-Guard `scripts/sonar-token-guard.mjs` erhält nur die Verfügbarkeit des Secrets. Fehlt es bei einem Fork, meldet der Guard den übersprungenen Scan. Fehlt es im eigenen Repository, schlägt der Job fehl. Nur der gepinnte Scanner-Schritt erhält den Tokenwert.
 
 ## Siehe auch
 

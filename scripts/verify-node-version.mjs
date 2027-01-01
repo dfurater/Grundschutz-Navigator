@@ -21,7 +21,7 @@
  * Version, sondern die jeweils neueste Veröffentlichung dieser Zeile. Wird
  * `engines.node` auf eine Mindestversion innerhalb von Node 22 angehoben, die
  * es noch nicht gibt, bliebe ein reiner Dateivergleich grün, während
- * `setup-node` etwas Kleineres auflöst. Der Guard läuft im Job `validate`
+ * `setup-node` etwas Kleineres auflöst. Der Guard läuft im Job `guard`
  * hinter dem Setup-Schritt und kann deshalb das Ergebnis selbst prüfen, statt
  * es vorherzusagen — netzfrei und ohne Annahme darüber, was die
  * Versionsauflösung liefern wird.
@@ -140,7 +140,7 @@ export function assertNvmrcSatisfiesEngines(nvmrc, engines) {
  * Prüft, ob die tatsächlich laufende Node-Version die untere Schranke aus
  * `engines.node` erfüllt.
  *
- * Im Job `validate` ist das die Version, die `setup-node` aus `.nvmrc`
+ * Im Job `guard` ist das die Version, die `setup-node` aus `.nvmrc`
  * aufgelöst hat — die Prüfung misst damit das Ergebnis der Auflösung statt es
  * vorherzusagen. Lokal ist es die Version des Aufrufers; ein Fehlschlag dort
  * ist ebenso richtig, weil `engines.node` für jede Umgebung gilt.

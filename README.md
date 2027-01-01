@@ -67,13 +67,14 @@ Den Ablauf der Veröffentlichung beschreibt die [Dokumentation zum Deployment](d
 
 ## Qualitätssicherung
 
-Für Pull Requests nach `develop` und `main` verlangen die GitHub-Rulesets vier erfolgreiche Status-Checks (`validate`, `catalog-sync-guard`, `documentation-contract` und `SonarCloud Code Analysis`), die Erfüllung der Code-Scanning-Regel für CodeQL und die Auflösung aller Review-Threads.
+Für Pull Requests nach `develop` und `main` verlangen die GitHub-Rulesets die erfolgreichen Checks `validate`, `catalog-sync-guard` und `documentation-contract`, die Erfüllung der Code-Scanning-Regel für CodeQL und die Auflösung aller Review-Threads. Auf `main` ist zusätzlich `SonarCloud Code Analysis` erforderlich.
 
 ### Prüfungen bei jedem Pull Request
 
-- `validate` ([validate.yml](.github/workflows/validate.yml)): Lint, Tests mit festen Coverage-Mindestwerten, Prüfung der OSCAL-Schemas und -Versionen und die Workflow-Prüfung mit zizmor. Bei Codeänderungen kommen Browser-Tests mit Netzwerksperre, der Produktions-Build und die Prüfung seines Prüfsummen-Manifests hinzu; reine Dokumentationsänderungen überspringen diese Schritte.
+- [`validate`](.github/workflows/validate.yml) prüft Node-Version, OSCAL-Schemas, Review-Regeln und dokumentierte Versionen. Bei [reinen Dokumentationsänderungen](docs/ARCHITECTURE.md#ci-pipeline) (`docs_only`) prüft der Guard zusätzlich den Verzeichnisbaum, die dokumentierten ESLint-Regeln und die Verträge der projekteigenen OSCAL-Properties.
+- Bei `full` und `manifest_only` laufen außerdem Lint, zizmor, Tests mit festen Coverage-Mindestwerten, Produktions-Build, Manifestprüfung und SonarQube. Browser-Tests mit Netzwerksperre laufen nur bei `full`.
 - `documentation-contract` und `catalog-sync-guard` ([ci.yml](.github/workflows/ci.yml)): Jede Codeänderung muss angeben, ob und wo sie die Dokumentation anpasst; Änderungen am Datenstand des BSI werden gegen die Quelle geprüft.
-- SonarCloud mit Quality Gate, als eigener Job in [validate.yml](.github/workflows/validate.yml). Bei Pull Requests aus Forks entfällt die SonarCloud-Analyse, weil GitHub dort keine Secrets bereitstellt.
+- Bei Code- und Manifeständerungen verlangt `validate` ein bestandenes SonarQube Quality Gate. Bei Forks entfällt der Scan und der fehlende Nachweis blockiert diese PRs. Solange `main-release` den separaten Sonar-Check verlangt, bleiben reine Doku-PRs nach `main` auch bei erfolgreichem `validate` für den Merge gesperrt. Der Doku-Lauf startet keinen Scanner, der diesen Check liefern könnte.
 - CodeQL über das Code Scanning von GitHub, als Regel im Ruleset von `develop` und `main`.
 - `Greptile Review`: ein automatisches Code-Review.
 

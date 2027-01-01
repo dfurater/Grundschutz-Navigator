@@ -163,7 +163,7 @@ export function renderInvariantsDocument({ global = globalRules, scoped = scoped
     '',
     'Diese Datei wird von `scripts/review-policy.mjs` erzeugt; die Regeltexte selbst',
     'stehen in `scripts/review-policy.rules.mjs`. Änderungen gehören dorthin;',
-    '`npm run review-policy:check` läuft im CI-Job `validate` und schlägt bei jeder',
+    '`npm run review-policy:check` läuft im CI-Job `guard` und schlägt bei jeder',
     'manuellen Abweichung fehl.',
     '',
     '## Globale Regeln',
