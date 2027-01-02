@@ -369,7 +369,7 @@ export function PreviewBody({ preview, verbundCount, phase, quota, writable, bac
   const confirmLabel = `${subject} ${replaces ? 'ersetzen' : 'wiederherstellen'}`;
   return (
     <>
-      {replaces && <p className="wrap-anywhere text-balance rounded-md bg-[var(--color-danger-surface)] px-3 py-2 text-sm font-semibold text-[var(--color-danger-text)]">{replacementText(preview)}</p>}
+      {replaces && <p className="wrap-anywhere text-balance rounded-md bg-[var(--color-danger-surface)] px-3 py-2 text-sm font-semibold tabular-nums text-[var(--color-danger-text)]">{replacementText(preview)}</p>}
       <Facts rows={facts} />
       <PreviewTable preview={preview} />
       {!replaces && <p className="wrap-anywhere text-sm font-semibold text-[var(--color-text-primary)]">{replacementText(preview)}</p>}

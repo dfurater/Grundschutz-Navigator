@@ -48,6 +48,7 @@ function upload(json: string) {
 const paragraph = (text: string) => [...host!.querySelectorAll('p')].find(entry => entry.textContent === text);
 /** Die Wirkung steht ohne Scrollen sichtbar vor der ersten Tabellenzeile, die Bestätigung erst nach der Tabelle. */
 function expectWarningAboveTable(text: string, confirmLabel: string) {
+  expect(getComputedStyle(paragraph(text)!).fontVariantNumeric).toBe('tabular-nums');
   const warning = paragraph(text)!.getBoundingClientRect();
   const firstRow = host!.querySelector('tbody tr')!.getBoundingClientRect();
   expect(window.scrollY).toBe(0);
