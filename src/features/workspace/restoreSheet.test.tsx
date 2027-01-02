@@ -211,6 +211,17 @@ describe('Sicherung wiederherstellen', () => {
     await waitFor(() => expect(restoreVerbundBackup).toHaveBeenCalledTimes(2));
   });
 
+  it('nennt nach einer Umbenennung überall den heutigen Verbund als Ziel und den Dateinamen nur im Umfang', async () => {
+    const renamed = { ...VERBUND, name: 'Heutiger Name' };
+    renderWith(fakePort({ previewRestore: () => ok({ ...verbundPreview(), existingVerbund: renamed }), restoreVerbundBackup: () => fail('WORKSPACE_QUOTA_EXCEEDED') }));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: `„${renamed.name}“ ersetzen` }));
+    expect(await sheet.findByRole('button', { name: `Erneut versuchen: „${renamed.name}“ ersetzen` })).toBeEnabled();
+    expectWarningBeforeTable(sheet, `Ersetzt „${renamed.name}“ mit 4 Dokumenten und 2 gespeicherten Entwürfen.`);
+    expect(sheet.getByRole('button', { name: `Vorher sichern: ${renamed.name}` })).toBeEnabled();
+    expect(sheet.getByText('Umfang', { selector: 'dt' }).nextElementSibling).toHaveTextContent(`Verbund „${renamed.name}“In der Datei: „${VERBUND.name}“`);
+  });
+
   it('meldet eine gescheiterte Vorabsicherung, statt einen Download anzuzeigen', async () => {
     downloads.length = 0;
     renderWith(fakePort({ previewRestore: () => ok(verbundPreview()), exportVerbundBackup: () => fail('WORKSPACE_BACKUP_LIMIT_EXCEEDED') }));

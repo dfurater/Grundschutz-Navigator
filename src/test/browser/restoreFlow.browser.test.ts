@@ -64,9 +64,15 @@ describe.each([{ width: 1440, touch: false }, { width: 390, touch: true }])('Sic
     const seeded = await seedWorkspace();
     const file = await readStore(store => store.exportVerbundBackup(seeded.verbundId));
     await readStore(store => store.renameVerbund(seeded.verbundId, 'Umbenannt'));
+    // Ein anderer Verbund trägt inzwischen den Namen aus der Datei und darf nicht als Ziel erscheinen.
+    const namesake = await readStore(store => store.createVerbund(SENTINEL_VERBUND));
     await renderOverview(width, touch);
     upload(file);
-    await expect.poll(() => host!.textContent, { timeout: 15000 }).toContain(`„${SENTINEL_VERBUND}“ ersetzen`);
+    await expect.poll(() => button('„Umbenannt“ ersetzen'), { timeout: 15000 }).toBeTruthy();
+    expect(button(`„${SENTINEL_VERBUND}“ ersetzen`)).toBeUndefined();
+    expect(host!.textContent).toContain('Ersetzt „Umbenannt“ mit');
+    expect(button('Vorher sichern')!.getAttribute('aria-label')).toBe('Vorher sichern: Umbenannt');
+    expect(host!.textContent).toContain(`Verbund „Umbenannt“In der Datei: „${SENTINEL_VERBUND}“`);
     expect(document.activeElement?.textContent).toBe('Sicherung wiederherstellen');
     expect(host!.textContent).toContain('Verbundsicherung');
     expect(host!.textContent).toContain('Vorhanden · geändert');
@@ -75,12 +81,15 @@ describe.each([{ width: 1440, touch: false }, { width: 390, touch: true }])('Sic
     expect(JSON.stringify(router!.state.location)).not.toContain(SENTINEL_VERBUND);
     await assertNoAxeViolations(host!, `Verbundvorschau ${width}`);
 
-    button(`„${SENTINEL_VERBUND}“ ersetzen`)!.focus();
+    button('„Umbenannt“ ersetzen')!.focus();
     await userEvent.keyboard('{Enter}');
     await expect.poll(() => host!.querySelector('[data-restored]')?.textContent).toContain(SENTINEL_VERBUND);
     await expect.poll(() => document.activeElement?.textContent).toBe('Arbeitsbereich');
     expect([...host!.querySelectorAll('output')].some(entry => entry.textContent?.startsWith('Wiederhergestellt:'))).toBe(true);
-    expect((await readStore(store => store.listVerbuende())).map(entry => entry.name).sort()).toEqual([SENTINEL_VERBUND, 'Zweiter Verbund'].sort());
+    const verbuende = await readStore(store => store.listVerbuende());
+    expect(verbuende.map(entry => entry.name).sort()).toEqual([SENTINEL_VERBUND, SENTINEL_VERBUND, 'Zweiter Verbund'].sort());
+    expect(verbuende.find(entry => entry.verbundId === seeded.verbundId)?.name).toBe(SENTINEL_VERBUND);
+    expect(verbuende.find(entry => entry.verbundId === namesake.verbundId)).toEqual(namesake);
     await assertNoAxeViolations(host!, `Ergebnis ${width}`);
   });
 

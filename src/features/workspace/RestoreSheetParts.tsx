@@ -300,6 +300,17 @@ function scopeFact(scope: Exclude<VerbundRestoreScope, { kind: 'conflict' }>): R
   );
 }
 
+/** Die ID bestimmt das Ziel: Ein umbenannter Verbund steht mit heutigem Namen, der Name in der Datei darunter. */
+function verbundFact({ name, existingVerbund }: Extract<RestorePreview, { kind: 'verbund' }>): ReactNode {
+  if (!existingVerbund || existingVerbund.name === name) return `Verbund „${name}“`;
+  return (
+    <>
+      Verbund „{existingVerbund.name}“
+      <span className="block text-xs text-[var(--color-text-secondary)]">In der Datei: „{name}“</span>
+    </>
+  );
+}
+
 function targetText(preview: RestorePreview): string {
   if (preview.kind === 'verbund') {
     return preview.existingVerbund ? `Vorhanden · geändert ${formatDate(preview.existingVerbund.savedAt)}` : 'Fehlt · wird neu angelegt';
@@ -330,7 +341,7 @@ export function PreviewBody({ preview, verbundCount, phase, quota, writable, bac
     return (
       <>
         <Facts rows={[
-          ['Umfang', `Verbund „${preview.name}“`],
+          ['Umfang', verbundFact(preview)],
           ['Ziel', targetText(preview)],
           ['Zuordnung heute', preview.scope.current?.name ?? 'keiner'],
           ['Zuordnung in der Datei', preview.scope.file?.name ?? 'keiner'],
@@ -348,13 +359,13 @@ export function PreviewBody({ preview, verbundCount, phase, quota, writable, bac
       ['Ziel', targetText(preview)],
     ]
     : [
-      ['Umfang', `Verbund „${preview.name}“`],
+      ['Umfang', verbundFact(preview)],
       ['Ziel', targetText(preview)],
       ['Anwendungsbereich', scopeRow],
       ['Andere Verbünde', `${verbundCount - (preview.existingVerbund ? 1 : 0)} · bleiben unverändert`],
     ];
   const target = preview.kind === 'workspace' ? 'gesamter Bestand' : preview.existingVerbund?.name ?? preview.name;
-  const subject = preview.kind === 'workspace' ? 'Gesamten Bestand' : `„${preview.name}“`;
+  const subject = preview.kind === 'workspace' ? 'Gesamten Bestand' : `„${target}“`;
   const confirmLabel = `${subject} ${replaces ? 'ersetzen' : 'wiederherstellen'}`;
   return (
     <>
