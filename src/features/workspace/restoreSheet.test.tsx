@@ -60,6 +60,13 @@ async function choose(file: File = new File(['{}'], 'sicherung.json', { type: 'a
   return within(main());
 }
 
+/** Die Wirkung einer Ersetzung steht vor der Tabelle, damit sie vor der Bestätigung gelesen wird. */
+function expectWarningBeforeTable(sheet: ReturnType<typeof within>, text: string) {
+  const table = sheet.getByRole('table');
+  expect(sheet.getByText(text).compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(table).getByRole('columnheader', { name: 'Heute · wird ersetzt' })).toBeInTheDocument();
+}
+
 describe('Sicherung wiederherstellen', () => {
   it('stellt einen vorhandenen Verbund mit genau der gelesenen Vorschau wieder her und meldet das Ergebnis', async () => {
     downloads.length = 0;
@@ -74,7 +81,7 @@ describe('Sicherung wiederherstellen', () => {
     expect(await sheet.findByText('Verbundsicherung')).toBeInTheDocument();
     expect(sheet.getByText(`Verbund „${VERBUND.name}“`)).toBeInTheDocument();
     expect(sheet.getByText('1 · bleiben unverändert')).toBeInTheDocument();
-    expect(sheet.getByText(`Ersetzt „${VERBUND.name}“ mit 4 Dokumenten und 2 gespeicherten Entwürfen.`)).toBeInTheDocument();
+    expectWarningBeforeTable(sheet, `Ersetzt „${VERBUND.name}“ mit 4 Dokumenten und 2 gespeicherten Entwürfen.`);
 
     fireEvent.click(sheet.getByRole('button', { name: `Vorher sichern: ${VERBUND.name}` }));
     expect((await sheet.findByText('Download gestartet')).tagName).toBe('OUTPUT');
@@ -95,6 +102,7 @@ describe('Sicherung wiederherstellen', () => {
     renderWith(fakePort({ previewRestore: () => ok(verbundPreview(false)) }));
     const sheet = await choose();
     expect(await sheet.findByText('Fehlt · wird neu angelegt')).toBeInTheDocument();
+    expect(sheet.getByRole('columnheader', { name: 'Heute' })).toBeInTheDocument();
     expect(sheet.getByRole('button', { name: `„${VERBUND.name}“ wiederherstellen` })).toBeEnabled();
     expect(sheet.queryByRole('button', { name: /^Vorher sichern/ })).not.toBeInTheDocument();
   });
@@ -104,7 +112,7 @@ describe('Sicherung wiederherstellen', () => {
     renderWith(fakePort({ previewRestore: () => ok(workspacePreview) }));
     const sheet = await choose();
     expect(await sheet.findByText('Gesamter lokaler Bestand')).toBeInTheDocument();
-    expect(sheet.getByText('Ersetzt alle 2 Informationsverbünde mit 3 Dokumenten und 1 gespeicherten Entwurf.')).toBeInTheDocument();
+    expectWarningBeforeTable(sheet, 'Ersetzt alle 2 Informationsverbünde mit 3 Dokumenten und 1 gespeicherten Entwurf.');
     expect(sheet.getByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeEnabled();
     fireEvent.click(sheet.getByRole('button', { name: 'Vorher sichern: gesamter Bestand' }));
     await waitFor(() => expect(downloads).toEqual([`informationsverbuende-sicherung-${TODAY}.json`]));
@@ -124,8 +132,23 @@ describe('Sicherung wiederherstellen', () => {
     renderWith(fakePort({ previewRestore: () => ok(preview) }));
     const sheet = await choose();
     expect(await sheet.findByRole('rowheader', { name: 'Anwendungsbereiche' })).toBeInTheDocument();
-    expect(sheet.getByText('Ersetzt den gesamten Bestand einschließlich 1 Anwendungsbereich.')).toBeInTheDocument();
+    expectWarningBeforeTable(sheet, 'Ersetzt den gesamten Bestand einschließlich 1 Anwendungsbereich.');
     expect(sheet.getByRole('button', { name: 'Vorher sichern: gesamter Bestand' })).toBeEnabled();
+    expect(sheet.getByRole('button', { name: 'Gesamten Bestand ersetzen' })).toBeEnabled();
+  });
+
+  it('stellt eine Gesamtsicherung in einen leeren Bestand wieder her, ohne eine Ersetzung anzukündigen', async () => {
+    const empty = { verbuende: counts(1, 0), documents: counts(5, 0), drafts: counts(2, 0) };
+    const preview = { ...workspacePreview, counts: { ...workspacePreview.counts, ...empty } };
+    const restoreBackup = vi.fn(() => fail('WORKSPACE_QUOTA_EXCEEDED'));
+    renderWith(fakePort({ listVerbuende: () => ok([]), previewRestore: () => ok(preview), restoreBackup }));
+    const sheet = await choose();
+    expect(await sheet.findByText('Der lokale Bestand ist leer. Nichts wird ersetzt.')).toBeInTheDocument();
+    expect(sheet.getByRole('columnheader', { name: 'Heute' })).toBeInTheDocument();
+    expect(sheet.queryByRole('button', { name: /ersetzen$|^Vorher sichern/ })).not.toBeInTheDocument();
+    fireEvent.click(sheet.getByRole('button', { name: 'Gesamten Bestand wiederherstellen' }));
+    expect(await sheet.findByRole('button', { name: 'Erneut versuchen: Gesamten Bestand wiederherstellen' })).toBeEnabled();
+    expect(restoreBackup).toHaveBeenCalledExactlyOnceWith(preview);
   });
 
   it.each([
@@ -186,6 +209,17 @@ describe('Sicherung wiederherstellen', () => {
     expect((await sheet.findByText('Speicher voll')).closest('[role="alert"]')).toHaveTextContent('Die Wiederherstellung wurde nicht gespeichert.');
     fireEvent.click(sheet.getByRole('button', { name: `Erneut versuchen: „${VERBUND.name}“ ersetzen` }));
     await waitFor(() => expect(restoreVerbundBackup).toHaveBeenCalledTimes(2));
+  });
+
+  it('nennt nach einer Umbenennung überall den heutigen Verbund als Ziel und den Dateinamen nur im Umfang', async () => {
+    const renamed = { ...VERBUND, name: 'Heutiger Name' };
+    renderWith(fakePort({ previewRestore: () => ok({ ...verbundPreview(), existingVerbund: renamed }), restoreVerbundBackup: () => fail('WORKSPACE_QUOTA_EXCEEDED') }));
+    const sheet = await choose();
+    fireEvent.click(await sheet.findByRole('button', { name: `„${renamed.name}“ ersetzen` }));
+    expect(await sheet.findByRole('button', { name: `Erneut versuchen: „${renamed.name}“ ersetzen` })).toBeEnabled();
+    expectWarningBeforeTable(sheet, `Ersetzt „${renamed.name}“ mit 4 Dokumenten und 2 gespeicherten Entwürfen.`);
+    expect(sheet.getByRole('button', { name: `Vorher sichern: ${renamed.name}` })).toBeEnabled();
+    expect(sheet.getByText('Umfang', { selector: 'dt' }).nextElementSibling).toHaveTextContent(`Verbund „${renamed.name}“In der Datei: „${VERBUND.name}“`);
   });
 
   it('meldet eine gescheiterte Vorabsicherung, statt einen Download anzuzeigen', async () => {
