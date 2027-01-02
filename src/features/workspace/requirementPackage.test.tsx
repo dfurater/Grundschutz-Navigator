@@ -131,7 +131,7 @@ describe('Anforderungspaket im Verbundkopf', () => {
 });
 
 describe('offene Paketauswahl bei Änderungen in einem anderen Tab', () => {
-  const CONFLICT = 'Paket oder Dokument inzwischen geändert. Nichts festgelegt. Aktuellen Stand laden und erneut prüfen.';
+  const CONFLICT = 'Paket oder Dokument inzwischen geändert. Nichts festgelegt. Auswahl abbrechen, erneut öffnen und prüfen.';
   const verbundRow = async () => (await readStore((store) => store.listVerbuende())).find((row) => row.verbundId === seeded.verbundId)!;
   const choose = (name: RegExp | string) => fireEvent.click(main().getByRole('radio', { name }));
   const confirm = (name: string) => fireEvent.click(main().getByRole('button', { name }));

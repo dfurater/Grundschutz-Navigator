@@ -146,7 +146,7 @@ export function PackagePickPage({ view, onClose, onSaved }: Readonly<{ view: Ver
           </fieldset>
         )}
         {(conflict || lost) && (
-          <p role="alert" className="text-sm text-[var(--color-danger-text)]">Paket oder Dokument inzwischen geändert. Nichts festgelegt. Aktuellen Stand laden und erneut prüfen.</p>
+          <p role="alert" className="text-sm text-[var(--color-danger-text)]">Paket oder Dokument inzwischen geändert. Nichts festgelegt. Auswahl abbrechen, erneut öffnen und prüfen.</p>
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || (!chosen && !clearing)}>{label}</Button>
