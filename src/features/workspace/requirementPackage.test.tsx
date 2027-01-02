@@ -130,6 +130,133 @@ describe('Anforderungspaket im Verbundkopf', () => {
   });
 });
 
+describe('offene Paketauswahl bei Änderungen in einem anderen Tab', () => {
+  const CONFLICT = 'Paket oder Dokument inzwischen geändert. Nichts festgelegt. Auswahl abbrechen, erneut öffnen und prüfen.';
+  const verbundRow = async () => (await readStore((store) => store.listVerbuende())).find((row) => row.verbundId === seeded.verbundId)!;
+  const choose = (name: RegExp | string) => fireEvent.click(main().getByRole('radio', { name }));
+  const confirm = (name: string) => fireEvent.click(main().getByRole('button', { name }));
+  const CONFIRM_A = `„${SENTINEL_TITLE}“ festlegen`;
+
+  /** Die Schreibvorgänge des Tests tragen die Kennung dieses Tabs; erst die eigene Nachricht bildet das Signal des anderen Tabs ab. */
+  function signal() {
+    const channel = new BroadcastChannel('gspp-workspace-change');
+    channel.postMessage('anderer-tab');
+    channel.close();
+  }
+
+  async function addProfileB() {
+    const source = makeSchemaValidOscalDocument('profile', '1.2.2');
+    (source.profile as { metadata: Record<string, unknown> }).metadata.title = 'Profil B';
+    return readStore((store) => store.addDocument(seeded.verbundId, { source, context: { trustClass: 'class-2-local-user' }, rootType: 'profile', oscalVersion: '1.2.2' }, 'draft'));
+  }
+
+  async function otherTabSetsB() {
+    const b = await addProfileB();
+    const { savedAt } = await verbundRow();
+    await readStore((store) => store.setRequirementPackage(seeded.verbundId, { savedAt, baselineSavedAt: b.savedAt }, b.localId));
+    return b;
+  }
+
+  /** Bestätigt, wartet das Ergebnis ab und erwartet die Konfliktmeldung bei unverändertem Gesamtbestand. */
+  async function confirmConflict(name: string) {
+    const before = await readStore((store) => store.exportBackup());
+    confirm(name);
+    await waitFor(() => expect(main().getByRole('button', { name })).toBeEnabled());
+    expect(main().getByText(CONFLICT)).toHaveAttribute('role', 'alert');
+    expect(await readStore((store) => store.exportBackup())).toBe(before);
+  }
+
+  async function reopen(action: string) {
+    fireEvent.click(main().getByRole('button', { name: 'Abbrechen' }));
+    await openPick(action);
+    expect(main().queryByText(CONFLICT)).toBeNull();
+  }
+
+  it.each([['mit', true], ['ohne', false]])('lässt Paket B beim Festlegen %s Änderungssignal stehen', async (_, signalled) => {
+    renderWorkspaceArea(buildVerbundUrl(seeded.verbundId));
+    await openPick('Festlegen…');
+    fireEvent.click(main().getByRole('radio'));
+    await otherTabSetsB();
+    if (signalled) {
+      signal();
+      expect(await main().findByText(/Profil B · festgelegt/)).toBeVisible();
+    }
+    await confirmConflict(CONFIRM_A);
+  });
+
+  it('lässt Paket B beim Aufheben mit Änderungssignal stehen', async () => {
+    await setPackage();
+    renderWorkspaceArea(buildVerbundUrl(seeded.verbundId));
+    await openPick('Ändern…');
+    choose('Kein Paket');
+    await otherTabSetsB();
+    signal();
+    expect(await main().findByText(/Profil B · festgelegt/)).toBeVisible();
+    await confirmConflict('Festlegung aufheben');
+  });
+
+  it('übernimmt ein geändertes Dokument nicht als neue Grundlage', async () => {
+    renderWorkspaceArea(buildVerbundUrl(seeded.verbundId));
+    await openPick('Festlegen…');
+    fireEvent.click(main().getByRole('radio'));
+    await changeProfile();
+    signal();
+    expect(await main().findByRole('radio', { name: /Stand 14\.11\.2026/ })).toBeChecked();
+    await confirmConflict(CONFIRM_A);
+  });
+
+  it('meldet ein gelöschtes ausgewähltes Dokument und sperrt das Festlegen', async () => {
+    renderWorkspaceArea(buildVerbundUrl(seeded.verbundId));
+    await openPick('Festlegen…');
+    fireEvent.click(main().getByRole('radio'));
+    await readStore((store) => store.deleteDocument(seeded.profile.localId));
+    signal();
+    await waitFor(() => expect(main().queryByRole('radio')).toBeNull());
+    expect(main().getByText(CONFLICT)).toHaveAttribute('role', 'alert');
+    expect(main().getByRole('button', { name: 'Festlegen' })).toBeDisabled();
+  });
+
+  it('legt einen neu hinzugekommenen Kandidaten erst nach erneutem Öffnen fest', async () => {
+    renderWorkspaceArea(buildVerbundUrl(seeded.verbundId));
+    await openPick('Festlegen…');
+    const b = await addProfileB();
+    signal();
+    fireEvent.click(await main().findByRole('radio', { name: /Profil B/ }));
+    await confirmConflict('„Profil B“ festlegen');
+
+    await reopen('Festlegen…');
+    choose(/Profil B/);
+    confirm('„Profil B“ festlegen');
+    expect(await main().findByRole('button', { name: 'Ändern…' })).toBeVisible();
+    expect((await verbundRow()).requirementPackage?.baseline.localId).toBe(b.localId);
+  });
+
+  it('zeigt nach erneutem Öffnen den aktuellen Stand, sperrt eine weitere Änderung und speichert die neue Entscheidung', async () => {
+    renderWorkspaceArea(buildVerbundUrl(seeded.verbundId));
+    await openPick('Festlegen…');
+    fireEvent.click(main().getByRole('radio'));
+    await otherTabSetsB();
+    await confirmConflict(CONFIRM_A);
+    // Auch ein zweiter Versuch in derselben Auswahl übernimmt den neu gelesenen Stand nicht.
+    expect(await main().findByText(/Profil B · festgelegt/)).toBeVisible();
+    await confirmConflict(CONFIRM_A);
+
+    await reopen('Ändern…');
+    expect(main().getByText(/Profil B · festgelegt/)).toBeVisible();
+    choose(new RegExp(SENTINEL_TITLE));
+    await readStore((store) => store.renameVerbund(seeded.verbundId, 'Anderswo umbenannt'));
+    signal();
+    expect(await main().findByText('Anderswo umbenannt', { selector: 'dd' })).toBeVisible();
+    await confirmConflict(CONFIRM_A);
+
+    await reopen('Ändern…');
+    choose(new RegExp(SENTINEL_TITLE));
+    confirm(CONFIRM_A);
+    await waitFor(() => expect(main().queryByRole('heading', { name: 'Anforderungspaket festlegen' })).toBeNull());
+    expect((await verbundRow()).requirementPackage?.baseline.localId).toBe(seeded.profile.localId);
+  });
+});
+
 describe('Paketspalte', () => {
   it('zeigt Bezeichnung, „Paket fehlt“, „Überholt“ und „Nicht auflösbar“ im Arbeitsbereich', async () => {
     await setPackage();

@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { buildStationUrl, buildWorkspaceIndexUrl } from '@/app/routes';
 import { Button } from '@/components/Button';
 import { classOneSource, isRequirementPackageRoot } from '@/domain/requirementPackage';
-import type { LocalId, VerbundId, WorkspaceVerbund } from '@/domain/workspaceModel';
+import type { VerbundId, WorkspaceVerbund } from '@/domain/workspaceModel';
 import { FOCUS_RING, ValidityBadge } from '@/features/workspace/DocumentMarks';
 import { Facts } from '@/features/workspace/RestoreSheetParts';
 import { PACKAGE_UNREADABLE, PackageChip, SourceState, standText, usePackageState } from '@/features/workspace/RequirementPackageState';
@@ -76,7 +76,8 @@ function confirmLabel(clearing: boolean, chosen: WorkspaceDocumentView | undefin
 
 /**
  * Ansicht „Anforderungspaket festlegen“ als lokaler Zustand der Verbundseite: alle gespeicherten Profiles
- * und Catalogs des Verbunds, keine Vorauswahl außer dem bisherigen Paket. Ein Konflikt ändert nichts.
+ * und Catalogs des Verbunds, keine Vorauswahl außer dem bisherigen Paket. Ein Konflikt ändert nichts;
+ * erst erneutes Öffnen bindet die Entscheidung an den aktuellen Stand.
  */
 export function PackagePickPage({ view, onClose, onSaved }: Readonly<{ view: VerbundView; onClose: () => void; onSaved: () => void }>) {
   const { writable, verbuende, setRequirementPackage, clearRequirementPackage } = useWorkspace();
@@ -86,11 +87,16 @@ export function PackagePickPage({ view, onClose, onSaved }: Readonly<{ view: Ver
   const candidates = view.documents.filter((document) => isRequirementPackageRoot(document.rootType));
   const previous = verbund.requirementPackage?.baseline.localId;
   const [selection, setSelection] = useState<string | null>(() => candidates.some((document) => document.localId === previous) ? previous ?? null : null);
+  // Vergleichswerte vom Öffnen: Ein späteres Neulesen aktualisiert nur die Anzeige, nicht die Grundlage der offenen Entscheidung.
+  const [opened] = useState(() => ({ savedAt: verbund.savedAt, documents: new Map(candidates.map((document) => [document.localId, document.savedAt])) }));
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const name = useId();
-  const chosen = candidates.find((document) => document.localId === selection && !document.missingStand);
+  const selected = candidates.find((document) => document.localId === selection);
+  const chosen = selected?.missingStand ? undefined : selected;
   const clearing = selection === NONE && verbund.requirementPackage !== undefined;
+  // Seit dem Öffnen entfallen oder nicht mehr festlegbar; ein schon beim Öffnen unvollständiges bisheriges Paket zählt nicht dazu.
+  const lost = selection !== null && !chosen && !clearing && (!selected || selected.savedAt !== opened.documents.get(selected.localId));
   const label = confirmLabel(clearing, chosen);
 
   const confirm = async () => {
@@ -98,8 +104,9 @@ export function PackagePickPage({ view, onClose, onSaved }: Readonly<{ view: Ver
     setBusy(true);
     const verbundId = verbund.verbundId as VerbundId;
     const result = chosen
-      ? await setRequirementPackage(verbundId, { savedAt: verbund.savedAt, baselineSavedAt: chosen.savedAt }, chosen.localId as LocalId)
-      : await clearRequirementPackage(verbundId, { savedAt: verbund.savedAt });
+      // Ein erst nach dem Öffnen hinzugekommenes Dokument hat keinen Vergleichswert; der leere Wert führt im Speicher zum Konflikt.
+      ? await setRequirementPackage(verbundId, { savedAt: opened.savedAt, baselineSavedAt: opened.documents.get(chosen.localId) ?? '' }, chosen.localId)
+      : await clearRequirementPackage(verbundId, { savedAt: opened.savedAt });
     setBusy(false);
     if (result.ok) onSaved();
     else setConflict(result.diagnostic.code === 'WORKSPACE_SAVE_CONFLICT');
@@ -138,8 +145,8 @@ export function PackagePickPage({ view, onClose, onSaved }: Readonly<{ view: Ver
             </ul>
           </fieldset>
         )}
-        {conflict && (
-          <p role="alert" className="text-sm text-[var(--color-danger-text)]">Paket oder Dokument inzwischen geändert. Nichts festgelegt. Aktuellen Stand laden und erneut prüfen.</p>
+        {(conflict || lost) && (
+          <p role="alert" className="text-pretty rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-surface)] px-3 py-2 text-sm text-[var(--color-danger-text)]">Paket oder Dokument inzwischen geändert. Nichts festgelegt. Auswahl abbrechen, erneut öffnen und prüfen.</p>
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" className={ROW_BUTTON} disabled={!writable || busy || (!chosen && !clearing)}>{label}</Button>
